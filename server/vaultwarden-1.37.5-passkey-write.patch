@@ -1,0 +1,179 @@
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+index 699169b..354336d 100644
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -297,6 +297,9 @@ async fn patch_claviger_cipher(
+             err!("Expected a canonical version 4 edit operation ID");
+         }
+     }
++    if matches!(&edit.change, crate::db::models::ClavigerCipherChange::AddPasskey { .. }) && edit.operation.is_none() {
++        err_code!("Saving a passkey requires an edit operation ID", 422);
++    }
+     edit.change.validate()?;
+     let (current, changed) = Cipher::claviger_update_personal(
+         &cipher_id,
+@@ -423,6 +426,16 @@ enum ClavigerTypedItem {
+     SecureNote(ClavigerNoteFields),
+     Card(ClavigerCardFields),
+     Identity(ClavigerIdentityFields),
++    PasskeyLogin(Box<ClavigerPasskeyLoginFields>),
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerPasskeyLoginFields {
++    username: Option<String>,
++    website: ClavigerLoginUri,
++    passkey: crate::db::models::ClavigerPasskey,
+ }
+ 
+ #[cfg(sqlite)]
+@@ -482,6 +495,21 @@ impl ClavigerTypedItem {
+             }
+             Self::Card(fields) => (3, None, serde_json::to_value(fields)?),
+             Self::Identity(fields) => (4, None, serde_json::to_value(fields)?),
++            Self::PasskeyLogin(fields) => {
++                if let Some(username) = &fields.username {
++                    validate_claviger_field(username, 1024)?;
++                }
++                validate_claviger_field(&fields.website.uri, 4096)?;
++                validate_claviger_field(&fields.website.uri_checksum, 256)?;
++                fields.passkey.validate()?;
++                let mut cipher = Cipher::new(1, name);
++                cipher.data = json!({
++                    "username": fields.username,
++                    "uris": [{ "uri": fields.website.uri, "uriChecksum": fields.website.uri_checksum, "match": 3 }],
++                    "fido2Credentials": [fields.passkey],
++                }).to_string();
++                return Ok(cipher);
++            }
+         };
+         for value in data.as_object().into_iter().flat_map(|fields| fields.values()).filter_map(Value::as_str) {
+             validate_claviger_field(value, 1024)?;
+diff --git a/src/api/core/mod.rs b/src/api/core/mod.rs
+index b792398..32dcc91 100644
+--- a/src/api/core/mod.rs
++++ b/src/api/core/mod.rs
+@@ -220,6 +220,8 @@ fn config() -> Json<Value> {
+         &FeatureFlagFilter::ValidOnly,
+     );
+     feature_states.insert("pm-19148-innovation-archive".to_owned(), true);
++    #[cfg(sqlite)]
++    feature_states.insert("claviger-passkey-write".to_owned(), true);
+ 
+     Json(json!({
+         // Note: The clients use this version to handle backwards compatibility concerns
+diff --git a/src/db/models/cipher.rs b/src/db/models/cipher.rs
+index ff14977..fc50864 100644
+--- a/src/db/models/cipher.rs
++++ b/src/db/models/cipher.rs
+@@ -77,6 +77,7 @@ pub enum ClavigerCipherChange {
+     MoveFolder { value: FolderId },
+     RemoveFolder,
+     Favorite { value: bool },
++    AddPasskey { value: Box<ClavigerPasskey> },
+ }
+ 
+ #[cfg(sqlite)]
+@@ -89,12 +90,48 @@ impl ClavigerCipherChange {
+             Self::Notes {
+                 value,
+             } => (value, CONFIG._max_note_size()),
++            Self::AddPasskey { value } => return value.validate(),
+             Self::ClearNotes | Self::MoveFolder { .. } | Self::RemoveFolder | Self::Favorite { .. } => return Ok(()),
+         };
+         validate_claviger_field(value, limit)
+     }
+ }
+ 
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++pub struct ClavigerPasskey {
++    credential_id: String,
++    key_type: String,
++    key_algorithm: String,
++    key_curve: String,
++    key_value: String,
++    rp_id: String,
++    user_handle: Option<String>,
++    user_name: Option<String>,
++    counter: String,
++    rp_name: Option<String>,
++    user_display_name: Option<String>,
++    discoverable: String,
++    creation_date: chrono::DateTime<Utc>,
++}
++
++#[cfg(sqlite)]
++impl ClavigerPasskey {
++    pub(crate) fn validate(&self) -> EmptyResult {
++        for value in [&self.key_type, &self.key_algorithm, &self.key_curve, &self.counter, &self.discoverable] {
++            validate_claviger_field(value, 256)?;
++        }
++        for value in [&self.credential_id, &self.rp_id] {
++            validate_claviger_field(value, 1024)?;
++        }
++        for value in [&self.user_handle, &self.user_name, &self.rp_name, &self.user_display_name].into_iter().flatten() {
++            validate_claviger_field(value, 4096)?;
++        }
++        validate_claviger_field(&self.key_value, 4096)
++    }
++}
++
+ #[cfg(sqlite)]
+ pub(crate) fn validate_claviger_field(value: &str, limit: usize) -> EmptyResult {
+     if value.len() > limit {
+@@ -387,6 +424,10 @@ impl Cipher {
+                             }
+                         }
+                         ClavigerCipherChange::Favorite { .. } => {},
++                        ClavigerCipherChange::AddPasskey { value } => {
++                            cipher.claviger_add_passkey(&value)?;
++                            diesel::update(ciphers::table.find(id)).set(ciphers::data.eq(&cipher.data)).execute(db)?;
++                        }
+                     }
+                     let now = Utc::now().naive_utc();
+                     cipher.updated_at = now.max(cipher.updated_at + TimeDelta::seconds(1));
+@@ -415,6 +456,27 @@ impl Cipher {
+         }
+     }
+ 
++    fn claviger_add_passkey(&mut self, passkey: &ClavigerPasskey) -> EmptyResult {
++        if self.atype != 1 {
++            err_code!("Passkeys require an active personal login", 409);
++        }
++        let mut data: serde_json::Map<String, Value> = serde_json::from_str(&self.data)?;
++        let mut passkey_fields = data.iter().filter(|(key, _)| key.eq_ignore_ascii_case("fido2Credentials"));
++        let empty_field = match passkey_fields.next() {
++            None => None,
++            Some((key, value)) if key == "fido2Credentials" &&
++                (value.is_null() || value.as_array().is_some_and(Vec::is_empty)) => Some(key.clone()),
++            _ => err_code!("This login already has a passkey or unrecognized passkey data", 409),
++        };
++        if passkey_fields.next().is_some() {
++            err_code!("This login has ambiguous passkey data", 409);
++        }
++        let key = empty_field.unwrap_or_else(|| "fido2Credentials".to_owned());
++        data.insert(key, serde_json::to_value([passkey])?);
++        self.data = serde_json::to_string(&data)?;
++        Ok(())
++    }
++
+     fn claviger_move_folder(
+         db: &mut SqliteConnection,
+         id: &CipherId,
+diff --git a/src/db/models/mod.rs b/src/db/models/mod.rs
+index 571ae37..bb0acfc 100644
+--- a/src/db/models/mod.rs
++++ b/src/db/models/mod.rs
+@@ -24,7 +24,7 @@ pub use self::auth_request::{AuthRequest, AuthRequestId};
+ #[cfg(sqlite)]
+ pub use self::cipher::ClavigerCipherChange;
+ #[cfg(sqlite)]
+-pub(crate) use self::cipher::{ClavigerCipherRevision, ClavigerLifecycleAction, validate_claviger_field};
++pub(crate) use self::cipher::{ClavigerCipherRevision, ClavigerLifecycleAction, ClavigerPasskey, validate_claviger_field};
+ pub use self::cipher::{Cipher, CipherId, RepromptType};
+ pub use self::collection::{Collection, CollectionCipher, CollectionId, CollectionUser};
+ pub use self::device::{Device, DeviceId, DeviceType, DeviceWithAuthRequest, PushId};

@@ -1,0 +1,54 @@
+diff --git a/apps/browser/src/pilot/popup-fill.ts b/apps/browser/src/pilot/popup-fill.ts
+index 38144ab..74cd903 100644
+--- a/apps/browser/src/pilot/popup-fill.ts
++++ b/apps/browser/src/pilot/popup-fill.ts
+@@ -237,7 +237,7 @@ export class PilotPopupFill {
+       sender.id !== chrome.runtime.id ||
+       sender.tab != null ||
+       !sender.url ||
+-      sender.url.split(/[?#]/, 1)[0] !== popupUrl
++      sender.url.split("#", 1)[0] !== popupUrl
+     ) {
+       return undefined;
+     }
+@@ -248,7 +248,7 @@ export class PilotPopupFill {
+     const [popup] = contexts;
+     if (
+       contexts.length !== 1 ||
+-      popup.documentUrl?.split(/[?#]/, 1)[0] !== popupUrl ||
++      popup.documentUrl?.split("#", 1)[0] !== popupUrl ||
+       (sender.documentId != null && sender.documentId !== popup.documentId)
+     ) {
+       return undefined;
+diff --git a/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts b/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
+index 5bf0750..e4d05d5 100644
+--- a/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
++++ b/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
+@@ -57,6 +57,9 @@ export class VaultPopupAutofillService {
+     this._refreshCurrentTab$.pipe(startWith(null)),
+   ]).pipe(
+     switchMap(async ([senderTabId]) => {
++      if (BrowserPopupUtils.inSidebar(window)) {
++        return null;
++      }
+       if (senderTabId) {
+         return await BrowserApi.getTab(senderTabId);
+       }
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+index 8774849..478a2aa 100644
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -51,7 +51,12 @@ function applyManifestPolicy(manifest, browser) {
+     const id = crypto.createHash("sha256").update(origin).digest("hex").slice(0, 32);
+     manifest.browser_specific_settings.gecko.id = id + "@claviger.invalid";
+     manifest.browser_specific_settings.gecko.data_collection_permissions = { required: ["authenticationInfo"], optional: [] };
+-    delete manifest.sidebar_action;
++    manifest.sidebar_action = {
++      default_title: "Claviger",
++      default_panel: "popup/index.html?uilocation=sidebar",
++      default_icon: { "16": "images/icon16.png", "32": "images/icon32.png" },
++      open_at_install: false,
++    };
+     delete manifest.commands._execute_sidebar_action;
+   } else {
+     manifest.key = developerIdentity(origin).key;

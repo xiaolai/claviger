@@ -1,0 +1,11 @@
+[
+  ["grant_type=client_credentials", "application/x-www-form-urlencoded"],
+  ["grant_type=password&GRANT_TYPE=client_credentials", "application/x-www-form-urlencoded"],
+  ["grant_type=password&granttype=client_credentials", "application/x-www-form-urlencoded"],
+  ["grant_type=password&grant%5Ftype=refresh_token", "application/x-www-form-urlencoded"],
+  ["grant_type=password&password", "application/x-www-form-urlencoded"],
+  ["grant_type=password&password=%FF", "application/x-www-form-urlencoded"],
+  ["grant_type=password&username[first]=fixture", "application/x-www-form-urlencoded"],
+  ["grant_type=password", "multipart/form-data; boundary=fixture"],
+  ["grant_type=password", "text/plain"]
+]

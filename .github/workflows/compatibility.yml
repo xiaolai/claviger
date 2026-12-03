@@ -1,0 +1,75 @@
+name: Compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: Portable core and transport contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Python transport, receipt, and checksum contracts
+        run: |
+          python3 -m unittest discover -s tests/compat
+          python3 -m unittest discover -s tests/pilot
+      - name: Read the pinned Node version
+        id: browser-toolchain
+        run: |
+          source browser/pin.env
+          printf 'node-version=%s\n' "${CLAVIGER_NODE_VERSION#v}" >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ steps.browser-toolchain.outputs.node-version }}
+      - name: Browser attachment, Safari runtime, and fixture OTP contracts
+        run: >-
+          node --test tests/browser/attachment-protocol.test.mjs
+          tests/browser/safari-wasm-origin.test.mjs tests/browser/safari-editor-activity.test.mjs
+          tests/browser/safari-storage.test.mjs
+          tests/fixtures/totp.test.mjs
+      - name: Browser patch stacks on the pinned upstream commit
+        run: |
+          source browser/pin.env
+          upstream="$RUNNER_TEMP/bitwarden-clients"
+          git init --quiet "$upstream"
+          git -C "$upstream" fetch --quiet --depth=1 https://github.com/bitwarden/clients.git "$CLAVIGER_CLIENTS_REVISION"
+          for target in chrome firefox safari; do
+            CLAVIGER_BROWSER_PASSKEY_USE=1 \
+              browser/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
+            CLAVIGER_BROWSER_WRITES=1 CLAVIGER_BROWSER_CREATES=1 CLAVIGER_BROWSER_ATTACHMENT_WRITES=1 \
+              CLAVIGER_BROWSER_PASSKEY_WRITES=1 CLAVIGER_SAFARI_EXPERIMENTAL_FILL=1 \
+              browser/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
+          done
+      - name: Locked Rust SDK and portable writer
+        env:
+          CLAVIGER_DESKTOP_WRITES: "1"
+        run: |
+          scripts/build-native-sdk.sh test
+          scripts/build-native-sdk.sh desktop-test
+
+  apple:
+    name: macOS Swift vault contracts
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Native Safari attachment broker and recovery store
+        run: |
+          swiftc browser/safari-native/SafariVaultTransport.swift \
+            tests/browser/safari-attachment-broker.swift -o "$RUNNER_TEMP/safari-attachment-broker"
+          "$RUNNER_TEMP/safari-attachment-broker"
+      - name: Locked Rust SDK and Swift vault suite
+        env:
+          CLAVIGER_WRITE_BUILD: "1"
+        run: scripts/test-native.sh

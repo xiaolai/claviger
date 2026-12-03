@@ -1,0 +1,385 @@
+diff --git a/apps/browser/src/autofill/fido2/background/abstractions/fido2.background.ts b/apps/browser/src/autofill/fido2/background/abstractions/fido2.background.ts
+index 06cb10d..4307fcc 100644
+--- a/apps/browser/src/autofill/fido2/background/abstractions/fido2.background.ts
++++ b/apps/browser/src/autofill/fido2/background/abstractions/fido2.background.ts
+@@ -12,7 +12,7 @@ type SharedFido2ScriptInjectionDetails = {
+ type SharedFido2ScriptRegistrationOptions = SharedFido2ScriptInjectionDetails & {
+   matches: string[];
+   excludeMatches: string[];
+-  allFrames: true;
++  allFrames: false;
+ };
+ 
+ type Fido2ExtensionMessage = {
+diff --git a/apps/browser/src/autofill/fido2/background/fido2.background.ts b/apps/browser/src/autofill/fido2/background/fido2.background.ts
+index 4466a06..f70fd11 100644
+--- a/apps/browser/src/autofill/fido2/background/fido2.background.ts
++++ b/apps/browser/src/autofill/fido2/background/fido2.background.ts
+@@ -46,15 +46,16 @@ export class Fido2Background implements Fido2BackgroundInterface {
+     runAt: "document_start",
+   };
+   private readonly sharedRegistrationOptions: SharedFido2ScriptRegistrationOptions = {
+-    matches: ["https://*/*", "http://localhost/*"],
++    matches: ["https://*/*"],
+     excludeMatches: ["https://*/*.xml*"],
+-    allFrames: true,
++    allFrames: false,
+     ...this.sharedInjectionDetails,
+   };
+   private readonly extensionMessageHandlers: Fido2BackgroundExtensionMessageHandlers = {
+     fido2AbortRequest: ({ message }) => this.abortRequest(message),
+-    fido2RegisterCredentialRequest: ({ message, sender }) =>
+-      this.registerCredentialRequest(message, sender),
++    fido2RegisterCredentialRequest: async () => {
++      throw new FallbackRequestedError();
++    },
+     fido2GetCredentialRequest: ({ message, sender }) => this.getCredentialRequest(message, sender),
+   };
+ 
+@@ -142,11 +143,7 @@ export class Fido2Background implements Fido2BackgroundInterface {
+     for (let index = 0; index < tabs.length; index++) {
+       const tab = tabs[index];
+       const url = tab.url ?? "";
+-      if (
+-        url.startsWith("https://") ||
+-        url.startsWith("http://localhost/") ||
+-        url.startsWith("http://localhost:")
+-      ) {
++      if (url.startsWith("https://")) {
+         void this.injectFido2ContentScripts(tab);
+       }
+     }
+@@ -263,7 +260,7 @@ export class Fido2Background implements Fido2BackgroundInterface {
+     }
+     void this.scriptInjectorService.inject({
+       tabId,
+-      injectDetails: { frame: "all_frames", ...this.sharedInjectionDetails },
++      injectDetails: { frame: 0, ...this.sharedInjectionDetails },
+       mv2Details: { file: await this.getFido2PageScriptAppendFileName() },
+       mv3Details: {
+         file: Fido2ContentScript.PageScript,
+@@ -275,7 +272,7 @@ export class Fido2Background implements Fido2BackgroundInterface {
+       tabId,
+       injectDetails: {
+         file: Fido2ContentScript.ContentScript,
+-        frame: "all_frames",
++        frame: 0,
+         ...this.sharedInjectionDetails,
+       },
+     });
+@@ -303,32 +300,6 @@ export class Fido2Background implements Fido2BackgroundInterface {
+     }
+   }
+ 
+-  /**
+-   * Registers a new FIDO2 credential with the provided request data.
+-   *
+-   * @param message - The FIDO2 extension message containing the request data.
+-   * @param sender - The sender of the message.
+-   */
+-  private async registerCredentialRequest(
+-    message: Fido2ExtensionMessage,
+-    sender: chrome.runtime.MessageSender,
+-  ): Promise<CreateCredentialResult> {
+-    if (await this.isDisabledByAncestorFrame(sender)) {
+-      throw new FallbackRequestedError();
+-    }
+-    await this.enforcePermissionsPolicyGate(sender, WebAuthnPermissionsPolicyFeature.Create);
+-    return await this.handleCredentialRequest<CreateCredentialResult>(
+-      message,
+-      await this.buildParentWindowReference(sender),
+-      (data, tabParam, abortController) =>
+-        this.fido2ClientService.createCredential(
+-          data as CreateCredentialParams,
+-          tabParam,
+-          abortController,
+-        ),
+-    );
+-  }
+-
+   /**
+    * Gets a FIDO2 credential with the provided request data.
+    *
+@@ -339,37 +310,41 @@ export class Fido2Background implements Fido2BackgroundInterface {
+     message: Fido2ExtensionMessage,
+     sender: chrome.runtime.MessageSender,
+   ): Promise<AssertCredentialResult> {
+-    if (await this.isDisabledByAncestorFrame(sender)) {
++    const request = message.data as AssertCredentialParams;
++    if (request.mediation === "conditional" ||
++        (await this.getAuthStatus()) !== AuthenticationStatus.Unlocked) {
+       throw new FallbackRequestedError();
+     }
++    const requestFrameUrl = await this.liveAssertionFrame(sender);
++    const origin = new URL(requestFrameUrl).origin;
++    if (request.origin !== origin) {
++      throw new DOMException("The request origin does not match the browser document.", "SecurityError");
++    }
+     await this.enforcePermissionsPolicyGate(sender, WebAuthnPermissionsPolicyFeature.Get);
+-    return await this.handleCredentialRequest<AssertCredentialResult>(
+-      message,
+-      await this.buildParentWindowReference(sender),
+-      (data, tabParam, abortController) =>
+-        this.fido2ClientService.assertCredential(
+-          data as AssertCredentialParams,
+-          tabParam,
+-          abortController,
+-        ),
++    const result = await this.handleCredentialRequest<AssertCredentialResult>(
++      { ...message, data: { ...request, origin, sameOriginWithAncestors: true } },
++      { ...sender.tab!, requestFrameUrl },
++      (data, tab, abortController) =>
++        this.fido2ClientService.assertCredential(data as AssertCredentialParams, tab, abortController),
+     );
++    if ((await this.liveAssertionFrame(sender)) !== requestFrameUrl ||
++        (await this.getAuthStatus()) !== AuthenticationStatus.Unlocked) {
++      throw new DOMException("The request document or vault changed.", "NotAllowedError");
++    }
++    return result;
+   }
+ 
+-  /**
+-   * Builds the reference the FIDO2 client passes through to the user interface. The requesting
+-   * frame's URL is resolved from the browser-attested sender, because a WebAuthn request from a
+-   * sub-frame belongs to that frame's origin rather than the tab's.
+-   *
+-   * @param sender - The sender of the credential request. Its tab is verified as present by
+-   * `handleExtensionMessage` before any credential request handler runs.
+-   */
+-  private async buildParentWindowReference(
+-    sender: chrome.runtime.MessageSender,
+-  ): Promise<BrowserFido2ParentWindowReference> {
+-    const tab = sender.tab!;
+-    const requestFrameUrl = (await BrowserApi.getSenderFrameUrl(sender)) ?? tab.url;
+-
+-    return { ...tab, requestFrameUrl };
++  private async liveAssertionFrame(sender: chrome.runtime.MessageSender): Promise<string> {
++    const tabId = sender.tab?.id;
++    if (tabId == null || sender.frameId !== 0 || !sender.documentId) {
++      throw new FallbackRequestedError();
++    }
++    const frame = await BrowserApi.getFrameDetails({ tabId, frameId: 0 });
++    if (!frame || frame.documentId !== sender.documentId || frame.documentLifecycle !== "active" ||
++        !frame.url.startsWith("https://") || new URL(frame.url).origin !== sender.origin) {
++      throw new DOMException("The request is outside the active HTTPS document.", "SecurityError");
++    }
++    return frame.url;
+   }
+ 
+   /**
+@@ -569,7 +544,7 @@ export class Fido2Background implements Fido2BackgroundInterface {
+     Promise.resolve(messageResponse)
+       .then(
+         (response) => sendResponse(response),
+-        (error) => sendResponse({ error: { ...error, message: error.message } }),
++        (error) => sendResponse({ error: { ...error, name: error.name, message: error.message } }),
+       )
+       .catch(this.logService.error);
+ 
+diff --git a/apps/browser/src/autofill/popup/fido2/fido2.component.ts b/apps/browser/src/autofill/popup/fido2/fido2.component.ts
+index 3571775..31ac79e 100644
+--- a/apps/browser/src/autofill/popup/fido2/fido2.component.ts
++++ b/apps/browser/src/autofill/popup/fido2/fido2.component.ts
+@@ -491,11 +491,11 @@ export class Fido2Component implements OnInit, OnDestroy {
+   ): Promise<boolean> {
+     const masterPasswordRepromptRequired = cipher && cipher.reprompt !== 0;
+ 
+-    if (masterPasswordRepromptRequired) {
++    if (userVerificationRequested || masterPasswordRepromptRequired) {
+       return await this.passwordRepromptService.showPasswordPrompt();
+     }
+ 
+-    return userVerificationRequested;
++    return false;
+   }
+ 
+   private send(msg: BrowserFido2Message) {
+diff --git a/apps/browser/src/background/main.background.ts b/apps/browser/src/background/main.background.ts
+index ce4f164..c29a6ca 100644
+--- a/apps/browser/src/background/main.background.ts
++++ b/apps/browser/src/background/main.background.ts
+@@ -1945,6 +1945,7 @@ export default class MainBackground {
+     this.popupRouterCacheBackgroundService.init();
+ 
+     await this.vaultTimeoutService.init(true);
++    this.fido2Background.init();
+     // Wire the autofill lifecycle before runtime init triggers script
+     // injection, so the onConnect listener is registered before any frame
+     // connects.
+diff --git a/apps/browser/src/popup/app-routing.module.ts b/apps/browser/src/popup/app-routing.module.ts
+index 6d1d59f..22a5f33 100644
+--- a/apps/browser/src/popup/app-routing.module.ts
++++ b/apps/browser/src/popup/app-routing.module.ts
+@@ -198,6 +198,12 @@ const routes: Routes = [
+     redirectTo: "/tabs/vault",
+     pathMatch: "full",
+   },
++  {
++    path: "fido2",
++    component: Fido2Component,
++    canActivate: [fido2AuthGuard],
++    data: { elevation: 1 } satisfies RouteDataProperties,
++  },
+   {
+     path: "",
+     component: ExtensionAnonLayoutWrapperComponent,
+diff --git a/apps/browser/src/vault/popup/utils/vault-popout-window.ts b/apps/browser/src/vault/popup/utils/vault-popout-window.ts
+index a1e8964..556bd7c 100644
+--- a/apps/browser/src/vault/popup/utils/vault-popout-window.ts
++++ b/apps/browser/src/vault/popup/utils/vault-popout-window.ts
+@@ -184,9 +184,12 @@ async function openFido2Popout(
+     singleActionKey: `${VaultPopoutType.fido2Popout}_${sessionId}`,
+     senderWindowId: senderTab.windowId,
+     forceCloseExistingWindows: true,
+-    windowOptions: { height: 570 },
++    windowOptions: { height: 570, left: undefined, top: undefined },
+   });
+ 
++  if (popoutWindow?.id == null) {
++    throw new Error("Could not open the passkey confirmation window.");
++  }
+   return popoutWindow.id;
+ }
+ 
+diff --git a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+index 8d45a60..d355d31 100644
+--- a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
++++ b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+@@ -252,22 +252,9 @@ export class Fido2AuthenticatorService<
+         throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.Unknown);
+       }
+ 
+-      let cipherOptions: CipherView[];
+-
+       await userInterfaceSession.ensureUnlockedVault();
+-
+-      // Try to find the passkey locally before causing a sync to speed things up
+-      // only skip syncing if we found credentials AND all of them have a counter = 0
+-      cipherOptions = await this.findCredential(params, cipherOptions);
+-      if (
+-        cipherOptions.length === 0 ||
+-        cipherOptions.some((c) => c.login.fido2Credentials.some((p) => p.counter > 0))
+-      ) {
+-        // If no passkey is found, or any had a non-zero counter, sync to get the latest data
+-        await this.syncService.fullSync(false);
+-        cipherOptions = await this.findCredential(params, cipherOptions);
+-      }
+-
++      const activeUserId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
++      const cipherOptions = await this.findCredential(params, []);
+       if (cipherOptions.length === 0) {
+         this.logService?.info(
+           `[Fido2Authenticator] Aborting because no matching credentials were found in the vault.`,
+@@ -277,63 +264,30 @@ export class Fido2AuthenticatorService<
+         throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+       }
+ 
+-      let response = { cipherId: cipherOptions[0].id, userVerified: false };
+       const masterPasswordRepromptRequired = cipherOptions.some(
+         (cipher) => cipher.reprompt !== CipherRepromptType.None,
+       );
++      const { cipherId, userVerified } = await userInterfaceSession.pickCredential({
++        cipherIds: cipherOptions.map((cipher) => cipher.id),
++        userVerification: params.requireUserVerification,
++        assumeUserPresence: false,
++        masterPasswordRepromptRequired,
++      });
+ 
+-      if (
+-        this.requiresUserVerificationPrompt(params, cipherOptions, masterPasswordRepromptRequired)
+-      ) {
+-        response = await userInterfaceSession.pickCredential({
+-          cipherIds: cipherOptions.map((cipher) => cipher.id),
+-          userVerification: params.requireUserVerification,
+-          assumeUserPresence: params.assumeUserPresence,
+-          masterPasswordRepromptRequired,
+-        });
+-      }
+-
+-      const selectedCipherId = response.cipherId;
+-      const userVerified = response.userVerified;
+-      const selectedCipher = cipherOptions.find((c) => c.id === selectedCipherId);
+-
+-      if (selectedCipher === undefined) {
+-        this.logService?.error(
+-          `[Fido2Authenticator] Aborting because the selected credential could not be found.`,
+-        );
+-        throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+-      }
+-
+-      if (
+-        !userVerified &&
+-        (params.requireUserVerification || selectedCipher.reprompt !== CipherRepromptType.None)
+-      ) {
+-        this.logService?.warning(
+-          `[Fido2Authenticator] Aborting because user verification was unsuccessful.`,
+-        );
++      const offered = cipherOptions.find((cipher) => cipher.id === cipherId);
++      const current = (await this.findCredential(params, [])).find((cipher) => cipher.id === cipherId);
++      if (!offered || !current || !offered.revisionDate || !current.revisionDate ||
++          current.revisionDate.getTime() !== offered.revisionDate.getTime() ||
++          current.login.fido2Credentials[0].credentialId !== offered.login.fido2Credentials[0].credentialId ||
++          activeUserId !== await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId)) ||
++          abortController?.signal.aborted ||
++          (!userVerified && (params.requireUserVerification || current.reprompt !== CipherRepromptType.None))) {
+         throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+       }
+ 
+       try {
+-        const selectedFido2Credential = selectedCipher.login.fido2Credentials[0];
++        const selectedFido2Credential = current.login.fido2Credentials[0];
+         const selectedCredentialId = selectedFido2Credential.credentialId;
+-
+-        if (selectedFido2Credential.counter > 0) {
+-          ++selectedFido2Credential.counter;
+-        }
+-
+-        selectedCipher.localData = {
+-          ...selectedCipher.localData,
+-          lastUsedDate: new Date().getTime(),
+-        };
+-
+-        if (selectedFido2Credential.counter > 0) {
+-          const activeUserId = await firstValueFrom(
+-            this.accountService.activeAccount$.pipe(getUserId),
+-          );
+-          await this.cipherService.updateWithServer(selectedCipher, activeUserId);
+-        }
+-
+         const authenticatorData = await generateAuthData({
+           rpId: selectedFido2Credential.rpId,
+           credentialId: parseCredentialId(selectedCredentialId),
+@@ -382,20 +336,6 @@ export class Fido2AuthenticatorService<
+     return cipherOptions;
+   }
+ 
+-  private requiresUserVerificationPrompt(
+-    params: Fido2AuthenticatorGetAssertionParams,
+-    cipherOptions: CipherView[],
+-    masterPasswordRepromptRequired: boolean,
+-  ): boolean {
+-    return (
+-      params.requireUserVerification ||
+-      !params.assumeUserPresence ||
+-      cipherOptions.length > 1 ||
+-      cipherOptions.length === 0 ||
+-      masterPasswordRepromptRequired
+-    );
+-  }
+-
+   async silentCredentialDiscovery(rpId: string): Promise<Fido2CredentialView[]> {
+     const credentials = await this.findCredentialsByRp(rpId);
+     return credentials.map((c) => c.login.fido2Credentials[0]);
+@@ -469,7 +409,11 @@ export class Fido2AuthenticatorService<
+       .map((cipher) => CipherViewLikeUtils.getId(cipher))
+       .filter((id) => id != null);
+ 
+-    return this.cipherService.getAllDecryptedForIds(userId, ids);
++    const decrypted = await this.cipherService.getAllDecryptedForIds(userId, ids);
++    return decrypted.filter((cipher) =>
++      !cipher.isDeleted && !cipher.isArchived && cipher.organizationId == null &&
++      cipher.login?.fido2Credentials?.length === 1 && cipher.login.fido2Credentials[0].counter === 0,
++    );
+   }
+ 
+   private async findCredentialsByRp(rpId: string): Promise<CipherView[]> {

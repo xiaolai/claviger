@@ -1,0 +1,988 @@
+import CClavigerSDK
+import CryptoKit
+import Foundation
+
+public enum ItemKind: String, Codable, Sendable {
+    case login, note, card, identity
+
+    public var label: String {
+        switch self {
+        case .login: "Login"
+        case .note: "Secure note"
+        case .card: "Card"
+        case .identity: "Identity"
+        }
+    }
+}
+
+public struct ItemSummary: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let kind: ItemKind
+    public let favorite: Bool
+    public let folderID: UUID?
+    public let reprompt: Bool
+    public let collectionIDs: [UUID]
+    public let subtitle: String?
+    public let host: String?
+    public let hasTOTP: Bool
+
+    public init(id: UUID, name: String, kind: ItemKind, favorite: Bool, folderID: UUID?, reprompt: Bool,
+                collectionIDs: [UUID], subtitle: String? = nil, host: String? = nil, hasTOTP: Bool = false) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.favorite = favorite
+        self.folderID = folderID
+        self.reprompt = reprompt
+        self.collectionIDs = collectionIDs
+        self.subtitle = reprompt ? nil : subtitle
+        self.host = reprompt ? nil : host
+        self.hasTOTP = hasTOTP
+    }
+
+    public static func matching(_ query: String, in items: [ItemSummary]) -> [ItemSummary] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return items }
+        return items.filter {
+            $0.name.localizedStandardContains(needle) ||
+            $0.kind.label.localizedStandardContains(needle) ||
+            ($0.subtitle?.localizedStandardContains(needle) ?? false) ||
+            ($0.host?.localizedStandardContains(needle) ?? false)
+        }
+    }
+}
+
+public struct VaultFolder: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public let name: String
+}
+
+public enum ItemLifecycleState: String, Codable, Sendable {
+    case active, archived, trash
+}
+
+public enum ItemLifecycleAction: String, Codable, Sendable {
+    case archive, unarchive, trash, restore
+
+    public func applies(to state: ItemLifecycleState) -> Bool {
+        switch self {
+        case .archive: state == .active
+        case .unarchive: state == .archived
+        case .trash: state != .trash
+        case .restore: state == .trash
+        }
+    }
+
+    func confirms(_ state: ItemLifecycleState) -> Bool {
+        switch self {
+        case .archive: state == .archived
+        case .unarchive: state == .active
+        case .trash: state == .trash
+        case .restore: state != .trash
+        }
+    }
+}
+
+struct ItemLifecycleRequest: Encodable, Sendable {
+    let revision: String
+    let userKeyId: String?
+    let action: ItemLifecycleAction
+    let operation: String?
+}
+
+struct ItemLifecycleReceipt: Decodable, Sendable {
+    let id: UUID
+    let revision: String
+    let userKeyId: String?
+    let state: ItemLifecycleState
+
+    static func read(_ payload: Data, item: UUID, keyID: String?) throws -> Self {
+        let receipt = try JSONDecoder().decode(Self.self, from: payload)
+        guard receipt.id == item, receipt.userKeyId == keyID, receipt.revision.utf8.count == 64,
+              receipt.revision.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            throw PilotError.invalidSnapshot
+        }
+        return receipt
+    }
+}
+
+public struct InactiveVaultItem: Identifiable, Codable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let kind: ItemKind
+    public let reprompt: Bool
+    public let state: ItemLifecycleState
+}
+
+public struct ItemField: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let label: String
+    public let value: String?
+    public let secret: Bool
+}
+
+public struct PasswordHistoryEntry: Identifiable, Hashable, Codable, Sendable {
+    public let password: String
+    public let lastUsedDate: String?
+
+    public var id: String { "\(lastUsedDate ?? "")-\(password.hashValue)" }
+
+    public init(password: String, lastUsedDate: String?) {
+        self.password = password
+        self.lastUsedDate = lastUsedDate
+    }
+}
+
+public struct ItemDetail: Sendable {
+    public let summary: ItemSummary
+    public let fields: [ItemField]
+    public let hasTOTP: Bool
+    public let attachments: [VaultAttachment]
+    public let passwordHistory: [PasswordHistoryEntry]
+    public let passkeys: [PasskeySummary]
+
+    public init(summary: ItemSummary, fields: [ItemField], hasTOTP: Bool, attachments: [VaultAttachment],
+                passwordHistory: [PasswordHistoryEntry] = [], passkeys: [PasskeySummary] = []) {
+        self.summary = summary
+        self.fields = fields
+        self.hasTOTP = hasTOTP
+        self.attachments = attachments
+        self.passwordHistory = passwordHistory
+        self.passkeys = passkeys
+    }
+}
+
+public struct EditableURI: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public var uri: String
+    /// Bitwarden URI match detection: nil = Default, 0 = Base Domain, 1 = Host, 2 = Starts With, 3 = Exact, 4 = Regex, 5 = Never
+    public var match: Int?
+
+    public init(id: UUID = UUID(), uri: String, match: Int? = nil) {
+        self.id = id
+        self.uri = uri
+        self.match = match
+    }
+}
+
+public struct EditableCustomField: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var value: String
+    /// Bitwarden custom field type: 0 = Text, 1 = Hidden, 2 = Boolean, 3 = Linked
+    public var type: Int
+    public var linkedId: Int?
+
+    public init(id: UUID = UUID(), name: String, value: String, type: Int = 0, linkedId: Int? = nil) {
+        self.id = id
+        self.name = name
+        self.value = value
+        self.type = type
+        self.linkedId = linkedId
+    }
+
+    public static func linkedFieldOptions(for kind: ItemKind) -> [(id: Int, label: String)] {
+        switch kind {
+        case .login:
+            return [(100, "Username"), (101, "Password")]
+        case .card:
+            return [
+                (300, "Cardholder Name"), (301, "Expiration Month"), (302, "Expiration Year"),
+                (303, "Security Code"), (304, "Brand"), (305, "Number"),
+            ]
+        case .identity:
+            return [
+                (400, "Title"), (416, "First Name"), (401, "Middle Name"), (417, "Last Name"),
+                (418, "Full Name"), (413, "Username"), (409, "Company"), (410, "Email"),
+                (411, "Phone"), (412, "SSN"), (414, "Passport Number"), (415, "License Number"),
+                (402, "Address 1"), (403, "Address 2"), (404, "Address 3"), (405, "City"),
+                (406, "State"), (407, "Postal Code"), (408, "Country"),
+            ]
+        case .note:
+            return []
+        }
+    }
+}
+
+public struct ItemEditDraft: Sendable {
+    public let id: UUID
+    public let kind: ItemKind
+    public let name: String
+    public let notes: String?
+    public let username: String?
+    public let password: String?
+    public let totp: String?
+    public let uris: [EditableURI]
+    public let cardFields: [String: String]
+    public let identityFields: [String: String]
+    public let customFields: [EditableCustomField]
+    public let reprompt: Bool
+    public let metadata: ItemEditMetadata?
+    /// Nil when unavailable, or whether the save requires an additional proof.
+    public let passwordChangeNeedsProof: Bool?
+}
+
+public struct ItemEditMetadata: Sendable {
+    public let folderID: UUID?
+    public let folders: [VaultFolder]
+    public let favorite: Bool
+}
+
+public enum ItemEdit: Sendable {
+    case name(String)
+    case notes(String)
+    case username(String)
+    case password(String)
+    case totp(String)
+    case clearTotp
+    case website(String)
+    case clearWebsite
+    case uris([EditableURI])
+    case cardField(String, String)
+    case identityField(String, String)
+    case customFields([EditableCustomField])
+    case reprompt(Bool)
+    case clearNotes
+    case folder(UUID?)
+    case favorite(Bool)
+
+    var encryptedInput: [String: String]? {
+        switch self {
+        case .name(let value): ["field": "name", "value": value]
+        case .notes(let value): ["field": "notes", "value": value]
+        case .username(let value): ["field": "username", "value": value]
+        case .password(let value): ["field": "changePassword", "value": value]
+        case .totp(let value): ["field": "totp", "value": value]
+        case .clearTotp: ["field": "clearTotp"]
+        case .website(let value): ["field": "website", "value": value]
+        case .clearWebsite: ["field": "clearWebsite"]
+        case .clearNotes: ["field": "clearNotes"]
+        case .uris, .cardField, .identityField, .customFields, .reprompt, .folder, .favorite: nil
+        }
+    }
+}
+
+struct ConditionalItemEditChange: Codable, Sendable {
+    private enum Value: Codable, Sendable {
+        case text(String), flag(Bool)
+
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let flag = try? value.decode(Bool.self) { self = .flag(flag) }
+            else { self = .text(try value.decode(String.self)) }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .text(let text): try container.encode(text)
+            case .flag(let flag): try container.encode(flag)
+            }
+        }
+    }
+
+    let field: String
+    private let value: Value?
+
+    init(field: String, value: String?) {
+        self.field = field
+        self.value = value.map(Value.text)
+    }
+
+    init(favorite: Bool) {
+        field = "favorite"
+        value = .flag(favorite)
+    }
+
+    func matches(_ cipher: [String: Any]) -> Bool {
+        switch field {
+        case "name", "notes":
+            if case .text(let text) = value { cipher[field] as? String == text } else { false }
+        case "changePassword":
+            if case .text(let text) = value, let login = cipher["login"] as? [String: Any] {
+                login["password"] as? String == text
+            } else { false }
+        case "clearNotes": cipher["notes"] == nil || cipher["notes"] is NSNull
+        case "moveFolder":
+            if case .text(let id) = value { (cipher["folderId"] as? String)?.lowercased() == id } else { false }
+        case "removeFolder": cipher["folderId"] is NSNull
+        case "favorite":
+            if case .flag(let flag) = value, let result = cipher["favorite"] as? NSNumber,
+               CFGetTypeID(result) == CFBooleanGetTypeID() { result.boolValue == flag } else { false }
+        default: false
+        }
+    }
+
+    func applying(to cipher: [String: Any]) -> [String: Any] {
+        var updated = cipher
+        switch field {
+        case "name", "notes":
+            if case .text(let text) = value { updated[field] = text }
+        case "username":
+            if case .text(let text) = value {
+                var login = (updated["login"] as? [String: Any]) ?? [:]
+                login["username"] = text
+                updated["login"] = login
+            }
+        case "changePassword":
+            if case .text(let text) = value {
+                var login = (updated["login"] as? [String: Any]) ?? [:]
+                login["password"] = text
+                updated["login"] = login
+            }
+        case "totp":
+            if case .text(let text) = value {
+                var login = (updated["login"] as? [String: Any]) ?? [:]
+                login["totp"] = text
+                updated["login"] = login
+            }
+        case "clearTotp":
+            var login = (updated["login"] as? [String: Any]) ?? [:]
+            login["totp"] = NSNull()
+            updated["login"] = login
+        case "website":
+            if case .text(let text) = value {
+                var login = (updated["login"] as? [String: Any]) ?? [:]
+                var uris = (login["uris"] as? [[String: Any]]) ?? []
+                if uris.isEmpty {
+                    uris = [["uri": text, "match": NSNull()]]
+                } else {
+                    uris[0]["uri"] = text
+                }
+                login["uris"] = uris
+                updated["login"] = login
+            }
+        case "clearWebsite":
+            var login = (updated["login"] as? [String: Any]) ?? [:]
+            login["uris"] = []
+            updated["login"] = login
+        case "clearNotes":
+            updated["notes"] = NSNull()
+        case "moveFolder":
+            if case .text(let id) = value { updated["folderId"] = id }
+        case "removeFolder":
+            updated["folderId"] = NSNull()
+        case "favorite":
+            if case .flag(let flag) = value { updated["favorite"] = flag }
+        default:
+            if field.hasPrefix("card.") {
+                let key = String(field.dropFirst(5))
+                var card = (updated["card"] as? [String: Any]) ?? [:]
+                if case .text(let text) = value { card[key] = text } else { card[key] = NSNull() }
+                updated["card"] = card
+            } else if field.hasPrefix("identity.") {
+                let key = String(field.dropFirst(9))
+                var identity = (updated["identity"] as? [String: Any]) ?? [:]
+                if case .text(let text) = value { identity[key] = text } else { identity[key] = NSNull() }
+                updated["identity"] = identity
+            }
+        }
+        return updated
+    }
+}
+
+struct ConditionalItemEditRequest: Encodable, Sendable {
+    let revision: String
+    let encryptedByKeyId: String?
+    let change: ConditionalItemEditChange
+    let operation: String?
+
+    init(revision: String, encryptedByKeyId: String?, change: ConditionalItemEditChange, operation: String? = nil) {
+        self.revision = revision
+        self.encryptedByKeyId = encryptedByKeyId
+        self.change = change
+        self.operation = operation
+    }
+}
+
+struct ConditionalItemSnapshot: Sendable {
+    let revision: String
+    let keyID: String?
+    let cipher: Data
+    let supportsMetadata: Bool
+    let supportsPasswordChange: Bool
+    let isConditional: Bool
+
+    init(_ data: Data, for item: UUID) throws {
+        guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let revision = response["revision"] as? String, revision.utf8.count == 64,
+              revision.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let cipher = response["cipher"] as? [String: Any],
+              let id = (cipher["id"] as? String).flatMap(UUID.init(uuidString:)), id == item
+        else { throw PilotError.invalidSnapshot }
+        self.revision = revision
+        self.keyID = response["userKeyId"] as? String
+        self.cipher = try JSONSerialization.data(withJSONObject: cipher, options: .sortedKeys)
+        self.supportsMetadata = (response["metadataEdit"] as? Bool) == true
+        let login = cipher["login"] as? [String: Any]
+        self.supportsPasswordChange = (response["editReceipt"] as? Bool) == true &&
+            (cipher["type"] as? Int) == 1 && (cipher["edit"] as? Bool) == true &&
+            (login?["password"] as? String)?.hasPrefix("2.") == true
+        self.isConditional = true
+    }
+
+    init(standardCipher data: Data, for item: UUID, keyID: String?) throws {
+        guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let idRaw = (raw["id"] ?? raw["Id"]) as? String,
+              let id = UUID(uuidString: idRaw), id == item
+        else { throw PilotError.invalidSnapshot }
+        var normalized = [String: Any]()
+        for (key, value) in raw {
+            let lowered = key.prefix(1).lowercased() + key.dropFirst()
+            normalized[lowered] = value
+        }
+        self.revision = ""
+        self.keyID = keyID
+        self.cipher = try JSONSerialization.data(withJSONObject: normalized, options: .sortedKeys)
+        self.supportsMetadata = true
+        self.supportsPasswordChange = (normalized["type"] as? Int) == 1
+        self.isConditional = false
+    }
+
+    func record() throws -> [String: Any] {
+        guard let result = try JSONSerialization.jsonObject(with: cipher) as? [String: Any]
+        else { throw PilotError.invalidSnapshot }
+        return result
+    }
+}
+
+public struct ItemCode: Decodable, Equatable, Sendable {
+    public let code: String
+    public let period: UInt32
+}
+
+struct Account: Codable, Equatable, Sendable {
+    let server: String
+    let id: UUID
+    let email: String
+    let device: UUID
+    var isLocal: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case server, id, email, device, isLocal
+    }
+
+    init(server: String, id: UUID, email: String, device: UUID, isLocal: Bool = false) {
+        self.server = server
+        self.id = id
+        self.email = email
+        self.device = device
+        self.isLocal = isLocal
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        server = try c.decode(String.self, forKey: .server)
+        id = try c.decode(UUID.self, forKey: .id)
+        email = try c.decode(String.self, forKey: .email)
+        device = try c.decode(UUID.self, forKey: .device)
+        isLocal = try c.decodeIfPresent(Bool.self, forKey: .isLocal) ?? false
+    }
+}
+
+struct PasswordSettings: Codable, Sendable {
+    let type: UInt32
+    let iterations: UInt32
+    let memory: UInt32?
+    let parallelism: UInt32?
+
+    init(type: UInt32, iterations: UInt32, memory: UInt32? = nil, parallelism: UInt32? = nil) {
+        self.type = type
+        self.iterations = iterations
+        self.memory = memory
+        self.parallelism = parallelism
+    }
+
+    init(response: Data) throws {
+        struct Wire: Decodable {
+            let kdf: UInt32
+            let kdfIterations: UInt32
+            let kdfMemory: UInt32?
+            let kdfParallelism: UInt32?
+        }
+        guard let wire = try? wireDecoder().decode(Wire.self, from: response) else {
+            throw PilotError.unsupportedKey
+        }
+        self.init(type: wire.kdf, iterations: wire.kdfIterations, memory: wire.kdfMemory, parallelism: wire.kdfParallelism)
+    }
+}
+
+struct SyncMetadata: Decodable {
+    struct UserDecryption: Decodable { let userKeyId: String? }
+    struct Profile: Decodable {
+        let id: UUID
+        let email: String
+        let key: String?
+        let securityStamp: String
+    }
+    struct Cipher: Decodable { let id: UUID }
+
+    let profile: Profile
+    let ciphers: [Cipher]
+    let policies: [Policy]?
+    let policiesNew: [Policy]?
+    let userDecryption: UserDecryption?
+
+    // The pilot supports personal-vault records. Unknown or enabled server policies
+    // prevent projecting any records until their disclosure implications are known.
+    struct Policy: Decodable { let enabled: Bool }
+
+    static func validated(_ data: Data) throws -> SyncMetadata {
+        guard let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              !["profile", "ciphers", "policies", "policiesNew"].contains(where: { key in
+                  envelope[key] != nil && envelope[key.prefix(1).uppercased() + key.dropFirst()] != nil
+              }),
+              let metadata = try? wireDecoder().decode(Self.self, from: data),
+              Set(metadata.ciphers.map(\.id)).count == metadata.ciphers.count else { throw PilotError.invalidSnapshot }
+        if metadata.policies?.contains(where: \.enabled) == true || metadata.policiesNew?.contains(where: \.enabled) == true {
+            throw PilotError.unsupportedPolicy
+        }
+        return metadata
+    }
+}
+
+struct Snapshot: Codable, Sendable {
+    let schema: UInt32
+    let account: Account
+    let settings: PasswordSettings
+    let wrappedKey: String
+    let lastSync: Date
+    let payload: Data
+    let localKDF: LocalVaultKDF?
+    let localSalt: String?
+    let localHasKeyfile: Bool?
+
+    init(account: Account, settings: PasswordSettings, wrappedKey: String, lastSync: Date = .now, payload: Data,
+         localKDF: LocalVaultKDF? = nil, localSalt: String? = nil, localHasKeyfile: Bool? = nil) {
+        schema = 1
+        self.account = account
+        self.settings = settings
+        self.wrappedKey = wrappedKey
+        self.lastSync = lastSync
+        self.payload = payload
+        self.localKDF = localKDF
+        self.localSalt = localSalt
+        self.localHasKeyfile = localHasKeyfile
+    }
+
+    func validate() throws {
+        guard schema == 1 else { throw PilotError.invalidSnapshot }
+        if !account.isLocal {
+            guard try VaultEndpoint(account.server).canonical == account.server else { throw PilotError.invalidSnapshot }
+        }
+        let sync = try SyncMetadata.validated(payload)
+        guard sync.profile.id == account.id, sync.profile.email.lowercased() == account.email,
+              sync.profile.key == wrappedKey else { throw PilotError.invalidSnapshot }
+    }
+}
+
+struct DecryptedVault: Decodable, Sendable {
+    struct Folder: Decodable, Sendable {
+        let id: String
+        let name: String
+    }
+
+    struct Item: Decodable, Sendable {
+        struct Field: Decodable, Sendable {
+            let id: String
+            let label: String
+            let value: String
+            let secret: Bool
+            var fieldType: Int? = nil
+            var linkedId: Int? = nil
+        }
+        let id: UUID
+        let name: String
+        let kind: ItemKind
+        let favorite: Bool
+        let folderId: String?
+        let reprompt: Bool
+        let fields: [Field]
+        let totp: String?
+        let credentialURIs: [CredentialURI]?
+        let organizationId: String?
+        let collectionIds: [UUID]?
+        let attachments: [VaultAttachment]?
+        var passwordHistory: [PasswordHistoryEntry]? = nil
+        var fido2Credentials: [PasskeySummary]? = nil
+
+        var summary: ItemSummary {
+            .init(id: id, name: name, kind: kind, favorite: favorite, folderID: folderId.flatMap(UUID.init(uuidString:)),
+                  reprompt: reprompt, collectionIDs: collectionIds ?? [],
+                  subtitle: reprompt ? nil : safeSubtitle, host: reprompt ? nil : safeHost,
+                  hasTOTP: totp != nil)
+        }
+
+        private var safeSubtitle: String? {
+            guard !reprompt else { return nil }
+            switch kind {
+            case .login:
+                return nonEmptyField("username")
+            case .card:
+                if let number = nonEmptyField("number") {
+                    let digits = number.filter(\.isNumber)
+                    if digits.count >= 4 {
+                        return "•••• \(digits.suffix(4))"
+                    }
+                }
+                return nonEmptyField("brand") ?? nonEmptyField("cardholderName")
+            case .identity:
+                return nonEmptyField("email") ?? nonEmptyField("username")
+            case .note:
+                return nil
+            }
+        }
+
+        private var safeHost: String? {
+            guard !reprompt else { return nil }
+            let rawURIs = (credentialURIs?.map(\.uri) ?? []) +
+                fields.filter { $0.id.hasPrefix("uri-") }.map(\.value)
+            for raw in rawURIs {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let parsed = URL(string: trimmed)?.host ?? URL(string: "https://\(trimmed)")?.host
+                if let host = parsed?.lowercased(), !host.isEmpty {
+                    return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                }
+            }
+            return nil
+        }
+
+        private func nonEmptyField(_ id: String) -> String? {
+            guard let raw = fields.first(where: { $0.id == id })?.value
+                .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+            return raw
+        }
+        var detail: ItemDetail {
+            ItemDetail(summary: summary, fields: fields.map { field in
+                let protected = reprompt || field.secret
+                return ItemField(id: field.id, label: field.label, value: protected ? nil : field.value, secret: protected)
+            }, hasTOTP: totp != nil, attachments: (attachments ?? []).map { attachment in
+                VaultAttachment(id: attachment.id, name: reprompt ? "Protected attachment" : attachment.safeName,
+                                encryptedSize: attachment.encryptedSize)
+            }, passwordHistory: reprompt ? [] : (passwordHistory ?? []),
+               passkeys: reprompt ? [] : (fido2Credentials ?? []))
+        }
+    }
+
+    let items: [Item]
+    let folders: [Folder]
+    let collections: [Folder]?
+    let inactive: [InactiveVaultItem]?
+    let unavailable: Int
+
+    func personalOnly() -> Self {
+        let personal = items.filter { $0.organizationId == nil }
+        return .init(items: personal, folders: folders, collections: nil, inactive: inactive,
+                     unavailable: unavailable + items.count - personal.count)
+    }
+}
+
+func wireDecoder() -> JSONDecoder {
+    struct WireKey: CodingKey {
+        let stringValue: String
+        let intValue: Int? = nil
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .custom { path in
+        let string = path.last?.stringValue ?? ""
+        return WireKey(stringValue: string.prefix(1).lowercased() + string.dropFirst())
+    }
+    return decoder
+}
+
+final class LocalVaultKey: @unchecked Sendable {
+    // Rust owns the key. Concurrent invocations borrow it read-only, and ARC keeps it alive.
+    let reference: OpaquePointer
+
+    init(masterKeyB64: String, wrappedKey: String) throws {
+        var data = try JSONSerialization.data(withJSONObject: [
+            "masterKey": masterKeyB64,
+            "wrappedKey": wrappedKey,
+        ])
+        defer { data.resetBytes(in: data.startIndex..<data.endIndex) }
+        let pointer = data.withUnsafeBytes { buffer in
+            claviger_sdk_open(buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
+        }
+        guard let pointer else { throw PilotError.wrongPassword }
+        reference = pointer
+    }
+
+    init(password: String, snapshot: Snapshot) throws {
+        guard !snapshot.account.isLocal else { throw PilotError.invalidSnapshot }
+        var args = try NativeSDK.passwordInput(password, email: snapshot.account.email, settings: snapshot.settings)
+        args["wrappedKey"] = snapshot.wrappedKey
+        var data = try JSONSerialization.data(withJSONObject: args)
+        defer { data.resetBytes(in: data.startIndex..<data.endIndex) }
+        let pointer = data.withUnsafeBytes { buffer in
+            claviger_sdk_open(buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
+        }
+        guard let pointer else { throw PilotError.wrongPassword }
+        reference = pointer
+    }
+
+    #if os(macOS) || os(iOS)
+    init(protectedBytes: Data) throws {
+        let pointer = protectedBytes.withUnsafeBytes { buffer in
+            claviger_sdk_import_user_key(buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
+        }
+        guard let pointer else { throw PilotError.storage }
+        reference = pointer
+    }
+
+    func withProtectedBytes(_ save: (Data) throws -> Void) throws {
+        var buffer = Data(count: 4096)
+        defer { buffer.resetBytes(in: buffer.indices) }
+        let count = buffer.withUnsafeMutableBytes { output in
+            claviger_sdk_export_user_key(reference, output.bindMemory(to: UInt8.self).baseAddress, output.count)
+        }
+        guard count > 0 else { throw PilotError.storage }
+        try save(buffer.prefix(count))
+    }
+    #endif
+
+    deinit { claviger_sdk_close(reference) }
+}
+
+enum NativeSDK {
+    struct LocalVaultCreated: Decodable, Sendable {
+        let salt: String
+        let kdf: LocalVaultKDF
+        let envelopeKey: String
+        let masterKey: String
+        let wrappedKey: String
+    }
+
+    struct LocalVaultDerivedKeys: Decodable, Sendable {
+        let envelopeKey: String
+        let masterKey: String
+    }
+
+    static func createLocalVault(password: String, saltB64: String? = nil, kdf: LocalVaultKDF = .defaultArgon2id) throws -> LocalVaultCreated {
+        var args: [String: Any] = [
+            "op": "create-local-vault",
+            "password": password,
+            "kdf": kdf.dictionary,
+        ]
+        if let saltB64 { args["salt"] = saltB64 }
+        return try invoke(args)
+    }
+
+    static func deriveLocalKeys(password: String, saltB64: String, kdf: LocalVaultKDF) throws -> LocalVaultDerivedKeys {
+        try invoke([
+            "op": "derive-local-keys",
+            "password": password,
+            "salt": saltB64,
+            "kdf": kdf.dictionary,
+        ])
+    }
+
+    static func encryptItem(name: String, notes: String, details: NewItemDetails?, operation: UUID, key: LocalVaultKey) throws -> EncryptedItem {
+        var input: [String: Any] = ["op": "encrypt-item", "name": name, "notes": notes, "operation": operation.uuidString]
+        switch details {
+        case .login(let login):
+            var fields = ["username": login.username, "password": login.password]
+            if !login.website.isEmpty {
+                fields["website"] = login.website
+                fields["checksum"] = Data(SHA256.hash(data: Data(login.website.utf8))).base64EncodedString()
+            }
+            input["login"] = fields
+        case .personal(let value):
+            input["personal"] = ["kind": value.kind.rawValue, "fields": value.fields]
+        case nil: break
+        }
+        return try invoke(input, key: key)
+    }
+
+    static func decryptEdit(_ snapshot: ConditionalItemSnapshot, key: LocalVaultKey) throws -> DecryptedVault.Item {
+        let result: DecryptedVault = try invoke(["op": "decrypt", "ciphers": [try snapshot.record()]], key: key)
+        guard result.items.count == 1, let item = result.items.first else { throw PilotError.unavailable }
+        return item
+    }
+
+    static func encryptItemString(_ value: String, field: String, snapshot: ConditionalItemSnapshot,
+                                  key: LocalVaultKey) throws -> String {
+        let result: ConditionalItemEditChange = try invoke(
+            ["op": "encrypt-item-edit", "item": try snapshot.record(), "change": ["field": field, "value": value]],
+            key: key
+        )
+        let data = try JSONEncoder().encode(result)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let encrypted = object["value"] as? String else {
+            throw PilotError.invalidSnapshot
+        }
+        return encrypted
+    }
+
+    static func encryptEdit(_ change: ItemEdit, snapshot: ConditionalItemSnapshot,
+                            key: LocalVaultKey) throws -> ConditionalItemEditChange {
+        if let input = change.encryptedInput {
+            return try invoke(["op": "encrypt-item-edit", "item": try snapshot.record(), "change": input], key: key)
+        }
+        guard snapshot.supportsMetadata else { throw PilotError.editUnsupported }
+        switch change {
+        case .folder(let id):
+            return ConditionalItemEditChange(field: id == nil ? "removeFolder" : "moveFolder",
+                                             value: id?.uuidString.lowercased())
+        case .favorite(let favorite):
+            return ConditionalItemEditChange(favorite: favorite)
+        default:
+            throw PilotError.editUnsupported
+        }
+    }
+
+    static func passphrase(words: Int) throws -> String {
+        try invoke(["op": "passphrase", "words": words])
+    }
+
+    static func hash(password: String, email: String, settings: PasswordSettings) throws -> String {
+        var args = try passwordInput(password, email: email, settings: settings)
+        args["op"] = "hash"
+        return try invoke(args)
+    }
+
+    static func passkeyChoices(_ request: WebsitePasskeyRequest, snapshot: Snapshot,
+                               key: LocalVaultKey) throws -> [WebsitePasskeyChoice] {
+        guard request.clientDataHash.count == 32 else { throw PilotError.unavailable }
+        let records = try snapshotCiphers(snapshot)
+        return try invoke([
+            "op": "website-passkey-candidates", "rpId": request.relyingPartyID,
+            "allowedCredentialIds": request.allowedCredentialIDs.map(WebsitePasskeyEncoding.encode),
+            "ciphers": records,
+        ], key: key)
+    }
+
+    static func assertPasskey(_ request: WebsitePasskeyRequest, item: UUID, credentialID: Data,
+                              snapshot: Snapshot, key: LocalVaultKey) throws -> WebsitePasskeyAssertion {
+        let records = try snapshotCiphers(snapshot)
+        guard let record = records.first(where: {
+            ($0["id"] ?? $0["Id"]).flatMap { $0 as? String }.flatMap(UUID.init(uuidString:)) == item
+        }) else { throw PilotError.unavailable }
+        struct Wire: Decodable {
+            let credentialId: String
+            let userHandle: String?
+            let authenticatorData: String
+            let signature: String
+        }
+        let wire: Wire = try invoke([
+            "op": "website-passkey-assertion", "rpId": request.relyingPartyID,
+            "allowedCredentialIds": request.allowedCredentialIDs.map(WebsitePasskeyEncoding.encode),
+            "clientDataHash": WebsitePasskeyEncoding.encode(request.clientDataHash),
+            "credentialId": WebsitePasskeyEncoding.encode(credentialID), "item": record,
+        ], key: key)
+        guard WebsitePasskeyEncoding.decode(wire.credentialId) == credentialID,
+              let data = WebsitePasskeyEncoding.decode(wire.authenticatorData), data.count == 37,
+              let signature = WebsitePasskeyEncoding.decode(wire.signature), signature.count <= 72 else {
+            throw PilotError.invalidSnapshot
+        }
+        let handle = wire.userHandle.flatMap(WebsitePasskeyEncoding.decode)
+        guard wire.userHandle == nil || handle != nil else { throw PilotError.invalidSnapshot }
+        return WebsitePasskeyAssertion(credentialID: credentialID, userHandle: handle,
+                                        authenticatorData: data, signature: signature)
+    }
+
+    static func preparePasskey(_ request: WebsitePasskeyRegistrationRequest, base: ConditionalItemSnapshot?,
+                               snapshot: Snapshot, key: LocalVaultKey) throws -> PasskeyPreparation {
+        var input: [String: Any] = [
+            "op": "website-passkey-registration", "rpId": request.relyingPartyID, "origin": request.origin,
+            "clientDataHash": WebsitePasskeyEncoding.encode(request.clientDataHash),
+            "userHandle": WebsitePasskeyEncoding.encode(request.userHandle), "userName": request.userName,
+            "userDisplayName": request.userDisplayName,
+            "excludedCredentialIds": request.excludedCredentialIDs.map(WebsitePasskeyEncoding.encode),
+            "ciphers": try snapshotCiphers(snapshot),
+        ]
+        if let base { input["item"] = try base.record() }
+        return try invoke(input, key: key)
+    }
+
+    static func passkeyRegistrationTargets(origin: String, snapshot: Snapshot, key: LocalVaultKey)
+        throws -> [CredentialCandidate] {
+        try invoke(["op": "website-passkey-registration-targets", "origin": origin,
+                    "ciphers": try snapshotCiphers(snapshot)], key: key)
+    }
+
+    static func sealPasskeyRegistration(_ body: String, key: LocalVaultKey) throws -> String {
+        try invoke(["op": "seal-passkey-registration", "body": body], key: key)
+    }
+
+    static func openPasskeyRegistration(_ body: String, key: LocalVaultKey) throws -> String {
+        try invoke(["op": "open-passkey-registration", "body": body], key: key)
+    }
+
+    static func sealAttachmentRecovery(_ body: String, key: LocalVaultKey) throws -> String {
+        try invoke(["op": "seal-attachment-recovery", "body": body], key: key)
+    }
+
+    static func openAttachmentRecovery(_ body: String, key: LocalVaultKey) throws -> String {
+        try invoke(["op": "open-attachment-recovery", "body": body], key: key)
+    }
+
+    private static func snapshotCiphers(_ snapshot: Snapshot) throws -> [[String: Any]] {
+        guard let wire = try JSONSerialization.jsonObject(with: snapshot.payload) as? [String: Any],
+              let records = (wire["ciphers"] ?? wire["Ciphers"]) as? [[String: Any]] else {
+            throw PilotError.invalidSnapshot
+        }
+        return records
+    }
+
+    static func decrypt(_ snapshot: Snapshot, key: LocalVaultKey, allowShared: Bool = false) throws -> DecryptedVault {
+        guard let wire = try JSONSerialization.jsonObject(with: snapshot.payload) as? [String: Any],
+              let ciphers = (wire["ciphers"] ?? wire["Ciphers"]) as? [[String: Any]] else {
+            throw PilotError.invalidSnapshot
+        }
+        let folders = wire["folders"] != nil && wire["Folders"] != nil ? [] :
+            (wire["folders"] ?? wire["Folders"]) as? [Any] ?? []
+        var arguments: [String: Any] = ["op": "decrypt", "ciphers": ciphers, "folders": folders]
+        if allowShared, (wire["collections"] == nil || wire["Collections"] == nil),
+           let profile = wire["profile"] ?? wire["Profile"],
+           let collections = wire["collections"] ?? wire["Collections"] {
+            arguments["sharedProfile"] = profile
+            arguments["sharedCollections"] = collections
+        }
+        let result: DecryptedVault = try invoke(arguments, key: key)
+        let ids = result.items.map(\.id) + (result.inactive ?? []).map(\.id)
+        guard Set(ids).count == ids.count else { throw PilotError.invalidSnapshot }
+        return result
+    }
+
+    static func totp(seed: String, at time: Date) throws -> ItemCode {
+        let seconds = time.timeIntervalSince1970
+        guard seconds.isFinite, (0..<253402300799).contains(seconds) else { throw PilotError.unavailable }
+        return try invoke(["op": "totp", "seed": seed, "time": Int64(seconds)])
+    }
+
+    static func passwordInput(_ password: String, email: String, settings: PasswordSettings) throws -> [String: Any] {
+        let kdf = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings))
+        return ["password": password, "salt": email, "kdf": kdf]
+    }
+
+    private struct Response<Value: Decodable>: Decodable {
+        let result: Value?
+        let error: String?
+    }
+
+    private static func invoke<Value: Decodable>(_ args: [String: Any], key: LocalVaultKey? = nil) throws -> Value {
+        var request = try JSONSerialization.data(withJSONObject: args)
+        defer { request.resetBytes(in: request.startIndex..<request.endIndex) }
+        var count = 0
+        let output = request.withUnsafeBytes { bytes in
+            claviger_sdk_invoke(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &count, key?.reference)
+        }
+        guard let output else { throw PilotError.invalidSnapshot }
+        defer { claviger_sdk_release(output, count) }
+        let response = try JSONDecoder().decode(Response<Value>.self, from:
+            Data(bytesNoCopy: output, count: count, deallocator: .none))
+        guard let result = response.result else {
+            switch response.error {
+            case "kdf": throw PilotError.unsupportedKey
+            case "password": throw PilotError.wrongPassword
+            case "totp", "permission", "excluded": throw PilotError.unavailable
+            default: throw PilotError.invalidSnapshot
+            }
+        }
+        return result
+    }
+}

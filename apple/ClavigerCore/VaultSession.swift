@@ -1,0 +1,2385 @@
+import CryptoKit
+import Foundation
+
+public struct LockedVault: Sendable {
+    public let server: String
+    public let email: String
+}
+
+public struct VaultPresentation: Sendable {
+    public let items: [ItemSummary]
+    public let folders: [VaultFolder]
+    public let collections: [VaultFolder]
+    public let inactive: [InactiveVaultItem]
+    public let unavailable: Int
+    public let lastSync: Date
+    public let stale: Bool
+    public internal(set) var itemCreation: ItemCreation
+}
+
+public enum ItemOperation: Equatable, Sendable {
+    case reveal(field: String)
+    case copy(field: String)
+    case showTOTP
+    case copyTOTP
+}
+
+public enum ItemDisclosure: Sendable {
+    case prompt(UUID)
+    case value(String)
+    case rotating(ItemCode, lease: UUID)
+}
+
+struct TokenResponse: Decodable, Sendable {
+    let accessToken: String
+    let refreshToken: String?
+    let expiresIn: Int
+    let key: String?
+
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token", refreshToken = "refresh_token", expiresIn = "expires_in", key
+    }
+
+    static func authenticationFailure(_ data: Data) -> PilotError {
+        guard let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let providers = (body["TwoFactorProviders"] ?? body["twoFactorProviders"]) as? [Any],
+              !providers.isEmpty else { return .invalidCredentials }
+        let codes = providers.compactMap { provider in
+            (provider as? String).flatMap(Int.init) ?? (provider as? Int)
+        }
+        return codes.contains(0) ? .authenticationCode : .unsupportedMFA
+    }
+
+    static func refreshFailure(status: Int, payload: Data) -> PilotError {
+        guard status == 400,
+              let body = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              body["error"] as? String == "invalid_grant" else { return .network }
+        return .reauthenticate
+    }
+
+    static func decode(_ bytes: Data) throws -> TokenResponse {
+        guard let token = try? wireDecoder().decode(Self.self, from: bytes),
+              !token.accessToken.isEmpty, token.expiresIn > 0 else { throw PilotError.network }
+        return token
+    }
+}
+
+public actor VaultSession {
+    private struct OpenVault {
+        var vault: DecryptedVault
+        let key: LocalVaultKey
+        var access: String?
+        var expires: Date
+        var stale: Bool
+    }
+    private struct Prompt: Equatable {
+        let id: UUID
+        let item: UUID
+        let operation: ItemOperation
+    }
+
+    private struct PendingRenewal {
+        let id: UUID
+        let account: Account
+        let lastSync: Date
+        let original: String
+        let task: Task<TokenResponse, Error>
+    }
+
+    private struct PendingRotatedToken {
+        let account: Account
+        let wrappedKey: String
+        let enrollment: UUID?
+        let replacing: String?
+        let refresh: String
+    }
+
+    private struct PendingItemEdit {
+        let ticket: UUID
+        let item: UUID
+        let base: ConditionalItemSnapshot
+        let allowsPasswordChange: Bool
+        let proofExpires: ContinuousClock.Instant?
+    }
+
+    private struct PendingPasskeyOffer {
+        let offer: WebsitePasskeyOffer
+        let request: WebsitePasskeyRequest
+        let snapshot: Snapshot
+    }
+
+    private struct CodeLease {
+        let id: UUID
+        let item: UUID
+        let expiresAt: ContinuousClock.Instant
+    }
+
+    private let storage: VaultStorage
+    private let fixtureCA: Data?
+    private var storeOwner: VaultStoreOwner?
+    private var storeOwnerToken: UUID?
+    private var stored: StoredVault?
+    private var opened: OpenVault?
+    private var enrolled = false
+    private var revision: UInt64 = 0
+    private var busy = false
+    private var prompt: Prompt?
+    private var pendingRenewal: PendingRenewal?
+    private var pendingRotatedTokens: [PendingRotatedToken] = []
+    private var lease: CodeLease?
+    private var pendingItemEdit: PendingItemEdit?
+    private var pendingPasskeyOffer: PendingPasskeyOffer?
+    private var notification: (id: UUID, task: Task<Void, Error>)?
+    private var localTransport: LocalVaultTransport?
+    private var localVaultPath: URL?
+    private var activeKeyfileData: Data?
+    private var cachedKeyfileData: Data?
+    #if os(macOS) || os(iOS)
+    private var touchIDPrompt: VaultTouchIDPrompt?
+    #endif
+
+    public init(stateDirectory: URL, fixtureCA: Data? = nil) {
+        storage = VaultStorage(directory: stateDirectory)
+        self.fixtureCA = fixtureCA
+    }
+
+    public func isLocalVault() -> Bool {
+        stored?.snapshot.account.isLocal == true || localVaultPath != nil
+    }
+
+    public func localVaultURL() -> URL? {
+        localVaultPath ?? storage.resolveLocalVaultBookmark()
+    }
+
+    private func makeTransport(for snapshot: Snapshot) throws -> any VaultTransport {
+        if snapshot.account.isLocal {
+            guard let localTransport else { throw PilotError.locked }
+            return localTransport
+        }
+        return try ReadOnlyTransport(endpoint: VaultEndpoint(snapshot.account.server), fixtureCA: fixtureCA)
+    }
+
+    private func verifyMasterPassword(_ password: String, snapshot: Snapshot) async throws -> LocalVaultKey {
+        if snapshot.account.isLocal {
+            let kdf: LocalVaultKDF
+            let saltB64: String
+            if let localTransport {
+                kdf = localTransport.kdf
+                saltB64 = localTransport.saltB64
+            } else if let cachedKDF = snapshot.localKDF, let cachedSalt = snapshot.localSalt {
+                kdf = cachedKDF
+                saltB64 = cachedSalt
+            } else {
+                throw PilotError.locked
+            }
+            if snapshot.localHasKeyfile == true && activeKeyfileData == nil {
+                throw PilotError.reauthenticate
+            }
+            let salt = try LocalVaultEnvelope.effectiveSaltB64(saltB64: saltB64, keyfileData: activeKeyfileData)
+            return try await Task.detached(priority: .userInitiated) {
+                let derived = try NativeSDK.deriveLocalKeys(password: password, saltB64: salt, kdf: kdf)
+                return try LocalVaultKey(masterKeyB64: derived.masterKey, wrappedKey: snapshot.wrappedKey)
+            }.value
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            try LocalVaultKey(password: password, snapshot: snapshot)
+        }.value
+    }
+
+    public func restore() throws -> LockedVault? {
+        guard !busy, opened == nil else { throw PilotError.locked }
+        let ownerToken = try ownStore()
+        #if os(iOS)
+        defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+        #endif
+        if let cached = try storage.read() {
+            stored = cached
+            enrolled = true
+            try commitPendingRotatedTokens()
+            if cached.snapshot.account.isLocal {
+                localVaultPath = storage.resolveLocalVaultBookmark()
+            } else {
+                localVaultPath = nil
+            }
+        } else if let bookmarkURL = storage.resolveLocalVaultBookmark() {
+            stored = nil
+            enrolled = false
+            localVaultPath = bookmarkURL
+            return LockedVault(server: "local://\(bookmarkURL.path)", email: bookmarkURL.lastPathComponent)
+        } else {
+            stored = nil
+            enrolled = false
+            localVaultPath = nil
+        }
+        return lockedAccount()
+    }
+
+    public func lockedAccount() -> LockedVault? {
+        stored.map { .init(server: $0.snapshot.account.server, email: $0.snapshot.account.email) }
+    }
+
+    public func offlineAccount() -> LockedVault? {
+        enrolled ? lockedAccount() : nil
+    }
+
+    public func signIn(server: String, email: String, password: String, code: String, offline: Bool) async throws -> VaultPresentation {
+        guard opened == nil else { throw PilotError.locked }
+        let ownerToken = try ownStore()
+        defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+        let operation = try begin()
+        defer { finish(operation) }
+        let endpoint = try VaultEndpoint(server)
+        let login = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard login.contains("@"), !login.contains(where: \.isWhitespace), !password.isEmpty else { throw PilotError.invalidCredentials }
+        guard code.isEmpty || (code.utf8.count == 6 && code.utf8.allSatisfy({ (48...57).contains($0) })) else {
+            throw PilotError.authenticationCode
+        }
+        if let account = stored?.snapshot.account, account.server != endpoint.canonical || account.email != login {
+            throw PilotError.reauthenticate
+        }
+        let transport = try ReadOnlyTransport(endpoint: endpoint, fixtureCA: fixtureCA)
+        let (prelogin, preloginStatus) = try await transport.send(.prelogin(email: login))
+        try checked(operation)
+        guard preloginStatus == 200 else { throw PilotError.network }
+        let settings = try PasswordSettings(response: prelogin)
+        let hash = try await Task.detached(priority: .userInitiated) {
+            try NativeSDK.hash(password: password, email: login, settings: settings)
+        }.value
+        try checked(operation)
+        let device = try stored?.snapshot.account.device ?? storage.deviceIdentifier()
+        let (tokenPayload, tokenStatus) = try await transport.send(.login(email: login, hash: hash, otp: code, device: device))
+        try checked(operation)
+        guard tokenStatus == 200 else { throw authenticationError(tokenPayload, status: tokenStatus) }
+        let token = try TokenResponse.decode(tokenPayload)
+        let (sync, syncStatus) = try await transport.send(.sync, token: token.accessToken)
+        try checked(operation)
+        guard syncStatus == 200 else { throw PilotError.network }
+        let profile = try SyncMetadata.validated(sync).profile
+        guard profile.email.lowercased() == login, let wrapped = profile.key,
+              token.key.map({ $0 == wrapped }) ?? true,
+              stored.map({ $0.snapshot.account.id == profile.id }) ?? true else { throw PilotError.invalidSnapshot }
+        let account = Account(server: endpoint.canonical, id: profile.id, email: login, device: device)
+        let snapshot = Snapshot(account: account, settings: settings, wrappedKey: wrapped, payload: sync)
+        let openedData = try await open(snapshot, password: password, allowShared: true)
+        try checked(operation)
+        let replacement = StoredVault(snapshot: snapshot, refresh: token.refreshToken)
+        if offline { try storage.save(replacement) }
+        else { try storage.remove() }
+        #if os(macOS) || os(iOS)
+        storage.removeTouchID(from: stored)
+        #endif
+        enrolled = offline
+        stored = replacement
+        opened = OpenVault(vault: openedData.vault, key: openedData.key, access: token.accessToken,
+                           expires: .now.addingTimeInterval(TimeInterval(token.expiresIn)), stale: false)
+        return try presentation()
+    }
+
+    public func createLocalVault(at url: URL, password: String, keyfileData: Data? = nil, kdf: LocalVaultKDF = .defaultArgon2id) async throws -> VaultPresentation {
+        guard opened == nil, !password.isEmpty else { throw PilotError.wrongPassword }
+        let ownerToken = try ownStore()
+        defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+        let operation = try begin()
+        defer { finish(operation) }
+
+        var rawSaltBytes = Data(count: 32)
+        let rndStatus = rawSaltBytes.withUnsafeMutableBytes { buf in
+            SecRandomCopyBytes(kSecRandomDefault, 32, buf.baseAddress!)
+        }
+        guard rndStatus == errSecSuccess else { throw PilotError.storage }
+        let rawSaltB64 = rawSaltBytes.base64EncodedString()
+        let effectiveSalt = try LocalVaultEnvelope.effectiveSaltB64(saltB64: rawSaltB64, keyfileData: keyfileData)
+
+        let created = try await Task.detached(priority: .userInitiated) {
+            try NativeSDK.createLocalVault(password: password, saltB64: effectiveSalt, kdf: kdf)
+        }.value
+        try checked(operation)
+
+        guard let envKeyData = Data(base64Encoded: created.envelopeKey), envKeyData.count == 32 else {
+            throw PilotError.invalidSnapshot
+        }
+        let envelopeKey = SymmetricKey(data: envKeyData)
+        let accountID = UUID()
+        let email = url.lastPathComponent.lowercased()
+        let payload = try LocalVaultTransport.emptySyncPayload(accountID: accountID, email: email, wrappedKey: created.wrappedKey)
+        let hasKeyfile = (keyfileData != nil)
+        let sealed = try LocalVaultEnvelope.seal(plaintext: payload, key: envelopeKey, kdf: created.kdf, saltB64: rawSaltB64, hasKeyfile: hasKeyfile)
+        try LocalVaultEnvelope.coordinatedAtomicCreate(sealed, at: url)
+
+        let diskHash = Data(SHA256.hash(data: sealed))
+        let transport = LocalVaultTransport(
+            fileURL: url, envelopeKey: envelopeKey, kdf: created.kdf, saltB64: rawSaltB64,
+            hasKeyfile: hasKeyfile, payload: payload, diskHash: diskHash
+        )
+        let key = try LocalVaultKey(masterKeyB64: created.masterKey, wrappedKey: created.wrappedKey)
+        let device = try storage.deviceIdentifier()
+        let account = Account(server: "local://\(url.path)", id: accountID, email: email, device: device, isLocal: true)
+        let snapshot = Snapshot(account: account, settings: created.kdf.passwordSettings,
+                                wrappedKey: created.wrappedKey, payload: payload,
+                                localKDF: created.kdf, localSalt: rawSaltB64, localHasKeyfile: hasKeyfile)
+        try snapshot.validate()
+        let vault = try NativeSDK.decrypt(snapshot, key: key, allowShared: true)
+        let sameLocalAccount = stored?.snapshot.account == account && stored?.snapshot.wrappedKey == snapshot.wrappedKey
+        let existingEnrollment = sameLocalAccount ? stored?.touchIDEnrollment : nil
+        let cached = StoredVault(snapshot: snapshot, refresh: "", touchIDEnrollment: existingEnrollment)
+        let previousStored = stored
+        #if os(macOS) || os(iOS)
+        if !sameLocalAccount {
+            guard storage.removeTouchID(from: stored) else { throw PilotError.storage }
+        }
+        #endif
+        try storage.save(cached)
+        do {
+            try storage.saveLocalVaultBookmark(for: url)
+        } catch {
+            if let previousStored {
+                try? storage.save(previousStored)
+            } else {
+                try? storage.remove()
+            }
+            throw error
+        }
+        stored = cached
+        enrolled = true
+        localTransport = transport
+        localVaultPath = url
+        activeKeyfileData = keyfileData
+        cachedKeyfileData = keyfileData
+        opened = OpenVault(vault: vault, key: key, access: "local", expires: .distantFuture, stale: false)
+        return try presentation()
+    }
+
+    public func openLocalVault(at url: URL, password: String, keyfileData: Data? = nil) async throws -> VaultPresentation {
+        guard opened == nil, !password.isEmpty else { throw PilotError.wrongPassword }
+        let ownerToken = try ownStore()
+        defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+        let operation = try begin()
+        defer { finish(operation) }
+
+        let diskBytes = try LocalVaultEnvelope.coordinatedRead(at: url)
+        let header = try LocalVaultEnvelope.parseHeader(from: diskBytes)
+        if header.hasKeyfile == true && keyfileData == nil {
+            throw PilotError.wrongPassword
+        }
+        let effectiveSalt = try LocalVaultEnvelope.effectiveSaltB64(saltB64: header.salt, keyfileData: keyfileData)
+        let derived = try await Task.detached(priority: .userInitiated) {
+            try NativeSDK.deriveLocalKeys(password: password, saltB64: effectiveSalt, kdf: header.kdf)
+        }.value
+        try checked(operation)
+
+        guard let envKeyData = Data(base64Encoded: derived.envelopeKey), envKeyData.count == 32 else {
+            throw PilotError.invalidSnapshot
+        }
+        let envelopeKey = SymmetricKey(data: envKeyData)
+        let (_, plaintext) = try LocalVaultEnvelope.open(envelopeData: diskBytes, key: envelopeKey)
+        let meta = try SyncMetadata.validated(plaintext)
+        guard let wrappedKey = meta.profile.key else { throw PilotError.invalidSnapshot }
+        let key = try LocalVaultKey(masterKeyB64: derived.masterKey, wrappedKey: wrappedKey)
+
+        let diskHash = Data(SHA256.hash(data: diskBytes))
+        let transport = LocalVaultTransport(
+            fileURL: url, envelopeKey: envelopeKey, kdf: header.kdf, saltB64: header.salt,
+            hasKeyfile: header.hasKeyfile == true, payload: plaintext, diskHash: diskHash
+        )
+        let device = try storage.deviceIdentifier()
+        let account = Account(server: "local://\(url.path)", id: meta.profile.id,
+                              email: meta.profile.email.lowercased(), device: device, isLocal: true)
+        let snapshot = Snapshot(account: account, settings: header.kdf.passwordSettings,
+                                wrappedKey: wrappedKey, payload: plaintext,
+                                localKDF: header.kdf, localSalt: header.salt, localHasKeyfile: header.hasKeyfile == true)
+        try snapshot.validate()
+        let vault = try NativeSDK.decrypt(snapshot, key: key, allowShared: true)
+        let sameLocalAccount = stored?.snapshot.account == account && stored?.snapshot.wrappedKey == snapshot.wrappedKey
+        let existingEnrollment = sameLocalAccount ? stored?.touchIDEnrollment : nil
+        let cached = StoredVault(snapshot: snapshot, refresh: "", touchIDEnrollment: existingEnrollment)
+        let previousStored = stored
+        #if os(macOS) || os(iOS)
+        if !sameLocalAccount {
+            guard storage.removeTouchID(from: stored) else { throw PilotError.storage }
+        }
+        #endif
+        try storage.save(cached)
+        do {
+            try storage.saveLocalVaultBookmark(for: url)
+        } catch {
+            if let previousStored {
+                try? storage.save(previousStored)
+            } else {
+                try? storage.remove()
+            }
+            throw error
+        }
+        stored = cached
+        enrolled = true
+        localTransport = transport
+        localVaultPath = url
+        activeKeyfileData = keyfileData
+        cachedKeyfileData = keyfileData
+        opened = OpenVault(vault: vault, key: key, access: "local", expires: .distantFuture, stale: false)
+        return try presentation()
+    }
+
+    public func unlock(password: String, keyfileData: Data? = nil) async throws -> VaultPresentation {
+        guard opened == nil else { throw PilotError.locked }
+        let ownerToken = try ownStore(refreshIfReacquired: true)
+        defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+        if stored?.snapshot.account.isLocal == true || (stored == nil && localVaultPath != nil) {
+            if let url = localVaultURL(), (try? LocalVaultEnvelope.coordinatedRead(at: url)) != nil {
+                return try await openLocalVault(at: url, password: password, keyfileData: keyfileData)
+            }
+            guard let stored, stored.snapshot.account.isLocal else { throw PilotError.reauthenticate }
+            guard let kdf = stored.snapshot.localKDF, let salt = stored.snapshot.localSalt else {
+                throw PilotError.reauthenticate
+            }
+            if stored.snapshot.localHasKeyfile == true && keyfileData == nil {
+                throw PilotError.wrongPassword
+            }
+            let operation = try begin()
+            defer { finish(operation) }
+            let effectiveSalt = try LocalVaultEnvelope.effectiveSaltB64(saltB64: salt, keyfileData: keyfileData)
+            let snapshot = stored.snapshot
+            let openedData = try await Task.detached(priority: .userInitiated) {
+                let derived = try NativeSDK.deriveLocalKeys(password: password, saltB64: effectiveSalt, kdf: kdf)
+                let key = try LocalVaultKey(masterKeyB64: derived.masterKey, wrappedKey: snapshot.wrappedKey)
+                let vault = try NativeSDK.decrypt(snapshot, key: key, allowShared: true)
+                return (key: key, vault: vault)
+            }.value
+            try checked(operation)
+            localTransport = nil
+            activeKeyfileData = keyfileData
+        cachedKeyfileData = keyfileData
+            opened = OpenVault(vault: openedData.vault, key: openedData.key, access: "local", expires: .distantFuture, stale: true)
+            return try presentation()
+        }
+        guard let stored else { throw PilotError.reauthenticate }
+        let operation = try begin()
+        defer { finish(operation) }
+        let openedData = try await open(stored.snapshot, password: password)
+        try checked(operation)
+        opened = OpenVault(vault: openedData.vault, key: openedData.key, access: nil, expires: .distantPast, stale: true)
+        return try presentation()
+    }
+
+    private struct PINPayload: Codable {
+        let keyBytes: Data
+        let envelopeKeyBytes: Data?
+        let keyfileData: Data?
+    }
+
+    private func pinAccountKey(for snapshot: Snapshot) -> String {
+        let raw = [snapshot.account.server, snapshot.account.id.uuidString, snapshot.wrappedKey].joined(separator: "\n")
+        return SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public func pinState() -> (enrolled: Bool, length: PINLength?) {
+        guard enrolled, let snapshot = stored?.snapshot else { return (false, nil) }
+        let key = pinAccountKey(for: snapshot)
+        return (PINUnlockStore.shared.isEnrolled(for: key), PINUnlockStore.shared.pinLength(for: key))
+    }
+
+    public func enrollPIN(_ pin: String, length: PINLength, keyfileData: Data? = nil) async throws {
+        guard let current = opened, enrolled, let snapshot = stored?.snapshot else { throw PilotError.locked }
+        var keyBytes = Data()
+        try current.key.withProtectedBytes { bytes in
+            keyBytes = bytes
+        }
+        defer { keyBytes.resetBytes(in: keyBytes.indices) }
+        var envBytes: Data? = localTransport?.envelopeKey.withUnsafeBytes { Data($0) }
+        defer {
+            if var bytes = envBytes {
+                bytes.resetBytes(in: bytes.indices)
+                envBytes = nil
+            }
+        }
+        let enrolledKeyfile: Data?
+        if snapshot.account.isLocal && snapshot.localHasKeyfile == true {
+            guard let verifiedKeyfile = activeKeyfileData else { throw PilotError.reauthenticate }
+            if let provided = keyfileData, provided != verifiedKeyfile {
+                throw PilotError.wrongPassword
+            }
+            enrolledKeyfile = verifiedKeyfile
+        } else {
+            if keyfileData != nil {
+                throw PilotError.wrongPassword
+            }
+            enrolledKeyfile = nil
+        }
+        let payload = PINPayload(
+            keyBytes: keyBytes,
+            envelopeKeyBytes: envBytes,
+            keyfileData: enrolledKeyfile
+        )
+        let encoded = try JSONEncoder().encode(payload)
+        let accountKey = pinAccountKey(for: snapshot)
+        try await Task.detached(priority: .userInitiated) {
+            var secret = encoded
+            defer { secret.resetBytes(in: secret.indices) }
+            try PINUnlockStore.shared.enroll(secret: secret, pin: pin, length: length, accountKey: accountKey)
+        }.value
+    }
+
+    public func disablePIN() {
+        guard let snapshot = stored?.snapshot else { return }
+        PINUnlockStore.shared.remove(for: pinAccountKey(for: snapshot))
+    }
+
+    public func unlockWithPIN(_ pin: String) async throws -> VaultPresentation {
+        guard opened == nil else { throw PilotError.locked }
+        let ownerToken = try ownStore(refreshIfReacquired: true)
+        defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+        guard enrolled, let stored else { throw PilotError.locked }
+        let operation = try begin()
+        defer { finish(operation) }
+        let snapshot = stored.snapshot
+        let accountKey = pinAccountKey(for: snapshot)
+        let localURL = snapshot.account.isLocal ? localVaultURL() : nil
+        let result = try await Task.detached(priority: .userInitiated) { () -> (LocalVaultKey, DecryptedVault, LocalVaultTransport?, Snapshot, Data?) in
+            var raw = try PINUnlockStore.shared.unlock(pin: pin, accountKey: accountKey)
+            defer { raw.resetBytes(in: raw.indices) }
+            let payload = try JSONDecoder().decode(PINPayload.self, from: raw)
+            let key = try LocalVaultKey(protectedBytes: payload.keyBytes)
+            if snapshot.account.isLocal,
+               let url = localURL,
+               let envData = payload.envelopeKeyBytes, envData.count == 32,
+               let diskBytes = try? LocalVaultEnvelope.coordinatedRead(at: url),
+               let (header, plaintext) = try? LocalVaultEnvelope.open(envelopeData: diskBytes, key: SymmetricKey(data: envData)) {
+                let envKey = SymmetricKey(data: envData)
+                let diskHash = Data(SHA256.hash(data: diskBytes))
+                let transport = LocalVaultTransport(
+                    fileURL: url, envelopeKey: envKey, kdf: header.kdf, saltB64: header.salt,
+                    hasKeyfile: header.hasKeyfile == true, payload: plaintext, diskHash: diskHash
+                )
+                let fresh = Snapshot(account: snapshot.account, settings: header.kdf.passwordSettings,
+                                     wrappedKey: snapshot.wrappedKey, payload: plaintext,
+                                     localKDF: header.kdf, localSalt: header.salt, localHasKeyfile: header.hasKeyfile == true)
+                let vault = try NativeSDK.decrypt(fresh, key: key, allowShared: true)
+                return (key, vault, transport, fresh, payload.keyfileData)
+            }
+            let vault = try NativeSDK.decrypt(snapshot, key: key, allowShared: snapshot.account.isLocal)
+            return (key, vault, nil, snapshot, payload.keyfileData)
+        }.value
+        try checked(operation)
+        if snapshot.account.isLocal {
+            let restoredKeyfile = (result.3.localHasKeyfile == true) ? result.4 : nil
+            if result.3.localHasKeyfile == true && restoredKeyfile == nil {
+                throw PilotError.reauthenticate
+            }
+            localTransport = result.2
+            activeKeyfileData = restoredKeyfile
+            cachedKeyfileData = restoredKeyfile
+            if result.2 != nil {
+                let refreshed = StoredVault(snapshot: result.3, refresh: "", touchIDEnrollment: stored.touchIDEnrollment)
+                try? storage.save(refreshed)
+                self.stored = refreshed
+            }
+            opened = OpenVault(vault: result.1, key: result.0, access: "local", expires: .distantFuture, stale: result.2 == nil)
+        } else {
+            opened = OpenVault(vault: result.1, key: result.0, access: nil, expires: .distantPast, stale: true)
+        }
+        return try presentation()
+    }
+
+    #if os(macOS) || os(iOS)
+    public func touchIDState() -> (canEnroll: Bool, enrolled: Bool) {
+        (enrolled && VaultStorage.supportsTouchID(), stored?.touchIDEnrollment != nil)
+    }
+
+    public func enrollTouchID(password: String) async throws {
+        guard opened != nil, enrolled, var replacement = stored else { throw PilotError.locked }
+        let operation = try begin()
+        defer { finish(operation) }
+        let snapshot = replacement.snapshot
+        let key = try await verifyMasterPassword(password, snapshot: snapshot)
+        try checked(operation)
+        let enrollment = UUID()
+        let enrolledKeyfile: Data?
+        if snapshot.account.isLocal && snapshot.localHasKeyfile == true {
+            guard let verifiedKeyfile = activeKeyfileData else { throw PilotError.reauthenticate }
+            enrolledKeyfile = verifiedKeyfile
+        } else {
+            enrolledKeyfile = nil
+        }
+        try storage.enrollTouchID(
+            key,
+            envelopeKey: localTransport?.envelopeKey,
+            keyfileData: enrolledKeyfile,
+            snapshot: snapshot,
+            enrollment: enrollment
+        )
+        replacement.touchIDEnrollment = enrollment
+        do { try storage.save(replacement) }
+        catch {
+            storage.removeTouchID(from: replacement)
+            throw error
+        }
+        storage.removeTouchID(from: stored)
+        stored = replacement
+    }
+
+    public func disableTouchID() throws {
+        guard opened != nil, enrolled, var replacement = stored else { throw PilotError.locked }
+        let operation = try begin()
+        defer { finish(operation) }
+        replacement.touchIDEnrollment = nil
+        try storage.save(replacement)
+        let deleted = storage.removeTouchID(from: stored)
+        stored = replacement
+        guard deleted else { throw PilotError.storage }
+    }
+
+    public func unlockWithTouchID() async throws -> VaultPresentation {
+        try await unlockWithTouchID(allowInteraction: true)
+    }
+
+    #if CLAVIGER_FIXTURE_BUILD
+    public func fixtureUnlockWithTouchIDWithoutInteraction() async throws -> VaultPresentation {
+        try await unlockWithTouchID(allowInteraction: false)
+    }
+    #endif
+
+    private func unlockWithTouchID(allowInteraction: Bool) async throws -> VaultPresentation {
+        guard opened == nil else { throw PilotError.touchIDUnavailable }
+        let ownerToken = try ownStore(refreshIfReacquired: true)
+        defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+        guard enrolled, let stored, let enrollment = stored.touchIDEnrollment,
+              VaultStorage.supportsTouchID() else { throw PilotError.touchIDUnavailable }
+        let operation = try begin()
+        let prompt = VaultTouchIDPrompt()
+        prompt.context.interactionNotAllowed = !allowInteraction
+        touchIDPrompt = prompt
+        defer {
+            prompt.cancel()
+            if touchIDPrompt === prompt { touchIDPrompt = nil }
+            finish(operation)
+        }
+        let storage = storage
+        let snapshot = stored.snapshot
+        let localURL = snapshot.account.isLocal ? localVaultURL() : nil
+        let result = try await Task.detached(priority: .userInitiated) { () -> (LocalVaultKey, DecryptedVault, LocalVaultTransport?, Snapshot, Data?) in
+            let key = try await storage.unlockTouchID(snapshot: snapshot, enrollment: enrollment, prompt: prompt)
+            let keyfileData = snapshot.account.isLocal
+                ? storage.unlockTouchIDKeyfile(snapshot: snapshot, enrollment: enrollment, prompt: prompt)
+                : nil
+            if snapshot.account.isLocal,
+               let url = localURL,
+               let envKey = storage.unlockTouchIDEnvelope(snapshot: snapshot, enrollment: enrollment, prompt: prompt),
+               let diskBytes = try? LocalVaultEnvelope.coordinatedRead(at: url),
+               let (header, plaintext) = try? LocalVaultEnvelope.open(envelopeData: diskBytes, key: envKey) {
+                let diskHash = Data(SHA256.hash(data: diskBytes))
+                let transport = LocalVaultTransport(
+                    fileURL: url, envelopeKey: envKey, kdf: header.kdf, saltB64: header.salt,
+                    hasKeyfile: header.hasKeyfile == true, payload: plaintext, diskHash: diskHash
+                )
+                let fresh = Snapshot(account: snapshot.account, settings: header.kdf.passwordSettings,
+                                     wrappedKey: snapshot.wrappedKey, payload: plaintext,
+                                     localKDF: header.kdf, localSalt: header.salt, localHasKeyfile: header.hasKeyfile == true)
+                let vault = try NativeSDK.decrypt(fresh, key: key, allowShared: true)
+                return (key, vault, transport, fresh, keyfileData)
+            }
+            let vault = try NativeSDK.decrypt(snapshot, key: key, allowShared: snapshot.account.isLocal)
+            return (key, vault, nil, snapshot, keyfileData)
+        }.value
+        try checked(operation)
+        if snapshot.account.isLocal {
+            let restoredKeyfile = (result.3.localHasKeyfile == true) ? result.4 : nil
+            if result.3.localHasKeyfile == true && restoredKeyfile == nil {
+                throw PilotError.reauthenticate
+            }
+            localTransport = result.2
+            activeKeyfileData = restoredKeyfile
+            cachedKeyfileData = restoredKeyfile
+            if result.2 != nil {
+                let refreshed = StoredVault(snapshot: result.3, refresh: "", touchIDEnrollment: enrollment)
+                try? storage.save(refreshed)
+                self.stored = refreshed
+            }
+            opened = OpenVault(vault: result.1, key: result.0, access: "local", expires: .distantFuture, stale: result.2 == nil)
+        } else {
+            opened = OpenVault(vault: result.1, key: result.0, access: nil, expires: .distantPast, stale: true)
+        }
+        return try presentation()
+    }
+    #endif
+
+    public func sync() async throws -> VaultPresentation {
+        guard let stored, var current = opened else { throw PilotError.locked }
+        let operation = try begin()
+        defer { finish(operation) }
+        prompt = nil
+        lease = nil
+        do {
+            if stored.snapshot.account.isLocal {
+                let transport = try makeTransport(for: stored.snapshot)
+                let (data, status) = try await transport.send(.sync, token: "local")
+                try checked(operation)
+                guard status == 200 else { throw PilotError.storage }
+                let fresh = Snapshot(account: stored.snapshot.account, settings: stored.snapshot.settings,
+                                     wrappedKey: stored.snapshot.wrappedKey, payload: data,
+                                     localKDF: stored.snapshot.localKDF ?? localTransport?.kdf,
+                                     localSalt: stored.snapshot.localSalt ?? localTransport?.saltB64,
+                                     localHasKeyfile: stored.snapshot.localHasKeyfile ?? (activeKeyfileData != nil))
+                let key = current.key
+                let vault = try await Task.detached(priority: .userInitiated) { try NativeSDK.decrypt(fresh, key: key, allowShared: true) }.value
+                try checked(operation)
+                let replacement = StoredVault(snapshot: fresh, refresh: "", touchIDEnrollment: stored.touchIDEnrollment)
+                try? storage.save(replacement)
+                self.stored = replacement
+                opened = OpenVault(vault: vault, key: key, access: "local", expires: .distantFuture, stale: false)
+                return try presentation()
+            }
+            let endpoint = try VaultEndpoint(stored.snapshot.account.server)
+            let transport = try ReadOnlyTransport(endpoint: endpoint, fixtureCA: fixtureCA)
+            var refresh = stored.refresh
+            var renewed = false
+            if current.access == nil || current.expires <= .now.addingTimeInterval(30) {
+                let renewedToken = try await renew(refresh: refresh, snapshot: stored.snapshot, transport: transport)
+                try checked(operation)
+                apply(renewedToken.response, to: &current)
+                opened = current
+                refresh = renewedToken.refresh
+                renewed = true
+            }
+            var result = try await transport.send(.sync, token: current.access)
+            try checked(operation)
+            if result.1 == 401 && !renewed {
+                let renewedToken = try await renew(refresh: refresh, snapshot: stored.snapshot, transport: transport)
+                try checked(operation)
+                apply(renewedToken.response, to: &current)
+                opened = current
+                refresh = renewedToken.refresh
+                renewed = true
+                result = try await transport.send(.sync, token: current.access)
+                try checked(operation)
+            }
+            if result.1 == 401 && renewed { throw PilotError.reauthenticate }
+            guard result.1 == 200 else { throw PilotError.network }
+            let incoming = try SyncMetadata.validated(result.0).profile
+            let previous = try SyncMetadata.validated(stored.snapshot.payload).profile
+            guard incoming.id == previous.id, incoming.email.lowercased() == previous.email.lowercased(),
+                  incoming.key == previous.key, incoming.securityStamp == previous.securityStamp else {
+                throw PilotError.reauthenticate
+            }
+            let fresh = Snapshot(account: stored.snapshot.account, settings: stored.snapshot.settings,
+                                 wrappedKey: stored.snapshot.wrappedKey, payload: result.0)
+            let key = current.key
+            let vault = try await Task.detached(priority: .userInitiated) { try NativeSDK.decrypt(fresh, key: key, allowShared: true) }.value
+            try checked(operation)
+            current.vault = vault
+            current.stale = false
+            try updateTokens(current, snapshot: fresh, refresh: refresh)
+            return try presentation()
+        } catch {
+            if revision == operation {
+                if let failure = error as? PilotError, [.reauthenticate, .unsupportedPolicy].contains(failure) {
+                    try logOut()
+                } else {
+                    opened?.stale = true
+                    if let vault = opened?.vault { opened?.vault = vault.personalOnly() }
+                }
+            }
+            throw error
+        }
+    }
+
+    public func waitForVaultChange() async throws {
+        guard let current = opened, let snapshot = stored?.snapshot else { throw PilotError.locked }
+        guard let token = current.access, current.expires > .now else { throw PilotError.reauthenticate }
+        guard notification == nil else { throw PilotError.unavailable }
+        let operation = revision
+        let endpoint = try VaultEndpoint(snapshot.account.server)
+        let transport = try ReadOnlyTransport(endpoint: endpoint, fixtureCA: fixtureCA)
+        let id = UUID()
+        let task = Task { try await transport.waitForVaultChange(token: token) }
+        notification = (id, task)
+        defer { if notification?.id == id { notification = nil } }
+        try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        try checked(operation)
+    }
+
+    public func presentation() throws -> VaultPresentation {
+        guard let opened, let stored else { throw PilotError.locked }
+        let items = sorted(opened.vault)
+        let folders = opened.vault.folders.compactMap { folder -> VaultFolder? in
+            guard let id = UUID(uuidString: folder.id), !folder.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return VaultFolder(id: id, name: folder.name)
+        }
+        let unique = Dictionary(grouping: folders, by: \.id).values.compactMap { $0.count == 1 ? $0.first : nil }
+        let ordered = unique.sorted {
+            let ordering = $0.name.localizedStandardCompare($1.name)
+            return ordering == .orderedSame ? $0.id.uuidString < $1.id.uuidString : ordering == .orderedAscending
+        }
+        let collections = (opened.vault.collections ?? []).compactMap { collection -> VaultFolder? in
+            guard let id = UUID(uuidString: collection.id), !collection.name.isEmpty else { return nil }
+            return VaultFolder(id: id, name: collection.name)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let inactive = (opened.vault.inactive ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return .init(items: items, folders: ordered, collections: collections, inactive: inactive,
+                     unavailable: opened.vault.unavailable, lastSync: stored.snapshot.lastSync,
+                     stale: opened.stale, itemCreation: creationState(stored.snapshot, canReconcile: !opened.stale))
+    }
+
+    private func creationState(_ snapshot: Snapshot, canReconcile: Bool) -> ItemCreation {
+        #if CLAVIGER_WRITE_BUILD
+        if snapshot.account.isLocal { return .available }
+        let journal = CreateJournal(directory: storage.directory, account: snapshot.account)
+        var hasPending = false
+        do {
+            guard var entry = try journal.entry() else {
+                if try journal.needsKeyValidation() {
+                    try journal.validateKey(storage.createJournalKey(account: snapshot.account, existingRequired: true))
+                }
+                return canReconcile ? .available : .unavailable
+            }
+            if let id = entry.saved { return .saved(id) }
+            hasPending = true
+            guard canReconcile else { return .uncertain }
+            let matches = try EncryptedItem.matchingRecords(snapshot.payload, fingerprint: entry.fingerprint)
+            guard matches.count == 1 else { return .uncertain }
+            entry.saved = matches[0]
+            try journal.write(entry)
+            return .saved(matches[0])
+        } catch PilotError.createHistoryUnavailable {
+            return .historyUnavailable
+        } catch {
+            return hasPending ? .uncertain : .unavailable
+        }
+        #else
+        return .unavailable
+        #endif
+    }
+
+    public func createItem(name: String, notes: String, login: NewLogin? = nil) async throws -> VaultPresentation {
+        try await createItem(name: name, notes: notes, details: login.map(NewItemDetails.login))
+    }
+
+    public func createItem(name: String, notes: String, details: NewItemDetails?) async throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.utf8.count <= 256, notes.utf8.count <= 8192,
+              details?.isValid != false else { throw PilotError.unavailable }
+        let initialRevision = revision
+        let fresh = try await sync()
+        try checked(initialRevision)
+        guard case .available = fresh.itemCreation, let current = opened, let stored, let token = current.access else {
+            return fresh
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        if stored.snapshot.account.isLocal {
+            let transport = try makeTransport(for: stored.snapshot)
+            let encrypted = try NativeSDK.encryptItem(name: title, notes: notes, details: details, operation: UUID(), key: current.key)
+            let (receipt, status) = try await transport.send(.createItem(encrypted, account: stored.snapshot.account.id, keyID: nil),
+                                                       token: token, allowItemCreate: true)
+            try checked(operation)
+            guard status == 200 else { throw PilotError.createRejected }
+            struct Created: Decodable { let id: UUID }
+            let created = try JSONDecoder().decode(Created.self, from: receipt)
+            finish(operation)
+            var result = try await sync()
+            guard result.items.contains(where: { $0.id == created.id }) else { throw PilotError.createRejected }
+            result.itemCreation = .saved(created.id)
+            return result
+        }
+        let journal = CreateJournal(directory: storage.directory, account: stored.snapshot.account)
+        let transport = try makeTransport(for: stored.snapshot)
+        let encrypted = try NativeSDK.encryptItem(name: title, notes: notes, details: details, operation: UUID(), key: current.key)
+        let metadata = try SyncMetadata.validated(stored.snapshot.payload)
+        guard try journal.entry() == nil else { return try presentation() }
+        let retired = try journal.retiredDrafts()
+        let journalKey = try storage.createJournalKey(account: stored.snapshot.account,
+                                                       existingRequired: journal.needsKeyValidation())
+        try journal.validateKey(journalKey)
+        let tag = try CreateJournal.draftTag(name: title, notes: notes, details: details, key: journalKey)
+        guard !retired.contains(tag) else { throw PilotError.duplicateCreate }
+        try journal.write(.init(fingerprint: encrypted.fingerprint, draftTag: tag, saved: nil), key: journalKey)
+        var rejected = false
+        do {
+            let (_, status) = try await transport.send(.createItem(encrypted, account: stored.snapshot.account.id,
+                                                                  keyID: metadata.userDecryption?.userKeyId),
+                                                       token: token, allowItemCreate: true)
+            // On the qualified server these statuses reject admission or fail
+            // validation before the cipher write. A generic 400 can follow
+            // a committed cipher if a later server-side step fails.
+            rejected = [401, 405, 411, 413, 415, 422, 429].contains(status)
+        } catch PilotError.createRejected {
+            rejected = true
+        } catch {}
+        try checked(operation)
+        if rejected {
+            try journal.clear()
+            throw PilotError.createRejected
+        }
+        finish(operation)
+        do {
+            return try await sync()
+        } catch {
+            return try presentation()
+        }
+        #else
+        throw PilotError.unavailable
+        #endif
+    }
+
+    public func prepareItemEdit(item id: UUID, passwordProof: String? = nil) async throws -> ItemEditDraft {
+        #if CLAVIGER_WRITE_BUILD
+        guard !busy, let active = opened else { throw PilotError.locked }
+        guard try item(id).organizationId == nil else { throw PilotError.editUnsupported }
+        let version = revision
+        pendingItemEdit = nil
+        if active.access == nil || active.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let stored, let current = opened, let token = current.access else { throw PilotError.locked }
+        let transport = try makeTransport(for: stored.snapshot)
+        let expectedKeyID = try SyncMetadata.validated(stored.snapshot.payload).userDecryption?.userKeyId
+        let base: ConditionalItemSnapshot
+        do {
+            base = try await readItemEdit(id, using: transport, token: token)
+        } catch PilotError.editUnsupported {
+            base = try await readStandardCipher(id, using: transport, token: token, keyID: expectedKeyID)
+        }
+        try checked(operation)
+        guard base.keyID == expectedKeyID else { throw PilotError.reauthenticate }
+        let selected = try NativeSDK.decryptEdit(base, key: current.key)
+        var proofExpires: ContinuousClock.Instant?
+        if selected.reprompt {
+            guard let passwordProof, !passwordProof.isEmpty else { throw PilotError.wrongPassword }
+            let snapshot = stored.snapshot
+            _ = try await verifyMasterPassword(passwordProof, snapshot: snapshot)
+            try checked(operation)
+            proofExpires = ContinuousClock.now.advanced(by: .seconds(120))
+        }
+        let allowsPasswordChange: Bool
+        if !base.isConditional {
+            allowsPasswordChange = base.supportsPasswordChange
+        } else if base.supportsPasswordChange,
+           let (data, status) = try? await transport.send(.itemEditConfig, allowItemEdit: true), status == 200,
+           let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let features = config["featureStates"] as? [String: Bool] {
+            allowsPasswordChange = features["claviger-password-change"] == true
+        } else {
+            allowsPasswordChange = false
+        }
+        try checked(operation)
+        let ticket = UUID()
+        pendingItemEdit = .init(ticket: ticket, item: id, base: base,
+                                allowsPasswordChange: allowsPasswordChange, proofExpires: proofExpires)
+        let metadata = try base.supportsMetadata
+            ? ItemEditMetadata(folderID: selected.summary.folderID, folders: presentation().folders, favorite: selected.favorite)
+            : nil
+        let username = selected.kind == .login ? selected.fields.first { $0.id == "username" }?.value : nil
+        let password = selected.kind == .login ? selected.fields.first { $0.id == "password" }?.value : nil
+        let uris: [EditableURI] = selected.kind == .login
+            ? ((selected.credentialURIs?.isEmpty == false)
+                ? selected.credentialURIs!.map { EditableURI(uri: $0.uri, match: $0.match) }
+                : selected.fields.filter { $0.id.hasPrefix("uri-") }.map { EditableURI(uri: $0.value) })
+            : []
+        var cardFields = [String: String]()
+        if selected.kind == .card {
+            for field in selected.fields where !field.id.hasPrefix("custom-") && !field.id.hasPrefix("field-") && field.id != "notes" {
+                cardFields[field.id] = field.value
+            }
+        }
+        var identityFields = [String: String]()
+        if selected.kind == .identity {
+            for field in selected.fields where !field.id.hasPrefix("custom-") && !field.id.hasPrefix("field-") && field.id != "notes" {
+                identityFields[field.id] = field.value
+            }
+        }
+        let customFields: [EditableCustomField] = selected.fields
+            .filter { $0.id.hasPrefix("field-") || $0.id.hasPrefix("custom-") }
+            .map { field in
+                let fieldType = field.fieldType ?? (field.secret ? 1 : ((field.value == "true" || field.value == "false") ? 2 : 0))
+                return EditableCustomField(name: field.label, value: field.value, type: fieldType, linkedId: field.linkedId)
+            }
+        return .init(id: ticket, kind: selected.kind, name: selected.name,
+                     notes: selected.fields.first { $0.id == "notes" }?.value,
+                     username: username, password: password, totp: selected.kind == .login ? selected.totp : nil,
+                     uris: uris, cardFields: cardFields, identityFields: identityFields, customFields: customFields,
+                     reprompt: selected.reprompt, metadata: metadata,
+                     passwordChangeNeedsProof: allowsPasswordChange ? (!selected.reprompt && base.isConditional) : nil)
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    private func verifyEditProof(_ edit: PendingItemEdit, password: String?, passwordChange: Bool,
+                                 snapshot: Snapshot, operation: UInt64) async throws {
+        let needsProof = edit.proofExpires.map { $0 <= ContinuousClock.now } ?? passwordChange
+        if needsProof {
+            guard let password, !password.isEmpty else { throw PilotError.wrongPassword }
+            _ = try await verifyMasterPassword(password, snapshot: snapshot)
+        }
+        try checked(operation)
+        guard pendingItemEdit?.ticket == edit.ticket else { throw PilotError.unavailable }
+    }
+
+    public func saveItemEdit(_ ticket: UUID, change: ItemEdit, passwordProof: String? = nil) async throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let edit = pendingItemEdit, edit.ticket == ticket, let stored,
+              let current = opened, let token = current.access else { throw PilotError.unavailable }
+        let transport = try makeTransport(for: stored.snapshot)
+        let receiptOperation: String?
+        if case .password = change {
+            guard edit.allowsPasswordChange else { throw PilotError.editUnsupported }
+            receiptOperation = ticket.uuidString.lowercased()
+        } else {
+            receiptOperation = nil
+        }
+        try await verifyEditProof(edit, password: passwordProof, passwordChange: receiptOperation != nil,
+                                  snapshot: stored.snapshot, operation: operation)
+        let encrypted = try NativeSDK.encryptEdit(change, snapshot: edit.base, key: current.key)
+        if edit.base.isConditional {
+            let request = ConditionalItemEditRequest(revision: edit.base.revision,
+                                                     encryptedByKeyId: edit.base.keyID, change: encrypted, operation: receiptOperation)
+            var response = try? await transport.send(.patchItemEdit(edit.item, request), token: token, allowItemEdit: true)
+            try checked(operation)
+            if receiptOperation != nil, response == nil || [502, 503, 504].contains(response?.1 ?? 0) {
+                response = try? await transport.send(.patchItemEdit(edit.item, request), token: token, allowItemEdit: true)
+            }
+            try checked(operation)
+            switch response?.1 {
+            case 409: throw PilotError.editConflict
+            case 404, 405, 501: throw PilotError.editUnsupported
+            case 401: throw PilotError.reauthenticate
+            default: break
+            }
+
+            func confirms(_ snapshot: ConditionalItemSnapshot) -> Bool {
+                guard snapshot.revision != edit.base.revision, snapshot.keyID == edit.base.keyID,
+                      let cipher = try? snapshot.record() else { return false }
+                return encrypted.matches(cipher)
+            }
+
+            let receipt = response.flatMap { data, status in
+                status == 200 ? try? ConditionalItemSnapshot(data, for: edit.item) : nil
+            }
+            if receipt.map(confirms) != true {
+                // The server may have accepted the write before the receipt was lost.
+                // Read once to reconcile, without retrying the mutation.
+                let resolved = try? await readItemEdit(edit.item, using: transport, token: token)
+                try checked(operation)
+                guard resolved.map(confirms) == true else { throw PilotError.editUncertain }
+            }
+            pendingItemEdit = nil
+        } else {
+            var updatedRecord = encrypted.applying(to: try edit.base.record())
+            Self.prepareStandardCipherPayload(&updatedRecord)
+            let body = try JSONSerialization.data(withJSONObject: updatedRecord, options: .sortedKeys)
+            let (_, status) = try await transport.send(.putStandardCipher(edit.item, body), token: token, allowItemEdit: true)
+            try checked(operation)
+            switch status {
+            case 200:
+                pendingItemEdit = nil
+            case 401: throw PilotError.reauthenticate
+            case 409: throw PilotError.editConflict
+            default: throw PilotError.network
+            }
+        }
+        finish(operation)
+        do {
+            return try await sync()
+        } catch {
+            try checked(operation)
+            throw PilotError.editSavedNeedsSync
+        }
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    public func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String? = nil) async throws -> VaultPresentation {
+        guard !changes.isEmpty else { throw PilotError.unavailable }
+        #if CLAVIGER_WRITE_BUILD
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let edit = pendingItemEdit, edit.ticket == ticket, let stored,
+              let current = opened, let token = current.access else { throw PilotError.unavailable }
+        if edit.base.isConditional {
+            let supportsConditionalRoute: Bool = {
+                guard changes.count == 1 else { return false }
+                switch changes[0] {
+                case .name, .notes, .clearNotes, .folder, .favorite, .password:
+                    return true
+                default:
+                    return false
+                }
+            }()
+            if supportsConditionalRoute {
+                finish(operation)
+                return try await saveItemEdit(ticket, change: changes[0], passwordProof: passwordProof)
+            }
+            // Apply multi-field or extended-field edits via standard PUT so no changes are ever dropped.
+        }
+        let includesPassword = changes.contains { if case .password = $0 { true } else { false } }
+        let requiresPasswordChangeProof = includesPassword && edit.base.isConditional
+        if requiresPasswordChangeProof && !edit.allowsPasswordChange { throw PilotError.editUnsupported }
+        try await verifyEditProof(edit, password: passwordProof, passwordChange: requiresPasswordChangeProof,
+                                  snapshot: stored.snapshot, operation: operation)
+        let transport = try makeTransport(for: stored.snapshot)
+        var updatedRecord = try edit.base.record()
+        for change in changes {
+            switch change {
+            case .username(let value):
+                var login = (updatedRecord["login"] as? [String: Any]) ?? [:]
+                if value.isEmpty {
+                    login["username"] = NSNull()
+                } else {
+                    login["username"] = try NativeSDK.encryptItemString(value, field: "username", snapshot: edit.base, key: current.key)
+                }
+                updatedRecord["login"] = login
+            case .password(let value):
+                var login = (updatedRecord["login"] as? [String: Any]) ?? [:]
+                if let previous = login["password"] as? String, previous.hasPrefix("2.") {
+                    var history = (updatedRecord["passwordHistory"] as? [[String: Any]]) ?? []
+                    history.insert([
+                        "password": previous,
+                        "lastUsedDate": ISO8601DateFormatter().string(from: .now),
+                    ], at: 0)
+                    updatedRecord["passwordHistory"] = Array(history.prefix(5))
+                }
+                login["password"] = try NativeSDK.encryptItemString(value, field: "password", snapshot: edit.base, key: current.key)
+                updatedRecord["login"] = login
+            case .uris(let list):
+                var login = (updatedRecord["login"] as? [String: Any]) ?? [:]
+                var encoded = [[String: Any]]()
+                for entry in list {
+                    let trimmed = entry.uri.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { continue }
+                    let encrypted = try NativeSDK.encryptItemString(trimmed, field: "website", snapshot: edit.base, key: current.key)
+                    let matchValue: Any = entry.match.map { $0 as Any } ?? NSNull()
+                    encoded.append(["uri": encrypted, "match": matchValue])
+                }
+                login["uris"] = encoded
+                updatedRecord["login"] = login
+            case .reprompt(let flag):
+                updatedRecord["reprompt"] = flag ? 1 : 0
+            case .cardField(let key, let value):
+                var card = (updatedRecord["card"] as? [String: Any]) ?? [:]
+                if value.isEmpty {
+                    card[key] = NSNull()
+                } else {
+                    card[key] = try NativeSDK.encryptItemString(value, field: "card.\(key)", snapshot: edit.base, key: current.key)
+                }
+                updatedRecord["card"] = card
+            case .identityField(let key, let value):
+                var identity = (updatedRecord["identity"] as? [String: Any]) ?? [:]
+                if value.isEmpty {
+                    identity[key] = NSNull()
+                } else {
+                    identity[key] = try NativeSDK.encryptItemString(value, field: "identity.\(key)", snapshot: edit.base, key: current.key)
+                }
+                updatedRecord["identity"] = identity
+            case .customFields(let fields):
+                var encoded = [[String: Any]]()
+                for field in fields {
+                    let encName = try NativeSDK.encryptItemString(field.name, field: "customName", snapshot: edit.base, key: current.key)
+                    if field.type == 3 {
+                        let linked = field.linkedId ?? 100
+                        encoded.append(["name": encName, "value": NSNull(), "type": 3, "linkedId": linked])
+                    } else if field.value.isEmpty {
+                        encoded.append(["name": encName, "value": NSNull(), "type": field.type])
+                    } else {
+                        let encValue = try NativeSDK.encryptItemString(field.value, field: "customValue", snapshot: edit.base, key: current.key)
+                        encoded.append(["name": encName, "value": encValue, "type": field.type])
+                    }
+                }
+                updatedRecord["fields"] = encoded
+            default:
+                let encrypted = try NativeSDK.encryptEdit(change, snapshot: edit.base, key: current.key)
+                updatedRecord = encrypted.applying(to: updatedRecord)
+            }
+        }
+        Self.prepareStandardCipherPayload(&updatedRecord)
+        let body = try JSONSerialization.data(withJSONObject: updatedRecord, options: .sortedKeys)
+        let (_, status) = try await transport.send(.putStandardCipher(edit.item, body), token: token, allowItemEdit: true)
+        try checked(operation)
+        switch status {
+        case 200:
+            pendingItemEdit = nil
+        case 401: throw PilotError.reauthenticate
+        case 409: throw PilotError.editConflict
+        default: throw PilotError.network
+        }
+        finish(operation)
+        do {
+            return try await sync()
+        } catch {
+            try checked(operation)
+            throw PilotError.editSavedNeedsSync
+        }
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    public func refreshPendingItemEdit(_ ticket: UUID) async throws {
+        #if CLAVIGER_WRITE_BUILD
+        guard let edit = pendingItemEdit, edit.ticket == ticket, let stored,
+              let current = opened, let token = current.access else { return }
+        let transport = try makeTransport(for: stored.snapshot)
+        let expectedKeyID = try SyncMetadata.validated(stored.snapshot.payload).userDecryption?.userKeyId
+        let freshBase: ConditionalItemSnapshot
+        do {
+            freshBase = try await readItemEdit(edit.item, using: transport, token: token)
+        } catch PilotError.editUnsupported {
+            freshBase = try await readStandardCipher(edit.item, using: transport, token: token, keyID: expectedKeyID)
+        }
+        guard pendingItemEdit?.ticket == ticket else { return }
+        pendingItemEdit = .init(ticket: edit.ticket, item: edit.item, base: freshBase,
+                                allowsPasswordChange: edit.allowsPasswordChange, proofExpires: edit.proofExpires)
+        #endif
+    }
+
+    public func cancelItemEdit(_ ticket: UUID) {
+        if pendingItemEdit?.ticket == ticket { pendingItemEdit = nil }
+    }
+
+    public func changeItemLifecycle(_ id: UUID, action: ItemLifecycleAction,
+                                    password: String) async throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        guard !password.isEmpty else { throw PilotError.wrongPassword }
+        guard let opened, !opened.stale, opened.access != nil else { throw PilotError.editUnsupported }
+        let version = revision
+        if opened.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let active = self.opened, let stored, let token = active.access else { throw PilotError.locked }
+        let expected: ItemLifecycleState
+        if active.vault.items.contains(where: { $0.id == id && $0.organizationId == nil }) { expected = .active }
+        else if let item = active.vault.inactive?.first(where: { $0.id == id }) { expected = item.state }
+        else { throw PilotError.editUnsupported }
+        guard action.applies(to: expected) else { throw PilotError.editConflict }
+        let transport = try makeTransport(for: stored.snapshot)
+        let keyID = try SyncMetadata.validated(stored.snapshot.payload).userDecryption?.userKeyId
+        func read() async throws -> ItemLifecycleReceipt {
+            let (body, status) = try await transport.send(.getLifecycle(id), token: token, allowItemEdit: true)
+            switch status {
+            case 200: return try ItemLifecycleReceipt.read(body, item: id, keyID: keyID)
+            case 401: throw PilotError.reauthenticate
+            case 404, 405, 501: throw PilotError.editUnsupported
+            default: throw PilotError.network
+            }
+        }
+        let baseline: ItemLifecycleReceipt?
+        do {
+            baseline = try await read()
+        } catch PilotError.editUnsupported {
+            baseline = nil
+        }
+        try checked(operation)
+        let snapshot = stored.snapshot
+        _ = try await verifyMasterPassword(password, snapshot: snapshot)
+        try checked(operation)
+        guard let baseline else {
+            let (_, status) = try await transport.send(.standardLifecycle(id, action), token: token, allowItemEdit: true)
+            try checked(operation)
+            switch status {
+            case 200, 204: break
+            case 401: throw PilotError.reauthenticate
+            case 404, 405, 501: throw PilotError.editUnsupported
+            default: throw PilotError.network
+            }
+            finish(operation)
+            do { return try await sync() }
+            catch {
+                try checked(operation)
+                throw PilotError.editSavedNeedsSync
+            }
+        }
+        guard baseline.state == expected else { throw PilotError.editConflict }
+        let request = ItemLifecycleRequest(revision: baseline.revision, userKeyId: keyID, action: action,
+                                           operation: UUID().uuidString.lowercased())
+        func send(_ mutation: ItemLifecycleRequest) async -> (Data, Int)? {
+            try? await transport.send(.patchLifecycle(id, mutation), token: token, allowItemEdit: true)
+        }
+        var response = await send(request)
+        try checked(operation)
+        if response?.1 == 422 {
+            // cas5 rejects the unknown operation field before evaluating the mutation.
+            let legacy = ItemLifecycleRequest(revision: request.revision, userKeyId: request.userKeyId,
+                                              action: request.action, operation: nil)
+            response = await send(legacy)
+            try checked(operation)
+        } else if response == nil {
+            response = await send(request)
+            try checked(operation)
+        }
+        switch response?.1 {
+        case 409: throw PilotError.editConflict
+        case 401: throw PilotError.reauthenticate
+        case 404, 405, 501: throw PilotError.editUnsupported
+        default: break
+        }
+        func confirms(_ receipt: ItemLifecycleReceipt?) -> Bool {
+            guard let receipt else { return false }
+            return receipt.revision != baseline.revision && action.confirms(receipt.state)
+        }
+        let receipt = response.flatMap { body, status in
+            status == 200 ? try? ItemLifecycleReceipt.read(body, item: id, keyID: keyID) : nil
+        }
+        if !confirms(receipt) {
+            let recovered = try? await read()
+            try checked(operation)
+            guard confirms(recovered) else { throw PilotError.editUncertain }
+        }
+        finish(operation)
+        do { return try await sync() }
+        catch {
+            try checked(operation)
+            throw PilotError.editSavedNeedsSync
+        }
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    public func permanentDelete(_ id: UUID) async throws -> VaultPresentation {
+        try await emptyTrash([id])
+    }
+
+    public func emptyTrash(_ ids: [UUID]) async throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        guard !ids.isEmpty else { return try presentation() }
+        guard let opened, !opened.stale, opened.access != nil else { throw PilotError.editUnsupported }
+        let version = revision
+        if opened.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let active = self.opened, let stored, let token = active.access else { throw PilotError.locked }
+        let transport = try makeTransport(for: stored.snapshot)
+        for id in ids {
+            let (_, status) = try await transport.send(.deleteStandardCipher(id), token: token, allowItemEdit: true)
+            try checked(operation)
+            switch status {
+            case 200, 204, 404: break
+            case 401: throw PilotError.reauthenticate
+            default: throw PilotError.network
+            }
+        }
+        finish(operation)
+        return try await sync()
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    public func createFolder(name: String) async throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw PilotError.invalidInput }
+        guard let opened, !opened.stale, opened.access != nil else { throw PilotError.editUnsupported }
+        let version = revision
+        if opened.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let active = self.opened, let stored, let token = active.access else { throw PilotError.locked }
+        let encryptedName = try NativeSDK.encryptItem(name: trimmed, notes: "", details: nil, operation: UUID(), key: active.key).name
+        let transport = try makeTransport(for: stored.snapshot)
+        let (_, status) = try await transport.send(.createFolder(encryptedName), token: token, allowItemEdit: true)
+        try checked(operation)
+        switch status {
+        case 200, 201: break
+        case 401: throw PilotError.reauthenticate
+        default: throw PilotError.network
+        }
+        finish(operation)
+        return try await sync()
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    public func renameFolder(_ id: UUID, name: String) async throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw PilotError.invalidInput }
+        guard let opened, !opened.stale, opened.access != nil else { throw PilotError.editUnsupported }
+        let version = revision
+        if opened.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let active = self.opened, let stored, let token = active.access else { throw PilotError.locked }
+        let encryptedName = try NativeSDK.encryptItem(name: trimmed, notes: "", details: nil, operation: UUID(), key: active.key).name
+        let transport = try makeTransport(for: stored.snapshot)
+        let (_, status) = try await transport.send(.renameFolder(id, encryptedName), token: token, allowItemEdit: true)
+        try checked(operation)
+        switch status {
+        case 200, 204: break
+        case 401: throw PilotError.reauthenticate
+        default: throw PilotError.network
+        }
+        finish(operation)
+        return try await sync()
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    public func deleteFolder(_ id: UUID) async throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        guard let opened, !opened.stale, opened.access != nil else { throw PilotError.editUnsupported }
+        let version = revision
+        if opened.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let active = self.opened, let stored, let token = active.access else { throw PilotError.locked }
+        let transport = try makeTransport(for: stored.snapshot)
+        let (_, status) = try await transport.send(.deleteFolder(id), token: token, allowItemEdit: true)
+        try checked(operation)
+        switch status {
+        case 200, 204, 404: break
+        case 401: throw PilotError.reauthenticate
+        default: throw PilotError.network
+        }
+        finish(operation)
+        return try await sync()
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    static func prepareStandardCipherPayload(_ record: inout [String: Any]) {
+        if let revisionDate = record["revisionDate"] as? String, !revisionDate.isEmpty {
+            record["lastKnownRevisionDate"] = revisionDate
+        }
+        for readOnlyKey in ["object", "attachments", "revisionDate", "creationDate", "deletedDate", "archivedDate",
+                            "edit", "viewPassword", "organizationUseTotp", "data"] {
+            record.removeValue(forKey: readOnlyKey)
+        }
+    }
+
+    private func readItemEdit(_ id: UUID, using transport: any VaultTransport, token: String) async throws -> ConditionalItemSnapshot {
+        let (payload, status) = try await transport.send(.getItemEdit(id), token: token, allowItemEdit: true)
+        switch status {
+        case 200: return try ConditionalItemSnapshot(payload, for: id)
+        case 401: throw PilotError.reauthenticate
+        case 400, 403, 404, 405, 422, 501: throw PilotError.editUnsupported
+        default: throw PilotError.network
+        }
+    }
+
+    private func readStandardCipher(_ id: UUID, using transport: any VaultTransport, token: String,
+                                    keyID: String?) async throws -> ConditionalItemSnapshot {
+        let (payload, status) = try await transport.send(.getStandardCipher(id), token: token, allowItemEdit: true)
+        switch status {
+        case 200: return try ConditionalItemSnapshot(standardCipher: payload, for: id, keyID: keyID)
+        case 401: throw PilotError.reauthenticate
+        case 404, 405, 501: throw PilotError.editUnsupported
+        default: throw PilotError.network
+        }
+    }
+
+    public func acknowledgeCreate(closeUnconfirmed: Bool = false) throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        guard opened != nil, !busy, let stored else { throw PilotError.locked }
+        if stored.snapshot.account.isLocal { return try presentation() }
+        let journal = CreateJournal(directory: storage.directory, account: stored.snapshot.account)
+        if closeUnconfirmed {
+            try journal.retire()
+        } else {
+            guard try journal.entry()?.saved != nil else { throw PilotError.unavailable }
+            try journal.clear()
+        }
+        return try presentation()
+        #else
+        throw PilotError.unavailable
+        #endif
+    }
+
+    public func resetCreateHistory() throws -> VaultPresentation {
+        #if CLAVIGER_WRITE_BUILD
+        guard opened != nil, !busy, let stored, try presentation().itemCreation == .historyUnavailable else {
+            throw PilotError.unavailable
+        }
+        try CreateJournal(directory: storage.directory, account: stored.snapshot.account).setAside()
+        return try presentation()
+        #else
+        throw PilotError.unavailable
+        #endif
+    }
+
+    private func sorted(_ vault: DecryptedVault) -> [ItemSummary] {
+        vault.items.map(\.summary).sorted {
+            let ordering = $0.name.localizedStandardCompare($1.name)
+            return ordering == .orderedSame ? $0.id.uuidString < $1.id.uuidString : ordering == .orderedAscending
+        }
+    }
+
+    #if CLAVIGER_FIXTURE_BUILD
+    public func measureFixturePerformance() throws -> (ready: Double, search: Double) {
+        guard let stored, let opened,
+              var payload = try JSONSerialization.jsonObject(with: stored.snapshot.payload) as? [String: Any],
+              let ciphers = payload["ciphers"] as? [[String: Any]], !ciphers.isEmpty else {
+            throw PilotError.invalidSnapshot
+        }
+        payload["ciphers"] = (0..<1_000).map { index in
+            var copy = ciphers[index % ciphers.count]
+            copy["id"] = UUID().uuidString
+            return copy
+        }
+        let snapshot = Snapshot(account: stored.snapshot.account, settings: stored.snapshot.settings, wrappedKey: stored.snapshot.wrappedKey,
+                                payload: try JSONSerialization.data(withJSONObject: payload))
+        var ready = [Double]()
+        var search = [Double]()
+        for _ in 0..<20 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            let items = try sorted(NativeSDK.decrypt(snapshot, key: opened.key))
+            ready.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+            guard items.count == 1_000 else { throw PilotError.invalidSnapshot }
+            for term in ["claviger", "card", "note", "identity", "tOtP", "not-present"] {
+                let start = DispatchTime.now().uptimeNanoseconds
+                _ = ItemSummary.matching(term, in: items)
+                search.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+            }
+        }
+        return (ready.sorted()[18], search.sorted()[113])
+    }
+    #endif
+
+    public func detail(for id: UUID) throws -> ItemDetail { try item(id).detail }
+
+    public func healthReport() throws -> VaultHealthReport {
+        guard let opened else { throw PilotError.locked }
+        return VaultHealthReport(items: opened.vault.items)
+    }
+
+    public func downloadAttachment(item id: UUID, attachment: String, passwordProof: String?) async throws -> Data {
+        guard let active = opened else { throw PilotError.locked }
+        guard !active.stale, active.access != nil else { throw PilotError.signInRequired }
+        let version = revision
+        let selected = try item(id)
+        guard selected.organizationId == nil, let reference = selected.attachments?.first(where: { $0.id == attachment }) else {
+            throw PilotError.unavailable
+        }
+        if selected.reprompt, passwordProof?.isEmpty != false { throw PilotError.wrongPassword }
+        guard let snapshot = stored?.snapshot else { throw PilotError.locked }
+        if selected.reprompt, let passwordProof {
+            _ = try await verifyMasterPassword(passwordProof, snapshot: snapshot)
+            try checked(version)
+        }
+        if active.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let current = opened, let latest = stored?.snapshot, let token = current.access,
+              latest.account == snapshot.account, latest.wrappedKey == snapshot.wrappedKey else {
+            throw PilotError.reauthenticate
+        }
+        let refreshed = try item(id)
+        guard refreshed.organizationId == nil, refreshed.reprompt == selected.reprompt else {
+            throw PilotError.editConflict
+        }
+        let (record, metadata) = try latest.attachment(attachment, in: id)
+        guard Int(record.size) == reference.encryptedSize else { throw PilotError.attachmentIntegrity }
+        let transport = try makeTransport(for: latest)
+        let location = try await transport.attachmentLocation(item: id, expected: record, token: token)
+        try checked(operation)
+        let contents = try await transport.attachmentBytes(location, size: reference.encryptedSize)
+        try checked(operation)
+        let key = current.key
+        let plain = try await Task.detached(priority: .userInitiated) {
+            try key.openAttachment(contents, metadata: metadata)
+        }.value
+        try checked(operation)
+        return plain
+    }
+
+    public func attachmentWriteState(item id: UUID) async -> AttachmentWriteState {
+        #if CLAVIGER_WRITE_BUILD
+        guard let current = opened, !current.stale, current.access != nil, let snapshot = stored?.snapshot else {
+            return .unavailable
+        }
+        let journal = AttachmentRecoveryJournal(directory: storage.directory, account: snapshot.account)
+        if journal.retained { return .pending }
+        guard (try? snapshot.attachmentWriteCipher(id)) != nil else { return .unavailable }
+        let version = revision
+        guard let transport = try? makeTransport(for: snapshot) else { return .unavailable }
+        if snapshot.account.isLocal { return .available }
+        guard await supportsAttachmentWrites(using: transport), (try? checked(version)) != nil,
+              opened?.stale == false else { return .unavailable }
+        return .available
+        #else
+        return .unavailable
+        #endif
+    }
+
+    public func discardAttachmentRecovery() throws {
+        #if CLAVIGER_WRITE_BUILD
+        guard !busy, let current = opened, current.access != nil, let snapshot = stored?.snapshot else {
+            throw PilotError.signInRequired
+        }
+        try AttachmentRecoveryJournal(directory: storage.directory, account: snapshot.account).clear()
+        #else
+        throw PilotError.unavailable
+        #endif
+    }
+
+    public func changeAttachment(item id: UUID, change: AttachmentChange, passwordProof: String)
+        async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool) {
+        #if CLAVIGER_WRITE_BUILD
+        guard let active = opened else { throw PilotError.signInRequired }
+        let targetReprompt = (try? item(id).reprompt) ?? true
+        if targetReprompt && passwordProof.isEmpty { throw PilotError.wrongPassword }
+        let version = revision
+        if active.access == nil || active.stale || active.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let running = try begin()
+        defer { finish(running) }
+        guard let current = opened, let token = current.access, let snapshot = stored?.snapshot else { throw PilotError.signInRequired }
+        let key: LocalVaultKey
+        if !passwordProof.isEmpty {
+            key = try await verifyMasterPassword(passwordProof, snapshot: snapshot)
+            try checked(running)
+        } else {
+            key = current.key
+        }
+        let keyID = try SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId
+        let journal = AttachmentRecoveryJournal(directory: storage.directory, account: snapshot.account)
+        let transport = try makeTransport(for: snapshot)
+        let supportsConditionalAttachments = await supportsAttachmentWrites(using: transport)
+        try checked(running)
+        if !supportsConditionalAttachments {
+            switch change {
+            case .upload(let url):
+                let base = try await readStandardCipher(id, using: transport, token: token, keyID: keyID)
+                try checked(running)
+                let (metadata, bytes) = try await Task.detached(priority: .userInitiated) {
+                    try key.sealAttachment(url, cipher: base.cipher)
+                }.value
+                try checked(running)
+                let initPayload = StandardAttachmentInit(key: metadata.key, fileName: metadata.fileName, fileSize: bytes.count)
+                let (initData, initStatus) = try await transport.send(.initStandardAttachment(id, initPayload), token: token, allowAttachmentWrite: true)
+                try checked(running)
+                switch initStatus {
+                case 200, 201: break
+                case 401: throw PilotError.reauthenticate
+                default: throw PilotError.network
+                }
+                guard let attachmentID = StandardAttachmentInit.parseAttachmentID(from: initData) else {
+                    throw PilotError.invalidSnapshot
+                }
+                let dataPayload = StandardAttachmentData(fileName: metadata.fileName, bytes: bytes)
+                let (_, uploadStatus) = try await transport.send(.uploadStandardAttachmentData(id, attachmentID, dataPayload), token: token, allowAttachmentWrite: true)
+                try checked(running)
+                switch uploadStatus {
+                case 200, 201, 204: break
+                case 401: throw PilotError.reauthenticate
+                default: throw PilotError.network
+                }
+                finish(running)
+                let refreshed = try await sync()
+                return (refreshed, attachmentID, false)
+            case .remove(let attachmentID):
+                guard VaultAttachment.validID(attachmentID) else { throw PilotError.unavailable }
+                let (_, status) = try await transport.send(.removeStandardAttachment(id, attachmentID), token: token, allowAttachmentWrite: true)
+                try checked(running)
+                switch status {
+                case 200, 204: break
+                case 401: throw PilotError.reauthenticate
+                case 409, 412: throw PilotError.editConflict
+                case 400, 422: throw PilotError.unavailable
+                default: throw PilotError.network
+                }
+                finish(running)
+                let refreshed = try await sync()
+                return (refreshed, attachmentID, true)
+            case .retry:
+                throw PilotError.unavailable
+            }
+        }
+        let entry: AttachmentRecoveryJournal.Entry
+        if case .retry = change {
+            guard let retained = try journal.read(key: key, keyID: keyID) else { throw PilotError.unavailable }
+            entry = retained
+        } else {
+            guard !journal.retained else { throw PilotError.attachmentPending }
+            entry = try await prepareAttachmentChange(item: id, change: change, snapshot: snapshot, key: key,
+                keyID: keyID, token: token, transport: transport, binding: journal.binding, running: running)
+            try checked(running)
+            try journal.write(entry, key: key)
+        }
+        let outgoing = try entry.operation()
+        let response: (Data, Int)
+        do {
+            response = try await transport.send(outgoing, token: token, allowAttachmentWrite: true)
+        } catch {
+            try checked(running)
+            throw PilotError.attachmentUncertain
+        }
+        try checked(running)
+        switch response.1 {
+        case 200: break
+        case 401: throw PilotError.reauthenticate
+        case 404, 405, 501: throw PilotError.unavailable
+        case 409, 412: throw PilotError.editConflict
+        case 400, 422: throw PilotError.unavailable
+        default: throw PilotError.attachmentUncertain
+        }
+        let changed: String
+        do {
+            changed = try entry.confirm(AttachmentMutationReceipt(response.0, item: entry.plan.item, keyID: keyID))
+        } catch {
+            throw PilotError.attachmentUncertain
+        }
+        finish(running)
+        let refreshed: VaultPresentation
+        do { refreshed = try await sync() }
+        catch {
+            try checked(running)
+            throw PilotError.attachmentUncertain
+        }
+        try checked(running)
+        try journal.clear()
+        return (refreshed, changed, entry.plan.removal != nil)
+        #else
+        throw PilotError.unavailable
+        #endif
+    }
+
+    #if CLAVIGER_WRITE_BUILD
+    private func supportsAttachmentWrites(using transport: any VaultTransport) async -> Bool {
+        guard let (data, status) = try? await transport.send(.attachmentWriteConfig, allowAttachmentWrite: true),
+              status == 200, let config = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let features = config["featureStates"] as? [String: Bool] else { return false }
+        return features["claviger-attachment-write"] == true
+    }
+
+    private func prepareAttachmentChange(item id: UUID, change: AttachmentChange, snapshot: Snapshot,
+        key: LocalVaultKey, keyID: String?, token: String, transport: any VaultTransport, binding: String,
+        running: UInt64) async throws -> AttachmentRecoveryJournal.Entry {
+        let original = try snapshot.attachmentWriteCipher(id)
+        let (data, status) = try await transport.send(.attachmentRevision(id), token: token, allowAttachmentWrite: true)
+        try checked(running)
+        guard status == 200 else { throw PilotError.unavailable }
+        let base = try AttachmentMutationReceipt(data, item: id, keyID: keyID)
+        guard base.cipher.key == original.key else { throw PilotError.editConflict }
+        let request = AttachmentMutationRequest(revision: base.revision, encryptedByKeyId: keyID,
+                                                 operation: UUID().uuidString.lowercased())
+        switch change {
+        case .upload(let url):
+            let (metadata, bytes) = try await Task.detached(priority: .userInitiated) {
+                try key.sealAttachment(url, cipher: base.record)
+            }.value
+            return .init(plan: .init(binding: binding, item: id, request: request, upload: metadata, removal: nil), bytes: bytes)
+        case .remove(let attachment):
+            guard VaultAttachment.validID(attachment),
+                  let shown = original.attachments?.first(where: { $0.id == attachment }),
+                  let current = base.cipher.attachments?.first(where: { $0.id == attachment }),
+                  current.matches(shown) else { throw PilotError.editConflict }
+            return .init(plan: .init(binding: binding, item: id, request: request, upload: nil, removal: attachment), bytes: Data())
+        case .retry:
+            throw PilotError.unavailable
+        }
+    }
+    #endif
+
+    public struct CredentialIndexMetadata: Sendable, Hashable {
+        public let id: UUID
+        public let username: String
+        public let uris: [String]
+        public let isFavorite: Bool
+        public let reprompt: Bool
+        public let isShared: Bool
+    }
+
+    /// Collects secret-free login metadata in a single O(N) pass for AutoFill identity indexing.
+    public func credentialIndexMetadata() throws -> [CredentialIndexMetadata] {
+        guard let opened else { throw PilotError.locked }
+        return opened.vault.items.compactMap { item in
+            guard item.kind == .login,
+                  !item.reprompt,
+                  item.organizationId == nil,
+                  item.collectionIds?.isEmpty != false else {
+                return nil
+            }
+            let username = item.fields.first(where: { !$0.secret && $0.id == "username" })?.value
+                ?? item.summary.subtitle ?? ""
+            var uris = item.fields
+                .filter { !$0.secret && $0.id.hasPrefix("uri-") }
+                .map(\.value)
+            if uris.isEmpty, let host = item.summary.host {
+                uris.append(host)
+            }
+            return CredentialIndexMetadata(
+                id: item.id,
+                username: username,
+                uris: uris,
+                isFavorite: item.favorite,
+                reprompt: item.reprompt,
+                isShared: false
+            )
+        }
+    }
+
+    public func credentialCandidates(for target: CredentialTarget) throws -> [CredentialCandidate] {
+        guard !busy, let opened else { throw PilotError.locked }
+        return opened.vault.items.compactMap { candidate in
+            guard matchesCredential(candidate, target: target) else { return nil }
+            return CredentialCandidate(id: candidate.id, title: candidate.name, requiresPassword: candidate.reprompt)
+        }
+    }
+
+    public func websitePasskeyOffer(for request: WebsitePasskeyRequest) throws -> WebsitePasskeyOffer {
+        guard !busy, let opened, let snapshot = stored?.snapshot else { throw PilotError.locked }
+        pendingPasskeyOffer = nil
+        let choices = try NativeSDK.passkeyChoices(request, snapshot: snapshot, key: opened.key)
+        let offer = WebsitePasskeyOffer(id: UUID(), choices: choices)
+        if !choices.isEmpty {
+            pendingPasskeyOffer = PendingPasskeyOffer(offer: offer, request: request, snapshot: snapshot)
+        }
+        return offer
+    }
+
+    public func assertWebsitePasskey(
+        offerID: UUID, item: UUID, credentialID: Data, passwordProof: String, biometricVerified: Bool = false
+    ) async throws -> WebsitePasskeyAssertion {
+        guard let current = opened, let snapshot = stored?.snapshot else { throw PilotError.locked }
+        if !biometricVerified {
+            guard !passwordProof.isEmpty else { throw PilotError.wrongPassword }
+        }
+        guard let pending = pendingPasskeyOffer, pending.offer.id == offerID,
+              pending.snapshot.lastSync == snapshot.lastSync, pending.snapshot.payload == snapshot.payload,
+              pending.offer.choices.contains(where: { $0.itemID == item && $0.credentialID == credentialID })
+        else { throw PilotError.unavailable }
+
+        let operation = try begin()
+        defer { finish(operation) }
+        let key: LocalVaultKey
+        if biometricVerified {
+            key = current.key
+        } else {
+            key = try await verifyMasterPassword(passwordProof, snapshot: snapshot)
+        }
+        try checked(operation)
+        guard pendingPasskeyOffer?.offer.id == offerID else { throw PilotError.unavailable }
+        pendingPasskeyOffer = nil
+        return try NativeSDK.assertPasskey(pending.request, item: item, credentialID: credentialID,
+                                          snapshot: snapshot, key: key)
+    }
+
+    public func cancelWebsitePasskeyOffer() {
+        pendingPasskeyOffer = nil
+    }
+
+    func websitePasskeyRegistrationTargets(for request: WebsitePasskeyRegistrationRequest)
+        async throws -> PasskeyRegistrationDestinations {
+        #if CLAVIGER_WRITE_BUILD
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let current = opened, current.access != nil, let snapshot = stored?.snapshot else {
+            throw PilotError.signInRequired
+        }
+        let transport = try ReadOnlyTransport(endpoint: VaultEndpoint(snapshot.account.server), fixtureCA: fixtureCA)
+        try await requirePasskeyWrites(using: transport, operation: operation)
+        let keyID = try SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId
+        let journal = try PasskeyRegistrationJournal(directory: storage.directory, account: snapshot.account, request: request)
+        if let pending = try journal.read(key: current.key, keyID: keyID) { return .resume(pending.item) }
+        return .available(try NativeSDK.passkeyRegistrationTargets(origin: request.origin,
+            snapshot: snapshot, key: current.key))
+        #else
+        throw PilotError.unavailable
+        #endif
+    }
+
+    /// A trusted system provider supplies the registration request and selected personal login.
+    public func registerWebsitePasskey(_ request: WebsitePasskeyRegistrationRequest, item: UUID?,
+                                      passwordProof: String, biometricVerified: Bool = false) async throws -> WebsitePasskeyRegistration {
+        #if CLAVIGER_WRITE_BUILD
+        if !biometricVerified {
+            guard !passwordProof.isEmpty else { throw PilotError.wrongPassword }
+        }
+        let revisionAtStart = revision
+        _ = try await sync()
+        try checked(revisionAtStart)
+        let running = try begin()
+        defer { finish(running) }
+        guard let current = opened, let token = current.access, let snapshot = stored?.snapshot else { throw PilotError.signInRequired }
+        let key: LocalVaultKey
+        if biometricVerified {
+            key = current.key
+        } else {
+            key = try await verifyMasterPassword(passwordProof, snapshot: snapshot)
+        }
+        try checked(running)
+        let transport = try ReadOnlyTransport(endpoint: VaultEndpoint(snapshot.account.server), fixtureCA: fixtureCA)
+        try await requirePasskeyWrites(using: transport, operation: running)
+        let keyID = try SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId
+        let journal = try PasskeyRegistrationJournal(directory: storage.directory, account: snapshot.account, request: request)
+        let entry: PasskeyRegistrationJournal.Entry
+        if let pending = try journal.read(key: key, keyID: keyID) {
+            guard pending.item == item else { throw PilotError.editConflict }
+            entry = pending
+        } else {
+            entry = try await stagePasskeyRegistration(request, item: item, snapshot: snapshot, key: key,
+                keyID: keyID, token: token, transport: transport, journal: journal, operation: running)
+        }
+        let attestation = try entry.response.value()
+        let save = VaultEndpoint.Operation.saveWebsitePasskey(item, entry.mutation)
+        var reply = try? await transport.send(save, token: token, allowWebsitePasskey: true)
+        try checked(running)
+        if reply == nil || (reply?.1 ?? 0) >= 500 {
+            reply = try? await transport.send(save, token: token, allowWebsitePasskey: true)
+            try checked(running)
+        }
+        guard let (payload, status) = reply else { throw PilotError.network }
+        if status == 409 { throw PilotError.editConflict }
+        guard status == 200 else { throw PilotError.createRejected }
+        if let item {
+            let receipt = try ConditionalItemSnapshot(payload, for: item)
+            let record = try receipt.record()
+            let login = record["login"] as? [String: Any]
+            let credentials = login?["fido2Credentials"] as? [[String: Any]]
+            guard let baseRevision = entry.baseRevision, let encryptedID = entry.encryptedCredentialID,
+                  receipt.keyID == keyID, receipt.revision != baseRevision, credentials?.count == 1,
+                  credentials?.first?["credentialId"] as? String == encryptedID else {
+                throw PilotError.invalidSnapshot
+            }
+        } else {
+            guard let response = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
+                  (response["id"] as? String).flatMap(UUID.init(uuidString:)) != nil else { throw PilotError.invalidSnapshot }
+        }
+        return attestation
+        #else
+        throw PilotError.unavailable
+        #endif
+    }
+
+    #if CLAVIGER_WRITE_BUILD
+    private func stagePasskeyRegistration(_ request: WebsitePasskeyRegistrationRequest, item: UUID?,
+        snapshot: Snapshot, key: LocalVaultKey, keyID: String?, token: String, transport: ReadOnlyTransport,
+        journal: PasskeyRegistrationJournal, operation: UInt64) async throws -> PasskeyRegistrationJournal.Entry {
+        var base: ConditionalItemSnapshot?
+        if let item {
+            let (payload, status) = try await transport.send(.getItemEdit(item), token: token, allowItemEdit: true)
+            try checked(operation)
+            guard status == 200, let envelope = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
+                  envelope["editReceipt"] as? Bool == true else { throw PilotError.editUnsupported }
+            let selected = try ConditionalItemSnapshot(payload, for: item)
+            guard selected.keyID == keyID else { throw PilotError.reauthenticate }
+            base = selected
+        }
+        let prepared = try NativeSDK.preparePasskey(request, base: base, snapshot: snapshot, key: key)
+        guard prepared.mutation.itemId == item else { throw PilotError.invalidSnapshot }
+        let mutation = try prepared.mutation.body(account: snapshot.account.id, keyID: keyID, base: base)
+        let entry = PasskeyRegistrationJournal.Entry(binding: journal.binding, item: item, keyID: keyID,
+            mutation: mutation, response: prepared.response, baseRevision: base?.revision,
+            encryptedCredentialID: prepared.mutation.change?.value["credentialId"])
+        try journal.write(entry, key: key)
+        return entry
+    }
+
+    private func requirePasskeyWrites(using transport: ReadOnlyTransport, operation: UInt64) async throws {
+        let (data, status) = try await transport.send(.websitePasskeyConfig, allowWebsitePasskey: true)
+        try checked(operation)
+        guard status == 200, let config = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let features = config["featureStates"] as? [String: Bool],
+              features["claviger-passkey-write"] == true else { throw PilotError.unavailable }
+    }
+    #endif
+
+    public func credential(
+        item id: UUID, for target: CredentialTarget, passwordProof: String?, biometricVerified: Bool = false
+    ) async throws -> ProviderPassword {
+        guard !busy, matchesCredential(try item(id), target: target) else { throw PilotError.unavailable }
+        let current = try item(id)
+        let password: String
+        if biometricVerified {
+            guard let value = current.fields.first(where: { $0.id == "password" })?.value else {
+                throw PilotError.unavailable
+            }
+            password = value
+        } else {
+            var disclosure = try request(.reveal(field: "password"), item: id)
+            if case .prompt(let authorization) = disclosure {
+                guard let passwordProof, !passwordProof.isEmpty else {
+                    cancelDisclosure()
+                    throw PilotError.wrongPassword
+                }
+                disclosure = try await authorize(authorization, password: passwordProof)
+            }
+            guard case .value(let value) = disclosure else { throw PilotError.unavailable }
+            password = value
+        }
+        let refreshed = try item(id)
+        guard matchesCredential(refreshed, target: target),
+              let username = refreshed.fields.first(where: { $0.id == "username" })?.value
+        else { throw PilotError.unavailable }
+        return ProviderPassword(username: username, password: password)
+    }
+
+    private func matchesCredential(_ item: DecryptedVault.Item, target: CredentialTarget) -> Bool {
+        item.organizationId == nil && item.kind == .login && item.credentialURIs?.contains(where: { $0.matches(target) }) == true
+            && item.fields.contains(where: { $0.id == "username" && !$0.value.isEmpty })
+            && item.fields.contains(where: { $0.id == "password" && !$0.value.isEmpty })
+    }
+
+    public func request(_ operation: ItemOperation, item id: UUID) throws -> ItemDisclosure {
+        guard !busy else { throw PilotError.unavailable }
+        let selected = try item(id)
+        if selected.reprompt {
+            let request = Prompt(id: UUID(), item: id, operation: operation)
+            prompt = request
+            return .prompt(request.id)
+        }
+        return try perform(operation, on: selected)
+    }
+
+    public func authorize(_ authorization: UUID, password: String) async throws -> ItemDisclosure {
+        try await verifyAuthorization(authorization, password: password, verificationBegan: nil)
+    }
+
+    private func verifyAuthorization(
+        _ authorization: UUID,
+        password: String,
+        verificationBegan: (@Sendable () async -> Void)?
+    ) async throws -> ItemDisclosure {
+        guard !busy, let requested = prompt, requested.id == authorization, opened != nil, let stored else { throw PilotError.locked }
+        let version = revision
+        let snapshot = stored.snapshot
+        do {
+            await verificationBegan?()
+            _ = try await verifyMasterPassword(password, snapshot: snapshot)
+        } catch {
+            if prompt == requested { prompt = nil }
+            throw error
+        }
+        guard revision == version, prompt == requested else { throw PilotError.locked }
+        prompt = nil
+        return try perform(requested.operation, on: item(requested.item))
+    }
+
+    public func cancelDisclosure() {
+        prompt = nil
+        lease = nil
+    }
+
+    public func hideCode(lease id: UUID) {
+        if lease?.id == id { lease = nil }
+    }
+
+    public func currentCode(lease id: UUID) throws -> ItemCode {
+        try code(lease: id, at: .now)
+    }
+
+    #if CLAVIGER_FIXTURE_BUILD
+    public func fixtureAuthorize(
+        _ authorization: UUID,
+        password: String,
+        verificationBegan: @escaping @Sendable () async -> Void
+    ) async throws -> ItemDisclosure {
+        try await verifyAuthorization(authorization, password: password, verificationBegan: verificationBegan)
+    }
+
+    public func fixtureCode(lease id: UUID, at time: Date) throws -> ItemCode {
+        try code(lease: id, at: time)
+    }
+    #endif
+
+    private func code(lease id: UUID, at time: Date) throws -> ItemCode {
+        guard !busy, let lease, lease.id == id, ContinuousClock.now < lease.expiresAt,
+              let seed = try item(lease.item).totp else { throw PilotError.unavailable }
+        return try NativeSDK.totp(seed: seed, at: time)
+    }
+
+    public func lock() {
+        lock(releaseOwner: true)
+    }
+
+    private func lock(releaseOwner: Bool) {
+        revision &+= 1
+        busy = false
+        opened = nil
+        localTransport = nil
+        activeKeyfileData = nil
+        pendingItemEdit = nil
+        pendingPasskeyOffer = nil
+        notification?.task.cancel()
+        notification = nil
+        #if os(macOS) || os(iOS)
+        touchIDPrompt?.cancel()
+        touchIDPrompt = nil
+        #endif
+        cancelDisclosure()
+        #if os(iOS)
+        if releaseOwner {
+            storeOwner = nil
+            storeOwnerToken = nil
+        }
+        #endif
+    }
+
+    public func logOut() throws {
+        let ownerToken = try ownStore()
+        defer {
+            if ownerToken == nil || storeOwnerToken == ownerToken {
+                storeOwner = nil
+                storeOwnerToken = nil
+            }
+        }
+        lock(releaseOwner: false)
+        #if os(macOS) || os(iOS)
+        guard storage.removeTouchID(from: stored) else { throw PilotError.storage }
+        #endif
+        try storage.remove()
+        storage.removeLocalVaultBookmark()
+        cachedKeyfileData = nil
+        localVaultPath = nil
+        pendingRenewal?.task.cancel()
+        pendingRenewal = nil
+        pendingRotatedTokens.removeAll()
+        stored = nil
+        enrolled = false
+    }
+
+    @discardableResult
+    private func ownStore(refreshIfReacquired: Bool = false) throws -> UUID? {
+        if storeOwner == nil {
+            let owner = try storage.acquireOwner()
+            if refreshIfReacquired {
+                if let cached = try storage.read() {
+                    stored = cached
+                    enrolled = true
+                    try commitPendingRotatedTokens()
+                    if cached.snapshot.account.isLocal {
+                        localVaultPath = storage.resolveLocalVaultBookmark()
+                    } else {
+                        localVaultPath = nil
+                    }
+                } else {
+                    stored = nil
+                    enrolled = false
+                    localVaultPath = storage.resolveLocalVaultBookmark()
+                }
+            }
+            let token = UUID()
+            storeOwner = owner
+            storeOwnerToken = token
+            return token
+        }
+        return nil
+    }
+
+    private func perform(_ operation: ItemOperation, on selected: DecryptedVault.Item) throws -> ItemDisclosure {
+        switch operation {
+        case .reveal(let id), .copy(let id):
+            guard let value = selected.fields.first(where: { $0.id == id })?.value else { throw PilotError.unavailable }
+            return .value(value)
+        case .showTOTP:
+            guard let seed = selected.totp else { throw PilotError.unavailable }
+            let code = try NativeSDK.totp(seed: seed, at: .now)
+            let id = UUID()
+            lease = CodeLease(id: id, item: selected.id, expiresAt: ContinuousClock.now.advanced(by: .seconds(120)))
+            return .rotating(code, lease: id)
+        case .copyTOTP:
+            guard let seed = selected.totp else { throw PilotError.unavailable }
+            return .value(try NativeSDK.totp(seed: seed, at: .now).code)
+        }
+    }
+
+    private func item(_ id: UUID) throws -> DecryptedVault.Item {
+        guard let opened else { throw PilotError.locked }
+        guard let selected = opened.vault.items.first(where: { $0.id == id }) else { throw PilotError.unavailable }
+        return selected
+    }
+
+    private func open(_ snapshot: Snapshot, password: String, allowShared: Bool = false) async throws -> (key: LocalVaultKey, vault: DecryptedVault) {
+        try await Task.detached(priority: .userInitiated) {
+            try snapshot.validate()
+            let key = try LocalVaultKey(password: password, snapshot: snapshot)
+            return (key, try NativeSDK.decrypt(snapshot, key: key, allowShared: allowShared))
+        }.value
+    }
+
+    private func renew(refresh: String?, snapshot: Snapshot, transport: ReadOnlyTransport) async throws -> (response: TokenResponse, refresh: String) {
+        // A lock invalidates disclosure, but a renewed credential belongs to the same
+        // still-enrolled snapshot until sign-out or replacement. Join its pending renewal
+        // if the user unlocks and syncs again before the first response returns.
+        var available = refresh
+        if let current = stored, current.snapshot.account == snapshot.account,
+           current.snapshot.lastSync == snapshot.lastSync {
+            available = current.refresh
+        }
+        guard let original = available else { throw PilotError.signInRequired }
+        if let pendingRenewal, pendingRenewal.account == snapshot.account,
+           pendingRenewal.lastSync == snapshot.lastSync, pendingRenewal.original == original {
+            let token = try await pendingRenewal.task.value
+            try rememberRenewal(token, replacing: original, from: snapshot)
+            return (token, token.refreshToken ?? original)
+        }
+
+        let id = UUID()
+        let task = Task {
+            let (body, status) = try await transport.send(.refresh(token: original))
+            guard status == 200 else { throw TokenResponse.refreshFailure(status: status, payload: body) }
+            return try TokenResponse.decode(body)
+        }
+        pendingRenewal = PendingRenewal(id: id, account: snapshot.account, lastSync: snapshot.lastSync, original: original, task: task)
+        defer { if pendingRenewal?.id == id { pendingRenewal = nil } }
+        let token = try await task.value
+        try rememberRenewal(token, replacing: original, from: snapshot)
+        return (token, token.refreshToken ?? original)
+    }
+
+    private func releaseStoreOwnerIfIOS(token: UUID?) {
+        #if os(iOS)
+        guard let token, storeOwnerToken == token else { return }
+        storeOwner = nil
+        storeOwnerToken = nil
+        #endif
+    }
+
+    private func commitPendingRotatedTokens() throws {
+        guard !pendingRotatedTokens.isEmpty, var current = stored else { return }
+        var remaining: [PendingRotatedToken] = []
+        var modified = false
+        for pending in pendingRotatedTokens {
+            guard current.snapshot.account == pending.account,
+                  current.snapshot.wrappedKey == pending.wrappedKey,
+                  current.touchIDEnrollment == pending.enrollment else {
+                remaining.append(pending)
+                continue
+            }
+            if current.refresh == pending.refresh {
+                continue
+            }
+            if current.refresh == pending.replacing {
+                current = StoredVault(snapshot: current.snapshot, refresh: pending.refresh,
+                                      touchIDEnrollment: current.touchIDEnrollment)
+                modified = true
+            }
+        }
+        if modified {
+            try storage.save(current)
+            stored = current
+        }
+        pendingRotatedTokens = remaining
+    }
+
+    private func queuePendingRotatedToken(account: Account, wrappedKey: String, enrollment: UUID?,
+                                          replacing usedRefresh: String?, refresh: String) {
+        pendingRotatedTokens.removeAll {
+            $0.account == account &&
+            $0.wrappedKey == wrappedKey &&
+            $0.enrollment == enrollment &&
+            $0.replacing == usedRefresh
+        }
+        pendingRotatedTokens.append(PendingRotatedToken(
+            account: account,
+            wrappedKey: wrappedKey,
+            enrollment: enrollment,
+            replacing: usedRefresh,
+            refresh: refresh
+        ))
+    }
+
+    private func rememberRenewal(_ token: TokenResponse, replacing usedRefresh: String?, from original: Snapshot) throws {
+        guard let refreshed = token.refreshToken, refreshed != usedRefresh, let stored,
+              stored.snapshot.account == original.account,
+              stored.snapshot.wrappedKey == original.wrappedKey, stored.refresh == usedRefresh else { return }
+        if enrolled {
+            let ownerToken: UUID?
+            do {
+                ownerToken = try ownStore(refreshIfReacquired: true)
+            } catch PilotError.storeInUse {
+                // Store the rotated refresh token outside `stored` so restore()/reacquire() never overwrites it.
+                queuePendingRotatedToken(
+                    account: original.account,
+                    wrappedKey: original.wrappedKey,
+                    enrollment: stored.touchIDEnrollment,
+                    replacing: usedRefresh,
+                    refresh: refreshed
+                )
+                self.stored = StoredVault(snapshot: stored.snapshot, refresh: refreshed,
+                                          touchIDEnrollment: stored.touchIDEnrollment)
+                return
+            }
+            defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+            guard let currentStored = self.stored,
+                  currentStored.snapshot.account == original.account,
+                  currentStored.snapshot.wrappedKey == original.wrappedKey,
+                  currentStored.touchIDEnrollment == stored.touchIDEnrollment,
+                  currentStored.refresh == usedRefresh else { return }
+            let replacement = StoredVault(snapshot: currentStored.snapshot, refresh: refreshed,
+                                          touchIDEnrollment: currentStored.touchIDEnrollment)
+            do {
+                try storage.save(replacement)
+                self.stored = replacement
+            } catch {
+                queuePendingRotatedToken(
+                    account: currentStored.snapshot.account,
+                    wrappedKey: currentStored.snapshot.wrappedKey,
+                    enrollment: currentStored.touchIDEnrollment,
+                    replacing: usedRefresh,
+                    refresh: refreshed
+                )
+                self.stored = replacement
+                throw error
+            }
+        } else {
+            let replacement = StoredVault(snapshot: stored.snapshot, refresh: refreshed,
+                                          touchIDEnrollment: stored.touchIDEnrollment)
+            self.stored = replacement
+        }
+    }
+
+    private func updateTokens(_ current: OpenVault, snapshot: Snapshot, refresh: String?) throws {
+        let replacement = StoredVault(snapshot: snapshot, refresh: refresh,
+                                      touchIDEnrollment: stored?.touchIDEnrollment)
+        if enrolled {
+            let ownerToken = try ownStore()
+            defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
+            try storage.save(replacement)
+        }
+        stored = replacement
+        opened = current
+    }
+
+    private func apply(_ token: TokenResponse, to current: inout OpenVault) {
+        current.access = token.accessToken
+        current.expires = .now.addingTimeInterval(TimeInterval(token.expiresIn))
+    }
+
+    private func begin() throws -> UInt64 {
+        guard !busy else { throw PilotError.unavailable }
+        busy = true
+        return revision
+    }
+
+    private func finish(_ operation: UInt64) {
+        if revision == operation { busy = false }
+    }
+
+    private func checked(_ operation: UInt64) throws {
+        guard operation == revision, !Task.isCancelled else { throw PilotError.locked }
+    }
+
+    private func authenticationError(_ payload: Data, status: Int) -> PilotError {
+        guard status == 400 || status == 401 else { return .network }
+        return TokenResponse.authenticationFailure(payload)
+    }
+}

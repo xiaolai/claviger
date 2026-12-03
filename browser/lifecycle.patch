@@ -1,0 +1,561 @@
+diff --git a/apps/browser/src/background/runtime.background.ts b/apps/browser/src/background/runtime.background.ts
+index 1ffb408..e5642a9 100644
+--- a/apps/browser/src/background/runtime.background.ts
++++ b/apps/browser/src/background/runtime.background.ts
+@@ -127,6 +127,8 @@ export default class RuntimeBackground {
+         "getUserPremiumStatus",
+         "getUrlAutofillTargetingRules",
+         "collectPageDetailsForPopup",
++        "pilotLifecycleItems",
++        "pilotLifecycleChange",
+         "pilotBeginEdit",
+         "pilotSaveEdit",
+         "pilotCancelEdit",
+@@ -203,6 +205,10 @@ export default class RuntimeBackground {
+             .pipe(filter((views) => views != null)),
+         );
+       }
++      case "pilotLifecycleItems":
++        return this.pilotPopupEdit.lifecycleItems(sender);
++      case "pilotLifecycleChange":
++        return this.pilotPopupEdit.lifecycleChange(msg.cipherId, msg.action, msg.password, sender);
+       case "pilotBeginEdit":
+         return this.pilotPopupEdit.begin(msg.cipherId, msg.password, sender);
+       case "pilotSaveEdit":
+diff --git a/apps/browser/src/pilot/popup-edit.ts b/apps/browser/src/pilot/popup-edit.ts
+index ffb6f4a..f44415e 100644
+--- a/apps/browser/src/pilot/popup-edit.ts
++++ b/apps/browser/src/pilot/popup-edit.ts
+@@ -1,7 +1,8 @@
+-import { combineLatest, distinctUntilChanged, firstValueFrom, map, of, switchMap } from "rxjs";
++import { combineLatest, distinctUntilChanged, filter, firstValueFrom, map, of, switchMap } from "rxjs";
+ 
+ import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
+ import { USER_KEY_ID } from "@bitwarden/common/key-management/state-definitions";
++import { uuidAsString } from "@bitwarden/common/platform/abstractions/sdk/sdk.service";
+ import { UserId } from "@bitwarden/common/types/guid";
+ import { CipherRepromptType, CipherType } from "@bitwarden/common/vault/enums";
+ import { trustedPilotSnapshot$ } from "@bitwarden/common/vault/services/key-state/ciphers.state";
+@@ -11,7 +12,14 @@ import { EncString } from "@bitwarden/legacy-crypto";
+ import type MainBackground from "../background/main.background";
+ 
+ import { actionPopupDocument } from "./popup-fill";
+-import { pilotItemID, type PilotEditChange, requestPilotEdit } from "./read-only-transport";
++import {
++  pilotItemID,
++  type LifecycleAction,
++  type LifecycleState,
++  type PilotEditChange,
++  requestPilotEdit,
++  requestPilotLifecycle,
++} from "./read-only-transport";
+ 
+ export type EditReply =
+   | { status: "ready"; ticket: string; name: string; notes: string; metadata?: EditorMetadata }
+@@ -20,6 +28,31 @@ export type EditReply =
+         "saved" | "saved-needs-sync" | "conflict" | "uncertain" | "unavailable" | "wrong-password";
+     };
+ 
++export type LifecycleItem = { id: string; name: string; state: "archived" | "trash" };
++export type LifecycleReply = Extract<EditReply, { status: Exclude<EditReply["status"], "ready"> }>;
++
++const lifecycleTransitions: Record<LifecycleAction, readonly LifecycleState[]> = {
++  archive: ["active"],
++  trash: ["active", "archived"],
++  restore: ["trash"],
++  unarchive: ["archived"],
++};
++
++function itemState(item: { deletedDate?: unknown; archivedDate?: unknown }): LifecycleState {
++  return item.deletedDate != null ? "trash" : item.archivedDate != null ? "archived" : "active";
++}
++
++function lifecycleReceipt(value: unknown, id: string, keyID: string | null) {
++  if (!value || typeof value !== "object") return undefined;
++  const receipt = value as Record<string, unknown>;
++  if (receipt.id !== id || receipt.userKeyId !== keyID ||
++      typeof receipt.revision !== "string" || !/^[a-f0-9]{64}$/.test(receipt.revision) ||
++      (receipt.state !== "active" && receipt.state !== "archived" && receipt.state !== "trash")) {
++    return undefined;
++  }
++  return { revision: receipt.revision, state: receipt.state };
++}
++
+ type CipherRecord = { name: string; notes: string | null; key: string | null };
+ type ItemMetadata = { folderId: string | null; favorite: boolean };
+ type EditorMetadata = ItemMetadata & { folders: { id: string; name: string }[] };
+@@ -151,6 +184,98 @@ export class PilotPopupEdit {
+       });
+   }
+ 
++  async lifecycleItems(sender: chrome.runtime.MessageSender): Promise<LifecycleItem[]> {
++    const user = this.user;
++    const generation = this.generation;
++    const serial = this.serial;
++    const document = await actionPopupDocument(sender);
++    if (!user || !generation || !document || serial !== this.serial) return [];
++    const snapshot = await firstValueFrom(trustedPilotSnapshot$(this.main.stateProvider, user));
++    if (snapshot?.generation !== generation) return [];
++    if (!Object.values(snapshot.ciphers).some((cipher) => !cipher.organizationId && itemState(cipher) !== "active")) {
++      return [];
++    }
++    const views = await firstValueFrom(this.main.cipherService.cipherListViews$(user).pipe(
++      filter((items) => items != null),
++    ));
++    if (serial !== this.serial || document !== (await actionPopupDocument(sender)) || serial !== this.serial) return [];
++    const inactive: LifecycleItem[] = [];
++    for (const view of views) {
++      if (view.id == null || typeof view.name !== "string") continue;
++      const id = uuidAsString(view.id);
++      const cipher = snapshot.ciphers[id];
++      if (!cipher || cipher.organizationId) continue;
++      const state = itemState(cipher);
++      if (state !== "active") inactive.push({ id, name: view.name, state });
++    }
++    return inactive;
++  }
++
++  async lifecycleChange(
++    id: unknown,
++    requestedAction: unknown,
++    password: unknown,
++    sender: chrome.runtime.MessageSender,
++  ): Promise<LifecycleReply> {
++    const unavailable = { status: "unavailable" } as const;
++    if (typeof id !== "string" || !pilotItemID.test(id) ||
++        typeof requestedAction !== "string" || !Object.prototype.hasOwnProperty.call(lifecycleTransitions, requestedAction) ||
++        typeof password !== "string" || !password || this.saving) return unavailable;
++    const action = requestedAction as LifecycleAction;
++    const user = this.user;
++    const generation = this.generation;
++    const epoch = this.serial;
++    const document = await actionPopupDocument(sender);
++    if (!user || !generation || !document || epoch !== this.serial || this.saving) return unavailable;
++    this.saving = true;
++    this.pending = undefined;
++    const serial = ++this.serial;
++    const current = async () => serial === this.serial && document === (await actionPopupDocument(sender)) &&
++      serial === this.serial;
++    try {
++      const snapshot = await firstValueFrom(trustedPilotSnapshot$(this.main.stateProvider, user));
++      const cipher = snapshot?.ciphers[id];
++      if (snapshot?.generation !== generation || !cipher || cipher.organizationId || !(await current())) {
++        return unavailable;
++      }
++      const expected = itemState(cipher);
++      if (!lifecycleTransitions[action].includes(expected)) return { status: "conflict" };
++      if (!(await this.main.masterPasswordUnlockService.proofOfDecryption(password, user))) {
++        return { status: "wrong-password" };
++      }
++      const token = await this.main.tokenService.getAccessToken(user);
++      const keyID = (await firstValueFrom(this.main.stateProvider.getUser(user, USER_KEY_ID).state$)) ?? null;
++      if (!token || !(await current())) return unavailable;
++      const before = await requestPilotLifecycle(id, token);
++      const baseline = lifecycleReceipt(before.data, id, keyID);
++      if (!baseline || !(await current())) return unavailable;
++      if (baseline.state !== expected) return { status: "conflict" };
++      const outcome = await requestPilotLifecycle(id, token, {
++        revision: baseline.revision, userKeyId: keyID, action,
++      }).catch((): undefined => undefined);
++      if (!(await current())) return unavailable;
++      if (outcome?.status === 409) return { status: "conflict" };
++      if (outcome && [401, 404, 405, 501].includes(outcome.status)) return unavailable;
++      const confirms = (data: unknown) => {
++        const receipt = lifecycleReceipt(data, id, keyID);
++        return receipt && receipt.revision !== baseline.revision &&
++          (action === "restore" ? receipt.state !== "trash" :
++            receipt.state === ({ archive: "archived", trash: "trash", unarchive: "active" })[action]);
++      };
++      if (!confirms(outcome?.data)) {
++        const readback = await requestPilotLifecycle(id, token).catch((): undefined => undefined);
++        if (!(await current())) return unavailable;
++        if (!confirms(readback?.data)) return { status: "uncertain" };
++      }
++      const synced = await this.main.syncService.fullSync(true).catch(() => false);
++      return { status: synced ? "saved" : "saved-needs-sync" };
++    } catch {
++      return unavailable;
++    } finally {
++      this.saving = false;
++    }
++  }
++
+   async begin(
+     id: unknown,
+     password: unknown,
+diff --git a/apps/browser/src/pilot/popup-lifecycle-client.ts b/apps/browser/src/pilot/popup-lifecycle-client.ts
+new file mode 100644
+index 0000000..c18acd2
+--- /dev/null
++++ b/apps/browser/src/pilot/popup-lifecycle-client.ts
+@@ -0,0 +1,34 @@
++import { PasswordRepromptService } from "@bitwarden/vault";
++
++import { BrowserApi } from "../platform/browser/browser-api";
++
++import type { LifecycleReply } from "./popup-edit";
++import type { LifecycleAction } from "./read-only-transport";
++
++export async function promptLifecycle(
++  service: PasswordRepromptService,
++  cipherId: string,
++  action: LifecycleAction,
++): Promise<LifecycleReply["status"] | "cancelled"> {
++  let result: LifecycleReply | undefined;
++  const verified = await service.showPasswordPrompt(async (password) => {
++    const response = await BrowserApi.sendMessageWithResponse<{ result?: LifecycleReply }>(
++      "pilotLifecycleChange",
++      { cipherId, action, password },
++    );
++    result = response?.result;
++    return result?.status !== "wrong-password";
++  });
++  if (result?.status === "wrong-password") return "wrong-password";
++  return verified ? (result?.status ?? "unavailable") : "cancelled";
++}
++
++export const lifecycleMessage = {
++  saved: "Item updated.",
++  "saved-needs-sync": "Item updated. Sync to display the change.",
++  conflict: "The item changed. Sync before trying again.",
++  uncertain: "The change could not be confirmed. Sync before trying again.",
++  unavailable: "Archive and Trash are unavailable for this item.",
++  "wrong-password": "The master password did not match.",
++  cancelled: "",
++};
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index 491c539..794d7df 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -4,7 +4,7 @@ declare const CLAVIGER_PILOT_ORIGIN: string;
+ 
+ const nativeFetch = globalThis.fetch.bind(globalThis);
+ const packagedOrigin = chrome.runtime.getURL("");
+-const editPath = /^\/api\/ciphers\/[a-f0-9-]+\/claviger-edit-v1$/;
++const itemWriterPath = /^\/api\/ciphers\/[a-f0-9-]+\/claviger-(?:edit|lifecycle)-v1$/;
+ export const pilotItemID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ 
+ export type PilotEditChange =
+@@ -18,25 +18,42 @@ export type PilotEditRequest = {
+   change: PilotEditChange;
+ };
+ 
+-// The ordinary fetch wrapper below continues to refuse this endpoint.
+-export async function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest) {
++export type LifecycleState = "active" | "archived" | "trash";
++export type LifecycleAction = "archive" | "trash" | "restore" | "unarchive";
++type LifecycleRequest = { revision: string; userKeyId: string | null; action: LifecycleAction };
++
++export function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest) {
++  return requestItem("edit", id, token, edit);
++}
++
++export function requestPilotLifecycle(id: string, token: string, change?: LifecycleRequest) {
++  return requestItem("lifecycle", id, token, change);
++}
++
++// The ordinary fetch wrapper below continues to refuse these endpoints.
++async function requestItem(
++  kind: "edit" | "lifecycle",
++  id: string,
++  token: string,
++  write?: PilotEditRequest | LifecycleRequest,
++) {
+   if (!pilotItemID.test(id) || !/^[!-~]+$/.test(token)) {
+     throw new TypeError("Invalid conditional edit request");
+   }
+   const response = await nativeFetch(
+-    new URL("/api/ciphers/" + id + "/claviger-edit-v1", CLAVIGER_PILOT_ORIGIN),
++    new URL("/api/ciphers/" + id + "/claviger-" + kind + "-v1", CLAVIGER_PILOT_ORIGIN),
+     {
+-      method: edit ? "PATCH" : "GET",
++      method: write ? "PATCH" : "GET",
+       headers: {
+         Accept: "application/json",
+         Authorization: "Bearer " + token,
+-        ...(edit ? { "Content-Type": "application/json" } : {}),
++        ...(write ? { "Content-Type": "application/json" } : {}),
+       },
+       credentials: "omit",
+       cache: "no-store",
+       redirect: "error",
+       signal: AbortSignal.timeout(15_000),
+-      ...(edit ? { body: JSON.stringify(edit) } : {}),
++      ...(write ? { body: JSON.stringify(write) } : {}),
+     },
+   );
+   if (response.status !== 200) {
+@@ -76,7 +93,7 @@ if (typeof XMLHttpRequest !== "undefined") {
+     const endpoint = new URL(url, location.href);
+     if (
+       endpoint.origin === CLAVIGER_PILOT_ORIGIN &&
+-      (endpoint.pathname === "/identity/connect/token" || editPath.test(endpoint.pathname))
++      (endpoint.pathname === "/identity/connect/token" || itemWriterPath.test(endpoint.pathname))
+     ) {
+       throw new TypeError("Claviger restricted requests require validated fetch");
+     }
+diff --git a/apps/browser/src/popup/app-routing.module.ts b/apps/browser/src/popup/app-routing.module.ts
+index 6d1d59f..113f0de 100644
+--- a/apps/browser/src/popup/app-routing.module.ts
++++ b/apps/browser/src/popup/app-routing.module.ts
+@@ -134,6 +134,7 @@ import { ArchiveComponent } from "../vault/popup/settings/archive.component";
+ import { DownloadBitwardenComponent } from "../vault/popup/settings/download-bitwarden.component";
+ import { FoldersComponent } from "../vault/popup/settings/folders.component";
+ import { MoreFromBitwardenPageComponent } from "../vault/popup/settings/more-from-bitwarden-page.component";
++import { PilotLifecycleComponent } from "../vault/popup/settings/pilot-lifecycle.component";
+ import { TrashComponent } from "../vault/popup/settings/trash.component";
+ import { VaultSettingsComponent } from "../vault/popup/settings/vault-settings.component";
+ 
+@@ -714,6 +715,12 @@ const routes: Routes = [
+     component: AccountSwitcherComponent,
+     data: { elevation: 4, doNotSaveUrl: true } satisfies RouteDataProperties,
+   },
++  {
++    path: "pilot-lifecycle",
++    component: PilotLifecycleComponent,
++    canActivate: [authGuard],
++    data: { elevation: 2 } satisfies RouteDataProperties,
++  },
+   {
+     path: "trash",
+     component: TrashComponent,
+diff --git a/apps/browser/src/vault/popup/components/vault/view/view.component.html b/apps/browser/src/vault/popup/components/vault/view/view.component.html
+index d6527d2..bf3968f 100644
+--- a/apps/browser/src/vault/popup/components/vault/view/view.component.html
++++ b/apps/browser/src/vault/popup/components/vault/view/view.component.html
+@@ -11,7 +11,13 @@
+   @if (unsupportedProtectedItem) {
+     <p>Protected items of this type are unavailable in the read-only pilot.</p>
+   }
+-  @if (cipher?.edit && !draft) {
++  @if (cipher && !cipher.organizationId && !draft && !cipher.isDeleted && !cipher.isArchived) {
++    <button type="button" bitButton buttonType="secondary" [disabled]="editorBusy"
++      (click)="changePilotLifecycle('archive')">Archive</button>
++    <button type="button" bitButton buttonType="secondary" [disabled]="editorBusy"
++      (click)="changePilotLifecycle('trash')">Move to Trash</button>
++  }
++  @if (cipher?.edit && !draft && !cipher.isArchived && !cipher.isDeleted) {
+     <button
+       type="button"
+       bitButton
+diff --git a/apps/browser/src/vault/popup/components/vault/view/view.component.ts b/apps/browser/src/vault/popup/components/vault/view/view.component.ts
+index 3e52522..f7a2d2b 100644
+--- a/apps/browser/src/vault/popup/components/vault/view/view.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/view/view.component.ts
+@@ -63,6 +63,8 @@ import {
+ 
+ import { sendExtensionMessage } from "../../../../../autofill/utils/index";
+ import type { EditReply } from "../../../../../pilot/popup-edit";
++import { lifecycleMessage, promptLifecycle } from "../../../../../pilot/popup-lifecycle-client";
++import type { LifecycleAction } from "../../../../../pilot/read-only-transport";
+ import { BrowserApi } from "../../../../../platform/browser/browser-api";
+ import BrowserPopupUtils from "../../../../../platform/browser/browser-popup-utils";
+ import { PopOutComponent } from "../../../../../platform/popup/components/pop-out.component";
+@@ -232,6 +234,22 @@ export class ViewComponent {
+     }
+   }
+ 
++  protected async changePilotLifecycle(action: LifecycleAction): Promise<void> {
++    const id = this.cipher?.id;
++    if (!id || this.editorBusy || this.draft) return;
++    this.editorBusy = true;
++    this.editMessage = "";
++    try {
++      const status = await promptLifecycle(this.passwordRepromptService, id, action);
++      this.editMessage = lifecycleMessage[status];
++      if (status === "saved") await this.router.navigateByUrl("/pilot-lifecycle");
++    } catch {
++      this.editMessage = "The item could not be updated.";
++    } finally {
++      this.editorBusy = false;
++    }
++  }
++
+   protected get canSavePilotEdit(): boolean {
+     if (!this.draft || this.editorBusy || this.editorConsumed) return false;
+     if (this.editField === "folder") {
+diff --git a/apps/browser/src/vault/popup/settings/pilot-lifecycle.component.ts b/apps/browser/src/vault/popup/settings/pilot-lifecycle.component.ts
+new file mode 100644
+index 0000000..74e47b9
+--- /dev/null
++++ b/apps/browser/src/vault/popup/settings/pilot-lifecycle.component.ts
+@@ -0,0 +1,92 @@
++import { ChangeDetectionStrategy, Component, inject, signal } from "@angular/core";
++
++import { ButtonComponent } from "@bitwarden/components";
++import { PasswordRepromptService } from "@bitwarden/vault";
++
++import type { LifecycleItem } from "../../../pilot/popup-edit";
++import { lifecycleMessage, promptLifecycle } from "../../../pilot/popup-lifecycle-client";
++import type { LifecycleAction } from "../../../pilot/read-only-transport";
++import { BrowserApi } from "../../../platform/browser/browser-api";
++import { PopupHeaderComponent } from "../../../platform/popup/layout/popup-header.component";
++import { PopupPageComponent } from "../../../platform/popup/layout/popup-page.component";
++
++@Component({
++  standalone: true,
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [ButtonComponent, PopupHeaderComponent, PopupPageComponent],
++  template: `
++    <popup-page>
++      <popup-header slot="header" pageTitle="Archive &amp; Trash" showBackButton />
++      @for (group of sections; track group.state) {
++        <section class="tw-mb-4">
++          <h2 class="tw-font-semibold">{{ group.title }}</h2>
++          @for (item of items().filter(group.matches); track item.id) {
++            <div data-testid="pilot-lifecycle-item" class="tw-mb-2">
++              <p>{{ item.name }}</p>
++              @for (action of group.actions; track action.id) {
++                <button type="button" bitButton buttonType="secondary" [disabled]="busy()"
++                  (click)="apply(item, action.id)">{{ action.title }}</button>
++              }
++            </div>
++          } @empty {
++            <p>Empty</p>
++          }
++        </section>
++      }
++      <p role="status">{{ message() }}</p>
++    </popup-page>
++  `,
++})
++export class PilotLifecycleComponent {
++  private readonly password = inject(PasswordRepromptService);
++  protected readonly items = signal<LifecycleItem[]>([]);
++  protected readonly message = signal("");
++  protected readonly busy = signal(false);
++  protected readonly sections = [
++    {
++      state: "archived", title: "Archive",
++      matches: (item: LifecycleItem) => item.state === "archived",
++      actions: [{ id: "unarchive", title: "Unarchive" }, { id: "trash", title: "Move to Trash" }],
++    },
++    {
++      state: "trash", title: "Trash",
++      matches: (item: LifecycleItem) => item.state === "trash",
++      actions: [{ id: "restore", title: "Restore" }],
++    },
++  ] as const;
++
++  constructor() {
++    void this.load();
++  }
++
++  private async load() {
++    this.busy.set(true);
++    try {
++      const response = await BrowserApi.sendMessageWithResponse<{ result?: LifecycleItem[] }>(
++        "pilotLifecycleItems", {},
++      );
++      this.items.set((response?.result ?? []).sort((a, b) => a.name.localeCompare(b.name)));
++    } catch {
++      this.items.set([]);
++      this.message.set("Archive and Trash could not be opened.");
++    } finally {
++      this.busy.set(false);
++    }
++  }
++
++  protected async apply(item: LifecycleItem, action: LifecycleAction) {
++    if (this.busy()) return;
++    this.busy.set(true);
++    this.message.set("");
++    try {
++      const status = await promptLifecycle(this.password, item.id, action);
++      this.message.set(lifecycleMessage[status]);
++      if (status === "saved") await this.load();
++      if (status === "saved-needs-sync") this.items.set([]);
++    } catch {
++      this.message.set("The item could not be updated.");
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/apps/browser/src/vault/popup/settings/vault-settings.component.html b/apps/browser/src/vault/popup/settings/vault-settings.component.html
+index 8eabcb4..5afebef 100644
+--- a/apps/browser/src/vault/popup/settings/vault-settings.component.html
++++ b/apps/browser/src/vault/popup/settings/vault-settings.component.html
+@@ -6,6 +6,9 @@
+   </popup-header>
+ 
+   <bit-item-group>
++    <bit-item>
++      <a bit-item-content routerLink="/pilot-lifecycle">Archive &amp; Trash</a>
++    </bit-item>
+     <bit-item>
+       <a bit-item-content routerLink="/folders">
+         {{ "folders" | vfo1I18n: "myFolders" }}
+@@ -33,35 +36,6 @@
+         <i slot="end" class="bwi bwi-angle-right" aria-hidden="true"></i>
+       </a>
+     </bit-item>
+-    @if (userCanArchive()) {
+-      <bit-item>
+-        <a data-test-id="archive-link" bit-item-content routerLink="/archive">
+-          {{ "archiveNoun" | i18n }}
+-          <i slot="end" class="bwi bwi-angle-right" aria-hidden="true"></i>
+-        </a>
+-      </bit-item>
+-    } @else {
+-      <bit-item>
+-        <a
+-          data-test-id="premium-archive-link"
+-          bit-item-content
+-          href="#"
+-          (click)="conditionallyRouteToArchive($event)"
+-        >
+-          <span class="tw-flex tw-items-center tw-gap-2">
+-            {{ "archiveNoun" | i18n }}
+-            <app-premium-badge></app-premium-badge>
+-          </span>
+-          <i slot="end" class="bwi bwi-angle-right" aria-hidden="true"></i>
+-        </a>
+-      </bit-item>
+-    }
+-    <bit-item>
+-      <a bit-item-content routerLink="/trash">
+-        {{ "trash" | i18n }}
+-        <i slot="end" class="bwi bwi-angle-right" aria-hidden="true"></i>
+-      </a>
+-    </bit-item>
+     <bit-item>
+       <button type="button" bit-item-content [disabled]="syncLoading" (click)="sync()">
+         {{ "syncNow" | i18n }}
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+index 1971a7a..975d621 100644
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -108,18 +108,20 @@ function networkRules() {
+   }
+   // Chrome's DNR compiler rejects a fully expanded UUID regex at its memory ceiling.
+   // The broker and the server require a canonical UUID inside this route family.
+-  rules.push({
+-    id: rules.length + 1,
+-    priority: 2,
+-    action: { type: "allow" },
+-    condition: {
+-      initiatorDomains: [extensionId],
+-      requestMethods: ["get", "patch"],
+-      resourceTypes: ["xmlhttprequest"],
+-      isUrlFilterCaseSensitive: true,
+-      regexFilter: `^${escape(origin)}/api/ciphers/[a-f0-9-]+/claviger-edit-v1$`,
+-    },
+-  });
++  for (const route of ["edit", "lifecycle"]) {
++    rules.push({
++      id: rules.length + 1,
++      priority: 2,
++      action: { type: "allow" },
++      condition: {
++        initiatorDomains: [extensionId],
++        requestMethods: ["get", "patch"],
++        resourceTypes: ["xmlhttprequest"],
++        isUrlFilterCaseSensitive: true,
++        regexFilter: `^${escape(origin)}/api/ciphers/[a-f0-9-]+/claviger-${route}-v1$`,
++      },
++    });
++  }
+   return rules;
+ }
+ 

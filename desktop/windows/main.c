@@ -1,0 +1,2722 @@
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <commctrl.h>
+#include <commdlg.h>
+#include <shellapi.h>
+#include <stdio.h>
+#include <wtsapi32.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#include "ClavigerDesktop.h"
+#include "ClavigerDesktopCache.h"
+#include "resource.h"
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+#include <dlgs.h>
+#include "ClavigerDesktopFixture.h"
+#endif
+
+enum { SIGN_IN = 101, LOCK, SEARCH, ITEMS, REVEAL, CODE, COPY_PASSWORD, COPY_CODE, UNLOCK_OFFLINE, FORGET, SAVE_ATTACHMENT, SYNC,
+       VAULT_STATE, CHANGE_STATE, TRASH_ITEM, OPEN_EDIT, EDIT_KIND, SAVE_EDIT, CANCEL_EDIT, VAULT_FILTER, VAULT_TYPE,
+       OPEN_CREATE, CREATE_KIND, OPEN_HEALTH, ADD_ATTACHMENT, REMOVE_ATTACHMENT, RETRY_ATTACHMENT, DISCARD_RECOVERY,
+       SERVER_FIELD, EMAIL_FIELD,
+       WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED };
+enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3 };
+extern int desktop_cache_exists(const char *server, const char *email);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+enum { EDIT_RENAME, EDIT_REPLACE_NOTES, EDIT_CLEAR_NOTES, EDIT_FAVORITE,
+       EDIT_UNFAVORITE, EDIT_MOVE_FOLDER, EDIT_REMOVE_FOLDER, EDIT_PASSWORD };
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+typedef struct {
+    const wchar_t *name, *values[18];
+    const char *proof;
+    int kind, phase;
+    BOOL reject_first, retry;
+} FixtureCreate;
+#endif
+#endif
+typedef struct {
+    HWND window;
+    HWND heading, server_label, server, email_label, email, password_label, password, otp_label, otp, submit, status;
+    HWND remember, unlock, forget;
+    HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync;
+    HWND health, health_dialog;
+    HWND attachment_label, attachment_names, attachment_save;
+    wchar_t *clipboard_secret;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    HWND states, change_state, trash_item;
+    HWND edit_button, edit_kind, edit_label, edit_value, edit_password, edit_folder, edit_save, edit_cancel;
+    HWND create_button, create_dialog;
+    HWND attachment_add, attachment_remove, attachment_retry, attachment_discard, attachment_dialog;
+    BOOL editing;
+    BOOL writes_need_sync;
+#endif
+    BOOL downloading, choosing;
+    HFONT font, label_font, title_font;
+    ClavigerDesktopVault *vault;
+    unsigned generation;
+    ULONGLONG activity;
+    BOOL pending, smoke, offline, keep_cache;
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    DesktopFixture *fixture;
+    int cache_mode;
+    BOOL fixture_filters;
+    unsigned health_checks;
+    unsigned stale_syncs;
+    const wchar_t *fixture_destination;
+    BOOL fixture_cancel_dialog, fixture_dialog_seen, fixture_dialog_destination_matched;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    FixtureCreate *fixture_create;
+    const wchar_t *fixture_attachment_source;
+    const wchar_t *fixture_attachment_proof;
+    BOOL fixture_attachment_confirmed;
+#endif
+#endif
+} App;
+
+typedef struct {
+    HWND window;
+    unsigned generation;
+    int status;
+    BOOL offline, remember;
+    char *server, *email, *password, *otp;
+    ClavigerDesktopVault *vault;
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    unsigned char *anchor;
+    size_t anchor_length;
+#endif
+} Login;
+
+static void shred(char *text) {
+    if (text) {
+        SecureZeroMemory(text, strlen(text));
+        free(text);
+    }
+}
+
+static void shred_wide(wchar_t *text) {
+    if (text) {
+        SecureZeroMemory(text, wcslen(text) * sizeof(wchar_t));
+        free(text);
+    }
+}
+
+static char *utf8_of(const wchar_t *value) {
+    int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, NULL, 0, NULL, NULL);
+    char *text = length > 0 ? malloc((size_t)length) : NULL;
+    if (text) WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, text, length, NULL, NULL);
+    return text;
+}
+
+static char *utf8_from(HWND input) {
+    wchar_t value[4096];
+    GetWindowTextW(input, value, (int)(sizeof(value) / sizeof(value[0])));
+    char *text = utf8_of(value);
+    SecureZeroMemory(value, sizeof(value));
+    return text;
+}
+
+static wchar_t *wide(const char *text) {
+    if (!text) return NULL;
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0);
+    wchar_t *converted = length > 0 ? malloc((size_t)length * sizeof(wchar_t)) : NULL;
+    if (converted) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, converted, length);
+    return converted;
+}
+
+static void set_utf8(HWND control, char *text) {
+    wchar_t *converted = wide(text);
+    if (converted) {
+        SetWindowTextW(control, converted);
+        SecureZeroMemory(converted, wcslen(converted) * sizeof(wchar_t));
+        free(converted);
+    }
+    claviger_desktop_free(text);
+}
+
+static void restore_account(HWND control, const char *text) {
+    wchar_t *converted = wide(text);
+    if (converted) {
+        SetWindowTextW(control, converted);
+        free(converted);
+    }
+}
+
+static HWND control(App *app, const wchar_t *type, const wchar_t *text, DWORD style, int id) {
+    HWND handle = CreateWindowExW(0, type, text, WS_CHILD | style, 0, 0, 0, 0,
+                                app->window, (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
+    SendMessageW(handle, WM_SETFONT, (WPARAM)app->font, TRUE);
+    return handle;
+}
+
+static void cue(HWND field, const wchar_t *value) {
+    SendMessageW(field, EM_SETCUEBANNER, TRUE, (LPARAM)value);
+}
+
+static void move(HWND field, int x, int y, int width, int height) {
+    MoveWindow(field, x, y, width, height, TRUE);
+}
+
+static void layout(App *app) {
+    RECT client;
+    GetClientRect(app->window, &client);
+    int width = client.right - 44;
+    int height = client.bottom;
+    int form_width = width < 460 ? width : 460;
+    int left = (client.right - form_width) / 2;
+    move(app->heading, 22, 16, width - 222, 34);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    move(app->heading, 22, 16, width - 334, 34);
+    move(app->create_button, client.right - 348, 18, 102, 31);
+#endif
+    move(app->sync, client.right - 236, 18, 102, 31);
+    move(app->lock, client.right - 124, 18, 102, 31);
+    move(app->server_label, left, 72, form_width, 20);
+    move(app->server, left, 94, form_width, 30);
+    move(app->email_label, left, 134, form_width, 20);
+    move(app->email, left, 156, form_width, 30);
+    move(app->password_label, left, 196, form_width, 20);
+    move(app->password, left, 218, form_width, 30);
+    move(app->otp_label, left, 258, form_width, 20);
+    move(app->otp, left, 280, form_width, 30);
+    move(app->remember, left, 322, form_width, 26);
+    move(app->submit, left, 360, 128, 34);
+    move(app->unlock, left + 140, 360, 136, 34);
+    move(app->forget, left, 412, 184, 30);
+    move(app->status, 22, height - 42, width, 28);
+    int sidebar = width / 3;
+    int detail_left = 34 + sidebar;
+    int detail_width = width - sidebar - 12;
+    move(app->search, 22, 70, sidebar, 30);
+    int filter_top = 108;
+    int action_space = 0;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    move(app->states, 22, 108, sidebar, 170);
+    filter_top = 147;
+    action_space = 39;
+    move(app->change_state, detail_left, height - 97, 128, 30);
+    move(app->trash_item, detail_left + 136, height - 97, 140, 30);
+    move(app->edit_button, detail_left + 284, height - 97, 100, 30);
+#endif
+    move(app->filter, 22, filter_top, sidebar, 180);
+    move(app->types, 22, filter_top + 40, sidebar, 180);
+    move(app->health, 22, filter_top + 80, sidebar, 30);
+    int list_top = filter_top + 118;
+    move(app->list, 22, list_top, sidebar, height - list_top - 54);
+    BOOL attachments = (GetWindowLongPtrW(app->attachment_save, GWL_STYLE) & WS_VISIBLE) != 0;
+    int detail_height = height - (attachments ? 253 : 214) - action_space;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    BOOL attachment_writes = ((GetWindowLongPtrW(app->attachment_add, GWL_STYLE) |
+                               GetWindowLongPtrW(app->attachment_retry, GWL_STYLE)) & WS_VISIBLE) != 0;
+    if (attachment_writes) {
+        detail_height -= 39;
+        int top = height - (attachments ? 214 : 175) - action_space;
+        move(app->attachment_add, detail_left, top, 146, 30);
+        move(app->attachment_remove, detail_left + 154, top, 156, 30);
+        move(app->attachment_retry, detail_left, top, 178, 30);
+        move(app->attachment_discard, detail_left + 186, top, 148, 30);
+    }
+    if (app->editing) {
+        const int editor_height = 146;
+        detail_height -= editor_height;
+        int top = 70 + detail_height + 8;
+        move(app->edit_kind, detail_left, top, 184, 210);
+        move(app->edit_label, detail_left + 192, top + 5, detail_width - 192, 24);
+        move(app->edit_value, detail_left, top + 35, detail_width, 58);
+        move(app->edit_password, detail_left, top + 35, detail_width, 28);
+        move(app->edit_folder, detail_left, top + 35, detail_width, 176);
+        move(app->edit_save, detail_left, top + 100, 126, 30);
+        move(app->edit_cancel, detail_left + 134, top + 100, 102, 30);
+    }
+#endif
+    move(app->detail, detail_left, 70, detail_width, detail_height);
+    move(app->attachment_label, detail_left, height - 169 - action_space, 92, 28);
+    move(app->attachment_names, detail_left + 97, height - 174 - action_space, detail_width - 244, 230);
+    move(app->attachment_save, detail_left + detail_width - 141, height - 175 - action_space, 141, 30);
+    move(app->proof, detail_left, height - 136 - action_space, detail_width, 30);
+    move(app->reveal, detail_left, height - 97 - action_space, 108, 30);
+    move(app->code, detail_left + 114, height - 97 - action_space, 134, 30);
+    move(app->copy_password, detail_left + 254, height - 97 - action_space, 122, 30);
+    move(app->copy_code, detail_left + 382, height - 97 - action_space, 96, 30);
+}
+
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+static void edit_controls(App *app, BOOL can_edit) {
+    BOOL ready = can_edit && !app->pending && !app->writes_need_sync;
+    LRESULT kind = SendMessageW(app->edit_kind, CB_GETCURSEL, 0, 0);
+    BOOL shown = can_edit && app->editing;
+    BOOL text_edit = kind == EDIT_RENAME || kind == EDIT_REPLACE_NOTES;
+    BOOL folder_edit = kind == EDIT_MOVE_FOLDER;
+    BOOL password_edit = kind == EDIT_PASSWORD;
+    ShowWindow(app->edit_button, can_edit && !shown ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->edit_kind, shown ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->edit_label, shown && (text_edit || folder_edit || password_edit) ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->edit_value, shown && text_edit ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->edit_password, shown && password_edit ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->edit_folder, shown && folder_edit ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->edit_save, shown ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->edit_cancel, shown ? SW_SHOW : SW_HIDE);
+    EnableWindow(app->edit_button, ready);
+    EnableWindow(app->edit_kind, ready);
+    EnableWindow(app->edit_value, ready);
+    EnableWindow(app->edit_password, ready);
+    EnableWindow(app->edit_folder, ready);
+    EnableWindow(app->edit_save, ready);
+    EnableWindow(app->edit_cancel, !app->pending);
+    SetWindowTextW(app->edit_label, password_edit ? L"New password" : folder_edit ? L"Choose a destination folder" :
+                   kind == EDIT_RENAME ? L"New title" : L"Replacement notes");
+    layout(app);
+}
+
+static void reset_edit(App *app) {
+    app->editing = FALSE;
+    SetWindowTextW(app->edit_value, L"");
+    SetWindowTextW(app->edit_password, L"");
+    if (SendMessageW(app->edit_kind, CB_GETCOUNT, 0, 0) > EDIT_PASSWORD)
+        SendMessageW(app->edit_kind, CB_DELETESTRING, EDIT_PASSWORD, 0);
+    SendMessageW(app->edit_kind, CB_SETCURSEL, EDIT_RENAME, 0);
+    SendMessageW(app->edit_folder, CB_RESETCONTENT, 0, 0);
+}
+#endif
+
+static void refresh_filters(App *app, const ClavigerDesktopVault *next) {
+    LRESULT previous = SendMessageW(app->filter, CB_GETCURSEL, 0, 0);
+    LRESULT retained = previous >= VAULT_FILTER_ALL && previous < VAULT_FILTER_FOLDER ? previous : VAULT_FILTER_ALL;
+    LRESULT old_folder = previous >= VAULT_FILTER_FOLDER ?
+        SendMessageW(app->filter, CB_GETITEMDATA, previous, 0) : CB_ERR;
+    char *old_id = old_folder >= 0 ? claviger_desktop_folder_id(app->vault, (size_t)old_folder) : NULL;
+    SendMessageW(app->filter, CB_RESETCONTENT, 0, 0);
+    if (next) {
+        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)L"All items");
+        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)L"Favorites");
+        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)L"No folder");
+        for (size_t i = 0, count = claviger_desktop_folder_count(next); i < count; ++i) {
+            char *name = claviger_desktop_folder_name(next, i);
+            wchar_t *label = name ? wide(name) : NULL;
+            claviger_desktop_free(name);
+            if (!label) continue;
+            LRESULT row = SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)label);
+            SecureZeroMemory(label, wcslen(label) * sizeof(*label));
+            free(label);
+            if (row < 0) continue;
+            if (SendMessageW(app->filter, CB_SETITEMDATA, row, (LPARAM)i) == CB_ERR) {
+                SendMessageW(app->filter, CB_DELETESTRING, row, 0);
+                continue;
+            }
+            if (old_id) {
+                char *current_id = claviger_desktop_folder_id(next, i);
+                if (current_id && !strcmp(old_id, current_id)) retained = row;
+                claviger_desktop_free(current_id);
+            }
+        }
+        SendMessageW(app->filter, CB_SETCURSEL, retained, 0);
+    }
+    claviger_desktop_free(old_id);
+}
+
+static void update_offline_controls(App *app) {
+    char *server = utf8_from(app->server);
+    char *email = utf8_from(app->email);
+    BOOL has_cache = server && email && desktop_cache_exists(server, email);
+    shred(server);
+    shred(email);
+    EnableWindow(app->forget, has_cache);
+}
+
+static void visibility(App *app) {
+    BOOL active = app->vault != NULL;
+    HWND signed_out[] = {app->server_label, app->server, app->email_label, app->email,
+                         app->password_label, app->password, app->otp_label, app->otp,
+                         app->submit, app->remember, app->unlock, app->forget};
+    HWND signed_in[] = {app->search, app->filter, app->types, app->list, app->detail, app->proof, app->reveal, app->code,
+                        app->copy_password, app->copy_code, app->lock, app->health};
+    for (size_t i = 0; i < sizeof(signed_out) / sizeof(signed_out[0]); ++i)
+        ShowWindow(signed_out[i], active ? SW_HIDE : SW_SHOW);
+    for (size_t i = 0; i < sizeof(signed_in) / sizeof(signed_in[0]); ++i)
+        ShowWindow(signed_in[i], active ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->sync, active && !app->offline ? SW_SHOW : SW_HIDE);
+    EnableWindow(app->sync, !app->pending);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    ShowWindow(app->states, active ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->create_button, claviger_desktop_can_create(app->vault) ? SW_SHOW : SW_HIDE);
+    EnableWindow(app->create_button, !app->pending);
+    if (!active) {
+        ShowWindow(app->change_state, SW_HIDE);
+        ShowWindow(app->trash_item, SW_HIDE);
+        edit_controls(app, FALSE);
+    }
+#endif
+    SetWindowTextW(app->heading, active ? (app->offline ? L"Claviger  ·  Offline vault" : L"Claviger  ·  Vault") :
+                                        L"Claviger  ·  Sign in");
+    if (!active) update_offline_controls(app);
+}
+
+static void lock(App *app) {
+    ++app->generation;
+    if (app->health_dialog) EndDialog(app->health_dialog, 0);
+    app->pending = FALSE;
+    app->downloading = FALSE;
+    refresh_filters(app, NULL);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    claviger_desktop_revoke_writes(app->vault);
+    if (app->create_dialog) EndDialog(app->create_dialog, IDCANCEL);
+    if (app->attachment_dialog) EndDialog(app->attachment_dialog, IDCANCEL);
+    ShowWindow(app->attachment_add, SW_HIDE);
+    ShowWindow(app->attachment_remove, SW_HIDE);
+    ShowWindow(app->attachment_retry, SW_HIDE);
+    ShowWindow(app->attachment_discard, SW_HIDE);
+    app->writes_need_sync = FALSE;
+    reset_edit(app);
+    SendMessageW(app->states, CB_SETCURSEL, 0, 0);
+#endif
+    SendMessageW(app->attachment_names, CB_RESETCONTENT, 0, 0);
+    ShowWindow(app->attachment_label, SW_HIDE);
+    ShowWindow(app->attachment_names, SW_HIDE);
+    ShowWindow(app->attachment_save, SW_HIDE);
+    if (app->vault) claviger_desktop_close(app->vault);
+    app->vault = NULL;
+    app->offline = FALSE;
+    app->keep_cache = FALSE;
+    SendMessageW(app->types, CB_SETCURSEL, VAULT_TYPE_ALL, 0);
+    KillTimer(app->window, 2);
+    SetWindowTextW(app->detail, L"");
+    SetWindowTextW(app->proof, L"");
+    SetWindowTextW(app->password, L"");
+    SetWindowTextW(app->otp, L"");
+    SetWindowTextW(app->search, L"");
+    SendMessageW(app->list, LB_RESETCONTENT, 0, 0);
+    EnableWindow(app->submit, TRUE);
+    EnableWindow(app->unlock, TRUE);
+    SetWindowTextW(app->status, L"");
+    visibility(app);
+}
+
+static size_t selected(App *app) {
+    LRESULT row = SendMessageW(app->list, LB_GETCURSEL, 0, 0);
+    if (row == LB_ERR) return SIZE_MAX;
+    return (size_t)SendMessageW(app->list, LB_GETITEMDATA, (WPARAM)row, 0);
+}
+
+static void update_attachments(App *app, size_t item) {
+    SendMessageW(app->attachment_names, CB_RESETCONTENT, 0, 0);
+    size_t count = claviger_desktop_attachment_count(app->vault, item);
+    for (size_t index = 0; index < count; ++index) {
+        char *name = claviger_desktop_attachment_name(app->vault, item, index);
+        wchar_t *label = wide(name);
+        LRESULT row = SendMessageW(app->attachment_names, CB_ADDSTRING, 0, (LPARAM)(label ? label : L"Attachment"));
+        if (row >= 0) SendMessageW(app->attachment_names, CB_SETITEMDATA, (WPARAM)row, (LPARAM)index);
+        if (label) SecureZeroMemory(label, wcslen(label) * sizeof(wchar_t));
+        free(label);
+        claviger_desktop_free(name);
+    }
+    LRESULT rows = SendMessageW(app->attachment_names, CB_GETCOUNT, 0, 0);
+    if (rows > 0) SendMessageW(app->attachment_names, CB_SETCURSEL, 0, 0);
+    ShowWindow(app->attachment_label, rows > 0 ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->attachment_names, rows > 0 ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->attachment_save, rows > 0 ? SW_SHOW : SW_HIDE);
+    EnableWindow(app->attachment_save, !app->downloading && !app->pending);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    BOOL writable = claviger_desktop_attachment_writable(app->vault, item);
+    int recovery = 0;
+    if (writable) {
+        char *server = utf8_from(app->server), *email = utf8_from(app->email);
+        recovery = server && email ? desktop_attachment_pending(server, email, app->vault, item) : -1;
+        free(server);
+        free(email);
+    }
+    ShowWindow(app->attachment_add, writable && recovery != 1 ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->attachment_remove, writable && recovery == 0 && rows > 0 ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->attachment_retry, writable && recovery == 1 ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->attachment_discard, writable && recovery == 1 ? SW_SHOW : SW_HIDE);
+    BOOL ready = !app->pending && !app->writes_need_sync;
+    EnableWindow(app->attachment_add, ready && recovery == 0);
+    EnableWindow(app->attachment_remove, ready);
+    EnableWindow(app->attachment_retry, ready);
+    EnableWindow(app->attachment_discard, ready);
+#endif
+    layout(app);
+}
+
+static void details(App *app) {
+    if (!app->vault) return;
+    size_t row = selected(app);
+    update_attachments(app, row);
+    SetWindowTextW(app->proof, L"");
+    SetWindowTextW(app->detail, L"Select a vault item.");
+    if (row != SIZE_MAX) set_utf8(app->detail, claviger_desktop_describe(app->vault, row, NULL));
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    int state = claviger_desktop_lifecycle_state(app->vault, row);
+    BOOL editable = state && claviger_desktop_lifecycle_editable(app->vault, row);
+    BOOL enabled = editable && !app->pending && !app->writes_need_sync;
+    const wchar_t *name = state == VAULT_TRASHED ? L"Restore" :
+                          state == VAULT_ARCHIVED ? L"Unarchive" : L"Archive";
+    SetWindowTextW(app->change_state, name);
+    ShowWindow(app->change_state, editable ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->trash_item, editable && state != VAULT_TRASHED ? SW_SHOW : SW_HIDE);
+    EnableWindow(app->change_state, enabled);
+    EnableWindow(app->trash_item, enabled);
+    EnableWindow(app->reveal, state == VAULT_ACTIVE);
+    EnableWindow(app->code, state == VAULT_ACTIVE);
+    edit_controls(app, claviger_desktop_editable(app->vault, row));
+    if (state == VAULT_ARCHIVED || state == VAULT_TRASHED)
+        SetWindowTextW(app->detail, state == VAULT_ARCHIVED ? L"Archived item" : L"Item in Trash");
+#endif
+}
+
+static void populate(App *app) {
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    reset_edit(app);
+#endif
+    SendMessageW(app->list, LB_RESETCONTENT, 0, 0);
+    if (!app->vault) return;
+    wchar_t query[256];
+    GetWindowTextW(app->search, query, 256);
+    size_t count = claviger_desktop_count(app->vault);
+    LRESULT choice = SendMessageW(app->filter, CB_GETCURSEL, 0, 0);
+    int type = (int)SendMessageW(app->types, CB_GETCURSEL, 0, 0);
+    int filter = choice < 0 ? VAULT_FILTER_ALL : (int)choice;
+    size_t folder = SIZE_MAX;
+    if (choice >= VAULT_FILTER_FOLDER) {
+        filter = VAULT_FILTER_FOLDER;
+        folder = (size_t)SendMessageW(app->filter, CB_GETITEMDATA, choice, 0);
+    }
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    count = claviger_desktop_lifecycle_count(app->vault);
+    int state = (int)SendMessageW(app->states, CB_GETCURSEL, 0, 0) + VAULT_ACTIVE;
+    EnableWindow(app->filter, state == VAULT_ACTIVE);
+    if (state != VAULT_ACTIVE) filter = VAULT_FILTER_ALL;
+#endif
+    for (size_t i = 0; i < count; ++i) {
+        if (!claviger_desktop_matches_filter(app->vault, i, filter, folder) ||
+            !claviger_desktop_matches_type(app->vault, i, type)) continue;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        if (claviger_desktop_lifecycle_state(app->vault, i) != state) continue;
+        char *title = claviger_desktop_lifecycle_title(app->vault, i);
+#else
+        char *title = claviger_desktop_title(app->vault, i);
+#endif
+        wchar_t *name = wide(title);
+        claviger_desktop_free(title);
+        if (name && (!query[0] || FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,
+               FIND_FROMSTART | NORM_IGNORECASE, name, -1, query, -1, NULL, NULL, NULL, 0) >= 0)) {
+            LRESULT row = SendMessageW(app->list, LB_ADDSTRING, 0, (LPARAM)name);
+            if (row >= 0) SendMessageW(app->list, LB_SETITEMDATA, (WPARAM)row, (LPARAM)i);
+        }
+        free(name);
+    }
+    details(app);
+}
+
+typedef struct {
+    App *app;
+    const ClavigerDesktopHealth *report;
+    size_t checked, threshold;
+} HealthDialog;
+
+static void health_group(HWND list, HealthDialog *health, size_t group) {
+    size_t count = claviger_desktop_health_count(health->report, group);
+    if (!count) {
+        SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)L"None found");
+        EnableWindow(list, FALSE);
+    }
+    for (size_t row = 0; row < count; ++row) {
+        size_t index = claviger_desktop_health_item(health->report, group, row);
+        char *title = claviger_desktop_title(health->app->vault, index);
+        wchar_t *name = wide(title);
+        claviger_desktop_free(title);
+        if (!name) continue;
+        LRESULT added = SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)name);
+        if (added >= 0) SendMessageW(list, LB_SETITEMDATA, (WPARAM)added, (LPARAM)(index + 1));
+        free(name);
+    }
+}
+
+static INT_PTR CALLBACK health_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    HealthDialog *health = (HealthDialog *)GetWindowLongPtrW(dialog, DWLP_USER);
+    if (message == WM_INITDIALOG) {
+        health = (HealthDialog *)lparam;
+        SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)health);
+        health->app->health_dialog = dialog;
+        wchar_t label[64];
+        swprintf(label, ARRAYSIZE(label), L"Passwords checked: %zu", health->checked);
+        SetDlgItemTextW(dialog, HEALTH_COUNT, label);
+        swprintf(label, ARRAYSIZE(label), L"Fewer than %zu characters", health->threshold);
+        SetDlgItemTextW(dialog, HEALTH_SHORT_LABEL, label);
+        if (health->app->offline) SetDlgItemTextW(dialog, HEALTH_SNAPSHOT, L"Using the last synced vault.");
+        health_group(GetDlgItem(dialog, HEALTH_REUSED), health, VAULT_HEALTH_REUSED);
+        health_group(GetDlgItem(dialog, HEALTH_SHORT), health, VAULT_HEALTH_SHORT);
+        EnableWindow(GetDlgItem(dialog, IDOK), FALSE);
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+        if (health->app->cache_mode == 12) {
+            HWND reused = GetDlgItem(dialog, HEALTH_REUSED), short_list = GetDlgItem(dialog, HEALTH_SHORT);
+            LRESULT name = SendMessageW(reused, LB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)L"Health reused A");
+            BOOL valid = health->checked == 3 && health->threshold == 15 && name >= 0 &&
+                SendMessageW(reused, LB_GETCOUNT, 0, 0) == 2 &&
+                SendMessageW(reused, LB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)L"Health reused B") >= 0 &&
+                SendMessageW(short_list, LB_GETCOUNT, 0, 0) == 1 &&
+                SendMessageW(short_list, LB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)L"Health short") >= 0;
+            if (!valid) PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+            else if (++health->app->health_checks == 1) {
+                SendMessageW(reused, LB_SETCURSEL, (WPARAM)name, 0);
+                PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(HEALTH_REUSED, LBN_DBLCLK), (LPARAM)reused);
+            } else PostMessageW(dialog, WM_COMMAND, HEALTH_LOCK, 0);
+        }
+#endif
+        return TRUE;
+    }
+    if (message == WM_CLOSE) {
+        EndDialog(dialog, 0);
+        return TRUE;
+    }
+    if (message != WM_COMMAND || !health) return FALSE;
+    int command = LOWORD(wparam);
+    if (command == IDCANCEL) {
+        EndDialog(dialog, 0);
+        return TRUE;
+    }
+    if (command == HEALTH_LOCK) {
+        lock(health->app);
+        return TRUE;
+    }
+    if ((command == HEALTH_REUSED || command == HEALTH_SHORT) && HIWORD(wparam) == LBN_SELCHANGE) {
+        HWND other = GetDlgItem(dialog, command == HEALTH_REUSED ? HEALTH_SHORT : HEALTH_REUSED);
+        SendMessageW(other, LB_SETCURSEL, (WPARAM)-1, 0);
+        EnableWindow(GetDlgItem(dialog, IDOK), TRUE);
+        return TRUE;
+    }
+    if (command == IDOK || ((command == HEALTH_REUSED || command == HEALTH_SHORT) && HIWORD(wparam) == LBN_DBLCLK)) {
+        for (int field = HEALTH_REUSED; field <= HEALTH_SHORT; ++field) {
+            HWND list = GetDlgItem(dialog, field);
+            LRESULT row = SendMessageW(list, LB_GETCURSEL, 0, 0);
+            LRESULT item = row == LB_ERR ? 0 : SendMessageW(list, LB_GETITEMDATA, (WPARAM)row, 0);
+            if (item > 0) { EndDialog(dialog, item); break; }
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void show_health(App *app) {
+    if (!app->vault || app->pending || app->health_dialog) return;
+    HealthDialog health = {.app = app};
+    ClavigerDesktopHealth *report = claviger_desktop_health(app->vault, &health.checked, &health.threshold);
+    if (!report) {
+        SetWindowTextW(app->status, L"Could not check the vault.");
+        return;
+    }
+    health.report = report;
+    unsigned generation = app->generation;
+    INT_PTR result = DialogBoxParamW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDD_VAULT_HEALTH),
+                                   app->window, health_dialog_proc, (LPARAM)&health);
+    app->health_dialog = NULL;
+    claviger_desktop_health_free(report);
+    if (result <= 0 || !app->vault || app->generation != generation) return;
+    size_t index = (size_t)result - 1;
+    SetWindowTextW(app->search, L"");
+    SendMessageW(app->filter, CB_SETCURSEL, VAULT_FILTER_ALL, 0);
+    SendMessageW(app->types, CB_SETCURSEL, VAULT_TYPE_ALL, 0);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    SendMessageW(app->states, CB_SETCURSEL, 0, 0);
+#endif
+    populate(app);
+    LRESULT count = SendMessageW(app->list, LB_GETCOUNT, 0, 0);
+    for (LRESULT row = 0; row < count; ++row) {
+        if ((size_t)SendMessageW(app->list, LB_GETITEMDATA, (WPARAM)row, 0) == index) {
+            SendMessageW(app->list, LB_SETCURSEL, (WPARAM)row, 0);
+            details(app);
+            SetFocus(app->list);
+            return;
+        }
+    }
+}
+
+static const wchar_t *failure(int status) {
+    switch (status) {
+        case 1: return L"Enter a valid HTTPS server and email address.";
+        case 2: return L"Sign-in was rejected. Check your credentials.";
+        case 3: return L"Enter the code from your authenticator app.";
+        case 4: return L"Vaultwarden could not be reached over verified HTTPS.";
+        case CLAVIGER_CACHE_UNAVAILABLE: return L"No offline vault is available for this server and email.";
+        default: return L"The vault could not be opened.";
+    }
+}
+
+static void free_login(Login *job) {
+    if (job->vault) claviger_desktop_close(job->vault);
+    shred(job->server);
+    shred(job->email);
+    shred(job->password);
+    shred(job->otp);
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    free(job->anchor);
+#endif
+    free(job);
+}
+
+static DWORD WINAPI sign_in(void *input) {
+    Login *job = input;
+    if (job->offline) {
+        job->vault = desktop_cache_unlock(job->server, job->email, job->password, &job->status);
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    } else if (job->anchor) {
+        job->vault = claviger_desktop_open_fixture(job->server, job->email, job->password, job->otp,
+                                                  job->anchor, job->anchor_length, &job->status);
+#endif
+    } else {
+        job->vault = claviger_desktop_open(job->server, job->email, job->password, job->otp, &job->status);
+    }
+    shred(job->password);
+    job->password = NULL;
+    shred(job->otp);
+    job->otp = NULL;
+    if (!PostMessageW(job->window, WM_VAULT_OPEN, 0, (LPARAM)job)) free_login(job);
+    return 0;
+}
+
+static void begin_sign_in(App *app, BOOL offline) {
+    if (app->pending || app->vault) return;
+    Login *job = calloc(1, sizeof(*job));
+    if (!job) return;
+    job->server = utf8_from(app->server);
+    job->email = utf8_from(app->email);
+    job->password = utf8_from(app->password);
+    job->otp = utf8_from(app->otp);
+    job->generation = app->generation;
+    job->window = app->window;
+    job->offline = offline;
+    job->remember = !offline && SendMessageW(app->remember, BM_GETCHECK, 0, 0) == BST_CHECKED;
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    if (app->fixture) {
+        job->anchor_length = app->fixture->length;
+        job->anchor = malloc(job->anchor_length);
+        if (!job->anchor) { free_login(job); return; }
+        memcpy(job->anchor, app->fixture->certificate, job->anchor_length);
+    }
+#endif
+    SetWindowTextW(app->password, L"");
+    SetWindowTextW(app->otp, L"");
+    app->pending = TRUE;
+    EnableWindow(app->submit, FALSE);
+    EnableWindow(app->unlock, FALSE);
+    SetWindowTextW(app->status, L"Opening vault…");
+    HANDLE worker = CreateThread(NULL, 0, sign_in, job, 0, NULL);
+    if (worker) CloseHandle(worker);
+    else {
+        free_login(job);
+        app->pending = FALSE;
+        EnableWindow(app->submit, TRUE);
+        EnableWindow(app->unlock, TRUE);
+        SetWindowTextW(app->status, failure(0));
+    }
+}
+
+typedef struct {
+    HWND window;
+    unsigned generation;
+    int status;
+    ClavigerDesktopVault *current, *updated;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    int action;
+    size_t item;
+    char *proof, *edit_value;
+    int edit_field;
+    BOOL created, attachment_saved;
+#endif
+} SyncJob;
+
+static void free_sync(SyncJob *job) {
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    shred(job->proof);
+    shred(job->edit_value);
+#endif
+    claviger_desktop_close(job->current);
+    claviger_desktop_close(job->updated);
+    free(job);
+}
+
+static DWORD WINAPI sync_vault(LPVOID input) {
+    SyncJob *job = input;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    if (job->edit_field) {
+        job->updated = claviger_desktop_edit(job->current, job->item, job->edit_field, job->edit_value,
+                                             job->proof, &job->status);
+        shred(job->proof);
+        shred(job->edit_value);
+        job->proof = NULL;
+        job->edit_value = NULL;
+    } else if (job->action) {
+        job->updated = claviger_desktop_change_lifecycle(job->current, job->item, job->action, job->proof, &job->status);
+        shred(job->proof);
+        job->proof = NULL;
+    } else
+#endif
+    job->updated = claviger_desktop_sync(job->current, &job->status);
+    if (!PostMessageW(job->window, WM_VAULT_SYNCED, 0, (LPARAM)job)) free_sync(job);
+    return 0;
+}
+
+static void finish_sync(App *app, SyncJob *job) {
+    if (job->generation != app->generation) {
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+        ++app->stale_syncs;
+#endif
+        free_sync(job);
+        return;
+    }
+    app->pending = FALSE;
+    EnableWindow(app->sync, TRUE);
+    if (job->updated) {
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        app->writes_need_sync = FALSE;
+#endif
+        refresh_filters(app, job->updated);
+        claviger_desktop_close(app->vault);
+        app->vault = job->updated;
+        job->updated = NULL;
+        BOOL saved = TRUE;
+        if (app->keep_cache) {
+            char *server = utf8_from(app->server);
+            char *email = utf8_from(app->email);
+            saved = server && email && desktop_cache_save(server, email, app->vault);
+            shred(server);
+            shred(email);
+        }
+        populate(app);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        if (job->attachment_saved)
+            SetWindowTextW(app->status, saved ? L"Attachment change confirmed." :
+                L"Attachment change confirmed. The offline snapshot could not be saved.");
+        else if (job->created || job->edit_field)
+            SetWindowTextW(app->status, saved ? L"Item saved." :
+                L"Item saved. The offline snapshot could not be saved.");
+        else if (job->action)
+            SetWindowTextW(app->status, saved ? L"Item moved." :
+                L"Item moved. The offline snapshot could not be saved.");
+        else
+#endif
+            SetWindowTextW(app->status, saved ? L"Vault synced." :
+                L"Vault synced, but the offline snapshot could not be saved.");
+    } else if (job->status == 2) {
+        lock(app);
+        SetWindowTextW(app->status,
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+            job->attachment_saved ? L"Attachment change confirmed. Sign in again to refresh the vault." :
+            job->created ? L"Item saved. Sign in again to refresh the vault." :
+#endif
+            L"The vault session ended. Sign in again.");
+    }
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    else if (job->action || job->edit_field) {
+        const wchar_t *message = L"Could not change the item.";
+        switch (job->status) {
+            case 5: message = L"Enter the master password to confirm this change."; break;
+            case 1: message = L"Enter a shorter title or note."; break;
+            case LIFECYCLE_UNAVAILABLE:
+                message = job->edit_field ? L"This item or server does not support editing." :
+                                            L"This item or server does not support lifecycle changes.";
+                break;
+            case LIFECYCLE_CONFLICT: message = L"The item changed. Sync the vault before trying again."; break;
+            case LIFECYCLE_UNCERTAIN: message = L"The result is uncertain. Sync the vault before trying again."; break;
+            case LIFECYCLE_SYNC_NEEDED:
+                message = job->edit_field ? L"Item saved. Sync the vault to refresh this view." :
+                                            L"Item moved. Sync the vault to refresh this view.";
+                break;
+        }
+        if (job->status >= LIFECYCLE_CONFLICT) app->writes_need_sync = TRUE;
+        details(app);
+        SetWindowTextW(app->status, message);
+    }
+#endif
+    else {
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        details(app);
+#endif
+        SetWindowTextW(app->status,
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+            job->attachment_saved ? L"Attachment change confirmed. Sync the vault to refresh this view." :
+            job->created ? L"Item saved. Sync the vault to refresh this view." :
+#endif
+            L"Sync failed. Showing the previous vault.");
+    }
+    free_sync(job);
+}
+
+static void start_sync(App *app, SyncJob *job, const wchar_t *message) {
+    job->window = app->window;
+    job->generation = app->generation;
+    job->current = app->vault;
+    claviger_desktop_retain(job->current);
+    app->pending = TRUE;
+    EnableWindow(app->sync, FALSE);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    EnableWindow(app->change_state, FALSE);
+    EnableWindow(app->trash_item, FALSE);
+    EnableWindow(app->attachment_add, FALSE);
+    EnableWindow(app->attachment_remove, FALSE);
+    EnableWindow(app->attachment_retry, FALSE);
+    EnableWindow(app->attachment_discard, FALSE);
+    edit_controls(app, claviger_desktop_editable(app->vault, selected(app)));
+#endif
+    SetWindowTextW(app->status, message);
+    HANDLE worker = CreateThread(NULL, 0, sync_vault, job, 0, NULL);
+    if (worker) CloseHandle(worker);
+    else finish_sync(app, job);
+}
+
+static void begin_sync(App *app) {
+    if (!app->vault || app->offline || app->pending || app->downloading || app->choosing) return;
+    SyncJob *job = calloc(1, sizeof(*job));
+    if (!job) return;
+    start_sync(app, job, L"Syncing vault…");
+}
+
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+static BOOL edit_ready(App *app, size_t item) {
+    return app->vault && !app->offline && !app->pending && !app->downloading &&
+           !app->choosing && !app->writes_need_sync && claviger_desktop_editable(app->vault, item);
+}
+
+static void open_edit(App *app) {
+    if (app->editing || !edit_ready(app, selected(app))) return;
+    if (claviger_desktop_password_editable(app->vault, selected(app)))
+        SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Password");
+    for (size_t index = 0, count = claviger_desktop_folder_count(app->vault); index < count; ++index) {
+        char *name = claviger_desktop_folder_name(app->vault, index);
+        wchar_t *label = name ? wide(name) : NULL;
+        if (label) {
+            LRESULT row = SendMessageW(app->edit_folder, CB_ADDSTRING, 0, (LPARAM)label);
+            if (row >= 0 && SendMessageW(app->edit_folder, CB_SETITEMDATA, row, (LPARAM)index) == CB_ERR)
+                SendMessageW(app->edit_folder, CB_DELETESTRING, row, 0);
+            SecureZeroMemory(label, wcslen(label) * sizeof(*label));
+            free(label);
+        }
+        claviger_desktop_free(name);
+    }
+    app->editing = TRUE;
+    edit_controls(app, TRUE);
+    SetFocus(app->edit_kind);
+}
+
+static void cancel_edit(App *app) {
+    if (app->pending) return;
+    reset_edit(app);
+    edit_controls(app, claviger_desktop_editable(app->vault, selected(app)));
+    if (IsWindowEnabled(app->edit_button)) SetFocus(app->edit_button);
+}
+
+static char *edit_text(HWND input) {
+    wchar_t value[8193] = {0};
+    GetWindowTextW(input, value, ARRAYSIZE(value));
+    // Win32 edit controls return CRLF. Store the same LF notes as the other clients.
+    wchar_t *out = value;
+    for (const wchar_t *in = value; *in; ++in) {
+        if (*in == L'\r' && in[1] == L'\n') continue;
+        *out++ = *in;
+    }
+    *out = L'\0';
+    char *text = utf8_of(value);
+    SecureZeroMemory(value, sizeof(value));
+    return text;
+}
+
+static void save_edit(App *app) {
+    size_t item = selected(app);
+    if (!app->editing || !edit_ready(app, item)) return;
+    LRESULT kind = SendMessageW(app->edit_kind, CB_GETCURSEL, 0, 0);
+    if (kind < EDIT_RENAME || kind > EDIT_PASSWORD) return;
+    const int fields[] = {ITEM_EDIT_NAME, ITEM_EDIT_NOTES, ITEM_EDIT_NOTES, ITEM_EDIT_FAVORITE,
+                          ITEM_EDIT_FAVORITE, ITEM_EDIT_FOLDER, ITEM_EDIT_FOLDER, ITEM_EDIT_PASSWORD};
+    char *value;
+    if (kind == EDIT_PASSWORD) {
+        if (!claviger_desktop_password_editable(app->vault, item)) return;
+        value = edit_text(app->edit_password);
+    } else if (kind == EDIT_MOVE_FOLDER) {
+        LRESULT row = SendMessageW(app->edit_folder, CB_GETCURSEL, 0, 0);
+        LRESULT index = row < 0 ? -1 : SendMessageW(app->edit_folder, CB_GETITEMDATA, row, 0);
+        if (index < 0) {
+            SetWindowTextW(app->status, SendMessageW(app->edit_folder, CB_GETCOUNT, 0, 0) > 0 ?
+                           L"Choose a destination folder." : L"No destination folders are available.");
+            SetFocus(app->edit_folder);
+            return;
+        }
+        wchar_t number[32];
+        swprintf(number, ARRAYSIZE(number), L"%zu", (size_t)index);
+        value = utf8_of(number);
+    } else if (kind == EDIT_RENAME || kind == EDIT_REPLACE_NOTES) {
+        value = edit_text(app->edit_value);
+    } else {
+        const wchar_t *literal = kind == EDIT_FAVORITE ? L"true" :
+                                 kind == EDIT_UNFAVORITE ? L"false" : L"";
+        value = utf8_of(literal);
+    }
+    if (!value) return;
+    if (kind == EDIT_PASSWORD && (!*value || strlen(value) > 4096)) {
+        shred(value);
+        SetWindowTextW(app->status, L"Enter a new password of at most 4096 UTF-8 bytes.");
+        SetFocus(app->edit_password);
+        return;
+    }
+    if ((kind == EDIT_RENAME && (!*value || strlen(value) > 256 || strpbrk(value, "\r\n"))) ||
+        (kind == EDIT_REPLACE_NOTES && (!*value || strlen(value) > 8192))) {
+        shred(value);
+        SetWindowTextW(app->status, kind == EDIT_RENAME ? L"Enter a title on one line." :
+            L"Enter replacement notes, or select Clear notes.");
+        return;
+    }
+    char *proof = utf8_from(app->proof);
+    SetWindowTextW(app->proof, L"");
+    if (!proof || !*proof) {
+        shred(proof);
+        shred(value);
+        SetWindowTextW(app->status, L"Enter the master password to confirm this change.");
+        SetFocus(app->proof);
+        return;
+    }
+    SyncJob *job = calloc(1, sizeof(*job));
+    if (!job) {
+        shred(value);
+        shred(proof);
+        return;
+    }
+    job->item = item;
+    job->proof = proof;
+    job->edit_value = value;
+    job->edit_field = fields[kind];
+    SetWindowTextW(app->edit_password, L"");
+    start_sync(app, job, L"Saving item…");
+}
+
+static void begin_lifecycle(App *app, BOOL trash) {
+    if (!app->vault || app->offline || app->pending || app->downloading || app->choosing || app->writes_need_sync) return;
+    size_t item = selected(app);
+    int state = claviger_desktop_lifecycle_state(app->vault, item);
+    if (!state || (trash && state == VAULT_TRASHED) || !claviger_desktop_lifecycle_editable(app->vault, item)) return;
+    char *proof = utf8_from(app->proof);
+    SetWindowTextW(app->proof, L"");
+    if (!proof || !*proof) {
+        shred(proof);
+        SetWindowTextW(app->status, L"Enter the master password to confirm this change.");
+        SetFocus(app->proof);
+        return;
+    }
+    SyncJob *job = calloc(1, sizeof(*job));
+    if (!job) {
+        shred(proof);
+        return;
+    }
+    job->item = item;
+    job->proof = proof;
+    job->action = trash ? ITEM_TRASH : state == VAULT_TRASHED ? ITEM_RESTORE :
+                  state == VAULT_ARCHIVED ? ITEM_UNARCHIVE : ITEM_ARCHIVE;
+    start_sync(app, job, L"Moving item…");
+}
+#endif
+
+static void forget_offline(App *app) {
+    if (app->pending || app->vault) return;
+    char *server = utf8_from(app->server);
+    char *email = utf8_from(app->email);
+    int forgotten = desktop_cache_forget(server, email);
+    shred(server);
+    shred(email);
+    SendMessageW(app->remember, BM_SETCHECK, BST_UNCHECKED, 0);
+    SetWindowTextW(app->password, L"");
+    SetWindowTextW(app->otp, L"");
+    SetWindowTextW(app->status, forgotten ? L"Offline vault removed." : L"Could not remove the offline vault. Check the server and email.");
+}
+
+static void clear_clipboard_if_matching(App *app) {
+    KillTimer(app->window, TIMER_CLIPBOARD_CLEAR);
+    if (!app->clipboard_secret) return;
+    if (OpenClipboard(app->window)) {
+        HANDLE handle = GetClipboardData(CF_UNICODETEXT);
+        const wchar_t *current = handle ? (const wchar_t *)GlobalLock(handle) : NULL;
+        if (current && wcscmp(current, app->clipboard_secret) == 0) {
+            GlobalUnlock(handle);
+            EmptyClipboard();
+        } else if (current) {
+            GlobalUnlock(handle);
+        }
+        CloseClipboard();
+    }
+    shred_wide(app->clipboard_secret);
+    app->clipboard_secret = NULL;
+}
+
+static BOOL copy_secret_to_clipboard(App *app, const char *utf8_value, const wchar_t *status_message) {
+    wchar_t *text = wide(utf8_value);
+    if (!text) return FALSE;
+    size_t count = wcslen(text) + 1;
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, count * sizeof(wchar_t));
+    if (!memory) {
+        shred_wide(text);
+        return FALSE;
+    }
+    wchar_t *dest = (wchar_t *)GlobalLock(memory);
+    if (!dest) {
+        GlobalFree(memory);
+        shred_wide(text);
+        return FALSE;
+    }
+    memcpy(dest, text, count * sizeof(wchar_t));
+    GlobalUnlock(memory);
+    if (!OpenClipboard(app->window)) {
+        GlobalFree(memory);
+        shred_wide(text);
+        return FALSE;
+    }
+    EmptyClipboard();
+    if (!SetClipboardData(CF_UNICODETEXT, memory)) {
+        CloseClipboard();
+        GlobalFree(memory);
+        shred_wide(text);
+        return FALSE;
+    }
+    CloseClipboard();
+    KillTimer(app->window, TIMER_CLIPBOARD_CLEAR);
+    shred_wide(app->clipboard_secret);
+    app->clipboard_secret = text;
+    SetTimer(app->window, TIMER_CLIPBOARD_CLEAR, 30000, NULL);
+    SetWindowTextW(app->status, status_message);
+    return TRUE;
+}
+
+static char *extract_password_field(const char *description) {
+    if (!description) return NULL;
+    const char *cursor = description;
+    while (*cursor) {
+        const char *line_end = strchr(cursor, '\n');
+        size_t line_len = line_end ? (size_t)(line_end - cursor) : strlen(cursor);
+        if (line_len > 0 && cursor[line_len - 1] == '\r') --line_len;
+        const char *prefix = "Password: ";
+        size_t prefix_len = 10;
+        if (line_len > prefix_len && _strnicmp(cursor, prefix, prefix_len) == 0) {
+            const char *val = cursor + prefix_len;
+            size_t val_len = line_len - prefix_len;
+            if (val_len == 6 && _strnicmp(val, "Hidden", 6) == 0) return NULL;
+            char *out = malloc(val_len + 1);
+            if (!out) return NULL;
+            memcpy(out, val, val_len);
+            out[val_len] = '\0';
+            return out;
+        }
+        if (!line_end) break;
+        cursor = line_end + 1;
+    }
+    return NULL;
+}
+
+static void copy_secret(App *app, BOOL verification_code) {
+    size_t row = selected(app);
+    if (row == SIZE_MAX || !app->vault) return;
+    char *password = utf8_from(app->proof);
+    char *value = password ? (verification_code ?
+        claviger_desktop_code(app->vault, row, password) :
+        claviger_desktop_describe(app->vault, row, password)) : NULL;
+    shred(password);
+    SetWindowTextW(app->proof, L"");
+    if (!value) {
+        SetWindowTextW(app->status, L"The value is unavailable or the master password did not match.");
+        return;
+    }
+    char *secret = verification_code ? _strdup(value) : extract_password_field(value);
+    claviger_desktop_free(value);
+    if (!secret || !*secret) {
+        shred(secret);
+        SetWindowTextW(app->status, verification_code
+            ? L"No verification code is available for this item."
+            : L"No password is available for this item.");
+        return;
+    }
+    if (!copy_secret_to_clipboard(app, secret, verification_code
+            ? L"Verification code copied to clipboard (clears in 30s)."
+            : L"Password copied to clipboard (clears in 30s).")) {
+        SetWindowTextW(app->status, L"Could not copy to the clipboard.");
+    }
+    shred(secret);
+}
+
+static void disclose(App *app, BOOL verification_code) {
+    size_t row = selected(app);
+    if (row == SIZE_MAX || !app->vault) return;
+    char *password = utf8_from(app->proof);
+    char *value = password ? (verification_code ?
+        claviger_desktop_code(app->vault, row, password) :
+        claviger_desktop_describe(app->vault, row, password)) : NULL;
+    shred(password);
+    SetWindowTextW(app->proof, L"");
+    if (value) {
+        set_utf8(app->detail, value);
+        SetTimer(app->window, 2, 15000, NULL);
+    } else {
+        SetWindowTextW(app->status, L"The value is unavailable or the master password did not match.");
+    }
+}
+
+typedef struct {
+    HWND window;
+    ClavigerDesktopVault *vault;
+    ClavigerDesktopAttachment *contents;
+    unsigned generation;
+    size_t item, attachment;
+    char *password, *path;
+    int status;
+} AttachmentJob;
+
+static void free_attachment_job(AttachmentJob *job) {
+    claviger_desktop_close(job->vault);
+    claviger_desktop_attachment_free(job->contents);
+    shred(job->password);
+    free(job->path);
+    free(job);
+}
+
+static DWORD WINAPI download_attachment(LPVOID context) {
+    AttachmentJob *job = context;
+    job->status = claviger_desktop_attachment_check_destination(job->path);
+    if (!job->status) job->contents = claviger_desktop_attachment_download(
+        job->vault, job->item, job->attachment, job->password, &job->status);
+    claviger_desktop_close(job->vault);
+    job->vault = NULL;
+    shred(job->password);
+    job->password = NULL;
+    if (!PostMessageW(job->window, WM_ATTACHMENT_READY, 0, (LPARAM)job)) free_attachment_job(job);
+    return 0;
+}
+
+static void finish_attachment(App *app, AttachmentJob *job) {
+    if (app->vault && job->generation == app->generation) {
+        int status = job->contents ? claviger_desktop_attachment_save(job->contents, job->path) : job->status;
+        const wchar_t *message = L"Attachment could not be downloaded.";
+        if (status == 0) message = L"Attachment saved.";
+        if (status == 4) message = L"Attachment service unavailable. Sign in again or check your connection.";
+        if (status == 5) message = L"Enter the master password for this protected attachment.";
+        if (status == 7) message = L"Choose an available file in a writable folder.";
+        SetWindowTextW(app->status, message);
+        app->downloading = FALSE;
+        EnableWindow(app->attachment_save, TRUE);
+    }
+    free_attachment_job(job);
+}
+
+static void start_attachment_download(App *app, size_t item, size_t attachment, char *path) {
+    if (!path) return;
+    AttachmentJob *job = calloc(1, sizeof(*job));
+    if (!job) { free(path); return; }
+    job->window = app->window;
+    job->generation = app->generation;
+    job->item = item;
+    job->attachment = attachment;
+    job->password = utf8_from(app->proof);
+    job->path = path;
+    SetWindowTextW(app->proof, L"");
+    if (!job->path) {
+        free_attachment_job(job);
+        return;
+    }
+    job->vault = app->vault;
+    claviger_desktop_retain(job->vault);
+    app->activity = GetTickCount64();
+    HANDLE worker = CreateThread(NULL, 0, download_attachment, job, 0, NULL);
+    if (!worker) {
+        SetWindowTextW(app->status, L"Attachment could not be downloaded.");
+        free_attachment_job(job);
+        return;
+    }
+    CloseHandle(worker);
+    app->downloading = TRUE;
+    EnableWindow(app->attachment_save, FALSE);
+    SetWindowTextW(app->status, L"Downloading attachment…");
+}
+
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+static BOOL CALLBACK fill_dialog_filename(HWND control, LPARAM data) {
+    const wchar_t *path = (const wchar_t *)data;
+    const wchar_t *filename = wcsrchr(path, L'\\');
+    wchar_t type[32], value[4096];
+    if (!filename || !GetClassNameW(control, type, ARRAYSIZE(type)) || wcscmp(type, L"Edit"))
+        return TRUE;
+    GetWindowTextW(control, value, ARRAYSIZE(value));
+    if (GetDlgCtrlID(control) != edt1 && GetDlgCtrlID(GetParent(control)) != cmb13 &&
+        wcscmp(value, filename + 1) && wcscmp(value, L"attachment")) return TRUE;
+    SetWindowTextW(control, path);
+    return FALSE;
+}
+
+static UINT_PTR CALLBACK attachment_dialog_fixture(HWND hook, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_INITDIALOG) {
+        OPENFILENAMEW *picker = (OPENFILENAMEW *)lparam;
+        SetWindowLongPtrW(hook, GWLP_USERDATA, picker->lCustData);
+    } else if (message == WM_NOTIFY && ((NMHDR *)lparam)->code == CDN_INITDONE) {
+        SetTimer(hook, 1, 700, NULL);
+    } else if (message == WM_TIMER && wparam == 1) {
+        KillTimer(hook, 1);
+        App *app = (App *)GetWindowLongPtrW(hook, GWLP_USERDATA);
+        HWND dialog = GetParent(hook);
+        if (!app || !dialog) return 0;
+        app->fixture_dialog_seen = TRUE;
+        if (!app->fixture_cancel_dialog) {
+            SendMessageW(dialog, CDM_SETCONTROLTEXT, cmb13, (LPARAM)app->fixture_destination);
+            EnumChildWindows(dialog, fill_dialog_filename, (LPARAM)app->fixture_destination);
+        }
+        int id = app->fixture_cancel_dialog ? IDCANCEL : IDOK;
+        HWND button = GetDlgItem(dialog, id);
+        SetTimer(hook, 2, 6000, NULL);
+        if (button && IsWindowEnabled(button)) {
+            SetActiveWindow(dialog);
+            PostMessageW(button, BM_CLICK, 0, 0);
+        } else {
+            PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), (LPARAM)button);
+        }
+    } else if (message == WM_TIMER && wparam == 2) {
+        KillTimer(hook, 2);
+        fputs("The Windows file dialog did not close after the fixture action.\n", stderr);
+        PostMessageW(GetParent(hook), WM_COMMAND, IDCANCEL, 0);
+    }
+    return 0;
+}
+#endif
+
+static void choose_attachment_destination(App *app) {
+    if (!app->vault || app->pending || app->downloading || app->choosing) return;
+    size_t item = selected(app);
+    LRESULT choice = SendMessageW(app->attachment_names, CB_GETCURSEL, 0, 0);
+    if (choice == CB_ERR || item == SIZE_MAX) return;
+    LRESULT attachment = SendMessageW(app->attachment_names, CB_GETITEMDATA, (WPARAM)choice, 0);
+    if (attachment < 0) return;
+    unsigned generation = app->generation;
+    wchar_t path[4096] = L"attachment";
+    OPENFILENAMEW picker = {
+        .lStructSize = sizeof(picker), .hwndOwner = app->window,
+        .lpstrFile = path, .nMaxFile = ARRAYSIZE(path), .lpstrTitle = L"Save attachment",
+        .Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_EXPLORER
+    };
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    wchar_t folder[4096];
+    if (app->fixture_destination) {
+        const wchar_t *separator = wcsrchr(app->fixture_destination, L'\\');
+        if (!separator) return;
+        size_t folder_length = (size_t)(separator - app->fixture_destination);
+        size_t name_length = wcslen(separator + 1);
+        if (folder_length >= ARRAYSIZE(folder) || name_length >= ARRAYSIZE(path)) return;
+        wmemcpy(folder, app->fixture_destination, folder_length);
+        folder[folder_length] = L'\0';
+        wmemcpy(path, separator + 1, name_length + 1);
+        picker.lpstrInitialDir = folder;
+        picker.Flags |= OFN_ENABLEHOOK;
+        picker.lpfnHook = attachment_dialog_fixture;
+        picker.lCustData = (LPARAM)app;
+    }
+#endif
+    app->choosing = TRUE;
+    BOOL chosen = GetSaveFileNameW(&picker);
+    app->choosing = FALSE;
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    if (app->fixture_destination) {
+        app->fixture_dialog_destination_matched = chosen &&
+            CompareStringOrdinal(path, -1, app->fixture_destination, -1, TRUE) == CSTR_EQUAL;
+        if (chosen && !app->fixture_dialog_destination_matched) {
+            fputs("The Windows Save dialog returned a different destination.\n", stderr);
+            const wchar_t *actual = wcsrchr(path, L'\\');
+            const wchar_t *expected = wcsrchr(app->fixture_destination, L'\\');
+            fprintf(stderr, "The returned basename %s.\n",
+                actual && expected && CompareStringOrdinal(actual, -1, expected, -1, TRUE) == CSTR_EQUAL ?
+                "matched" : "differed");
+            return;
+        }
+    }
+#endif
+    if (!chosen || !app->vault || app->generation != generation) return;
+    start_attachment_download(app, item, (size_t)attachment, utf8_of(path));
+}
+
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+enum { DISCARD_ATTACHMENT = ATTACHMENT_RETRY + 1 };
+
+typedef struct {
+    HWND window;
+    ClavigerDesktopVault *vault;
+    unsigned generation;
+    size_t item, attachment;
+    int action, status;
+    char *server, *email, *path, *proof;
+} AttachmentChangeJob;
+
+static void free_attachment_change(AttachmentChangeJob *job) {
+    claviger_desktop_close(job->vault);
+    free(job->server);
+    free(job->email);
+    free(job->path);
+    shred(job->proof);
+    free(job);
+}
+
+static DWORD WINAPI attachment_change_worker(void *context) {
+    AttachmentChangeJob *job = context;
+    if (job->action == DISCARD_ATTACHMENT) {
+        job->status = desktop_attachment_discard(job->server, job->email, job->vault, job->item)
+            ? 0 : ATTACHMENT_JOURNAL_ERROR;
+    } else {
+        job->status = desktop_attachment_change(job->server, job->email, job->vault, job->item,
+            job->action, job->path, job->attachment, job->proof);
+    }
+    shred(job->proof);
+    job->proof = NULL;
+    if (!PostMessageW(job->window, WM_ATTACHMENT_CHANGED, 0, (LPARAM)job)) free_attachment_change(job);
+    return 0;
+}
+
+static void finish_attachment_change(App *app, AttachmentChangeJob *job) {
+    BOOL active = job->generation == app->generation;
+    int status = job->status, action = job->action;
+    free_attachment_change(job);
+    if (!active) return;
+    app->pending = FALSE;
+    visibility(app);
+    update_attachments(app, selected(app));
+    const wchar_t *message = L"Attachment change unconfirmed. Retry the saved operation.";
+    switch (status) {
+        case 0:
+            if (action == DISCARD_ATTACHMENT) {
+                message = L"Attachment recovery discarded.";
+                break;
+            }
+            SyncJob *sync = calloc(1, sizeof(*sync));
+            if (sync) {
+                sync->attachment_saved = TRUE;
+                start_sync(app, sync, L"Attachment change confirmed. Refreshing vault…");
+                return;
+            }
+            message = L"Attachment change confirmed. Sync the vault to refresh this view.";
+            break;
+        case 1: message = L"Check the file or the saved attachment operation."; break;
+        case 5: message = L"The master password was rejected."; break;
+        case LIFECYCLE_UNAVAILABLE: message = L"Attachment writes are unavailable for this item."; break;
+        case LIFECYCLE_CONFLICT: message = L"The item changed. Sync the vault and review the saved operation."; break;
+        case ATTACHMENT_JOURNAL_ERROR: message = L"The local attachment recovery file is unavailable."; break;
+        case ATTACHMENT_PENDING: message = L"An attachment change is pending. Retry the saved operation."; break;
+        case ATTACHMENT_NOT_PENDING: message = L"No attachment change is pending."; break;
+        case ATTACHMENT_RECORDED: message = L"Attachment change confirmed. Recovery could not be cleared."; break;
+    }
+    SetWindowTextW(app->status, message);
+}
+
+static INT_PTR CALLBACK attachment_confirmation(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    AttachmentChangeJob *job = (AttachmentChangeJob *)GetWindowLongPtrW(dialog, DWLP_USER);
+    if (message == WM_INITDIALOG) {
+        job = (AttachmentChangeJob *)lparam;
+        SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)job);
+        App *app = (App *)GetWindowLongPtrW(job->window, GWLP_USERDATA);
+        app->attachment_dialog = dialog;
+        const wchar_t *title = job->action == ATTACHMENT_UPLOAD ? L"Upload attachment" :
+            job->action == ATTACHMENT_REMOVE ? L"Remove attachment" :
+            job->action == ATTACHMENT_RETRY ? L"Retry attachment change" : L"Discard attachment recovery";
+        SetWindowTextW(dialog, title);
+        if (job->action == DISCARD_ATTACHMENT) {
+            ShowWindow(GetDlgItem(dialog, ATTACHMENT_CONFIRM_PROOF), SW_HIDE);
+            SetDlgItemTextW(dialog, ATTACHMENT_CONFIRM_TEXT,
+                L"Remove the local recovery record? A server change may already have committed.");
+            SetDlgItemTextW(dialog, IDOK, L"Discard");
+        }
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+        if (app->fixture_attachment_proof) {
+            app->fixture_attachment_confirmed = TRUE;
+            SetDlgItemTextW(dialog, ATTACHMENT_CONFIRM_PROOF, app->fixture_attachment_proof);
+            PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+        }
+#endif
+        return TRUE;
+    }
+    if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(wparam) == IDCANCEL)) {
+        EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    }
+    if (message == WM_COMMAND && LOWORD(wparam) == IDOK && job) {
+        if (job->action != DISCARD_ATTACHMENT) {
+            HWND entry = GetDlgItem(dialog, ATTACHMENT_CONFIRM_PROOF);
+            char *proof = utf8_from(entry);
+            if (!proof || !*proof) {
+                shred(proof);
+                SetFocus(entry);
+                return TRUE;
+            }
+            SetWindowTextW(entry, L"");
+            job->proof = proof;
+        }
+        EndDialog(dialog, IDOK);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void begin_attachment_change(App *app, int action) {
+    size_t item = selected(app);
+    if (app->pending || app->downloading || app->choosing || app->attachment_dialog ||
+        app->writes_need_sync || !claviger_desktop_attachment_writable(app->vault, item)) return;
+    unsigned generation = app->generation;
+    char *source = NULL;
+    size_t attachment = 0;
+    if (action == ATTACHMENT_UPLOAD) {
+        wchar_t path[4096] = L"";
+        OPENFILENAMEW picker = {
+            .lStructSize = sizeof(picker), .hwndOwner = app->window,
+            .lpstrFile = path, .nMaxFile = ARRAYSIZE(path), .lpstrTitle = L"Add attachment",
+            .Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_EXPLORER
+        };
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+        if (app->fixture_attachment_source) {
+            app->fixture_destination = app->fixture_attachment_source;
+            picker.Flags |= OFN_ENABLEHOOK;
+            picker.lpfnHook = attachment_dialog_fixture;
+            picker.lCustData = (LPARAM)app;
+        }
+#endif
+        app->choosing = TRUE;
+        BOOL chosen = GetOpenFileNameW(&picker);
+        app->choosing = FALSE;
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+        if (app->fixture_attachment_source) {
+            app->fixture_destination = NULL;
+            app->fixture_dialog_destination_matched = chosen &&
+                CompareStringOrdinal(path, -1, app->fixture_attachment_source, -1, TRUE) == CSTR_EQUAL;
+            if (chosen && !app->fixture_dialog_destination_matched) return;
+        }
+#endif
+        if (!chosen || app->generation != generation) return;
+        source = utf8_of(path);
+        if (!source) return;
+    } else if (action == ATTACHMENT_REMOVE) {
+        LRESULT row = SendMessageW(app->attachment_names, CB_GETCURSEL, 0, 0);
+        if (row == CB_ERR) return;
+        LRESULT index = SendMessageW(app->attachment_names, CB_GETITEMDATA, (WPARAM)row, 0);
+        if (index == CB_ERR) return;
+        attachment = (size_t)index;
+    }
+    AttachmentChangeJob *job = calloc(1, sizeof(*job));
+    if (!job) {
+        free(source);
+        return;
+    }
+    job->window = app->window;
+    job->generation = generation;
+    job->item = item;
+    job->attachment = attachment;
+    job->path = source;
+    job->action = action;
+    job->vault = app->vault;
+    claviger_desktop_retain(job->vault);
+    job->server = utf8_from(app->server);
+    job->email = utf8_from(app->email);
+    if (!job->server || !job->email) {
+        free_attachment_change(job);
+        return;
+    }
+    app->activity = GetTickCount64();
+    INT_PTR confirmed = DialogBoxParamW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDD_ATTACHMENT_CONFIRMATION),
+        app->window, attachment_confirmation, (LPARAM)job);
+    app->attachment_dialog = NULL;
+    if (confirmed != IDOK || app->generation != generation) {
+        free_attachment_change(job);
+        return;
+    }
+    app->pending = TRUE;
+    visibility(app);
+    update_attachments(app, item);
+    SetWindowTextW(app->proof, L"");
+    SetWindowTextW(app->status, L"Working on attachment change…");
+    HANDLE worker = CreateThread(NULL, 0, attachment_change_worker, job, 0, NULL);
+    if (worker) CloseHandle(worker);
+    else {
+        job->status = ATTACHMENT_JOURNAL_ERROR;
+        finish_attachment_change(app, job);
+    }
+}
+
+typedef struct { int kind; const char *key; const wchar_t *label; BOOL secret; } CreateInput;
+static const CreateInput create_inputs[] = {
+    {VAULT_TYPE_LOGIN, "username", L"Username", FALSE},
+    {VAULT_TYPE_LOGIN, "password", L"Password", TRUE},
+    {VAULT_TYPE_LOGIN, "website", L"Exact HTTPS address", FALSE},
+    {VAULT_TYPE_NOTE, "notes", L"Notes", FALSE},
+    {VAULT_TYPE_CARD, "cardholderName", L"Cardholder name", FALSE},
+    {VAULT_TYPE_CARD, "brand", L"Brand", FALSE},
+    {VAULT_TYPE_CARD, "number", L"Card number", TRUE},
+    {VAULT_TYPE_CARD, "expMonth", L"Expiration month", FALSE},
+    {VAULT_TYPE_CARD, "expYear", L"Expiration year", FALSE},
+    {VAULT_TYPE_CARD, "code", L"Security code", TRUE},
+    {VAULT_TYPE_IDENTITY, "title", L"Title", FALSE},
+    {VAULT_TYPE_IDENTITY, "firstName", L"First name", FALSE},
+    {VAULT_TYPE_IDENTITY, "middleName", L"Middle name", FALSE},
+    {VAULT_TYPE_IDENTITY, "lastName", L"Last name", FALSE},
+    {VAULT_TYPE_IDENTITY, "username", L"Username", FALSE},
+    {VAULT_TYPE_IDENTITY, "company", L"Company", FALSE},
+    {VAULT_TYPE_IDENTITY, "email", L"Email", FALSE},
+    {VAULT_TYPE_IDENTITY, "phone", L"Phone", FALSE},
+    {VAULT_TYPE_IDENTITY, "address1", L"Address", FALSE},
+    {VAULT_TYPE_IDENTITY, "address2", L"Address, line 2", FALSE},
+    {VAULT_TYPE_IDENTITY, "address3", L"Address, line 3", FALSE},
+    {VAULT_TYPE_IDENTITY, "city", L"City", FALSE},
+    {VAULT_TYPE_IDENTITY, "state", L"State", FALSE},
+    {VAULT_TYPE_IDENTITY, "postalCode", L"Postal code", FALSE},
+    {VAULT_TYPE_IDENTITY, "country", L"Country", FALSE},
+    {VAULT_TYPE_IDENTITY, "ssn", L"Social security number", TRUE},
+    {VAULT_TYPE_IDENTITY, "passportNumber", L"Passport number", TRUE},
+    {VAULT_TYPE_IDENTITY, "licenseNumber", L"License number", TRUE},
+};
+
+typedef struct {
+    App *app;
+    BOOL retry;
+    HWND kind, name, proof, message, cancel, save;
+    HWND labels[ARRAYSIZE(create_inputs)], inputs[ARRAYSIZE(create_inputs)];
+} CreateForm;
+
+typedef struct {
+    HWND window;
+    unsigned generation;
+    ClavigerDesktopVault *vault;
+    char *server, *email, *name, *proof;
+    ClavigerDesktopCreateField fields[ARRAYSIZE(create_inputs)];
+    size_t count;
+    int kind, status;
+} CreateJob;
+
+static void free_creation(CreateJob *job) {
+    for (size_t i = 0; i < job->count; ++i) shred((char *)job->fields[i].value);
+    shred(job->name);
+    shred(job->proof);
+    shred(job->server);
+    shred(job->email);
+    claviger_desktop_close(job->vault);
+    free(job);
+}
+
+static DWORD WINAPI create_worker(void *context) {
+    CreateJob *job = context;
+    job->status = desktop_create_item(job->server, job->email, job->vault, job->kind,
+        job->name, job->fields, job->count, job->proof);
+    for (size_t i = 0; i < job->count; ++i) {
+        shred((char *)job->fields[i].value);
+        job->fields[i].value = NULL;
+    }
+    shred(job->name);
+    job->name = NULL;
+    shred(job->proof);
+    job->proof = NULL;
+    if (!PostMessageW(job->window, WM_ITEM_CREATED, 0, (LPARAM)job)) free_creation(job);
+    return 0;
+}
+
+static void enable_create(CreateForm *form, BOOL enabled) {
+    HWND controls[] = {form->kind, form->name, form->proof, form->save, form->cancel};
+    for (size_t i = 0; i < ARRAYSIZE(controls); ++i)
+        if (controls[i]) EnableWindow(controls[i], enabled);
+    for (size_t i = 0; i < ARRAYSIZE(form->inputs); ++i)
+        if (form->inputs[i]) EnableWindow(form->inputs[i], enabled);
+}
+
+static void finish_create(App *app, CreateJob *job) {
+    int status = job->status;
+    BOOL active = job->generation == app->generation;
+    free_creation(job);
+    if (!active) return;
+    app->pending = FALSE;
+    EnableWindow(app->sync, TRUE);
+    EnableWindow(app->create_button, TRUE);
+    CreateForm *form = app->create_dialog ?
+        (CreateForm *)GetWindowLongPtrW(app->create_dialog, DWLP_USER) : NULL;
+    if (form && (status == 5 || (status == 1 && !form->retry))) {
+        SetWindowTextW(form->message, status == 5 ? L"The master password was rejected." :
+            L"Check the title, fields and HTTPS address.");
+        enable_create(form, TRUE);
+        SetFocus(form->proof);
+        return;
+    }
+    if (app->create_dialog) EndDialog(app->create_dialog, IDOK);
+    if (!status) {
+        SyncJob *sync = calloc(1, sizeof(*sync));
+        if (sync) {
+            sync->created = TRUE;
+            start_sync(app, sync, L"Item saved. Refreshing vault…");
+        } else SetWindowTextW(app->status, L"Item saved. Sync the vault to refresh this view.");
+        return;
+    }
+    const wchar_t *message = L"The create request could not be confirmed. Choose New item to check for a pending save.";
+    switch (status) {
+        case LIFECYCLE_UNAVAILABLE: message = L"This server does not support receipt-based creation."; break;
+        case LIFECYCLE_CONFLICT: message = L"The server refused the create request."; break;
+        case CREATE_JOURNAL_ERROR: message = L"The local create journal is unavailable."; break;
+        case CREATE_PENDING: message = L"A save is pending. Choose New item to recover it."; break;
+        case CREATE_NOT_PENDING: message = L"The pending save was already resolved. Sync the vault."; break;
+        case CREATE_RECORDED: message = L"Item saved. Choose New item to clear the pending receipt."; break;
+    }
+    SetWindowTextW(app->status, message);
+}
+
+static HWND create_control(HWND dialog, const wchar_t *type, const wchar_t *text, DWORD style,
+                           int id, int x, int y, int width, int height) {
+    RECT bounds = {x, y, x + width, y + height};
+    MapDialogRect(dialog, &bounds);
+    HWND control = CreateWindowExW(0, type, text, WS_CHILD | WS_VISIBLE | style,
+        bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+        dialog, (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
+    SendMessageW(control, WM_SETFONT, SendMessageW(dialog, WM_GETFONT, 0, 0), TRUE);
+    return control;
+}
+
+static void select_create_fields(CreateForm *form) {
+    int kind = (int)SendMessageW(form->kind, CB_GETCURSEL, 0, 0) + VAULT_TYPE_LOGIN;
+    for (size_t i = 0; i < ARRAYSIZE(create_inputs); ++i) {
+        int show = create_inputs[i].kind == kind ? SW_SHOW : SW_HIDE;
+        ShowWindow(form->labels[i], show);
+        ShowWindow(form->inputs[i], show);
+    }
+}
+
+static void submit_creation(CreateForm *form) {
+    App *app = form->app;
+    if (app->pending || !claviger_desktop_can_create(app->vault)) return;
+    char *proof = utf8_from(form->proof);
+    if (!proof || !*proof) {
+        shred(proof);
+        SetWindowTextW(form->message, L"Enter the master password to confirm.");
+        SetFocus(form->proof);
+        return;
+    }
+    CreateJob *job = calloc(1, sizeof(*job));
+    if (!job) {
+        SetWindowTextW(form->message, L"Could not start the save.");
+        shred(proof);
+        return;
+    }
+    job->window = app->window;
+    job->generation = app->generation;
+    job->vault = app->vault;
+    claviger_desktop_retain(job->vault);
+    job->proof = proof;
+    job->server = utf8_from(app->server);
+    job->email = utf8_from(app->email);
+    if (!job->server || !job->email) goto failed;
+    if (!form->retry) {
+        job->kind = (int)SendMessageW(form->kind, CB_GETCURSEL, 0, 0) + VAULT_TYPE_LOGIN;
+        job->name = utf8_from(form->name);
+        if (!job->name) goto failed;
+        for (size_t i = 0; i < ARRAYSIZE(create_inputs); ++i) {
+            if (create_inputs[i].kind != job->kind) continue;
+            char *value = job->kind == VAULT_TYPE_NOTE ? edit_text(form->inputs[i]) : utf8_from(form->inputs[i]);
+            if (!value) goto failed;
+            if (*value) job->fields[job->count++] = (ClavigerDesktopCreateField){create_inputs[i].key, value};
+            else free(value);
+        }
+    }
+    SetWindowTextW(form->proof, L"");
+    SetWindowTextW(form->message, form->retry ? L"Recovering saved request…" : L"Saving encrypted item…");
+    app->pending = TRUE;
+    enable_create(form, FALSE);
+    HANDLE worker = CreateThread(NULL, 0, create_worker, job, 0, NULL);
+    if (worker) {
+        CloseHandle(worker);
+        return;
+    }
+    app->pending = FALSE;
+    enable_create(form, TRUE);
+failed:
+    SetWindowTextW(form->message, L"Could not start the save.");
+    free_creation(job);
+}
+
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+static void drive_create_fixture(HWND dialog, CreateForm *form) {
+    FixtureCreate *test = form->app->fixture_create;
+    if (!test || form->app->pending) return;
+    if (test->phase == 2) { EndDialog(dialog, IDCANCEL); return; }
+    wchar_t message[100];
+    if (test->retry != form->retry) { EndDialog(dialog, IDCANCEL); return; }
+    if (test->phase == 1) {
+        GetWindowTextW(form->message, message, ARRAYSIZE(message));
+        if (wcscmp(message, L"The master password was rejected.")) { EndDialog(dialog, IDCANCEL); return; }
+    } else if (!form->retry) {
+        SendMessageW(form->kind, CB_SETCURSEL, test->kind - VAULT_TYPE_LOGIN, 0);
+        SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(CREATE_KIND, CBN_SELCHANGE), (LPARAM)form->kind);
+        SetWindowTextW(form->name, test->name);
+        size_t field = 0;
+        for (size_t i = 0; i < ARRAYSIZE(create_inputs); ++i) {
+            if (create_inputs[i].kind != test->kind) continue;
+            if (test->values[field]) SetWindowTextW(form->inputs[i], test->values[field]);
+            ++field;
+        }
+    }
+    BOOL incorrect = test->reject_first && test->phase == 0;
+    wchar_t *proof = wide(incorrect ? "incorrect fixture proof" : test->proof);
+    if (!proof) { EndDialog(dialog, IDCANCEL); return; }
+    SetWindowTextW(form->proof, proof);
+    SecureZeroMemory(proof, wcslen(proof) * sizeof(*proof));
+    free(proof);
+    test->phase = incorrect ? 1 : 2;
+    SendMessageW(dialog, WM_COMMAND, IDOK, 0);
+}
+#endif
+
+static INT_PTR CALLBACK create_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    CreateForm *form = (CreateForm *)GetWindowLongPtrW(dialog, DWLP_USER);
+    if (message == WM_INITDIALOG) {
+        form = (CreateForm *)lparam;
+        SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)form);
+        form->app->create_dialog = dialog;
+        if (form->retry) {
+            SetWindowTextW(dialog, L"Recover saved request");
+            create_control(dialog, L"STATIC", L"Retry the encrypted request to recover its server receipt.",
+                0, 0, 12, 14, 342, 16);
+        } else {
+            create_control(dialog, L"STATIC", L"Item type", 0, 0, 12, 12, 50, 11);
+            form->kind = create_control(dialog, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
+                CREATE_KIND, 63, 10, 108, 95);
+            const wchar_t *kinds[] = {L"Login", L"Secure note", L"Card", L"Identity"};
+            for (size_t i = 0; i < ARRAYSIZE(kinds); ++i) SendMessageW(form->kind, CB_ADDSTRING, 0, (LPARAM)kinds[i]);
+            SendMessageW(form->kind, CB_SETCURSEL, 0, 0);
+            create_control(dialog, L"STATIC", L"Item title", 0, 0, 182, 12, 40, 11);
+            form->name = create_control(dialog, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+                0, 224, 10, 130, 13);
+            SendMessageW(form->name, EM_SETLIMITTEXT, 256, 0);
+            int slot[VAULT_TYPE_IDENTITY + 1] = {0};
+            for (size_t i = 0; i < ARRAYSIZE(create_inputs); ++i) {
+                const CreateInput *spec = &create_inputs[i];
+                int position = slot[spec->kind]++;
+                int left = 12 + position / 9 * 176;
+                int top = 31 + position % 9 * 23;
+                BOOL note = spec->kind == VAULT_TYPE_NOTE;
+                form->labels[i] = create_control(dialog, L"STATIC", spec->label, 0, 0, left, top, 166, 9);
+                DWORD style = note ? ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL : ES_AUTOHSCROLL;
+                if (spec->secret) style |= ES_PASSWORD;
+                form->inputs[i] = create_control(dialog, L"EDIT", L"", WS_BORDER | WS_TABSTOP | style,
+                    0, left, top + 9, note ? 342 : 166, note ? 142 : 13);
+                SendMessageW(form->inputs[i], EM_SETLIMITTEXT, note ? 8192 : 1024, 0);
+            }
+            select_create_fields(form);
+        }
+        int top = form->retry ? 35 : 243;
+        create_control(dialog, L"STATIC", L"Master password", 0, 0, 12, top + 2, 73, 10);
+        form->proof = create_control(dialog, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
+            0, 85, top, 269, 13);
+        form->message = create_control(dialog, L"STATIC", L"", 0, 0, 12, top + 17, 212, 26);
+        form->save = create_control(dialog, L"BUTTON", form->retry ? L"Retry save" : L"Save item",
+            WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 231, top + 20, 60, 19);
+        form->cancel = create_control(dialog, L"BUTTON", L"Cancel", WS_TABSTOP,
+            IDCANCEL, 297, top + 20, 57, 19);
+        if (form->retry) {
+            RECT size = {0, 0, 366, 90};
+            MapDialogRect(dialog, &size);
+            AdjustWindowRectEx(&size, (DWORD)GetWindowLongPtrW(dialog, GWL_STYLE),
+                FALSE, (DWORD)GetWindowLongPtrW(dialog, GWL_EXSTYLE));
+            SetWindowPos(dialog, NULL, 0, 0, size.right - size.left, size.bottom - size.top,
+                SWP_NOMOVE | SWP_NOZORDER);
+        }
+        SendMessageW(dialog, DM_SETDEFID, IDOK, 0);
+        SetFocus(form->retry ? form->proof : form->name);
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+        if (form->app->fixture_create) SetTimer(dialog, 1, 50, NULL);
+#endif
+        return FALSE;
+    }
+    if (!form) return FALSE;
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    if (message == WM_TIMER && wparam == 1) { drive_create_fixture(dialog, form); return TRUE; }
+#endif
+    if (message == WM_COMMAND) {
+        form->app->activity = GetTickCount64();
+        switch (LOWORD(wparam)) {
+            case CREATE_KIND:
+                if (HIWORD(wparam) == CBN_SELCHANGE) select_create_fields(form);
+                return TRUE;
+            case IDOK: submit_creation(form); return TRUE;
+            case IDCANCEL:
+                if (!form->app->pending) EndDialog(dialog, IDCANCEL);
+                return TRUE;
+        }
+    } else if (message == WM_CLOSE) {
+        if (!form->app->pending) EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    } else if (message == WM_DESTROY) {
+        form->app->create_dialog = NULL;
+    }
+    return FALSE;
+}
+
+static void begin_create(App *app) {
+    if (app->pending || app->downloading || app->choosing || app->create_dialog ||
+        !claviger_desktop_can_create(app->vault)) return;
+    char *server = utf8_from(app->server), *email = utf8_from(app->email);
+    int pending = server && email ? desktop_create_pending(server, email) : -1;
+    shred(server);
+    shred(email);
+    if (pending < 0) {
+        SetWindowTextW(app->status, L"The local create journal is unavailable.");
+        return;
+    }
+    CreateForm form = {.app = app, .retry = pending != 0};
+    INT_PTR result = DialogBoxParamW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDD_CREATE_ITEM),
+        app->window, create_dialog_proc, (LPARAM)&form);
+    if (result == -1) SetWindowTextW(app->status, L"Could not open the create form.");
+}
+#endif
+
+static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    App *app = (App *)GetWindowLongPtrW(window, GWLP_USERDATA);
+    if (message == WM_NCCREATE) {
+        app = ((CREATESTRUCTW *)lparam)->lpCreateParams;
+        app->window = window;
+        SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)app);
+    }
+    if (!app) return DefWindowProcW(window, message, wparam, lparam);
+    switch (message) {
+        case WM_CREATE:
+            app->font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                    0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            app->label_font = CreateFontW(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                          0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            app->title_font = CreateFontW(-26, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                          0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            app->heading = control(app, L"STATIC", L"", WS_VISIBLE, 0);
+            SendMessageW(app->heading, WM_SETFONT, (WPARAM)app->title_font, TRUE);
+            app->server_label = control(app, L"STATIC", L"Server URL", 0, 0);
+            app->email_label = control(app, L"STATIC", L"Email", 0, 0);
+            app->password_label = control(app, L"STATIC", L"Master password", 0, 0);
+            app->otp_label = control(app, L"STATIC", L"Authenticator code (optional)", 0, 0);
+            SendMessageW(app->server_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
+            SendMessageW(app->email_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
+            SendMessageW(app->password_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
+            SendMessageW(app->otp_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
+            app->server = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, SERVER_FIELD);
+            app->email = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, EMAIL_FIELD);
+            app->password = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 0);
+            app->otp = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_NUMBER, 0);
+            SendMessageW(app->otp, EM_SETLIMITTEXT, 6, 0);
+            app->submit = control(app, L"BUTTON", L"Sign in", WS_TABSTOP | BS_DEFPUSHBUTTON, SIGN_IN);
+            app->unlock = control(app, L"BUTTON", L"Unlock offline", WS_TABSTOP, UNLOCK_OFFLINE);
+            app->remember = control(app, L"BUTTON", L"Keep an encrypted offline vault", WS_TABSTOP | BS_AUTOCHECKBOX, 0);
+            app->forget = control(app, L"BUTTON", L"Forget offline vault", WS_TABSTOP, FORGET);
+            app->status = control(app, L"STATIC", L"", WS_VISIBLE, 0);
+            app->search = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER, SEARCH);
+            app->filter = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_FILTER);
+            app->types = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_TYPE);
+            const wchar_t *types[] = {L"All types", L"Logins", L"Secure notes", L"Cards", L"Identities"};
+            for (size_t i = 0; i < ARRAYSIZE(types); ++i)
+                SendMessageW(app->types, CB_ADDSTRING, 0, (LPARAM)types[i]);
+            SendMessageW(app->types, CB_SETCURSEL, VAULT_TYPE_ALL, 0);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+            app->create_button = control(app, L"BUTTON", L"New item", WS_TABSTOP, OPEN_CREATE);
+            app->states = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_STATE);
+            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)L"Active items");
+            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)L"Archive");
+            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)L"Trash");
+            SendMessageW(app->states, CB_SETCURSEL, 0, 0);
+            app->change_state = control(app, L"BUTTON", L"Archive", WS_TABSTOP, CHANGE_STATE);
+            app->trash_item = control(app, L"BUTTON", L"Move to Trash", WS_TABSTOP, TRASH_ITEM);
+            app->edit_button = control(app, L"BUTTON", L"Edit item", WS_TABSTOP, OPEN_EDIT);
+            app->edit_kind = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, EDIT_KIND);
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Rename");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Replace notes");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Clear notes");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Add to favorites");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Remove from favorites");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Move to folder");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Remove from folder");
+            SendMessageW(app->edit_kind, CB_SETCURSEL, EDIT_RENAME, 0);
+            app->edit_label = control(app, L"STATIC", L"New title", 0, 0);
+            app->edit_value = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | WS_VSCROLL |
+                                      ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN, 0);
+            SendMessageW(app->edit_value, EM_SETLIMITTEXT, 8192, 0);
+            app->edit_password = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 0);
+            SendMessageW(app->edit_password, EM_SETLIMITTEXT, 4096, 0);
+            app->edit_folder = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, 0);
+            app->edit_save = control(app, L"BUTTON", L"Save change", WS_TABSTOP, SAVE_EDIT);
+            app->edit_cancel = control(app, L"BUTTON", L"Cancel", WS_TABSTOP, CANCEL_EDIT);
+#endif
+            app->list = control(app, L"LISTBOX", L"", WS_TABSTOP | WS_BORDER | WS_VSCROLL | LBS_NOTIFY, ITEMS);
+            app->detail = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | WS_VSCROLL | ES_AUTOVSCROLL | ES_MULTILINE | ES_READONLY, 0);
+            app->proof = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 0);
+            app->reveal = control(app, L"BUTTON", L"Reveal values", WS_TABSTOP, REVEAL);
+            app->code = control(app, L"BUTTON", L"Verification code", WS_TABSTOP, CODE);
+            app->copy_password = control(app, L"BUTTON", L"Copy password", WS_TABSTOP, COPY_PASSWORD);
+            app->copy_code = control(app, L"BUTTON", L"Copy code", WS_TABSTOP, COPY_CODE);
+            app->attachment_label = control(app, L"STATIC", L"Attachments", 0, 0);
+            app->attachment_names = control(app, L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0);
+            app->attachment_save = control(app, L"BUTTON", L"Save attachment", WS_TABSTOP, SAVE_ATTACHMENT);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+            app->attachment_add = control(app, L"BUTTON", L"Add attachment", WS_TABSTOP, ADD_ATTACHMENT);
+            app->attachment_remove = control(app, L"BUTTON", L"Remove attachment", WS_TABSTOP, REMOVE_ATTACHMENT);
+            app->attachment_retry = control(app, L"BUTTON", L"Retry attachment change", WS_TABSTOP, RETRY_ATTACHMENT);
+            app->attachment_discard = control(app, L"BUTTON", L"Discard recovery", WS_TABSTOP, DISCARD_RECOVERY);
+            ShowWindow(app->attachment_add, SW_HIDE);
+            ShowWindow(app->attachment_remove, SW_HIDE);
+            ShowWindow(app->attachment_retry, SW_HIDE);
+            ShowWindow(app->attachment_discard, SW_HIDE);
+#endif
+            app->sync = control(app, L"BUTTON", L"Sync now", WS_TABSTOP, SYNC);
+            app->lock = control(app, L"BUTTON", L"Lock vault", WS_TABSTOP, LOCK);
+            app->health = control(app, L"BUTTON", L"Vault Health", WS_TABSTOP, OPEN_HEALTH);
+            cue(app->server, L"https://vault.example.com");
+            cue(app->email, L"you@example.com");
+            cue(app->password, L"Enter master password");
+            cue(app->otp, L"6-digit code");
+            cue(app->search, L"Search vault");
+            cue(app->proof, L"Master password for protected items");
+            visibility(app);
+            SetTimer(window, 1, 5000, NULL);
+            if (!app->smoke) WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
+            return 0;
+        case WM_GETMINMAXINFO:
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+            ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){720, 520};
+#else
+            ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){660, 440};
+#endif
+            return 0;
+        case WM_CTLCOLORSTATIC: {
+            HDC hdc = (HDC)wparam;
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+            return (LRESULT)GetStockObject(WHITE_BRUSH);
+        }
+        case WM_SIZE:
+            if (wparam == SIZE_MINIMIZED) lock(app);
+            else layout(app);
+            return 0;
+        case WM_WTSSESSION_CHANGE:
+            if (wparam == WTS_SESSION_LOCK) lock(app);
+            return 0;
+        case WM_COMMAND:
+            app->activity = GetTickCount64();
+            switch (LOWORD(wparam)) {
+                case SIGN_IN: begin_sign_in(app, FALSE); return 0;
+                case UNLOCK_OFFLINE: begin_sign_in(app, TRUE); return 0;
+                case FORGET: forget_offline(app); update_offline_controls(app); return 0;
+                case SERVER_FIELD:
+                case EMAIL_FIELD:
+                    if (HIWORD(wparam) == EN_CHANGE && !app->vault) update_offline_controls(app);
+                    return 0;
+                case LOCK: lock(app); return 0;
+                case OPEN_HEALTH: show_health(app); return 0;
+                case SYNC: begin_sync(app); return 0;
+                case SEARCH: if (HIWORD(wparam) == EN_CHANGE) populate(app); return 0;
+                case VAULT_FILTER: if (HIWORD(wparam) == CBN_SELCHANGE) populate(app); return 0;
+                case VAULT_TYPE: if (HIWORD(wparam) == CBN_SELCHANGE) populate(app); return 0;
+                case ITEMS:
+                    if (HIWORD(wparam) == LBN_SELCHANGE) {
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+                        reset_edit(app);
+#endif
+                        details(app);
+                    }
+                    return 0;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+                case VAULT_STATE: if (HIWORD(wparam) == CBN_SELCHANGE) populate(app); return 0;
+                case CHANGE_STATE: begin_lifecycle(app, FALSE); return 0;
+                case TRASH_ITEM: begin_lifecycle(app, TRUE); return 0;
+                case OPEN_EDIT: open_edit(app); return 0;
+                case OPEN_CREATE: begin_create(app); return 0;
+                case CANCEL_EDIT: cancel_edit(app); return 0;
+                case SAVE_EDIT: save_edit(app); return 0;
+                case ADD_ATTACHMENT: begin_attachment_change(app, ATTACHMENT_UPLOAD); return 0;
+                case REMOVE_ATTACHMENT: begin_attachment_change(app, ATTACHMENT_REMOVE); return 0;
+                case RETRY_ATTACHMENT: begin_attachment_change(app, ATTACHMENT_RETRY); return 0;
+                case DISCARD_RECOVERY: begin_attachment_change(app, DISCARD_ATTACHMENT); return 0;
+                case EDIT_KIND:
+                    if (HIWORD(wparam) == CBN_SELCHANGE && app->editing && !app->pending) {
+                        SetWindowTextW(app->edit_value, L"");
+                        SetWindowTextW(app->edit_password, L"");
+                        SendMessageW(app->edit_folder, CB_SETCURSEL, (WPARAM)-1, 0);
+                        edit_controls(app, claviger_desktop_editable(app->vault, selected(app)));
+                    }
+                    return 0;
+#endif
+                case REVEAL: disclose(app, FALSE); return 0;
+                case CODE: disclose(app, TRUE); return 0;
+                case COPY_PASSWORD: copy_secret(app, FALSE); return 0;
+                case COPY_CODE: copy_secret(app, TRUE); return 0;
+                case SAVE_ATTACHMENT: choose_attachment_destination(app); return 0;
+            }
+            break;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        case WM_ITEM_CREATED: finish_create(app, (CreateJob *)lparam); return 0;
+        case WM_ATTACHMENT_CHANGED: finish_attachment_change(app, (AttachmentChangeJob *)lparam); return 0;
+#endif
+        case WM_ATTACHMENT_READY: finish_attachment(app, (AttachmentJob *)lparam); return 0;
+        case WM_VAULT_SYNCED: finish_sync(app, (SyncJob *)lparam); return 0;
+        case WM_VAULT_OPEN: {
+            Login *job = (Login *)lparam;
+            if (job->generation == app->generation) {
+                app->pending = FALSE;
+                EnableWindow(app->submit, TRUE);
+                EnableWindow(app->unlock, TRUE);
+                if (job->vault) {
+                    restore_account(app->server, job->server);
+                    restore_account(app->email, job->email);
+                    refresh_filters(app, job->vault);
+                    app->vault = job->vault;
+                    app->offline = job->offline;
+                    app->keep_cache = job->remember;
+                    job->vault = NULL;
+                    app->activity = GetTickCount64();
+                    BOOL saved = !job->remember || desktop_cache_save(job->server, job->email, app->vault);
+                    SetWindowTextW(app->status, job->offline ? L"Offline snapshot" :
+                                       saved ? L"" : L"The vault opened, but its offline snapshot could not be saved.");
+                    visibility(app);
+                    populate(app);
+                    SetFocus(app->search);
+                } else {
+                    SetWindowTextW(app->status, failure(job->status));
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+                    if (app->fixture) fprintf(stderr, "Vault core status %d.\n", job->status);
+#endif
+                }
+            }
+            free_login(job);
+            return 0;
+        }
+        case WM_TIMER:
+            if (wparam == TIMER_IDLE && app->vault && GetTickCount64() - app->activity >= 300000) lock(app);
+            if (wparam == TIMER_HIDE_VALUES) {
+                KillTimer(window, TIMER_HIDE_VALUES);
+                char *masked = claviger_desktop_describe(app->vault, selected(app), NULL);
+                if (masked) set_utf8(app->detail, masked);
+                else SetWindowTextW(app->detail, L"Select a vault item.");
+            }
+            if (wparam == TIMER_CLIPBOARD_CLEAR) clear_clipboard_if_matching(app);
+            return 0;
+        case WM_DESTROY:
+            if (!app->smoke) WTSUnRegisterSessionNotification(window);
+            KillTimer(window, TIMER_CLIPBOARD_CLEAR);
+            shred_wide(app->clipboard_secret);
+            app->clipboard_secret = NULL;
+            lock(app);
+            DeleteObject(app->font);
+            DeleteObject(app->label_font);
+            DeleteObject(app->title_font);
+            PostQuitMessage(0);
+            return 0;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+static BOOL fixture_set(HWND control, const char *value) {
+    wchar_t *converted = wide(value);
+    if (!converted) return FALSE;
+    BOOL success = SetWindowTextW(control, converted);
+    SecureZeroMemory(converted, wcslen(converted) * sizeof(wchar_t));
+    free(converted);
+    return success;
+}
+
+static BOOL fixture_select(App *app, const wchar_t *name) {
+    LRESULT row = SendMessageW(app->list, LB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)name);
+    if (row == LB_ERR) return FALSE;
+    SendMessageW(app->list, LB_SETCURSEL, row, 0);
+    SendMessageW(app->window, WM_COMMAND, MAKEWPARAM(ITEMS, LBN_SELCHANGE), (LPARAM)app->list);
+    return TRUE;
+}
+
+static LRESULT fixture_filter(App *app, int choice) {
+    if (SendMessageW(app->filter, CB_SETCURSEL, choice, 0) != choice) return -1;
+    SendMessageW(app->window, WM_COMMAND, MAKEWPARAM(VAULT_FILTER, CBN_SELCHANGE), (LPARAM)app->filter);
+    return SendMessageW(app->list, LB_GETCOUNT, 0, 0);
+}
+
+static BOOL fixture_filters(App *app) {
+    LRESULT folder = SendMessageW(app->filter, CB_FINDSTRINGEXACT, (WPARAM)-1,
+                                 (LPARAM)L"Claviger folder fixture");
+    if (folder != VAULT_FILTER_FOLDER || fixture_filter(app, VAULT_FILTER_FAVORITES) != 1) return FALSE;
+    const wchar_t *favorite = L"Claviger exact fill fixture";
+    if (!fixture_select(app, favorite)) {
+        favorite = L"Claviger conditional note contender";
+        if (!fixture_select(app, favorite)) return FALSE;
+    }
+    return fixture_filter(app, (int)folder) == 1 &&
+           fixture_select(app, favorite) && SetWindowTextW(app->search, L"protected") &&
+           SendMessageW(app->list, LB_GETCOUNT, 0, 0) == 0 && SetWindowTextW(app->search, L"") &&
+           fixture_filter(app, VAULT_FILTER_UNFILED) == 5 &&
+           !fixture_select(app, favorite) && fixture_filter(app, VAULT_FILTER_ALL) == 6;
+}
+
+static void fixture_pump(App *app) {
+    MSG message;
+    while (PeekMessageW(&message, app->window, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    Sleep(15);
+}
+
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+static void fixture_view(App *app, int index) {
+    SendMessageW(app->states, CB_SETCURSEL, index, 0);
+    SendMessageW(app->window, WM_COMMAND, MAKEWPARAM(VAULT_STATE, CBN_SELCHANGE), (LPARAM)app->states);
+}
+
+static BOOL fixture_move(App *app, int button, const char *proof, const wchar_t *expected) {
+    if (!fixture_set(app->proof, proof)) return FALSE;
+    SendMessageW(app->window, WM_COMMAND, button, 0);
+    ULONGLONG until = GetTickCount64() + 15000;
+    while (app->pending && GetTickCount64() < until) fixture_pump(app);
+    wchar_t status[256];
+    GetWindowTextW(app->status, status, ARRAYSIZE(status));
+    return !app->pending && !wcscmp(status, expected) && !GetWindowTextLengthW(app->proof);
+}
+
+static BOOL fixture_lifecycle(App *app, const char *password) {
+    const wchar_t *name = L"Claviger protected fixture";
+    if (!fixture_select(app, name) ||
+        !fixture_move(app, CHANGE_STATE, "incorrect proof", L"Enter the master password to confirm this change.") ||
+        !fixture_move(app, CHANGE_STATE, password, L"Item moved.") || fixture_select(app, name)) return FALSE;
+    fixture_view(app, 1);
+    if (!fixture_select(app, name) || IsWindowEnabled(app->reveal) ||
+        !fixture_move(app, TRASH_ITEM, password, L"Item moved.") || fixture_select(app, name)) return FALSE;
+    fixture_view(app, 2);
+    if (!fixture_select(app, name) || IsWindowEnabled(app->code) ||
+        !fixture_move(app, CHANGE_STATE, password, L"Item moved.") || fixture_select(app, name)) return FALSE;
+    fixture_view(app, 1);
+    if (!fixture_select(app, name) || !fixture_move(app, CHANGE_STATE, password, L"Item moved.")) return FALSE;
+    fixture_view(app, 0);
+    if (!fixture_select(app, name) || !fixture_set(app->proof, password)) return FALSE;
+    const unsigned stale = app->stale_syncs;
+    SendMessageW(app->window, WM_COMMAND, CHANGE_STATE, 0);
+    if (!app->pending) return FALSE;
+    SendMessageW(app->window, WM_COMMAND, LOCK, 0);
+    ULONGLONG until = GetTickCount64() + 15000;
+    while (app->stale_syncs == stale && GetTickCount64() < until) fixture_pump(app);
+    return app->stale_syncs == stale + 1 && !app->vault &&
+           SendMessageW(app->list, LB_GETCOUNT, 0, 0) == 0;
+}
+
+static BOOL fixture_edit_draft(App *app, int kind, const wchar_t *value) {
+    if (!app->editing) {
+        if (!(GetWindowLongPtrW(app->edit_button, GWL_STYLE) & WS_VISIBLE)) return FALSE;
+        SendMessageW(app->window, WM_COMMAND, OPEN_EDIT, 0);
+    }
+    if (SendMessageW(app->edit_kind, CB_SETCURSEL, kind, 0) == CB_ERR) return FALSE;
+    SendMessageW(app->window, WM_COMMAND, MAKEWPARAM(EDIT_KIND, CBN_SELCHANGE), (LPARAM)app->edit_kind);
+    return app->editing && SetWindowTextW(kind == EDIT_PASSWORD ? app->edit_password : app->edit_value, value);
+}
+
+static BOOL fixture_password_change(App *app, const char *proof, BOOL supported) {
+    if (!fixture_select(app, L"Claviger protected fixture")) return FALSE;
+    SendMessageW(app->window, WM_COMMAND, OPEN_EDIT, 0);
+    if (!app->editing ||
+        (SendMessageW(app->edit_kind, CB_GETCOUNT, 0, 0) > EDIT_PASSWORD) != supported) return FALSE;
+    if (!supported) return TRUE;
+    const wchar_t *replacement = L"Synthetic desktop login password replacement";
+    if (!fixture_edit_draft(app, EDIT_PASSWORD, L"") ||
+        !(GetWindowLongPtrW(app->edit_password, GWL_STYLE) & ES_PASSWORD) ||
+        !(GetWindowLongPtrW(app->edit_password, GWL_STYLE) & WS_VISIBLE) ||
+        GetWindowTextLengthW(app->edit_password)) return FALSE;
+    SetWindowTextW(app->edit_password, L"discarded fixture replacement");
+    SendMessageW(app->window, WM_COMMAND, CANCEL_EDIT, 0);
+    if (GetWindowTextLengthW(app->edit_password) ||
+        !fixture_edit_draft(app, EDIT_PASSWORD, replacement) ||
+        !fixture_move(app, SAVE_EDIT, "incorrect proof", L"Enter the master password to confirm this change.") ||
+        GetWindowTextLengthW(app->edit_password) ||
+        !fixture_edit_draft(app, EDIT_PASSWORD, replacement)) return FALSE;
+    return fixture_move(app, SAVE_EDIT, proof, L"Item saved.") && !GetWindowTextLengthW(app->edit_password);
+}
+
+static BOOL fixture_edit_item(App *app, const char *password) {
+    const wchar_t *name = L"Claviger protected Win32 edit";
+    if (!fixture_select(app, L"Claviger protected fixture") ||
+        !fixture_edit_draft(app, 0, name) ||
+        !fixture_move(app, SAVE_EDIT, "incorrect proof", L"Enter the master password to confirm this change.") ||
+        !fixture_move(app, SAVE_EDIT, password, L"Item saved.") ||
+        !fixture_select(app, name) ||
+        !fixture_edit_draft(app, 1, L"Claviger Win32 protected note\r\nSecond line.") ||
+        !fixture_move(app, SAVE_EDIT, password, L"Item saved.") ||
+        !fixture_select(app, name) || !fixture_set(app->proof, password)) return FALSE;
+    SendMessageW(app->window, WM_COMMAND, REVEAL, 0);
+    wchar_t detail[2048];
+    GetWindowTextW(app->detail, detail, ARRAYSIZE(detail));
+    BOOL notes_read = wcsstr(detail, L"Claviger Win32 protected note") && wcsstr(detail, L"Second line.");
+    SecureZeroMemory(detail, sizeof(detail));
+    if (!notes_read ||
+        !fixture_edit_draft(app, 2, L"") ||
+        !fixture_move(app, SAVE_EDIT, password, L"Item saved.") ||
+        !fixture_select(app, name) ||
+        !fixture_edit_draft(app, 0, L"Claviger Win32 discarded draft") ||
+        !fixture_set(app->proof, password)) return FALSE;
+    const unsigned stale = app->stale_syncs;
+    SendMessageW(app->window, WM_COMMAND, SAVE_EDIT, 0);
+    if (!app->pending) return FALSE;
+    SendMessageW(app->window, WM_COMMAND, LOCK, 0);
+    ULONGLONG until = GetTickCount64() + 15000;
+    while (app->stale_syncs == stale && GetTickCount64() < until) fixture_pump(app);
+    return app->stale_syncs == stale + 1 && !app->vault &&
+           !GetWindowTextLengthW(app->edit_value);
+}
+
+static BOOL fixture_edit_stale(App *app, const char *password) {
+    return fixture_select(app, L"Claviger protected fixture") &&
+           fixture_edit_draft(app, 0, L"Claviger Win32 stale draft") &&
+           fixture_move(app, SAVE_EDIT, password, L"The item changed. Sync the vault before trying again.") &&
+           app->writes_need_sync && !IsWindowEnabled(app->edit_save);
+}
+
+static BOOL fixture_detail_contains(App *app, const wchar_t *value) {
+    wchar_t detail[2048];
+    GetWindowTextW(app->detail, detail, ARRAYSIZE(detail));
+    BOOL found = wcsstr(detail, value) != NULL;
+    SecureZeroMemory(detail, sizeof(detail));
+    return found;
+}
+
+static BOOL fixture_edit_metadata(App *app, const char *password) {
+    const wchar_t *name = L"Claviger protected fixture";
+    if (!fixture_select(app, name) || !fixture_edit_draft(app, EDIT_MOVE_FOLDER, L"") ||
+        SendMessageW(app->edit_folder, CB_GETCOUNT, 0, 0) != 1 ||
+        SendMessageW(app->edit_folder, CB_SETCURSEL, 0, 0) != 0) return FALSE;
+    LRESULT length = SendMessageW(app->edit_folder, CB_GETLBTEXTLEN, 0, 0);
+    wchar_t folder[256] = L"Folder: ";
+    if (length <= 0 || length >= (LRESULT)(ARRAYSIZE(folder) - 8) ||
+        SendMessageW(app->edit_folder, CB_GETLBTEXT, 0, (LPARAM)(folder + 8)) != length) return FALSE;
+    if (!fixture_move(app, SAVE_EDIT, "incorrect proof", L"Enter the master password to confirm this change.") ||
+        !fixture_move(app, SAVE_EDIT, password, L"Item saved.") ||
+        !fixture_select(app, name) || !fixture_detail_contains(app, folder)) return FALSE;
+    if (!fixture_edit_draft(app, EDIT_FAVORITE, L"") ||
+        !fixture_move(app, SAVE_EDIT, password, L"Item saved.") ||
+        !fixture_select(app, name) || !fixture_detail_contains(app, L"Favorite: Yes")) return FALSE;
+    if (!fixture_edit_draft(app, EDIT_UNFAVORITE, L"") ||
+        !fixture_move(app, SAVE_EDIT, password, L"Item saved.") ||
+        !fixture_select(app, name) || !fixture_detail_contains(app, L"Favorite: No")) return FALSE;
+    if (!fixture_edit_draft(app, EDIT_REMOVE_FOLDER, L"") ||
+        !fixture_move(app, SAVE_EDIT, password, L"Item saved.") ||
+        !fixture_select(app, name) || !fixture_detail_contains(app, L"Folder: No folder")) return FALSE;
+    SendMessageW(app->window, WM_COMMAND, LOCK, 0);
+    return !app->vault && SendMessageW(app->edit_folder, CB_GETCOUNT, 0, 0) == 0;
+}
+
+static BOOL fixture_use_create(App *app, FixtureCreate *test, const wchar_t *expected_status) {
+    app->fixture_create = test;
+    SendMessageW(app->window, WM_COMMAND, OPEN_CREATE, 0);
+    app->fixture_create = NULL;
+    ULONGLONG until = GetTickCount64() + 35000;
+    while (app->pending && GetTickCount64() < until) fixture_pump(app);
+    wchar_t status[180];
+    GetWindowTextW(app->status, status, ARRAYSIZE(status));
+    return test->phase == 2 && !app->pending && !wcscmp(status, expected_status);
+}
+
+static BOOL fixture_create_items(App *app, const DesktopFixture *account) {
+    if (app->cache_mode == 10) {
+        FixtureCreate login = {.name = L"Win32 fixture login", .kind = VAULT_TYPE_LOGIN,
+            .values = {L"win32-fixture-user", L"win32-fixture-site-password", L"https://fixture.claviger.invalid/sign-in"},
+            .proof = account->password, .reject_first = TRUE};
+        return fixture_use_create(app, &login,
+            L"The create request could not be confirmed. Choose New item to check for a pending save.") &&
+            desktop_create_pending(account->server, account->email) == 1;
+    }
+    FixtureCreate retry = {.proof = account->password, .retry = TRUE};
+    if (!fixture_use_create(app, &retry, L"Item saved.") || !fixture_select(app, L"Win32 fixture login")) return FALSE;
+    FixtureCreate cases[] = {
+        {.name = L"Win32 fixture note", .kind = VAULT_TYPE_NOTE, .proof = account->password,
+            .values = {L"Win32 fixture notes\r\nSecond line"}},
+        {.name = L"Win32 fixture card", .kind = VAULT_TYPE_CARD, .proof = account->password,
+            .values = {L"Win32 Fixture", NULL, L"4111111111111111"}},
+        {.name = L"Win32 fixture identity", .kind = VAULT_TYPE_IDENTITY, .proof = account->password,
+            .values = {NULL, L"Win32", NULL, L"Fixture"}},
+    };
+    for (size_t i = 0; i < ARRAYSIZE(cases); ++i)
+        if (!fixture_use_create(app, &cases[i], L"Item saved.") || !fixture_select(app, cases[i].name)) return FALSE;
+    if (desktop_create_pending(account->server, account->email) != 0) return FALSE;
+    SendMessageW(app->window, WM_COMMAND, LOCK, 0);
+    return !app->vault && !IsWindowVisible(app->create_button);
+}
+
+enum { FIXTURE_ATTACHMENT_UPLOAD = 13, FIXTURE_ATTACHMENT_RETRY, FIXTURE_ATTACHMENT_REMOVE };
+
+static BOOL fixture_attachment_action(App *app, int command, const wchar_t *proof,
+                                      const wchar_t *expected) {
+    app->fixture_attachment_confirmed = FALSE;
+    app->fixture_dialog_seen = FALSE;
+    app->fixture_dialog_destination_matched = FALSE;
+    app->fixture_attachment_proof = proof;
+    SendMessageW(app->window, WM_COMMAND, command, 0);
+    app->fixture_attachment_proof = NULL;
+    ULONGLONG until = GetTickCount64() + 26000;
+    while (app->pending && GetTickCount64() < until) fixture_pump(app);
+    wchar_t status[256];
+    GetWindowTextW(app->status, status, ARRAYSIZE(status));
+    BOOL expected_file_dialog = command == ADD_ATTACHMENT;
+    return !app->pending && app->fixture_attachment_confirmed == (proof != NULL) &&
+        app->fixture_dialog_seen == expected_file_dialog &&
+        app->fixture_dialog_destination_matched == (expected_file_dialog && proof != NULL) &&
+        wcscmp(status, expected) == 0;
+}
+
+static BOOL fixture_attachment_writes(App *app, const DesktopFixture *account) {
+    if (!fixture_select(app, L"Claviger protected fixture")) return FALSE;
+    size_t item = selected(app);
+    wchar_t *proof = wide(account->password);
+    if (!proof) return FALSE;
+    const wchar_t *unconfirmed = L"Attachment change unconfirmed. Retry the saved operation.";
+    BOOL passed = FALSE;
+    if (app->cache_mode == FIXTURE_ATTACHMENT_UPLOAD) {
+        char source[4096];
+        if (fixture_line(source, sizeof(source))) {
+            app->fixture_attachment_source = wide(source);
+            if (app->fixture_attachment_source) {
+                app->fixture_cancel_dialog = TRUE;
+                BOOL canceled = fixture_attachment_action(app, ADD_ATTACHMENT, NULL, L"");
+                app->fixture_cancel_dialog = FALSE;
+                BOOL refused = canceled && fixture_attachment_action(app, ADD_ATTACHMENT, L"incorrect fixture proof",
+                    L"The master password was rejected.");
+                passed = refused && fixture_attachment_action(app, ADD_ATTACHMENT, proof, unconfirmed);
+                free((void *)app->fixture_attachment_source);
+                app->fixture_attachment_source = NULL;
+                if (!canceled) fputs("Open dialog cancellation failed.\n", stderr);
+                else if (!refused) fputs("Attachment proof rejection failed.\n", stderr);
+            }
+        }
+    } else if (app->cache_mode == FIXTURE_ATTACHMENT_REMOVE) {
+        passed = fixture_attachment_action(app, REMOVE_ATTACHMENT, proof, unconfirmed);
+    } else {
+        passed = fixture_attachment_action(app, RETRY_ATTACHMENT, proof, L"Attachment change confirmed.");
+    }
+    SecureZeroMemory(proof, wcslen(proof) * sizeof(wchar_t));
+    free(proof);
+    if (!passed || !fixture_select(app, L"Claviger protected fixture")) return FALSE;
+    item = selected(app);
+    int pending = desktop_attachment_pending(account->server, account->email, app->vault, item);
+    return pending == (app->cache_mode == FIXTURE_ATTACHMENT_RETRY ? 0 : 1);
+}
+#endif
+
+static BOOL fixture_sync(App *app, const wchar_t *expected) {
+    SendMessageW(app->window, WM_COMMAND, SYNC, 0);
+    if (!app->pending) return FALSE;
+    ULONGLONG until = GetTickCount64() + 12000;
+    while (app->pending && GetTickCount64() < until) fixture_pump(app);
+    wchar_t status[256];
+    GetWindowTextW(app->status, status, ARRAYSIZE(status));
+    return !app->pending && wcscmp(status, expected) == 0;
+}
+
+static BOOL attachment_fixture_attempt(App *app, const char *path, const char *proof,
+                                       const wchar_t *expected) {
+    if (!fixture_set(app->proof, proof)) return FALSE;
+    size_t item = selected(app);
+    LRESULT row = SendMessageW(app->attachment_names, CB_GETCURSEL, 0, 0);
+    if (row < 0) return FALSE;
+    if (app->cache_mode == 4) {
+        wchar_t *destination = wide(path);
+        if (!destination) return FALSE;
+        app->fixture_destination = destination;
+        app->fixture_dialog_seen = FALSE;
+        app->fixture_dialog_destination_matched = FALSE;
+        SendMessageW(app->window, WM_COMMAND, SAVE_ATTACHMENT, (LPARAM)app->attachment_save);
+        app->fixture_destination = NULL;
+        free(destination);
+        if (!app->fixture_dialog_seen) return FALSE;
+        if (app->fixture_cancel_dialog) return !app->downloading;
+        if (!app->fixture_dialog_destination_matched) return FALSE;
+    } else {
+        size_t attachment = (size_t)SendMessageW(app->attachment_names, CB_GETITEMDATA, row, 0);
+        start_attachment_download(app, item, attachment, _strdup(path));
+    }
+    ULONGLONG until = GetTickCount64() + 35000;
+    while (app->downloading && GetTickCount64() < until) {
+        MSG message;
+        while (PeekMessageW(&message, app->window, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        Sleep(15);
+    }
+    wchar_t status[256];
+    GetWindowTextW(app->status, status, ARRAYSIZE(status));
+    return !app->downloading && wcscmp(status, expected) == 0;
+}
+
+static int run_fixture(App *app) {
+    DesktopFixture input = {0};
+    if (!fixture_read(&input)) return 2;
+    app->fixture = &input;
+    if (app->cache_mode == 2) {
+        int status = 0;
+        ClavigerDesktopVault *wrong = desktop_cache_unlock(input.server, input.email, "incorrect fixture password", &status);
+        claviger_desktop_close(wrong);
+        if (wrong || status != 2) return 2;
+    }
+    if (app->cache_mode == 1) SendMessageW(app->remember, BM_SETCHECK, BST_CHECKED, 0);
+    BOOL initialized = fixture_set(app->server, input.server) && fixture_set(app->email, input.email) &&
+                       fixture_set(app->password, input.password);
+    if (initialized) SendMessageW(app->window, WM_COMMAND, app->cache_mode == 2 ? UNLOCK_OFFLINE : SIGN_IN, 0);
+    ULONGLONG until = GetTickCount64() + 35000;
+    while (app->pending && GetTickCount64() < until) fixture_pump(app);
+    int result = 1;
+    const char *step = "reading sign-in fields";
+    wchar_t value[2048];
+    if (!initialized) goto done;
+    step = "sign-in timeout";
+    if (app->pending) goto done;
+    step = "vault authentication";
+    if (!app->vault) goto done;
+    if (app->cache_mode == 12) {
+        step = "Vault Health controls";
+        SendMessageW(app->window, WM_COMMAND, OPEN_HEALTH, (LPARAM)app->health);
+        GetWindowTextW(app->detail, value, ARRAYSIZE(value));
+        char *selected_title = claviger_desktop_title(app->vault, selected(app));
+        BOOL selected_item = selected_title && !strcmp(selected_title, "Health reused A");
+        claviger_desktop_free(selected_title);
+        if (app->health_checks != 1 || app->health_dialog || !selected_item || !wcsstr(value, L"Password: Hidden")) goto done;
+        SendMessageW(app->window, WM_COMMAND, OPEN_HEALTH, (LPARAM)app->health);
+        if (app->health_checks == 2 && !app->health_dialog && !app->vault &&
+            !(GetWindowLongPtrW(app->health, GWL_STYLE) & WS_VISIBLE)) result = 0;
+        goto done;
+    }
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    if (app->cache_mode == 6) {
+        step = "lifecycle actions";
+        result = fixture_lifecycle(app, input.password) ? 0 : 1;
+        goto done;
+    }
+    if (app->cache_mode == 7 || app->cache_mode == 8) {
+        step = "protected item edit";
+        BOOL passed = app->cache_mode == 7 ? fixture_edit_item(app, input.password) :
+                                            fixture_edit_stale(app, input.password);
+        result = passed ? 0 : 1;
+        goto done;
+    }
+    if (app->cache_mode == 9) {
+        step = "protected item organization";
+        result = fixture_edit_metadata(app, input.password) ? 0 : 1;
+        goto done;
+    }
+    if (app->cache_mode == 16 || app->cache_mode == 17) {
+        step = "protected password edit";
+        result = fixture_password_change(app, input.password, app->cache_mode == 16) ? 0 : 1;
+        goto done;
+    }
+    if (app->cache_mode == 10 || app->cache_mode == 11) {
+        step = "item creation";
+        result = fixture_create_items(app, &input) ? 0 : 1;
+        goto done;
+    }
+    if (app->cache_mode >= FIXTURE_ATTACHMENT_UPLOAD && app->cache_mode <= FIXTURE_ATTACHMENT_REMOVE) {
+        step = "attachment writer controls";
+        result = fixture_attachment_writes(app, &input) ? 0 : 1;
+        goto done;
+    }
+#endif
+    if (app->cache_mode == 5) {
+        step = "sync failure preservation";
+        if (!fixture_select(app, L"Claviger TOTP fixture") ||
+            !fixture_sync(app, L"Sync failed. Showing the previous vault.") ||
+            !fixture_select(app, L"Claviger TOTP fixture")) goto done;
+        step = "sync renewal and replacement";
+        if (!fixture_sync(app, L"Vault synced.") || claviger_desktop_count(app->vault) != 0 ||
+            SendMessageW(app->list, LB_GETCOUNT, 0, 0) != 0) goto done;
+        step = "lock while sync is pending";
+        SendMessageW(app->window, WM_COMMAND, SYNC, 0);
+        if (!app->pending) goto done;
+        SendMessageW(app->window, WM_COMMAND, LOCK, 0);
+        until = GetTickCount64() + 12000;
+        while (!app->stale_syncs && GetTickCount64() < until) fixture_pump(app);
+        if (app->stale_syncs == 1 && !app->vault && !app->pending &&
+            (GetWindowLongPtrW(app->sync, GWL_STYLE) & WS_VISIBLE) == 0) result = 0;
+        goto done;
+    }
+    if (app->cache_mode >= 3) {
+        char path[4096];
+        step = "attachment selector";
+        if (!fixture_line(path, sizeof(path)) ||
+            !fixture_select(app, L"Claviger conditional note contender") ||
+            SendMessageW(app->attachment_names, CB_GETCOUNT, 0, 0) != 1) goto done;
+        SendMessageW(app->attachment_names, CB_GETLBTEXT, 0, (LPARAM)value);
+        if (wcscmp(value, L"Protected attachment 1")) goto done;
+        if (app->cache_mode == 4) {
+            step = "attachment dialog cancellation";
+            app->fixture_cancel_dialog = TRUE;
+            if (!attachment_fixture_attempt(app, path, input.password, L"")) goto done;
+            app->fixture_cancel_dialog = FALSE;
+        }
+        if (app->cache_mode == 3) {
+            step = "attachment proof refusal";
+            if (!attachment_fixture_attempt(app, path, "incorrect fixture proof",
+                L"Enter the master password for this protected attachment.")) goto done;
+        }
+        step = "attachment export";
+        if (!attachment_fixture_attempt(app, path, input.password, L"Attachment saved.")) goto done;
+        if (app->cache_mode == 3) {
+            step = "attachment no replacement";
+            if (!attachment_fixture_attempt(app, path, input.password,
+                L"Choose an available file in a writable folder.")) goto done;
+        }
+        step = "attachment lock";
+        SendMessageW(app->window, WM_COMMAND, LOCK, (LPARAM)app->lock);
+        if (!app->vault && SendMessageW(app->attachment_names, CB_GETCOUNT, 0, 0) == 0) result = 0;
+        goto done;
+    }
+    if (app->cache_mode == 1) {
+        GetWindowTextW(app->status, value, 2048);
+        if (value[0]) { step = "offline enrollment"; goto done; }
+    }
+    if (app->cache_mode == 2) {
+        GetWindowTextW(app->heading, value, 2048);
+        if (!wcsstr(value, L"Offline vault")) { step = "offline label"; goto done; }
+    }
+    step = "record count";
+    LRESULT count = SendMessageW(app->list, LB_GETCOUNT, 0, 0);
+    if (count != 6) {
+        fprintf(stderr, "Expected six native rows and found %lld.\n", (long long)count);
+        goto done;
+    }
+    step = "folder and favorites filters";
+    if (app->fixture_filters && !fixture_filters(app)) goto done;
+    step = "verification code";
+    if (!fixture_select(app, L"Claviger TOTP fixture")) goto done;
+    SendMessageW(app->window, WM_COMMAND, CODE, (LPARAM)app->code);
+    GetWindowTextW(app->detail, value, 2048);
+    if (wcslen(value) != 8 || wcsspn(value, L"0123456789") != 8) goto done;
+    step = "protected disclosure before proof";
+    if (!fixture_select(app, L"Claviger protected fixture")) goto done;
+    GetWindowTextW(app->detail, value, 2048);
+    if (wcsstr(value, L"fixture-protected-password")) goto done;
+    step = "protected disclosure with proof";
+    SendMessageW(app->window, WM_COMMAND, REVEAL, (LPARAM)app->reveal);
+    GetWindowTextW(app->detail, value, 2048);
+    if (wcsstr(value, L"fixture-protected-password")) goto done;
+    if (!fixture_set(app->proof, input.password)) goto done;
+    SendMessageW(app->window, WM_COMMAND, REVEAL, (LPARAM)app->reveal);
+    GetWindowTextW(app->detail, value, 2048);
+    if (!wcsstr(value, L"fixture-protected-password")) goto done;
+    step = "manual lock";
+    SendMessageW(app->window, WM_COMMAND, LOCK, (LPARAM)app->lock);
+    GetWindowTextW(app->detail, value, 2048);
+    if (!app->vault && !value[0] && SendMessageW(app->list, LB_GETCOUNT, 0, 0) == 0 &&
+        SendMessageW(app->filter, CB_GETCOUNT, 0, 0) == 0) result = 0;
+    if (!result && app->cache_mode == 2) {
+        SendMessageW(app->window, WM_COMMAND, FORGET, 0);
+        int status = 0;
+        ClavigerDesktopVault *forgotten = desktop_cache_unlock(input.server, input.email, input.password, &status);
+        claviger_desktop_close(forgotten);
+        if (forgotten || status != CLAVIGER_CACHE_UNAVAILABLE) { result = 1; step = "offline forget"; }
+    }
+done:
+    app->fixture = NULL;
+    SecureZeroMemory(value, sizeof(value));
+    fixture_shred(&input);
+    if (!result && app->cache_mode == 12) puts("Win32 Vault Health findings, navigation and lock passed.");
+    else if (!result && app->cache_mode == 6) puts("Win32 lifecycle controls passed proof, Archive, Trash, Restore, Unarchive and lock.");
+    else if (!result && app->cache_mode == 7) puts("Win32 editor passed wrong proof, rename, multiline notes, clear notes and lock.");
+    else if (!result && app->cache_mode == 8) puts("Win32 refused to save from an older item snapshot.");
+    else if (!result && app->cache_mode == 9) puts("Win32 folder and favorite controls passed proof, readback and lock.");
+    else if (!result && app->cache_mode == 10) puts("Win32 retained the encrypted create plan after the reply was lost.");
+    else if (!result && app->cache_mode == 11) puts("Win32 recovered the original receipt after process restart and saved four item types.");
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    else if (!result && app->cache_mode == FIXTURE_ATTACHMENT_UPLOAD) puts("Win32 Open dialog, protected proof and pending upload passed.");
+    else if (!result && app->cache_mode == FIXTURE_ATTACHMENT_REMOVE) puts("Win32 protected removal retained its pending receipt.");
+    else if (!result && app->cache_mode == FIXTURE_ATTACHMENT_RETRY) puts("Win32 recovered the saved attachment receipt in a fresh process.");
+    else if (!result && app->cache_mode == 16) puts("Win32 masked password editor passed proof, cancellation and save.");
+    else if (!result && app->cache_mode == 17) puts("Win32 hid the password editor on the earlier server.");
+#endif
+    else if (!result && app->cache_mode == 5) puts("Win32 Sync now preserved the vault on failure, renewed it once, replaced the rows and discarded a response after lock.");
+    else if (!result && app->cache_mode == 4) puts("Win32 Save dialog cancellation, accepted destination and protected export passed.");
+    else if (!result && app->cache_mode == 3) puts("Win32 attachment selector, proof, export, no replacement and lock passed.");
+    else if (!result) puts(app->cache_mode == 2 ? "Win32 passed offline reopen, password refusal, disclosure, lock and forget." :
+        "Win32 vault UI passed native sign-in, six items, code, password proof and lock.");
+    else fprintf(stderr, "Native fixture failed at %s.\n", step);
+    if (!result && app->fixture_filters) puts("Win32 vault folder and favorite filters passed.");
+    return result;
+}
+#endif
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int display) {
+    (void)previous;
+    (void)arguments;
+    int count = 0;
+    wchar_t **flags = CommandLineToArgvW(GetCommandLineW(), &count);
+    BOOL smoke = flags && count == 2 && wcscmp(flags[1], L"--smoke") == 0;
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    BOOL filter_cache = flags && count == 2 && !wcscmp(flags[1], L"--fixture-filter-cache");
+    BOOL filter_offline = flags && count == 2 && !wcscmp(flags[1], L"--fixture-filter-offline");
+    int cache_mode = filter_cache || (flags && count == 2 && !wcscmp(flags[1], L"--fixture-cache")) ? 1 :
+                     filter_offline || (flags && count == 2 && !wcscmp(flags[1], L"--fixture-offline")) ? 2 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-attachment") == 0 ? 3 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-dialog") == 0 ? 4 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-sync") == 0 ? 5 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-health") == 0 ? 12 :
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-lifecycle") == 0 ? 6 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-edit") == 0 ? 7 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-edit-stale") == 0 ? 8 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-edit-metadata") == 0 ? 9 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-create") == 0 ? 10 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-create-recover") == 0 ? 11 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-attachment-upload") == 0 ? FIXTURE_ATTACHMENT_UPLOAD :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-attachment-retry") == 0 ? FIXTURE_ATTACHMENT_RETRY :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-attachment-remove") == 0 ? FIXTURE_ATTACHMENT_REMOVE :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-password-change") == 0 ? 16 :
+                     flags && count == 2 && wcscmp(flags[1], L"--fixture-password-change-unsupported") == 0 ? 17 :
+#endif
+                     0;
+    BOOL fixture = cache_mode || (flags && count == 2 && wcscmp(flags[1], L"--fixture") == 0);
+    if (fixture) smoke = TRUE;
+#endif
+    if (flags) LocalFree(flags);
+    if (smoke) fputs("Starting the Win32 fixture window.\n", stdout);
+    INITCOMMONCONTROLSEX controls = {sizeof(controls), ICC_STANDARD_CLASSES};
+    InitCommonControlsEx(&controls);
+    const wchar_t name[] = L"ClavigerVaultWindow";
+    WNDCLASSEXW window_class = {0};
+    window_class.cbSize = sizeof(window_class);
+    window_class.lpfnWndProc = window_proc;
+    window_class.hInstance = instance;
+    window_class.lpszClassName = name;
+    window_class.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    window_class.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    window_class.hIcon = LoadImageW(instance, MAKEINTRESOURCEW(IDI_CLAVIGER), IMAGE_ICON,
+                                   GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
+    window_class.hIconSm = LoadImageW(instance, MAKEINTRESOURCEW(IDI_CLAVIGER), IMAGE_ICON,
+                                     GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
+    if (!RegisterClassExW(&window_class)) return 1;
+    App app = {.smoke = smoke};
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    app.cache_mode = cache_mode;
+    app.fixture_filters = filter_cache || filter_offline;
+#endif
+    HWND window = CreateWindowW(name, L"Claviger", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                                850, 560, NULL, NULL, instance, &app);
+    if (!window) return 1;
+#ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
+    if (fixture) {
+        layout(&app);
+        int result = run_fixture(&app);
+        DestroyWindow(window);
+        return result;
+    }
+#endif
+    if (smoke) {
+        layout(&app);
+        UpdateWindow(window);
+        wchar_t title[128];
+        GetWindowTextW(app.heading, title, 128);
+        BOOL healthy = IsWindow(app.server) && IsWindow(app.password) && IsWindow(app.list) &&
+                       wcsstr(title, L"Sign in") != NULL && app.vault == NULL;
+        DestroyWindow(window);
+        if (healthy) fputs("Win32 sign-in window and controls passed stand-alone construction.\n", stdout);
+        return healthy ? 0 : 1;
+    }
+    ShowWindow(window, display);
+    MSG message = {0};
+    while (GetMessageW(&message, NULL, 0, 0) > 0) {
+        if (!IsDialogMessageW(window, &message)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    return (int)message.wParam;
+}

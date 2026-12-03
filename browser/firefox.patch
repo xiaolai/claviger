@@ -1,0 +1,366 @@
+diff --git a/apps/browser/src/background/main.background.ts b/apps/browser/src/background/main.background.ts
+--- a/apps/browser/src/background/main.background.ts
++++ b/apps/browser/src/background/main.background.ts
+@@ -1,5 +1,8 @@
+ // FIXME: Update this file to be type safe and remove this and next line
+ // @ts-strict-ignore
++import { clavigerFirefox } from "../pilot/firefox-storage";
++import { transportReady } from "../pilot/read-only-transport";
++
+ import "core-js/proposals/explicit-resource-management";
+ 
+ import {
+@@ -730,7 +733,7 @@
+       this.largeObjectMemoryStorageForStateProviders = this.memoryStorageForStateProviders;
+     }
+ 
+-    const localStorageStorageService = BrowserApi.isManifestVersion(3)
++    const localStorageStorageService = BrowserApi.isManifestVersion(3) && !clavigerFirefox
+       ? new OffscreenStorageService(this.offscreenDocumentService)
+       : new WindowStorageService(self.localStorage);
+ 
+@@ -1899,7 +1902,10 @@
+   }
+ 
+   async bootstrap() {
+-    await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
++    await transportReady;
++    if (!clavigerFirefox) {
++      await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
++    }
+     limitPerformanceMeasurements();
+     this.containerService.attachToGlobal(self);
+ 
+diff --git a/apps/browser/src/pilot/firefox-storage.ts b/apps/browser/src/pilot/firefox-storage.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/browser/src/pilot/firefox-storage.ts
+@@ -0,0 +1,90 @@
++import { Subject } from "rxjs";
++import type { StorageUpdateType } from "@bitwarden/common/platform/abstractions/storage.service";
++
++declare const CLAVIGER_FIREFOX: boolean;
++export const clavigerFirefox = typeof CLAVIGER_FIREFOX !== "undefined" && CLAVIGER_FIREFOX;
++
++const databaseName = "claviger-private-storage-v1";
++const records = "records";
++type Change = { key: string; updateType: StorageUpdateType };
++
++let storeDatabase: Promise<IDBDatabase> | undefined;
++function openDatabase() {
++  const extension = new URL(chrome.runtime.getURL("/"));
++  if (!clavigerFirefox || location.protocol !== extension.protocol || location.host !== extension.host) {
++    throw new Error("Claviger private storage requires an extension page");
++  }
++  return (storeDatabase ??= new Promise<IDBDatabase>((resolve, reject) => {
++    const request = indexedDB.open(databaseName, 1);
++    request.onupgradeneeded = () => request.result.createObjectStore(records);
++    request.onsuccess = () => {
++      const database = request.result;
++      database.onversionchange = () => {
++        database.close();
++        storeDatabase = undefined;
++      };
++      resolve(database);
++    };
++    request.onerror = () => {
++      storeDatabase = undefined;
++      reject(request.error ?? new Error("Claviger private storage failed to open"));
++    };
++  }));
++}
++
++async function transact<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
++  const database = await openDatabase();
++  return new Promise((resolve, reject) => {
++    const transaction = database.transaction(records, mode);
++    const request = work(transaction.objectStore(records));
++    transaction.onabort = () => reject(transaction.error ?? new Error("Claviger private storage transaction aborted"));
++    transaction.oncomplete = () => resolve(request.result);
++  });
++}
++
++export function getFirefoxValue(key: string): Promise<unknown> {
++  return transact("readonly", (store) => store.get(key));
++}
++
++export class FirefoxStorage {
++  private readonly changes = new Subject<Change>();
++  readonly updates$ = this.changes.asObservable();
++  private channel: BroadcastChannel | undefined;
++
++  private get broadcaster() {
++    if (!this.channel) {
++      this.channel = new BroadcastChannel(databaseName);
++      this.channel.onmessage = ({ data }) => {
++        if (typeof data?.key === "string" && (data.updateType === "save" || data.updateType === "remove")) {
++          this.changes.next({ key: data.key, updateType: data.updateType });
++        }
++      };
++    }
++    return this.channel;
++  }
++
++  constructor() {
++    // Establish the principal before subscribing or touching another page.
++    const extension = new URL(chrome.runtime.getURL("/"));
++    if (location.protocol !== extension.protocol || location.host !== extension.host) {
++      throw new Error("Claviger private storage requires an extension page");
++    }
++    void this.broadcaster;
++  }
++
++  async getKeys() {
++    const keys = await transact("readonly", (store) => store.getAllKeys());
++    return keys.map(String);
++  }
++
++  async write(key: string, value: unknown, updateType: StorageUpdateType) {
++    if (updateType === "save") {
++      await transact("readwrite", (store) => store.put(value, key));
++    } else {
++      await transact("readwrite", (store) => store.delete(key));
++    }
++    const change = { key, updateType };
++    this.changes.next(change);
++    this.broadcaster.postMessage(change);
++  }
++}
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -1,9 +1,46 @@
++import { clavigerFirefox } from "./firefox-storage";
+ import routes from "./transport-routes.json";
+ 
+ declare const CLAVIGER_PILOT_ORIGIN: string;
+ 
+ const nativeFetch = globalThis.fetch.bind(globalThis);
+ const packagedOrigin = chrome.runtime.getURL("");
++
++export const transportReady = clavigerFirefox ? installFirefoxRules() : Promise.resolve();
++
++async function installFirefoxRules() {
++  const initiatorDomains = [new URL(packagedOrigin).hostname];
++  const url = CLAVIGER_PILOT_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
++  const rules: chrome.declarativeNetRequest.Rule[] = [{
++    id: 1,
++    priority: 1,
++    action: { type: "block" as chrome.declarativeNetRequest.RuleActionType },
++    condition: {
++      initiatorDomains,
++      regexFilter: "^(https?|wss?)://",
++      resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType,
++        "websocket" as chrome.declarativeNetRequest.ResourceType,
++        "ping" as chrome.declarativeNetRequest.ResourceType,
++        "other" as chrome.declarativeNetRequest.ResourceType],
++    },
++  }];
++  for (const [method, paths] of Object.entries(routes)) {
++    rules.push({
++      id: rules.length + 1,
++      priority: 2,
++      action: { type: "allow" as chrome.declarativeNetRequest.RuleActionType },
++      condition: {
++        initiatorDomains,
++        requestMethods: [method.toLowerCase() as chrome.declarativeNetRequest.RequestMethod],
++        resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType],
++        isUrlFilterCaseSensitive: true,
++        regexFilter: `^${url}(${paths.map((route) => route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`,
++      },
++    });
++  }
++  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map(({ id }) => id), addRules: rules });
++}
++
+ 
+ // DNR can check the route and method but cannot check the OAuth grant body.
+ if (typeof XMLHttpRequest !== "undefined") {
+@@ -15,6 +52,9 @@
+     ...options: [boolean?, (string | null)?, (string | null)?]
+   ) {
+     const endpoint = new URL(url, location.href);
++    if (clavigerFirefox && !endpoint.href.startsWith(packagedOrigin)) {
++      throw new TypeError("Claviger Firefox network requests require validated fetch");
++    }
+     if (
+       endpoint.origin === CLAVIGER_PILOT_ORIGIN &&
+       endpoint.pathname === "/identity/connect/token"
+@@ -31,6 +71,7 @@
+     return nativeFetch(request);
+   }
+ 
++  await transportReady;
+   const url = new URL(request.url);
+   const allowedRoutes = Object.prototype.hasOwnProperty.call(routes, request.method)
+     ? routes[request.method as keyof typeof routes]
+diff --git a/apps/browser/src/platform/browser/browser-popup-utils.ts b/apps/browser/src/platform/browser/browser-popup-utils.ts
+--- a/apps/browser/src/platform/browser/browser-popup-utils.ts
++++ b/apps/browser/src/platform/browser/browser-popup-utils.ts
+@@ -1,5 +1,7 @@
+ // FIXME: Update this file to be type safe and remove this and next line
+ // @ts-strict-ignore
++import { clavigerFirefox, getFirefoxValue } from "../../pilot/firefox-storage";
++
+ import { filter, firstValueFrom, interval, of, switchMap, takeWhile, timeout } from "rxjs";
+ 
+ import { ScrollOptions } from "./abstractions/browser-popup-utils.abstractions";
+@@ -294,8 +296,9 @@
+     // Values are stored with a serialization wrapper: { "__json__": true, value: '"narrow"' }
+     const chromeStorageKey = "global_popupStyle_popup-width";
+     try {
+-      const result = await chrome.storage.local.get(chromeStorageKey);
+-      let storedWidth = result[chromeStorageKey];
++      let storedWidth = clavigerFirefox
++        ? (await getFirefoxValue(chromeStorageKey) as any)
++        : (await chrome.storage.local.get(chromeStorageKey))[chromeStorageKey];
+       // Deserialize the state framework's serialization wrapper if present
+       if (
+         storedWidth != null &&
+diff --git a/apps/browser/src/platform/services/browser-local-storage.service.ts b/apps/browser/src/platform/services/browser-local-storage.service.ts
+--- a/apps/browser/src/platform/services/browser-local-storage.service.ts
++++ b/apps/browser/src/platform/services/browser-local-storage.service.ts
+@@ -2,17 +2,40 @@
+ // @ts-strict-ignore
+ import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+ 
++import { clavigerFirefox, FirefoxStorage, getFirefoxValue } from "../../pilot/firefox-storage";
++
+ import AbstractChromeStorageService, {
++  objToStore,
+   SerializedValue,
+ } from "./abstractions/abstract-chrome-storage-api.service";
+ 
+ export default class BrowserLocalStorageService extends AbstractChromeStorageService {
++  private readonly firefox: FirefoxStorage | undefined;
++
+   constructor(private readonly logService: LogService) {
+     super(chrome.storage.local);
++    if (clavigerFirefox) {
++      this.firefox = new FirefoxStorage();
++      this.updates$ = this.firefox.updates$;
++    }
+   }
+ 
+   override async get<T>(key: string): Promise<T> {
++    if (this.firefox) {
++      return this.processGetObject<T>((await getFirefoxValue(key) ?? null) as T | SerializedValue);
++    }
+     return await this.getWithRetries<T>(key, 0);
++  }
++
++  override async save(key: string, value: unknown): Promise<void> {
++    if (!this.firefox) return super.save(key, value);
++    if (value == null) return this.remove(key);
++    await this.firefox.write(key, objToStore(value), "save");
++  }
++
++  override async remove(key: string): Promise<void> {
++    if (!this.firefox) return super.remove(key);
++    await this.firefox.write(key, undefined, "remove");
+   }
+ 
+   /**
+@@ -24,6 +47,7 @@
+    * @returns Array of storage keys, or empty array if the feature is not supported
+    */
+   async getKeys(): Promise<string[]> {
++    if (this.firefox) return this.firefox.getKeys();
+     // getKeys function is only available since Chrome 130
+     if ("getKeys" in this.chromeStorageApi) {
+       return this.chromeStorageApi.getKeys();
+@@ -81,6 +105,7 @@
+   }
+ 
+   async fillBuffer() {
++    if (this.firefox) return;
+     // Write 4MB of data in chrome.storage.local, log files will hold 4MB of data (by default)
+     // before forcing a compaction. To force a compaction and have it remove previously saved data,
+     // we want to fill it's buffer so that anything newly marked for deletion is gone.
+diff --git a/apps/browser/webpack.base.js b/apps/browser/webpack.base.js
+--- a/apps/browser/webpack.base.js
++++ b/apps/browser/webpack.base.js
+@@ -52,14 +52,15 @@
+   if (params.configName !== "OSS") {
+     throw new Error("Claviger requires the upstream open-source build");
+   }
+-  if (manifestVersion !== 3 || !["chrome", "edge"].includes(browser)) {
+-    throw new Error("Claviger requires a Manifest V3 Chromium target");
++  if (manifestVersion !== 3 || !["chrome", "edge", "firefox"].includes(browser)) {
++    throw new Error("Claviger requires a supported Manifest V3 browser");
+   }
+   const origin = clavigerPolicy.pilotOrigin();
+   const transport = path.resolve(__dirname, "src/pilot/read-only-transport.ts");
+   const originDefinition = () =>
+     new webpack.DefinePlugin({
+       CLAVIGER_PILOT_ORIGIN: JSON.stringify(origin),
++      CLAVIGER_FIREFOX: browser === "firefox",
+     });
+ 
+   console.log(`Building Manifest Version ${manifestVersion} app - ${params.configName} version`);
+@@ -235,7 +236,7 @@
+           to: "manifest.json",
+           transform: (buffer) =>
+             JSON.stringify(
+-              clavigerPolicy.applyManifestPolicy(JSON.parse(manifest.transform(browser)(buffer))),
++              clavigerPolicy.applyManifestPolicy(JSON.parse(manifest.transform(browser)(buffer)), browser),
+               null,
+               2,
+             ),
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -39,7 +39,7 @@
+   return url.origin;
+ }
+ 
+-function applyManifestPolicy(manifest) {
++function applyManifestPolicy(manifest, browser) {
+   const origin = pilotOrigin();
+   manifest.name = "Claviger Read-only Pilot";
+   manifest.short_name = "Claviger";
+@@ -47,13 +47,23 @@
+   manifest.author = "Claviger contributors";
+   delete manifest.homepage_url;
+   manifest.action.default_title = manifest.name;
+-  manifest.key = developerIdentity(origin).key;
++  if (browser === "firefox") {
++    const id = crypto.createHash("sha256").update(origin).digest("hex").slice(0, 32);
++    manifest.browser_specific_settings.gecko.id = id + "@claviger.invalid";
++    manifest.browser_specific_settings.gecko.data_collection_permissions = { required: ["authenticationInfo"], optional: [] };
++    delete manifest.sidebar_action;
++    delete manifest.commands._execute_sidebar_action;
++  } else {
++    manifest.key = developerIdentity(origin).key;
++  }
+   manifest.permissions.push("declarativeNetRequest");
+   manifest.optional_permissions = [];
+   manifest.host_permissions = ["https://*/*"];
+-  manifest.declarative_net_request = {
+-    rule_resources: [{ id: "claviger_read_only", enabled: true, path: "claviger-rules.json" }],
+-  };
++  if (browser !== "firefox") {
++    manifest.declarative_net_request = {
++      rule_resources: [{ id: "claviger_read_only", enabled: true, path: "claviger-rules.json" }],
++    };
++  }
+   if (/(?:^|;)\s*connect-src(?:\s|;|$)/i.test(manifest.content_security_policy.extension_pages)) {
+     throw new Error("Review upstream connect-src before applying the Claviger policy");
+   }
+diff --git a/apps/browser/src/pilot/popup-fill.ts b/apps/browser/src/pilot/popup-fill.ts
+--- a/apps/browser/src/pilot/popup-fill.ts
++++ b/apps/browser/src/pilot/popup-fill.ts
+@@ -97,7 +97,12 @@
+     const frame = await chrome.webNavigation
+       .getFrame({ tabId, frameId: 0 })
+       .catch((): undefined => undefined);
+-    if (!frame?.documentId || frame.url !== url || frame.documentLifecycle !== "active") {
++    // Firefox reports the live top-level frame and its document ID, but omits
++    // Chromium's documentLifecycle field. The fill remains document-addressed.
++    const activeDocument =
++      frame?.documentLifecycle === "active" ||
++      (location.protocol === "moz-extension:" && frame?.documentLifecycle === undefined);
++    if (!frame?.documentId || frame.errorOccurred || frame.url !== url || !activeDocument) {
+       return undefined;
+     }
+ 

@@ -1,0 +1,930 @@
+import AuthenticationServices
+import LocalAuthentication
+import UIKit
+
+final class PasswordProvider: ASCredentialProviderViewController {
+    private let server = UITextField()
+    private let email = UITextField()
+    private let password = UITextField()
+    private let code = UITextField()
+    private let proof = UITextField()
+    private let searchField = UITextField()
+    private let origin = UILabel()
+    private let accountBadge = UILabel()
+    private let status = UILabel()
+    private let formCard = UIView()
+    private let biometricButton = UIButton(type: .system)
+    private let manualToggleButton = UIButton(type: .system)
+    private let signInButton = UIButton(type: .system)
+    private let choices = UIStackView()
+
+    private var request: CredentialProviderRequest?
+    private var session: VaultSession?
+    private var directory: URL?
+    private var cleanupTask: Task<Void, Never>?
+    private var requestGeneration = 0
+    private var didFinishRequest = false
+    private var isCompletingRequest = false
+    private var busy = false
+    private var selected: CredentialProviderChoice?
+    private var selectedFallbackItem: ItemSummary?
+    private var biometricVerified = false
+    private var isDirectCredentialSelection = false
+    private var didAutoPromptBiometrics = false
+
+    private var cachedAccount: LockedVault?
+    private var showManualSignIn = false
+    private var searchingAll = false
+    private var itemSummaries: [UUID: ItemSummary] = [:]
+    private var allLoginItems: [ItemSummary] = []
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemGroupedBackground
+
+        let iconView = UIImageView(image: UIImage(systemName: "key.fill"))
+        iconView.tintColor = .systemBlue
+        iconView.contentMode = .scaleAspectFit
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            iconView.widthAnchor.constraint(equalToConstant: 28),
+            iconView.heightAnchor.constraint(equalToConstant: 28),
+        ])
+
+        let heading = UILabel()
+        heading.font = .preferredFont(forTextStyle: .title2)
+        heading.text = "Claviger"
+
+        let headerRow = UIStackView(arrangedSubviews: [iconView, heading])
+        headerRow.axis = .horizontal
+        headerRow.spacing = 10
+        headerRow.alignment = .center
+
+        origin.font = .preferredFont(forTextStyle: .subheadline)
+        origin.textColor = .secondaryLabel
+        origin.numberOfLines = 0
+
+        accountBadge.font = .preferredFont(forTextStyle: .caption1)
+        accountBadge.textColor = .secondaryLabel
+        accountBadge.numberOfLines = 1
+        accountBadge.lineBreakMode = .byTruncatingMiddle
+        accountBadge.isHidden = true
+
+        status.font = .preferredFont(forTextStyle: .footnote)
+        status.textColor = .secondaryLabel
+        status.numberOfLines = 0
+
+        choices.axis = .vertical
+        choices.spacing = 10
+
+        configure(server, prompt: "HTTPS Vaultwarden server", keyboard: .URL)
+        configure(email, prompt: "Email", keyboard: .emailAddress)
+        configure(password, prompt: "Master password", secret: true)
+        configure(code, prompt: "Authenticator code (if required)", keyboard: .numberPad)
+        configure(proof, prompt: "Master password for this protected item", secret: true)
+        configure(searchField, prompt: "Search all vault logins")
+        searchField.clearButtonMode = .whileEditing
+        searchField.returnKeyType = .search
+        let searchIcon = UIImageView(image: UIImage(systemName: "magnifyingglass"))
+        searchIcon.tintColor = .secondaryLabel
+        searchIcon.contentMode = .center
+        searchIcon.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+        searchField.leftView = searchIcon
+        searchField.leftViewMode = .always
+        searchField.addTarget(self, action: #selector(searchQueryChanged), for: .editingChanged)
+        searchField.isHidden = true
+
+        formCard.backgroundColor = .secondarySystemGroupedBackground
+        formCard.layer.cornerRadius = 14
+        formCard.layer.cornerCurve = .continuous
+
+        let fieldStack = UIStackView(arrangedSubviews: [server, email, password, code])
+        fieldStack.axis = .vertical
+        fieldStack.spacing = 10
+        fieldStack.translatesAutoresizingMaskIntoConstraints = false
+        formCard.addSubview(fieldStack)
+        NSLayoutConstraint.activate([
+            fieldStack.topAnchor.constraint(equalTo: formCard.topAnchor, constant: 14),
+            fieldStack.leadingAnchor.constraint(equalTo: formCard.leadingAnchor, constant: 14),
+            fieldStack.trailingAnchor.constraint(equalTo: formCard.trailingAnchor, constant: -14),
+            fieldStack.bottomAnchor.constraint(equalTo: formCard.bottomAnchor, constant: -14),
+        ])
+
+        var bioConfig = UIButton.Configuration.filled()
+        bioConfig.title = "Unlock with \(biometricLabel())"
+        bioConfig.image = UIImage(systemName: biometricSymbol())
+        bioConfig.imagePadding = 8
+        bioConfig.cornerStyle = .large
+        bioConfig.buttonSize = .large
+        biometricButton.configuration = bioConfig
+        biometricButton.addTarget(self, action: #selector(unlockWithBiometrics), for: .touchUpInside)
+
+        var manualConfig = UIButton.Configuration.plain()
+        manualConfig.title = "Enter Master Password"
+        manualConfig.buttonSize = .medium
+        manualToggleButton.configuration = manualConfig
+        manualToggleButton.addTarget(self, action: #selector(toggleManualSignIn), for: .touchUpInside)
+
+        var signInConfig = UIButton.Configuration.filled()
+        signInConfig.title = "Sign In with Master Password"
+        signInConfig.cornerStyle = .large
+        signInConfig.buttonSize = .large
+        signInButton.configuration = signInConfig
+        signInButton.addTarget(self, action: #selector(signIn), for: .touchUpInside)
+
+        var cancelConfig = UIButton.Configuration.plain()
+        cancelConfig.title = "Cancel"
+        cancelConfig.buttonSize = .medium
+        let cancel = UIButton(configuration: cancelConfig)
+        cancel.addTarget(self, action: #selector(cancelRequest), for: .touchUpInside)
+
+        let stack = UIStackView(arrangedSubviews: [
+            headerRow,
+            origin,
+            accountBadge,
+            status,
+            biometricButton,
+            manualToggleButton,
+            formCard,
+            signInButton,
+            searchField,
+            choices,
+            proof,
+            cancel,
+        ])
+        stack.axis = .vertical
+        stack.spacing = 14
+
+        let scroll = UIScrollView()
+        scroll.keyboardDismissMode = .interactive
+        for element in [scroll, stack] { element.translatesAutoresizingMaskIntoConstraints = false }
+        view.addSubview(scroll)
+        scroll.addSubview(stack)
+        let safe = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: safe.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
+        ])
+        updateControls()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        maybeAutoPromptBiometrics()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if !isCompletingRequest {
+            invalidate()
+        }
+    }
+
+    override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
+        let prioritized = CredentialIdentityIndexer.prioritizedServiceIdentifiers(serviceIdentifiers)
+        prepare(CredentialProviderRequest(services: prioritized))
+    }
+
+    override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier],
+                                        requestParameters: ASPasskeyCredentialRequestParameters) {
+        prepare(CredentialProviderRequest(parameters: requestParameters))
+    }
+
+    override func prepareInterfaceToProvideCredential(for credentialIdentity: ASPasswordCredentialIdentity) {
+        requestGeneration &+= 1
+        didFinishRequest = false
+        isCompletingRequest = false
+        guard let record = credentialIdentity.recordIdentifier.flatMap(UUID.init(uuidString:)) else {
+            stop(.credentialIdentityNotFound)
+            return
+        }
+        prepare(CredentialProviderRequest(services: [credentialIdentity.serviceIdentifier], recordID: record),
+                directSelection: true)
+    }
+
+    override func prepareInterfaceToProvideCredential(for credentialRequest: any ASCredentialRequest) {
+        prepare(CredentialProviderRequest(systemRequest: credentialRequest), directSelection: true)
+    }
+
+    override func prepareInterface(forPasskeyRegistration registrationRequest: any ASCredentialRequest) {
+        prepare(CredentialProviderRequest(registrationRequest: registrationRequest))
+    }
+
+    override func provideCredentialWithoutUserInteraction(for credentialIdentity: ASPasswordCredentialIdentity) {
+        requestGeneration &+= 1
+        didFinishRequest = false
+        isCompletingRequest = false
+        guard let record = credentialIdentity.recordIdentifier.flatMap(UUID.init(uuidString:)),
+              let passwordRequest = CredentialProviderRequest(services: [credentialIdentity.serviceIdentifier],
+                                                              recordID: record) else {
+            stop(.credentialIdentityNotFound)
+            return
+        }
+        guard let current = session else {
+            stop(.userInteractionRequired)
+            return
+        }
+        let generation = requestGeneration
+        let verified = biometricVerified
+        Task {
+            do {
+                let matches = try await passwordRequest.choices(in: current)
+                guard generation == requestGeneration else { return }
+                guard let match = matches.first, matches.count == 1, !match.requiresPassword else {
+                    stop(.userInteractionRequired)
+                    return
+                }
+                let response = try await passwordRequest.response(
+                    in: current,
+                    for: match,
+                    password: "",
+                    biometricVerified: verified
+                )
+                guard generation == requestGeneration, !didFinishRequest else { return }
+                isCompletingRequest = true
+                let cleanup = invalidate()
+                let cleanupGeneration = requestGeneration
+                await cleanup?.value
+                guard cleanupGeneration == requestGeneration, !didFinishRequest else { return }
+                isCompletingRequest = false
+                didFinishRequest = true
+                response.complete(in: extensionContext)
+            } catch {
+                guard generation == requestGeneration else { return }
+                stop(.userInteractionRequired)
+            }
+        }
+    }
+
+    override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
+        requestGeneration &+= 1
+        didFinishRequest = false
+        isCompletingRequest = false
+        if credentialRequest.type == .password,
+           let identity = credentialRequest.credentialIdentity as? ASPasswordCredentialIdentity {
+            provideCredentialWithoutUserInteraction(for: identity)
+            return
+        }
+        stop(.userInteractionRequired)
+    }
+
+    private func prepare(_ request: CredentialProviderRequest?, directSelection: Bool = false) {
+        isCompletingRequest = false
+        invalidate()
+        didFinishRequest = false
+        guard let request, let label = request.label else {
+            stop(.credentialIdentityNotFound)
+            return
+        }
+        self.request = request
+        self.isDirectCredentialSelection = directSelection
+        self.didAutoPromptBiometrics = false
+        self.showManualSignIn = false
+        self.cachedAccount = nil
+        origin.text = "Requested for \(label)"
+        status.text = nil
+        if isViewLoaded { updateControls() }
+        probeOfflineAccount(for: request)
+    }
+
+    private func probeOfflineAccount(for request: CredentialProviderRequest) {
+        let generation = requestGeneration
+        Task {
+            guard let location = try? request.sessionDirectory() else { return }
+            let probe = VaultSession(stateDirectory: location.url)
+            var probeError: Error?
+            do {
+                _ = try await probe.restore()
+            } catch {
+                probeError = error
+            }
+            let cached = await probe.offlineAccount()
+            await probe.lock()
+            if location.removeOnClose {
+                try? FileManager.default.removeItem(at: location.url)
+            }
+            guard generation == requestGeneration else { return }
+            if let pilotError = probeError as? PilotError, pilotError == .storeInUse {
+                self.status.text = pilotError.localizedDescription
+            }
+            self.cachedAccount = cached
+            if let cached {
+                let host = URL(string: cached.server)?.host ?? cached.server
+                self.accountBadge.text = cached.server.hasPrefix("local://")
+                    ? "Local Vault · \(cached.email)"
+                    : "\(cached.email) · \(host)"
+            } else {
+                self.accountBadge.text = nil
+            }
+            if isViewLoaded {
+                updateControls()
+                if view.window != nil {
+                    maybeAutoPromptBiometrics()
+                }
+            }
+        }
+    }
+
+    private func maybeAutoPromptBiometrics() {
+        guard cachedAccount != nil,
+              !didAutoPromptBiometrics,
+              !busy,
+              session == nil,
+              request != nil,
+              !showManualSignIn,
+              canEvaluateBiometrics() else { return }
+        didAutoPromptBiometrics = true
+        unlockWithBiometrics()
+    }
+
+    @objc private func toggleManualSignIn() {
+        showManualSignIn.toggle()
+        updateControls()
+        if showManualSignIn {
+            password.becomeFirstResponder()
+        }
+    }
+
+    @objc private func fieldsChanged() {
+        updateControls()
+    }
+
+    @objc private func searchQueryChanged() {
+        guard searchingAll else { return }
+        renderFallbackSearchResults()
+    }
+
+    @objc private func unlockWithBiometrics() {
+        guard !busy, session == nil, let request else { return }
+        let context = LAContext()
+        var authError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError) else {
+            status.text = authError?.localizedDescription ?? "Biometric authentication is unavailable."
+            showManualSignIn = true
+            updateControls()
+            return
+        }
+        busy = true
+        status.text = "Verifying with \(biometricLabel(for: context))…"
+        updateControls()
+        let generation = requestGeneration
+        let reason = "Unlock Claviger to fill credentials"
+        Task {
+            do {
+                let verified = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+                guard generation == requestGeneration else { return }
+                guard verified else {
+                    busy = false
+                    status.text = "Biometric verification was not completed."
+                    updateControls()
+                    return
+                }
+                guard let location = try? request.sessionDirectory() else { stop(.failed); return }
+                let work = location.url
+                let current = VaultSession(stateDirectory: work)
+                session = current
+                directory = location.removeOnClose ? work : nil
+                _ = try await current.restore()
+                let presentation = try await current.unlockWithTouchID()
+                biometricVerified = true
+                let matches = try await request.choices(in: current)
+                guard generation == requestGeneration else { return }
+                handleUnlocked(presentation: presentation, matches: matches)
+            } catch {
+                guard generation == requestGeneration else { return }
+                invalidate(keepRequest: true)
+                showManualSignIn = true
+                status.text = error.localizedDescription
+                updateControls()
+            }
+        }
+    }
+
+    @objc private func signIn() {
+        guard !busy, session == nil, let request, let secret = password.text, !secret.isEmpty else { return }
+        let usingCachedAccount = cachedAccount != nil
+        let endpoint = server.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let account = email.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let authenticator = code.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !usingCachedAccount && (endpoint.isEmpty || account.isEmpty) { return }
+        password.text = ""
+        code.text = ""
+        let work: URL
+        let removeOnClose: Bool
+        let isPasskeyRegistration: Bool
+        if case .registerPasskey = request {
+            isPasskeyRegistration = true
+        } else {
+            isPasskeyRegistration = false
+        }
+        if usingCachedAccount || isPasskeyRegistration {
+            guard let location = try? request.sessionDirectory() else { stop(.failed); return }
+            work = location.url
+            removeOnClose = location.removeOnClose
+        } else {
+            work = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-provider-\(UUID())")
+            removeOnClose = true
+        }
+        let current = VaultSession(stateDirectory: work)
+        session = current
+        directory = removeOnClose ? work : nil
+        busy = true
+        status.text = "Opening vault…"
+        updateControls()
+        let generation = requestGeneration
+        Task {
+            do {
+                let presentation: VaultPresentation
+                if usingCachedAccount {
+                    _ = try await current.restore()
+                    presentation = try await current.unlock(password: secret)
+                } else {
+                    presentation = try await current.signIn(
+                        server: endpoint,
+                        email: account,
+                        password: secret,
+                        code: authenticator,
+                        offline: false
+                    )
+                }
+                let matches = try await request.choices(in: current)
+                guard generation == requestGeneration else { return }
+                handleUnlocked(presentation: presentation, matches: matches)
+            } catch {
+                guard generation == requestGeneration else { return }
+                invalidate(keepRequest: true)
+                showManualSignIn = true
+                status.text = error.localizedDescription
+                updateControls()
+            }
+        }
+    }
+
+    private func handleUnlocked(presentation: VaultPresentation, matches: [CredentialProviderChoice]) {
+        itemSummaries = Dictionary(uniqueKeysWithValues: presentation.items.map { ($0.id, $0) })
+        allLoginItems = presentation.items
+            .filter { $0.kind == .login }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+
+        if isDirectCredentialSelection, matches.count == 1, !matches[0].requiresPassword {
+            busy = false
+            fill(matches[0], password: "")
+            return
+        }
+
+        busy = false
+        if matches.isEmpty {
+            if canUseSearchAllFallback && !allLoginItems.isEmpty {
+                searchingAll = true
+                searchField.text = ""
+                status.text = "No exact match for this site. Search all logins below."
+                renderFallbackSearchResults()
+            } else {
+                invalidate(keepRequest: true)
+                status.text = "No vault credentials match this request."
+            }
+        } else {
+            searchingAll = false
+            showChoices(matches)
+            status.text = "Choose a vault item."
+        }
+        updateControls()
+    }
+
+    private var canUseSearchAllFallback: Bool {
+        guard let request else { return false }
+        if case .password = request { return true }
+        return false
+    }
+
+    private func subtitle(for candidate: CredentialProviderChoice) -> String? {
+        let itemID: UUID?
+        switch candidate.selection {
+        case .password(let selected): itemID = selected.id
+        case .passkey(_, let id, _): itemID = id
+        case .registerPasskey(let id): itemID = id
+        }
+        guard let itemID, let summary = itemSummaries[itemID] else { return nil }
+        if let user = summary.subtitle, !user.isEmpty { return user }
+        if let host = summary.host, !host.isEmpty { return host }
+        return nil
+    }
+
+    private func clearChoices() {
+        for subview in choices.arrangedSubviews {
+            choices.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+    }
+
+    private func makeCredentialButton(
+        title: String,
+        subtitle: String?,
+        requiresPassword: Bool,
+        action: @escaping () -> Void
+    ) -> UIButton {
+        var config = UIButton.Configuration.filled()
+        config.baseBackgroundColor = .secondarySystemGroupedBackground
+        config.baseForegroundColor = .label
+        config.title = title
+        if let subtitle, !subtitle.isEmpty {
+            config.subtitle = subtitle
+            config.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var out = incoming
+                out.font = .preferredFont(forTextStyle: .footnote)
+                out.foregroundColor = .secondaryLabel
+                return out
+            }
+        }
+        config.image = UIImage(systemName: requiresPassword ? "lock.shield.fill" : "key.fill")
+        config.imagePadding = 10
+        config.cornerStyle = .large
+        config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
+        let button = UIButton(configuration: config)
+        button.contentHorizontalAlignment = .leading
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
+    }
+
+    private func showChoices(_ candidates: [CredentialProviderChoice]) {
+        clearChoices()
+        for candidate in candidates {
+            let button = makeCredentialButton(
+                title: candidate.label,
+                subtitle: subtitle(for: candidate),
+                requiresPassword: candidate.requiresPassword
+            ) { [weak self] in
+                self?.choose(candidate)
+            }
+            choices.addArrangedSubview(button)
+        }
+
+        if canUseSearchAllFallback && !allLoginItems.isEmpty {
+            var searchAllConfig = UIButton.Configuration.plain()
+            searchAllConfig.title = "Search all items"
+            searchAllConfig.image = UIImage(systemName: "magnifyingglass")
+            searchAllConfig.imagePadding = 6
+            searchAllConfig.buttonSize = .medium
+            let searchAllButton = UIButton(configuration: searchAllConfig)
+            searchAllButton.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                self.searchingAll = true
+                self.selected = nil
+                self.selectedFallbackItem = nil
+                self.searchField.text = ""
+                self.status.text = "Search all vault logins."
+                self.renderFallbackSearchResults()
+                self.updateControls()
+                self.searchField.becomeFirstResponder()
+            }, for: .touchUpInside)
+            choices.addArrangedSubview(searchAllButton)
+        }
+    }
+
+    private func renderFallbackSearchResults() {
+        clearChoices()
+        let query = (searchField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered: [ItemSummary]
+        if query.isEmpty {
+            filtered = Array(allLoginItems.prefix(25))
+        } else {
+            filtered = allLoginItems.filter { item in
+                item.name.lowercased().contains(query)
+                    || (item.subtitle?.lowercased().contains(query) ?? false)
+                    || (item.host?.lowercased().contains(query) ?? false)
+            }
+        }
+
+        if filtered.isEmpty {
+            let emptyLabel = UILabel()
+            emptyLabel.text = "No logins match \"\(searchField.text ?? "")\"."
+            emptyLabel.font = .preferredFont(forTextStyle: .footnote)
+            emptyLabel.textColor = .secondaryLabel
+            emptyLabel.textAlignment = .center
+            choices.addArrangedSubview(emptyLabel)
+            return
+        }
+
+        for item in filtered {
+            let secondary = [item.subtitle, item.host]
+                .compactMap { value -> String? in
+                    guard let value, !value.isEmpty else { return nil }
+                    return value
+                }
+                .joined(separator: " · ")
+            let button = makeCredentialButton(
+                title: item.name,
+                subtitle: secondary,
+                requiresPassword: item.reprompt
+            ) { [weak self] in
+                self?.chooseFallbackItem(item)
+            }
+            choices.addArrangedSubview(button)
+        }
+    }
+
+    private func choose(_ candidate: CredentialProviderChoice) {
+        guard !busy else { return }
+        selectedFallbackItem = nil
+        if !candidate.requiresPassword {
+            fill(candidate, password: "")
+            return
+        }
+        selected = candidate
+        proof.text = ""
+        status.text = "Confirm the master password for \(candidate.label)."
+        appendConfirmButton()
+        updateControls()
+        proof.becomeFirstResponder()
+    }
+
+    private func chooseFallbackItem(_ item: ItemSummary) {
+        guard !busy else { return }
+        selected = nil
+        if !item.reprompt {
+            fillFallbackItem(item, password: "")
+            return
+        }
+        selectedFallbackItem = item
+        proof.text = ""
+        status.text = "Confirm the master password for \(item.name)."
+        appendConfirmButton()
+        updateControls()
+        proof.becomeFirstResponder()
+    }
+
+    private func appendConfirmButton() {
+        if let confirm = choices.arrangedSubviews.last, confirm.tag == 1 {
+            confirm.removeFromSuperview()
+        }
+        var confirmConfig = UIButton.Configuration.filled()
+        confirmConfig.title = request?.actionTitle ?? "Fill Password"
+        confirmConfig.cornerStyle = .large
+        confirmConfig.buttonSize = .large
+        let confirm = UIButton(configuration: confirmConfig)
+        confirm.tag = 1
+        confirm.addTarget(self, action: #selector(confirmFill), for: .touchUpInside)
+        choices.addArrangedSubview(confirm)
+    }
+
+    @objc private func confirmFill() {
+        guard let entered = proof.text, !entered.isEmpty else { return }
+        proof.text = ""
+        if let selected {
+            fill(selected, password: entered)
+        } else if let selectedFallbackItem {
+            fillFallbackItem(selectedFallbackItem, password: entered)
+        }
+    }
+
+    private func fill(_ candidate: CredentialProviderChoice, password: String) {
+        guard !busy, let session, let request else { return }
+        let generation = requestGeneration
+        let verified = candidate.requiresPassword ? false : biometricVerified
+        busy = true
+        updateControls()
+        Task {
+            do {
+                let response = try await request.response(
+                    in: session,
+                    for: candidate,
+                    password: password,
+                    biometricVerified: verified
+                )
+                guard generation == requestGeneration, !didFinishRequest else { return }
+                isCompletingRequest = true
+                let cleanup = invalidate()
+                let cleanupGeneration = requestGeneration
+                await cleanup?.value
+                guard cleanupGeneration == requestGeneration, !didFinishRequest else { return }
+                isCompletingRequest = false
+                didFinishRequest = true
+                response.complete(in: extensionContext)
+            } catch {
+                guard generation == requestGeneration else { return }
+                busy = false
+                status.text = error.localizedDescription
+                updateControls()
+            }
+        }
+    }
+
+    private func fillFallbackItem(_ item: ItemSummary, password: String) {
+        guard !busy, let session else { return }
+        let generation = requestGeneration
+        busy = true
+        updateControls()
+        Task {
+            do {
+                let detail = try await session.detail(for: item.id)
+                let username = detail.fields.first(where: { $0.id == "username" })?.value ?? item.subtitle ?? ""
+                var disclosure = try await session.request(.reveal(field: "password"), item: item.id)
+                if case .prompt(let ticket) = disclosure {
+                    guard !password.isEmpty else {
+                        await session.cancelDisclosure()
+                        throw PilotError.wrongPassword
+                    }
+                    disclosure = try await session.authorize(ticket, password: password)
+                }
+                guard generation == requestGeneration, !didFinishRequest else { return }
+                guard case .value(let secret) = disclosure else {
+                    throw PilotError.unavailable
+                }
+                isCompletingRequest = true
+                let cleanup = invalidate()
+                let cleanupGeneration = requestGeneration
+                await cleanup?.value
+                guard cleanupGeneration == requestGeneration, !didFinishRequest else { return }
+                isCompletingRequest = false
+                didFinishRequest = true
+                extensionContext.completeRequest(
+                    withSelectedCredential: ASPasswordCredential(user: username, password: secret),
+                    completionHandler: nil
+                )
+            } catch {
+                guard generation == requestGeneration else { return }
+                busy = false
+                status.text = error.localizedDescription
+                updateControls()
+            }
+        }
+    }
+
+    private func updateControls() {
+        let unlocked = session != nil
+        let choosing = unlocked || !choices.arrangedSubviews.isEmpty
+        let biometricsAvailable = canEvaluateBiometrics()
+        let hasCachedAccount = cachedAccount != nil
+        let hideFormBehindBiometrics = !choosing && hasCachedAccount && biometricsAvailable && !showManualSignIn
+
+        accountBadge.isHidden = !hasCachedAccount || (accountBadge.text?.isEmpty ?? true)
+        biometricButton.isHidden = choosing || !biometricsAvailable || !hasCachedAccount
+        biometricButton.isEnabled = !busy && request != nil && session == nil
+
+        manualToggleButton.isHidden = !hideFormBehindBiometrics
+        manualToggleButton.isEnabled = !busy && request != nil && session == nil
+
+        formCard.isHidden = choosing || hideFormBehindBiometrics
+        server.isHidden = hasCachedAccount
+        email.isHidden = hasCachedAccount
+        code.isHidden = hasCachedAccount
+        for field in [server, email, password, code] {
+            field.isEnabled = !busy
+        }
+
+        signInButton.isHidden = choosing || hideFormBehindBiometrics
+        if var config = signInButton.configuration {
+            config.title = hasCachedAccount ? "Unlock with Master Password" : "Sign In with Master Password"
+            signInButton.configuration = config
+        }
+        let hasPassword = !(password.text ?? "").isEmpty
+        let hasServer = !(server.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasEmail = !(email.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let canSubmit = hasCachedAccount ? hasPassword : (hasServer && hasEmail && hasPassword)
+        signInButton.isEnabled = !busy && request != nil && session == nil && canSubmit
+
+        searchField.isHidden = !searchingAll || !unlocked
+        searchField.isEnabled = !busy
+
+        for case let button as UIButton in choices.arrangedSubviews {
+            if button.tag == 1 {
+                button.isEnabled = !busy && !(proof.text ?? "").isEmpty
+            } else {
+                button.isEnabled = !busy
+            }
+        }
+        proof.isHidden = (selected == nil && selectedFallbackItem == nil)
+        proof.isEnabled = !busy
+    }
+
+    private func biometricLabel(for context: LAContext = LAContext()) -> String {
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch context.biometryType {
+        case .faceID: return "Face ID"
+        case .touchID: return "Touch ID"
+        case .opticID: return "Optic ID"
+        default: return "Biometrics"
+        }
+    }
+
+    private func biometricSymbol(for context: LAContext = LAContext()) -> String {
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch context.biometryType {
+        case .faceID: return "faceid"
+        case .touchID: return "touchid"
+        case .opticID: return "opticid"
+        default: return "lock.open.fill"
+        }
+    }
+
+    private func canEvaluateBiometrics() -> Bool {
+        LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+    }
+
+    private func configure(_ field: UITextField, prompt: String, keyboard: UIKeyboardType = .default, secret: Bool = false) {
+        field.placeholder = prompt
+        field.accessibilityLabel = prompt
+        field.borderStyle = .roundedRect
+        field.backgroundColor = .tertiarySystemGroupedBackground
+        field.keyboardType = keyboard
+        field.isSecureTextEntry = secret
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        field.addTarget(self, action: #selector(fieldsChanged), for: .editingChanged)
+
+        if secret {
+            let toggle = UIButton(type: .system)
+            toggle.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+            toggle.tintColor = .secondaryLabel
+            toggle.setImage(UIImage(systemName: "eye"), for: .normal)
+            toggle.accessibilityLabel = "Show \(prompt.lowercased())"
+            toggle.addAction(UIAction { [weak field, weak toggle] _ in
+                guard let field, let toggle else { return }
+                let wasFirstResponder = field.isFirstResponder
+                field.isSecureTextEntry.toggle()
+                let showing = !field.isSecureTextEntry
+                toggle.setImage(UIImage(systemName: showing ? "eye.slash" : "eye"), for: .normal)
+                toggle.accessibilityLabel = showing ? "Hide \(prompt.lowercased())" : "Show \(prompt.lowercased())"
+                if wasFirstResponder {
+                    let current = field.text
+                    field.text = ""
+                    field.text = current
+                }
+            }, for: .touchUpInside)
+            field.rightView = toggle
+            field.rightViewMode = .always
+        }
+    }
+
+    @objc private func cancelRequest() {
+        stop(.userCanceled)
+    }
+
+    private func stop(_ code: ASExtensionError.Code) {
+        guard !didFinishRequest else { return }
+        if let cleanup = invalidate() {
+            isCompletingRequest = true
+            let cleanupGeneration = requestGeneration
+            Task { @MainActor in
+                await cleanup.value
+                guard cleanupGeneration == requestGeneration, !didFinishRequest else { return }
+                isCompletingRequest = false
+                didFinishRequest = true
+                extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: code.rawValue))
+            }
+        } else {
+            isCompletingRequest = false
+            didFinishRequest = true
+            extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: code.rawValue))
+        }
+    }
+
+    @discardableResult
+    private func invalidate(keepRequest: Bool = false) -> Task<Void, Never>? {
+        requestGeneration &+= 1
+        if !keepRequest {
+            request = nil
+            origin.text = nil
+            accountBadge.text = nil
+            cachedAccount = nil
+            showManualSignIn = false
+            isDirectCredentialSelection = false
+            didAutoPromptBiometrics = false
+        }
+        let previous = session
+        let work = directory
+        session = nil
+        directory = nil
+        selected = nil
+        selectedFallbackItem = nil
+        searchingAll = false
+        itemSummaries = [:]
+        allLoginItems = []
+        biometricVerified = false
+        busy = false
+        for field in [password, code, proof, searchField] { field.text = "" }
+        clearChoices()
+        if previous == nil && work == nil {
+            return cleanupTask
+        }
+        let prior = cleanupTask
+        let task = Task {
+            await prior?.value
+            if let previous {
+                await previous.lock()
+            }
+            if let work { try? FileManager.default.removeItem(at: work) }
+        }
+        cleanupTask = task
+        return task
+    }
+}

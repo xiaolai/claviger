@@ -1,0 +1,11 @@
+# Claviger read-only pilot acceptance
+
+Rehearse on the disposable fixture vault. Enter production-host qualification once installed synthetic candidates have passed M01–M10 on each applicable surface. Record only build identifiers, statuses and aggregate counts from the production host. Capture request-level evidence in the disposable environment.
+
+1. Verify the exact artifact, installed browser or macOS version, and server version. Confirm the approved server URL before authenticating.
+2. Sign in with the account's configured MFA. Observe that the vault opens and account identity matches. Compare a supported item count and an OTP with an official client using the same account.
+3. Search and view items as allowed by their permissions. Verify lock and protected-item cancellation. Conduct copy, autofill and offline-unlock checks on synthetic fixtures and avoid leaving secrets on the real account's clipboard or visible on shared screens.
+4. Confirm each pilot artifact uses the previously qualified read-only policy. Verify that edits and save prompts are unavailable. Use the official client if an item needs to be changed.
+5. Close or disable the pilot artifacts and confirm that the official client remains usable. Record the M01–M11 receipts by surface and report any unsupported record shape as a count.
+
+Validate the receipts with `python3 tests/pilot/check_receipts.py receipts.json candidates.json`. For each surface, nominate `fixture` and `production` candidates. Each variant uses its own build SHA-256 in `artifact`. For Chromium, use the source manifest SHA-256 in `revision`. For macOS, verify the app's signature and run `python3 tests/pilot/check_receipts.py --native-revision /path/to/Claviger.app` for each variant. The macOS revision covers both bundled source and linker-input manifests. Build both macOS variants with the same verified SDK and NSH archives. The checker requires the two revisions to match. M01–M10 reference the fixture candidates. M11 uses the `deployment` variant and the aggregate production identifiers derived by `deployment_identity()`. Record a missing check as `blocked`. An earlier candidate's evidence is retained with its original build identifiers.

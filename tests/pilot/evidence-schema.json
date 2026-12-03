@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Claviger pilot acceptance receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["feature", "surface", "variant", "result", "revision", "artifact", "environment", "evidence"],
+  "properties": {
+    "feature": {"type": "string", "pattern": "^M(0[1-9]|1[01])$"},
+    "surface": {"enum": ["macos", "chrome", "edge", "production"]},
+    "variant": {"enum": ["fixture", "deployment"]},
+    "result": {"enum": ["pass", "fail", "blocked"]},
+    "revision": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "artifact": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "environment": {"type": "string", "minLength": 1},
+    "evidence": {"type": "string", "minLength": 1}
+  }
+}

@@ -1,0 +1,16 @@
+diff --git a/apps/browser/src/autofill/fido2/background/fido2.background.ts b/apps/browser/src/autofill/fido2/background/fido2.background.ts
+index 230849e..b676dba 100644
+--- a/apps/browser/src/autofill/fido2/background/fido2.background.ts
++++ b/apps/browser/src/autofill/fido2/background/fido2.background.ts
+@@ -371,7 +371,10 @@ export class Fido2Background implements Fido2BackgroundInterface {
+       throw new FallbackRequestedError();
+     }
+     const frame = await BrowserApi.getFrameDetails({ tabId, frameId: 0 });
+-    if (!frame || frame.documentId !== sender.documentId || frame.documentLifecycle !== "active" ||
++    // Gecko supplies a document ID for the current frame and omits documentLifecycle.
++    const liveDocument = frame?.documentLifecycle === "active" ||
++      (location.protocol === "moz-extension:" && frame?.documentLifecycle === undefined);
++    if (!frame || frame.errorOccurred || frame.documentId !== sender.documentId || !liveDocument ||
+         !frame.url.startsWith("https://") || new URL(frame.url).origin !== sender.origin) {
+       throw new DOMException("The request is outside the active HTTPS document.", "SecurityError");
+     }

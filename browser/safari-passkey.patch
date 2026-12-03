@@ -1,0 +1,420 @@
+diff --git a/apps/browser/src/autofill/fido2/background/fido2.background.ts b/apps/browser/src/autofill/fido2/background/fido2.background.ts
+index 230849e..ff970f3 100644
+--- a/apps/browser/src/autofill/fido2/background/fido2.background.ts
++++ b/apps/browser/src/autofill/fido2/background/fido2.background.ts
+@@ -371,7 +371,10 @@ export class Fido2Background implements Fido2BackgroundInterface {
+       throw new FallbackRequestedError();
+     }
+     const frame = await BrowserApi.getFrameDetails({ tabId, frameId: 0 });
+-    if (!frame || frame.documentId !== sender.documentId || frame.documentLifecycle !== "active" ||
++    // WebKit supplies the current frame's document ID and omits documentLifecycle.
++    const liveDocument = frame?.documentLifecycle === "active" ||
++      (["webkit-extension:", "safari-web-extension:"].includes(location.protocol) && frame?.documentLifecycle === undefined);
++    if (!frame || frame.errorOccurred || frame.documentId !== sender.documentId || !liveDocument ||
+         !frame.url.startsWith("https://") || new URL(frame.url).origin !== sender.origin) {
+       throw new DOMException("The request is outside the active HTTPS document.", "SecurityError");
+     }
+@@ -512,7 +515,8 @@ export class Fido2Background implements Fido2BackgroundInterface {
+           if (tab.id != null) {
+             await BrowserApi.focusTab(tab.id);
+           }
+-          if (tab.windowId != null) {
++          // iOS Safari has tabs but does not support focusing browser windows.
++          if (tab.windowId != null && typeof chrome.windows?.update === "function") {
+             await BrowserApi.focusWindow(tab.windowId);
+           }
+         }
+diff --git a/apps/browser/src/autofill/fido2/content/fido2-content-script.ts b/apps/browser/src/autofill/fido2/content/fido2-content-script.ts
+--- a/apps/browser/src/autofill/fido2/content/fido2-content-script.ts
++++ b/apps/browser/src/autofill/fido2/content/fido2-content-script.ts
+@@ -30,10 +30,15 @@
+     return;
+   }
+ 
++  // The registered script and eager injection can both run in this document.
++  const scope = globalContext as typeof globalContext & { clavigerSafariPasskeyContent?: true };
++  if (scope.clavigerSafariPasskeyContent) return;
++
+   // Initialization logic, set up the messenger and connect a port to the background script.
+   const messenger = Messenger.forDOMCommunication(globalContext.window);
+   messenger.handler = handleFido2Message;
+   const port = chrome.runtime.connect({ name: Fido2PortName.InjectedScript });
++  scope.clavigerSafariPasskeyContent = true;
+   port.onDisconnect.addListener(handlePortOnDisconnect);
+ 
+   // Report this frame's iframe `allow=` attributes to the background so the
+@@ -225,5 +230,6 @@
+    */
+   function handlePortOnDisconnect() {
+     void messenger.destroy();
++    delete scope.clavigerSafariPasskeyContent;
+   }
+ })(globalThis);
+diff --git a/apps/browser/src/autofill/fido2/content/fido2-page-script.ts b/apps/browser/src/autofill/fido2/content/fido2-page-script.ts
+--- a/apps/browser/src/autofill/fido2/content/fido2-page-script.ts
++++ b/apps/browser/src/autofill/fido2/content/fido2-page-script.ts
+@@ -29,6 +29,11 @@
+   if (currentlyInSandboxedIframe()) {
+     return;
+   }
++
++  // Keep one wrapper bound to the browser's original credentials API.
++  const scope = globalContext as typeof globalContext & { clavigerSafariPasskeyPage?: true };
++  if (scope.clavigerSafariPasskeyPage) return;
++  scope.clavigerSafariPasskeyPage = true;
+ 
+   const BrowserPublicKeyCredential = globalContext.PublicKeyCredential;
+   const BrowserNavigatorCredentials = navigator.credentials;
+@@ -314,9 +319,11 @@
+       }
+ 
+       clearWaitForFocus();
+-      void messenger.destroy();
+     } catch {
+       /** empty */
++    } finally {
++      void messenger.destroy(false);
++      delete scope.clavigerSafariPasskeyPage;
+     }
+   }
+ 
+diff --git a/apps/browser/src/autofill/fido2/content/messaging/messenger.ts b/apps/browser/src/autofill/fido2/content/messaging/messenger.ts
+--- a/apps/browser/src/autofill/fido2/content/messaging/messenger.ts
++++ b/apps/browser/src/autofill/fido2/content/messaging/messenger.ts
+@@ -154,14 +154,12 @@
+   /**
+    * Cleans up the messenger by removing the message event listener
+    */
+-  async destroy() {
++  async destroy(notifyPeer = true) {
++    if (!this.messageEventListener) return;
++    this.broadcastChannel.removeEventListener(this.messageEventListener);
++    this.messageEventListener = null;
+     this.onDestroy.dispatchEvent(new Event("destroy"));
+-
+-    if (this.messageEventListener) {
+-      await this.sendDisconnectCommand();
+-      this.broadcastChannel.removeEventListener(this.messageEventListener);
+-      this.messageEventListener = null;
+-    }
++    if (notifyPeer) await this.sendDisconnectCommand();
+   }
+ 
+   private async sendDisconnectCommand() {
+diff --git a/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts b/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
+--- a/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
++++ b/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
+@@ -29,7 +29,11 @@
+ import { fromChromeEvent } from "../../../platform/browser/from-chrome-event";
+ // FIXME (PM-22628): Popup imports are forbidden in background
+ // eslint-disable-next-line no-restricted-imports
+-import { closeFido2Popout, openFido2Popout } from "../../../vault/popup/utils/vault-popout-window";
++import {
++  closeFido2Popout,
++  isFido2PromptTabUrl,
++  openFido2Popout,
++} from "../../../vault/popup/utils/vault-popout-window";
+
+ const BrowserFido2MessageName = "BrowserFido2UserInterfaceServiceMessage";
+
+@@ -185,7 +189,7 @@
+     filter((msg) => msg.sessionId === this.sessionId),
+   );
+   private connected$ = new BehaviorSubject(false);
+-  private windowClosed$: Observable<number>;
++  private promptTab?: { id: number; url: string };
+   private destroy$ = new Subject<void>();
+
+   private constructor(
+@@ -229,10 +233,6 @@
+           void this.abort(msg.fallbackRequested);
+         }
+       });
+-
+-    this.windowClosed$ = fromChromeEvent(chrome.windows.onRemoved).pipe(
+-      map(([windowId]) => windowId),
+-    );
+
+     BrowserFido2UserInterfaceSession.sendMessage({
+       type: BrowserFido2MessageTypes.NewSessionCreatedRequest,
+@@ -324,10 +324,22 @@
+   }
+
+   async close() {
+-    await closeFido2Popout(this.sessionId);
++    if (this.closed) return;
+     this.closed = true;
+     this.destroy$.next();
+     this.destroy$.complete();
++
++    if (this.promptTab) {
++      const { id, url } = this.promptTab;
++      const frame = await BrowserApi.getFrameDetails({ tabId: id, frameId: 0 })
++        .catch((): undefined => undefined);
++      // Use the current document so a stale tab URL cannot authorize closing another page.
++      if (frame?.url && !frame.errorOccurred && isFido2PromptTabUrl(frame.url, url)) {
++        await BrowserApi.closeTab(id).catch((): undefined => undefined);
++      }
++    } else if (typeof chrome.windows?.remove === "function") {
++      await closeFido2Popout(this.sessionId);
++    }
+   }
+
+   private async abort(fallback = false) {
+@@ -377,17 +389,20 @@
+     // Defensive measure in case an existing notification appeared before the passkey popout
+     await BrowserApi.tabSendMessageData(this.tab, "closeNotificationBar");
+
+-    const popoutId = await openFido2Popout(this.tab, {
++    const prompt = await openFido2Popout(this.tab, {
+       sessionId: this.sessionId,
+       fallbackSupported: this.fallbackSupported,
+       senderUrl: this.tab.requestFrameUrl,
+     });
+
+-    this.windowClosed$
++    const closed$ = prompt.type === "tab"
++      ? fromChromeEvent(chrome.tabs.onRemoved).pipe(map(([tabId]) => tabId))
++      : fromChromeEvent(chrome.windows.onRemoved).pipe(map(([windowId]) => windowId));
++    if (prompt.type === "tab") this.promptTab = prompt;
++
++    closed$
+       .pipe(
+-        filter((windowId) => {
+-          return popoutId === windowId;
+-        }),
++        filter((id) => prompt.id === id),
+         takeUntil(this.destroy$),
+       )
+       .subscribe(() => {
+diff --git a/apps/browser/src/vault/popup/utils/vault-popout-window.ts b/apps/browser/src/vault/popup/utils/vault-popout-window.ts
+--- a/apps/browser/src/vault/popup/utils/vault-popout-window.ts
++++ b/apps/browser/src/vault/popup/utils/vault-popout-window.ts
+@@ -4,6 +4,8 @@
+
+ import { BrowserApi } from "../../../platform/browser/browser-api";
+ import BrowserPopupUtils from "../../../platform/browser/browser-popup-utils";
++
++const Fido2PromptSessionParameter = "clavigerPasskeySession";
+
+ const VaultPopoutType = {
+   viewVaultItem: "vault_viewVaultItem",
+@@ -168,7 +170,7 @@
+     fallbackSupported: boolean;
+     senderUrl: string | undefined;
+   },
+-): Promise<chrome.windows.Window["id"]> {
++): Promise<{ type: "window"; id: number } | { type: "tab"; id: number; url: string }> {
+   const { sessionId, fallbackSupported, senderUrl } = options;
+   let promptWindowPath =
+     "popup/index.html#/fido2" +
+@@ -180,6 +182,19 @@
+     promptWindowPath += `&senderUrl=${encodeURIComponent(senderUrl)}`;
+   }
+
++  // Safari on iOS provides tab management instead of extension-created windows.
++  if (typeof chrome.windows?.create !== "function") {
++    const page = new URL(chrome.runtime.getURL(promptWindowPath));
++    // Safari's tab metadata can rewrite or lag behind the extension router's fragment.
++    page.searchParams.set(Fido2PromptSessionParameter, sessionId);
++    const url = page.href;
++    const tab = await chrome.tabs.create({ url, active: true, windowId: senderTab.windowId });
++    if (tab?.id == null) {
++      throw new Error("Could not open the passkey confirmation tab.");
++    }
++    return { type: "tab", id: tab.id, url };
++  }
++
+   const popoutWindow = await BrowserPopupUtils.openPopout(promptWindowPath, {
+     singleActionKey: `${VaultPopoutType.fido2Popout}_${sessionId}`,
+     senderWindowId: senderTab.windowId,
+@@ -190,7 +205,23 @@
+   if (popoutWindow?.id == null) {
+     throw new Error("Could not open the passkey confirmation window.");
+   }
+-  return popoutWindow.id;
++  return { type: "window", id: popoutWindow.id };
++}
++
++/** Verify the extension document and the session marker set when its tab was created. */
++function isFido2PromptTabUrl(currentUrl: string, openedUrl: string): boolean {
++  try {
++    const current = new URL(currentUrl);
++    const opened = new URL(openedUrl);
++    const sessions = opened.searchParams.getAll(Fido2PromptSessionParameter);
++    if (!opened.hash.startsWith("#/fido2?") || sessions.length !== 1 || !sessions[0]) return false;
++
++    current.hash = "";
++    opened.hash = "";
++    return current.href === opened.href;
++  } catch {
++    return false;
++  }
+ }
+
+ /**
+@@ -210,5 +241,6 @@
+   openAddEditVaultItemPopout,
+   closeAddEditVaultItemPopout,
+   openFido2Popout,
++  isFido2PromptTabUrl,
+   closeFido2Popout,
+ };
+diff --git a/apps/browser/src/vault/popup/utils/vault-popout-window.spec.ts b/apps/browser/src/vault/popup/utils/vault-popout-window.spec.ts
+--- a/apps/browser/src/vault/popup/utils/vault-popout-window.spec.ts
++++ b/apps/browser/src/vault/popup/utils/vault-popout-window.spec.ts
+@@ -11,6 +11,7 @@
+   closeFido2Popout,
+   openAddEditVaultItemPopout,
+   openFido2Popout,
++  isFido2PromptTabUrl,
+   openVaultItemPasswordRepromptPopout,
+   VaultPopoutType,
+   closeViewVaultItemPopout,
+@@ -29,6 +30,7 @@
+     jest.spyOn(BrowserApi, "updateWindowProperties").mockResolvedValue();
+     global.chrome = {
+       ...global.chrome,
++      windows: { ...global.chrome?.windows, create: jest.fn() },
+       runtime: {
+         ...global.chrome?.runtime,
+         sendMessage: jest.fn().mockResolvedValue(undefined),
+@@ -181,7 +183,7 @@
+         id: 2,
+       });
+
+-      const returnedWindowId = await openFido2Popout(senderTab, {
++      const prompt = await openFido2Popout(senderTab, {
+         sessionId: "sessionId",
+         fallbackSupported: true,
+         senderUrl: "https://jest-testing.com",
+@@ -193,10 +195,33 @@
+           singleActionKey: `${VaultPopoutType.fido2Popout}_sessionId`,
+           senderWindowId: 1,
+           forceCloseExistingWindows: true,
+-          windowOptions: { height: 570 },
+-        },
+-      );
+-      expect(returnedWindowId).toEqual(10);
++          windowOptions: { height: 570, left: undefined, top: undefined },
++        },
++      );
++      expect(prompt).toEqual({ type: "window", id: 10 });
++    });
++
++    it("opens an extension-owned tab when windows.create is unavailable", async () => {
++      const createTab = jest.fn().mockResolvedValue({ id: 11 });
++      global.chrome = {
++        ...global.chrome,
++        windows: { ...global.chrome.windows, create: undefined },
++        tabs: { ...global.chrome.tabs, create: createTab },
++      };
++
++      const prompt = await openFido2Popout({ id: 2, windowId: 1 } as chrome.tabs.Tab, {
++        sessionId: "sessionId",
++        fallbackSupported: false,
++        senderUrl: "https://jest-testing.com",
++      });
++
++      const page = new URL("chrome-extension://extension-id/popup/index.html");
++      page.searchParams.set("clavigerPasskeySession", "sessionId");
++      const url = page.href + "#/fido2" +
++        "?sessionId=sessionId&fallbackSupported=false&senderTabId=2&senderUrl=https%3A%2F%2Fjest-testing.com";
++      expect(createTab).toHaveBeenCalledWith({ url, active: true, windowId: 1 });
++      expect(openPopoutSpy).not.toHaveBeenCalled();
++      expect(prompt).toEqual({ type: "tab", id: 11, url });
+     });
+
+     it("passes the requesting frame's URL rather than the tab's", async () => {
+@@ -241,6 +266,37 @@
+     );
+   });
+
++  describe("isFido2PromptTabUrl", () => {
++    const page = "safari-web-extension://extension-id/popup/index.html";
++    const mark = (href: string, id: string) => {
++      const url = new URL(href);
++      url.searchParams.append("clavigerPasskeySession", id);
++      return url.href;
++    };
++    const markedPage = mark(page, "original");
++    const opened = markedPage + "#/fido2?sessionId=original&senderUrl=https%3A%2F%2Fexample.invalid";
++
++    it.each([
++      markedPage + "#/fido2?senderUrl=https:%2F%2Fexample.invalid&sessionId=original",
++      markedPage + "#/tabs/current",
++      markedPage,
++    ])("matches the owned document despite Safari's reported fragment (%s)", (current) => {
++      expect(isFido2PromptTabUrl(current, opened)).toBe(true);
++    });
++
++    it.each([
++      mark(page, "different") + "#/fido2?sessionId=original",
++      mark(markedPage, "different"),
++      page + "#/fido2?sessionId=original",
++      mark("https://example.invalid/popup/index.html", "original"),
++      mark("safari-web-extension://different/popup/index.html", "original"),
++      mark("safari-web-extension://extension-id/different.html", "original"),
++      "invalid",
++    ])("leaves a different document alone (%s)", (current) => {
++      expect(isFido2PromptTabUrl(current, opened)).toBe(false);
++    });
++  });
++
+   describe("closeFido2Popout", () => {
+     it("closes the fido2 popout window", async () => {
+       const sessionId = "sessionId";
+diff --git a/libs/common/src/platform/abstractions/fido2/fido2-user-interface.service.abstraction.ts b/libs/common/src/platform/abstractions/fido2/fido2-user-interface.service.abstraction.ts
+--- a/libs/common/src/platform/abstractions/fido2/fido2-user-interface.service.abstraction.ts
++++ b/libs/common/src/platform/abstractions/fido2/fido2-user-interface.service.abstraction.ts
+@@ -119,5 +119,5 @@
+   /**
+    * Close the session, including any windows that may be open.
+    */
+-  abstract close(): void;
++  abstract close(): void | Promise<void>;
+ }
+diff --git a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+--- a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
++++ b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+@@ -264,6 +264,6 @@
+         throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.Unknown);
+       }
+     } finally {
+-      userInterfaceSession.close();
++      await userInterfaceSession.close();
+     }
+   }
+diff --git a/libs/common/src/platform/services/fido2/fido2-authenticator.service.spec.ts b/libs/common/src/platform/services/fido2/fido2-authenticator.service.spec.ts
+--- a/libs/common/src/platform/services/fido2/fido2-authenticator.service.spec.ts
++++ b/libs/common/src/platform/services/fido2/fido2-authenticator.service.spec.ts
+@@ -485,6 +485,29 @@
+       invalidParams = await createInvalidParams();
+     });
+
++    it("waits until the UI session closes before returning an assertion error", async () => {
++      let finishClose!: () => void;
++      let closeStarted!: () => void;
++      const closing = new Promise<void>((resolve) => { finishClose = resolve; });
++      const started = new Promise<void>((resolve) => { closeStarted = resolve; });
++      userInterfaceSession.close.mockImplementation(() => {
++        closeStarted();
++        return closing;
++      });
++
++      let settled = false;
++      const result = authenticator.getAssertion(invalidParams.invalidUv, windowReference)
++        .finally(() => { settled = true; });
++      const rejected = expect(result).rejects.toThrow(Fido2AuthenticatorErrorCode.Unknown);
++      await started;
++      await new Promise<void>((resolve) => setTimeout(resolve, 0));
++      const settledBeforeClose = settled;
++      finishClose();
++
++      await rejected;
++      expect(settledBeforeClose).toBe(false);
++    });
++
+     describe("invalid input parameters", () => {
+       it("should throw error when requireUserVerification has invalid value", async () => {
+         const result = async () =>

@@ -1,0 +1,121 @@
+worker_processes 1;
+error_log /dev/stderr crit;
+pid /tmp/claviger-nginx.pid;
+
+events {}
+
+http {
+    access_log off;
+    server_tokens off;
+    default_type application/octet-stream;
+    types {
+        text/html html;
+        text/css css;
+        application/javascript js;
+        application/wasm wasm;
+        application/manifest+json webmanifest;
+        image/png png;
+        image/svg+xml svg;
+        image/x-icon ico;
+    }
+    map "$status:$uri" $attachment_type {
+        default "";
+        "~^200:/attachments/" application/octet-stream;
+    }
+    map "$status:$uri" $attachment_disposition {
+        default "";
+        "~^200:/attachments/" attachment;
+    }
+
+    map "$request_method:$http_content_type" $claviger_attachment_content_type {
+        default denied;
+        "GET:" allowed;
+        "~^POST:multipart/form-data; boundary=[A-Za-z0-9-]+$" allowed;
+    }
+
+    server {
+        listen 8443 ssl default_server;
+        server_name @ORIGIN_HOST@;
+        ssl_certificate /run/claviger/tls/fullchain.pem;
+        ssl_certificate_key /run/claviger/tls/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+
+        if ($http_host != "@ORIGIN_AUTHORITY@") { return 421; }
+
+        root /srv/claviger;
+        client_max_body_size 8k;
+        client_body_buffer_size 16k;
+        add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Type $attachment_type always;
+        add_header Content-Disposition $attachment_disposition always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+
+        proxy_pass_request_headers off;
+        proxy_set_header Host "@UPSTREAM_AUTHORITY@";
+@UPSTREAM_TLS@
+        proxy_set_header Content-Type $http_content_type;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Auth-Email $http_auth_email;
+        proxy_set_header Accept application/json;
+        proxy_set_header Bitwarden-Client-Name web;
+        proxy_set_header Bitwarden-Client-Version 2026.11.1;
+        proxy_set_header Device-Type 9;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Expires;
+        proxy_buffering off;
+        proxy_max_temp_file_size 0;
+
+        location = / {
+            try_files /index.html =404;
+        }
+        location ~ ^/(app\.css|app\.js|attachment-recovery\.js|claviger_web_crypto\.js|claviger_web_crypto_bg\.wasm)$ {
+            gzip on;
+            gzip_types application/javascript application/wasm text/css;
+            gzip_vary on;
+            try_files $uri =404;
+        }
+        location ~ ^/(favicon\.(ico|svg)|apple-touch-icon\.png|site\.webmanifest|icon-(maskable-)?(192|512)\.png)$ {
+            try_files $uri =404;
+        }
+        location = /identity/accounts/prelogin {
+            if ($request_method != POST) { return 405; }
+            if ($request_uri != /identity/accounts/prelogin) { return 404; }
+            proxy_pass @UPSTREAM@/identity/accounts/prelogin;
+        }
+        location = /identity/connect/token {
+            if ($request_method != POST) { return 405; }
+            if ($request_uri != /identity/connect/token) { return 404; }
+            proxy_pass @UPSTREAM@/identity/connect/token;
+        }
+        location = /api/sync {
+            if ($request_method != GET) { return 405; }
+            if ($request_uri != /api/sync) { return 404; }
+            proxy_pass @UPSTREAM@/api/sync;
+        }
+        location ~ "^/api/ciphers/[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}/attachment/[a-f0-9]{20}$" {
+            if ($request_method != GET) { return 405; }
+            if ($request_uri != $uri) { return 404; }
+            if ($http_authorization !~ "^Bearer [!-~]+$") { return 401; }
+            proxy_next_upstream off;
+            proxy_pass @UPSTREAM@;
+        }
+        location ~ "^/attachments/[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}/[a-f0-9]{20}$" {
+            if ($request_method != GET) { return 405; }
+            if ($request_uri !~ "^/attachments/[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}/[a-f0-9]{20}[?]token=[A-Za-z0-9._-]+$") { return 404; }
+            if ($http_authorization != "") { return 400; }
+            proxy_hide_header Content-Type;
+            proxy_hide_header Content-Disposition;
+            proxy_hide_header Location;
+            proxy_next_upstream off;
+            proxy_pass @UPSTREAM@;
+        }
+@CONDITIONAL_EDITS@
+        location / { return 404; }
+    }
+}

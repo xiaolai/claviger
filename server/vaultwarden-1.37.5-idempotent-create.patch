@@ -1,0 +1,265 @@
+diff --git a/migrations/sqlite/2026-10-08-120000_claviger_login_receipts/down.sql b/migrations/sqlite/2026-10-08-120000_claviger_login_receipts/down.sql
+new file mode 100644
+index 0000000..0f48ca3
+--- /dev/null
++++ b/migrations/sqlite/2026-10-08-120000_claviger_login_receipts/down.sql
+@@ -0,0 +1 @@
++DROP TABLE claviger_login_receipts;
+diff --git a/migrations/sqlite/2026-10-08-120000_claviger_login_receipts/up.sql b/migrations/sqlite/2026-10-08-120000_claviger_login_receipts/up.sql
+new file mode 100644
+index 0000000..705ad2c
+--- /dev/null
++++ b/migrations/sqlite/2026-10-08-120000_claviger_login_receipts/up.sql
+@@ -0,0 +1,7 @@
++CREATE TABLE claviger_login_receipts (
++    user_uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
++    operation TEXT NOT NULL,
++    request_digest TEXT NOT NULL,
++    cipher_uuid TEXT NOT NULL,
++    PRIMARY KEY (user_uuid, operation)
++);
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+index 3adf643..a8737ec 100644
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -103,7 +103,7 @@ pub fn routes() -> Vec<Route> {
+         unarchive_cipher_selected,
+     ];
+     #[cfg(sqlite)]
+-    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher]].concat();
++    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher, post_claviger_login]].concat();
+     routes
+ }
+ 
+@@ -307,6 +307,92 @@ async fn patch_claviger_cipher(
+     })))
+ }
+ 
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerLoginCreate {
++    operation: String,
++    encrypted_for: UserId,
++    encrypted_by_key_id: Option<KeyId>,
++    key: Option<String>,
++    name: String,
++    username: Option<String>,
++    password: String,
++    website: Option<ClavigerLoginUri>,
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerLoginUri {
++    uri: String,
++    uri_checksum: String,
++}
++
++#[cfg(sqlite)]
++#[post("/ciphers/claviger-create-v1", data = "<data>")]
++async fn post_claviger_login(
++    data: Json<ClavigerLoginCreate>,
++    headers: Headers,
++    conn: DbConn,
++    nt: Notify<'_>,
++) -> JsonResult {
++    use crate::db::models::validate_claviger_field;
++
++    if data.encrypted_for != headers.user.uuid {
++        err_code!("Invalid user cipher", Status::UnprocessableEntity.code);
++    }
++    let operation = uuid::Uuid::parse_str(&data.operation)
++        .map_err(|_| crate::error::Error::new_msg("Invalid create operation").with_code(422))?;
++    if operation.get_version_num() != 4 || operation.to_string() != data.operation {
++        err_code!("Expected a canonical version 4 UUID", Status::UnprocessableEntity.code);
++    }
++    enforce_personal_ownership_policy(None, &headers, &conn).await?;
++    validate_claviger_field(&data.name, 1024)?;
++    validate_claviger_field(&data.password, 4096)?;
++    if let Some(username) = &data.username {
++        validate_claviger_field(username, 1024)?;
++    }
++    if let Some(key) = &data.key {
++        validate_claviger_field(key, 1024)?;
++    }
++    let mut uris = Vec::new();
++    if let Some(website) = &data.website {
++        validate_claviger_field(&website.uri, 4096)?;
++        validate_claviger_field(&website.uri_checksum, 256)?;
++        uris.push(json!({ "uri": website.uri, "uriChecksum": website.uri_checksum, "match": 3 }));
++    }
++    let data = data.into_inner();
++    let digest = crypto::sha256_hex(&serde_json::to_vec(&data)?);
++    let mut cipher = Cipher::new(1, data.name);
++    cipher.user_uuid = Some(headers.user.uuid.clone());
++    cipher.key = data.key;
++    cipher.reprompt = Some(RepromptType::None as i32);
++    cipher.data = json!({ "username": data.username, "password": data.password, "uris": uris }).to_string();
++
++    let (id, created) = Cipher::claviger_create_login(
++        &headers.user.uuid,
++        data.encrypted_by_key_id,
++        data.operation,
++        digest,
++        cipher,
++        &conn,
++    )
++    .await?;
++    if let Some(cipher) = created {
++        nt.send_cipher_update(
++            UpdateType::SyncCipherCreate,
++            &cipher,
++            &[headers.user.uuid.clone()],
++            &headers.device,
++            None,
++            &conn,
++        )
++        .await;
++    }
++    Ok(Json(json!({ "id": id })))
++}
++
+ #[get("/ciphers/<cipher_id>/admin")]
+ async fn get_cipher_admin(cipher_id: CipherId, headers: Headers, conn: DbConn) -> JsonResult {
+     // TODO: Implement this correctly
+diff --git a/src/db/models/cipher.rs b/src/db/models/cipher.rs
+index bc9c4bc..96bdf0b 100644
+--- a/src/db/models/cipher.rs
++++ b/src/db/models/cipher.rs
+@@ -88,25 +88,28 @@ impl ClavigerCipherChange {
+             } => (value, CONFIG._max_note_size()),
+             Self::ClearNotes => return Ok(()),
+         };
+-        if value.len() > limit {
+-            err!("Encrypted field exceeds its maximum length");
+-        }
+-        let Some(payload) = value.strip_prefix("2.") else {
+-            err!("Expected an authenticated encrypted field");
+-        };
+-        let parts = payload
+-            .split('|')
+-            .map(|value| data_encoding::BASE64.decode(value.as_bytes()))
+-            .collect::<Result<Vec<_>, _>>();
+-        if !matches!(parts.as_deref(), Ok([iv, body, mac]) if iv.len() == 16 && !body.is_empty()
+-            && body.len().is_multiple_of(16) && mac.len() == 32)
+-        {
+-            err!("Invalid encrypted field");
+-        }
+-        Ok(())
++        validate_claviger_field(value, limit)
+     }
+ }
+ 
++#[cfg(sqlite)]
++pub(crate) fn validate_claviger_field(value: &str, limit: usize) -> EmptyResult {
++    if value.len() > limit {
++        err!("Encrypted field exceeds its maximum length");
++    }
++    let Some(payload) = value.strip_prefix("2.") else {
++        err!("Expected an authenticated encrypted field");
++    };
++    let parts =
++        payload.split('|').map(|value| data_encoding::BASE64.decode(value.as_bytes())).collect::<Result<Vec<_>, _>>();
++    if !matches!(parts.as_deref(), Ok([iv, body, mac]) if iv.len() == 16 && !body.is_empty()
++        && body.len().is_multiple_of(16) && mac.len() == 32)
++    {
++        err!("Invalid encrypted field");
++    }
++    Ok(())
++}
++
+ #[cfg(sqlite)]
+ impl Cipher {
+     fn claviger_personal_row(db: &mut SqliteConnection, id: &CipherId, owner: &UserId) -> crate::api::ApiResult<Self> {
+@@ -155,6 +158,58 @@ impl Cipher {
+         }
+     }
+ 
++    pub async fn claviger_create_login(
++        owner: &UserId,
++        encrypted_by_key_id: Option<super::KeyId>,
++        operation: String,
++        digest: String,
++        mut cipher: Self,
++        conn: &DbConn,
++    ) -> crate::api::ApiResult<(CipherId, Option<Self>)> {
++        use crate::db::schema::{claviger_login_receipts as receipts, users};
++
++        db_run! { conn:
++            sqlite {
++                conn.immediate_transaction(|db| {
++                    let (current_key, revision) = users::table.find(owner)
++                        .select((users::key_id, users::updated_at))
++                        .first::<(Option<super::KeyId>, NaiveDateTime)>(db)?;
++                    if current_key != encrypted_by_key_id {
++                        err_code!("The account key has changed. Reload it before creating an item.", 409);
++                    }
++                    let prior = receipts::table
++                        .find((owner, &operation))
++                        .select((receipts::request_digest, receipts::cipher_uuid))
++                        .first::<(String, CipherId)>(db)
++                        .optional()?;
++                    if let Some((prior_digest, id)) = prior {
++                        if prior_digest != digest {
++                            err_code!("This operation was already used for another create.", 409);
++                        }
++                        // The receipt survives deletion so a replay can never recreate the item.
++                        return Ok((id, None));
++                    }
++                    let now = Utc::now().naive_utc().max(revision + TimeDelta::milliseconds(1));
++                    cipher.updated_at = now;
++                    diesel::insert_into(ciphers::table).values(&cipher).execute(db)?;
++                    diesel::insert_into(receipts::table)
++                        .values((
++                            receipts::user_uuid.eq(owner),
++                            receipts::operation.eq(operation),
++                            receipts::request_digest.eq(digest),
++                            receipts::cipher_uuid.eq(&cipher.uuid),
++                        ))
++                        .execute(db)?;
++                    diesel::update(users::table.find(owner)).set(users::updated_at.eq(now)).execute(db)?;
++                    Ok((cipher.uuid.clone(), Some(cipher)))
++                })
++            }
++            postgresql, mysql {
++                Err(crate::error::Error::new_msg("Idempotent login creation requires SQLite").with_code(501))
++            }
++        }
++    }
++
+     pub async fn claviger_update_personal(
+         id: &CipherId,
+         owner: &UserId,
+diff --git a/src/db/models/mod.rs b/src/db/models/mod.rs
+index e0fdc03..e40faa3 100644
+--- a/src/db/models/mod.rs
++++ b/src/db/models/mod.rs
+@@ -23,6 +23,8 @@ pub use self::attachment::{Attachment, AttachmentId};
+ pub use self::auth_request::{AuthRequest, AuthRequestId};
+ #[cfg(sqlite)]
+ pub use self::cipher::ClavigerCipherChange;
++#[cfg(sqlite)]
++pub(crate) use self::cipher::validate_claviger_field;
+ pub use self::cipher::{Cipher, CipherId, RepromptType};
+ pub use self::collection::{Collection, CollectionCipher, CollectionId, CollectionUser};
+ pub use self::device::{Device, DeviceId, DeviceType, DeviceWithAuthRequest, PushId};
+diff --git a/src/db/schema.rs b/src/db/schema.rs
+index ae1e321..6162e1e 100644
+--- a/src/db/schema.rs
++++ b/src/db/schema.rs
+@@ -411,3 +411,13 @@ allow_tables_to_appear_in_same_query!(
+     event,
+     auth_requests,
+ );
++
++#[cfg(sqlite)]
++diesel::table! {
++    claviger_login_receipts (user_uuid, operation) {
++        user_uuid -> Text,
++        operation -> Text,
++        request_digest -> Text,
++        cipher_uuid -> Text,
++    }
++}

@@ -1,0 +1,16 @@
+{
+  "serverImage": "vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f",
+  "accounts": {
+    "primary": "fixture@claviger.invalid",
+    "mfa": "fixture-mfa@claviger.invalid"
+  },
+  "items": [
+    {"name": "Claviger exact fill fixture", "type": 1, "favorite": true, "login": {"username": "fixture-fill-user", "password": "fixture-fill-password", "uris": [{"path": "/fixture/fill", "match": 3}]}},
+    {"name": "Claviger protected fixture", "type": 1, "reprompt": 1, "login": {"username": "fixture-protected-user", "password": "fixture-protected-password", "uris": [{"path": "/fixture/protected", "match": 3}]}},
+    {"name": "Claviger TOTP fixture", "type": 1, "login": {"username": "fixture-totp-user"}},
+    {"name": "Claviger secure note fixture", "type": 2, "notes": "Synthetic secure note", "secureNote": {"type": 0}},
+    {"name": "Claviger card fixture", "type": 3, "card": {"cardholderName": "Fixture User", "brand": "Visa", "number": "4111111111111111", "expMonth": "12", "expYear": "2031", "code": "123"}},
+    {"name": "Claviger identity fixture", "type": 4, "identity": {"firstName": "Fixture", "lastName": "User", "email": "identity@claviger.invalid"}}
+  ],
+  "otpVector": {"itemName": "Claviger TOTP fixture", "base32": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "digits": 8, "unixTime": 59, "code": "94287082"}
+}

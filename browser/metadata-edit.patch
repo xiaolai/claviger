@@ -1,0 +1,456 @@
+diff --git a/apps/browser/src/pilot/popup-edit.ts b/apps/browser/src/pilot/popup-edit.ts
+--- a/apps/browser/src/pilot/popup-edit.ts
++++ b/apps/browser/src/pilot/popup-edit.ts
+@@ -14,14 +14,22 @@
+ import { pilotItemID, type PilotEditChange, requestPilotEdit } from "./read-only-transport";
+ 
+ export type EditReply =
+-  | { status: "ready"; ticket: string; name: string; notes: string }
++  | { status: "ready"; ticket: string; name: string; notes: string; metadata?: EditorMetadata }
+   | {
+       status:
+         "saved" | "saved-needs-sync" | "conflict" | "uncertain" | "unavailable" | "wrong-password";
+     };
+ 
+ type CipherRecord = { name: string; notes: string | null; key: string | null };
+-type EditBase = { revision: string; cipher: CipherRecord; keyID: string | null };
++type ItemMetadata = { folderId: string | null; favorite: boolean };
++type EditorMetadata = ItemMetadata & { folders: { id: string; name: string }[] };
++type EditBase = {
++  revision: string;
++  cipher: CipherRecord;
++  keyID: string | null;
++  metadata?: ItemMetadata;
++  editReceipt: boolean;
++};
+ type EditLease = {
+   ticket: string;
+   generation: string;
+@@ -69,7 +77,18 @@
+     (cipher.key !== null && !fieldCipher(cipher.key))
+   )
+     return undefined;
++  let metadata: ItemMetadata | undefined;
++  if (message.metadataEdit === true) {
++    const { folderId, favorite } = cipher;
++    if (typeof favorite !== "boolean" ||
++        (folderId !== null && (typeof folderId !== "string" || !pilotItemID.test(folderId)))) {
++      return undefined;
++    }
++    metadata = { folderId: typeof folderId === "string" ? folderId : null, favorite };
++  }
+   return {
++    metadata,
++    editReceipt: message.editReceipt === true,
+     revision: message.revision,
+     keyID,
+     cipher: {
+@@ -83,10 +102,18 @@
+ function parseChange(input: unknown): PilotEditChange | undefined {
+   if (!input || typeof input !== "object") return undefined;
+   const change = input as Record<string, unknown>;
+-  if (change.field === "clearNotes" && Object.keys(change).length === 1)
+-    return { field: "clearNotes" };
+-  if (Object.keys(change).length !== 2 || typeof change.value !== "string" || !change.value)
+-    return undefined;
++  const count = Object.keys(change).length;
++  if ((change.field === "clearNotes" || change.field === "removeFolder") && count === 1) {
++    return { field: change.field };
++  }
++  if (count !== 2) return undefined;
++  if (change.field === "favorite" && typeof change.value === "boolean") {
++    return { field: "favorite", value: change.value };
++  }
++  if (typeof change.value !== "string" || !change.value) return undefined;
++  if (change.field === "moveFolder" && pilotItemID.test(change.value)) {
++    return { field: "moveFolder", value: change.value };
++  }
+   const bytes = new TextEncoder().encode(change.value).length;
+   if (change.field === "name" && bytes <= 256 && change.value.trim()) {
+     return { field: "name", value: change.value };
+@@ -177,6 +204,12 @@
+       const notes = base.cipher.notes
+         ? await this.main.encryptService.decryptString(new EncString(base.cipher.notes), key)
+         : "";
++      const metadata = base.metadata ? {
++        ...base.metadata,
++        folders: (await firstValueFrom(this.main.folderService.folderViews$(user)))
++          .filter((folder) => pilotItemID.test(folder.id) && folder.name.trim())
++          .map(({ id, name }) => ({ id, name })),
++      } : undefined;
+       if (document !== (await actionPopupDocument(sender)) || serial !== this.serial)
+         return unavailable;
+       const ticket = crypto.randomUUID();
+@@ -190,7 +223,7 @@
+         serial,
+         expires: Date.now() + 120_000,
+       };
+-      return { status: "ready", ticket, name, notes };
++      return { status: "ready", ticket, name, notes, metadata };
+     } catch {
+       return unavailable;
+     }
+@@ -235,35 +268,49 @@
+         this.main.stateProvider.getUser(lease.user, USER_KEY_ID).state$,
+       );
+       if (!token || (keyID ?? null) !== lease.base.keyID) return unavailable;
+-      const key = await this.cipherKey(lease.user, lease.base);
+-      if (!key) return unavailable;
+-      let encrypted: PilotEditChange = { field: "clearNotes" };
+-      if (change.field !== "clearNotes") {
++      let encrypted = change;
++      if (change.field === "name" || change.field === "notes") {
++        const key = await this.cipherKey(lease.user, lease.base);
++        if (!key) return unavailable;
+         const ciphertext = (await this.main.encryptService.encryptString(change.value, key))
+           .encryptedString;
+         if (!ciphertext?.startsWith("2.")) return unavailable;
+         encrypted = { field: change.field, value: ciphertext };
++      } else if (change.field !== "clearNotes" && !lease.base.metadata) {
++        return unavailable;
+       }
+       if (lease.document !== (await actionPopupDocument(sender)) || !this.isCurrent(lease))
+         return unavailable;
+ 
+-      const outcome = await requestPilotEdit(lease.id, token, {
++      // These transports can lose or replay a request before response headers arrive.
++      const usesReceipt = ["moz-extension:", "webkit-extension:", "safari-web-extension:"].includes(location.protocol) && lease.base.editReceipt;
++      const mutation = {
+         revision: lease.base.revision,
+         encryptedByKeyId: lease.base.keyID,
+         change: encrypted,
+-      }).catch((): undefined => undefined);
++        ...(usesReceipt ? { operation: lease.ticket } : {}),
++      };
++      const submit = () => requestPilotEdit(lease.id, token, mutation).catch((): undefined => undefined);
++      let outcome = await submit();
++      if (usesReceipt && (!outcome || [502, 503, 504].includes(outcome.status)) && this.isCurrent(lease) &&
++          lease.document === (await actionPopupDocument(sender)) && this.isCurrent(lease)) {
++        outcome = await submit();
++      }
+       if (!this.isCurrent(lease)) return unavailable;
+       if (outcome?.status === 409) return { status: "conflict" };
+       if ([401, 404, 405, 501].includes(outcome?.status ?? 0)) return unavailable;
+       const confirms = (data: unknown) => {
+         const saved = parseBase(data, lease.id, lease.base.keyID);
+-        return (
+-          !!saved &&
+-          saved.revision !== lease.base.revision &&
+-          (encrypted.field === "clearNotes"
+-            ? saved.cipher.notes === null
+-            : saved.cipher[encrypted.field] === encrypted.value)
+-        );
++        if (!saved || saved.revision === lease.base.revision) return false;
++        switch (encrypted.field) {
++          case "clearNotes": return saved.cipher.notes === null;
++          case "moveFolder": return saved.metadata?.folderId === encrypted.value;
++          case "removeFolder": return saved.metadata?.folderId === null;
++          case "favorite": return saved.metadata?.favorite === encrypted.value;
++          case "name":
++          case "notes": return saved.cipher[encrypted.field] === encrypted.value;
++        }
+       };
+       if (!confirms(outcome?.data)) {
++        if (usesReceipt) return { status: "uncertain" };
+         const refreshed = await requestPilotEdit(lease.id, token).catch((): undefined => undefined);
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -11,7 +11,11 @@
+ const editPath = /^\/api\/ciphers\/[a-f0-9-]+\/claviger-edit-v1$/;
+ export const pilotItemID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ 
+-export type PilotEditChange = { field: "name" | "notes"; value: string } | { field: "clearNotes" };
++export type PilotEditChange =
++  | { field: "name" | "notes"; value: string }
++  | { field: "clearNotes" | "removeFolder" }
++  | { field: "moveFolder"; value: string }
++  | { field: "favorite"; value: boolean };
+ export type PilotEditRequest = {
+   revision: string;
+   encryptedByKeyId: string | null;
+diff --git a/apps/browser/src/vault/popup/components/vault/view/view.component.html b/apps/browser/src/vault/popup/components/vault/view/view.component.html
+--- a/apps/browser/src/vault/popup/components/vault/view/view.component.html
++++ b/apps/browser/src/vault/popup/components/vault/view/view.component.html
+@@ -30,6 +30,10 @@
+         <select name="editField" [(ngModel)]="editField" [disabled]="editorBusy">
+           <option value="name">Name</option>
+           <option value="notes">Notes</option>
++          @if (draft.metadata) {
++            <option value="folder">Folder</option>
++            <option value="favorite">Favorite</option>
++          }
+         </select>
+       </label>
+       @if (editField === "name") {
+@@ -37,7 +41,7 @@
+           >Name
+           <input type="text" name="editName" data-testid="pilot-edit-name" [(ngModel)]="editName"
+         /></label>
+-      } @else {
++      } @else if (editField === "notes") {
+         <label
+           >Notes
+           <textarea
+@@ -45,6 +49,21 @@
+             data-testid="pilot-edit-notes"
+             [(ngModel)]="editNotes"
+           ></textarea>
++        </label>
++      } @else if (editField === "folder") {
++        <label>
++          Folder
++          <select name="editFolder" data-testid="pilot-edit-folder" [(ngModel)]="editFolder">
++            <option value="">No folder</option>
++            @for (folder of draft.metadata?.folders ?? []; track folder.id) {
++              <option [value]="folder.id">{{ folder.name }}</option>
++            }
++          </select>
++        </label>
++      } @else {
++        <label>
++          <input type="checkbox" name="editFavorite" data-testid="pilot-edit-favorite" [(ngModel)]="editFavorite" />
++          Favorite
+         </label>
+       }
+       <div class="tw-flex tw-gap-2">
+diff --git a/apps/browser/src/vault/popup/components/vault/view/view.component.ts b/apps/browser/src/vault/popup/components/vault/view/view.component.ts
+--- a/apps/browser/src/vault/popup/components/vault/view/view.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/view/view.component.ts
+@@ -184,7 +184,9 @@
+   }
+ 
+   protected draft?: Extract<EditReply, { status: "ready" }>;
+-  protected editField: "name" | "notes" = "name";
++  protected editField: "name" | "notes" | "folder" | "favorite" = "name";
++  protected editFolder = "";
++  protected editFavorite = false;
+   protected editName = "";
+   protected editNotes = "";
+   protected editMessage = "";
+@@ -220,6 +222,8 @@
+       this.editField = "name";
+       this.editName = reply.name;
+       this.editNotes = reply.notes;
++      this.editFolder = reply.metadata?.folderId ?? "";
++      this.editFavorite = reply.metadata?.favorite ?? false;
+       this.editorConsumed = false;
+     } catch {
+       this.editMessage = "The editor could not be opened.";
+@@ -230,6 +234,12 @@
+ 
+   protected get canSavePilotEdit(): boolean {
+     if (!this.draft || this.editorBusy || this.editorConsumed) return false;
++    if (this.editField === "folder") {
++      return !!this.draft.metadata && this.editFolder !== (this.draft.metadata.folderId ?? "");
++    }
++    if (this.editField === "favorite") {
++      return !!this.draft.metadata && this.editFavorite !== this.draft.metadata.favorite;
++    }
+     const value = this.editField === "name" ? this.editName.trim() : this.editNotes;
+     const original = this.editField === "name" ? this.draft.name : this.draft.notes;
+     const limit = this.editField === "name" ? 256 : 8192;
+@@ -250,11 +260,15 @@
+   protected async savePilotEditor(): Promise<void> {
+     if (!this.canSavePilotEdit || !this.draft) return;
+     const { ticket } = this.draft;
+-    const value = this.editField === "name" ? this.editName.trim() : this.editNotes;
+-    const change =
+-      this.editField === "notes" && !value
+-        ? { field: "clearNotes" }
+-        : { field: this.editField, value };
++    const editField = this.editField;
++    const change = (() => {
++      switch (editField) {
++        case "name": return { field: "name", value: this.editName.trim() };
++        case "notes": return this.editNotes ? { field: "notes", value: this.editNotes } : { field: "clearNotes" };
++        case "folder": return this.editFolder ? { field: "moveFolder", value: this.editFolder } : { field: "removeFolder" };
++        case "favorite": return { field: "favorite", value: this.editFavorite };
++      }
++    })();
+     this.editorBusy = true;
+     this.editorConsumed = true;
+     this.editMessage = "Saving…";
+@@ -293,6 +307,8 @@
+     this.draft = undefined;
+     this.editName = "";
+     this.editNotes = "";
++    this.editFolder = "";
++    this.editFavorite = false;
+     this.editMessage = "";
+   }
+ 
+diff --git a/libs/common/src/platform/sync/default-sync.service.ts b/libs/common/src/platform/sync/default-sync.service.ts
+--- a/libs/common/src/platform/sync/default-sync.service.ts
++++ b/libs/common/src/platform/sync/default-sync.service.ts
+@@ -45,6 +45,7 @@
+   PILOT_VAULT_SHARED,
+ } from "../../vault/services/key-state/ciphers.state";
+ import { CipherData } from "../../vault/models/data/cipher.data";
++import { FolderData } from "../../vault/models/data/folder.data";
+ import { Cipher } from "../../vault/models/domain/cipher";
+ import { CipherResponse } from "../../vault/models/response/cipher.response";
+ import { ConfigService } from "../abstractions/config/config.service";
+@@ -264,6 +265,14 @@
+         await this.tokenService.setSecurityStamp(profile.securityStamp, userId);
+       }
+ 
++      const folders = new Map<string, FolderData>();
++      for (const folder of response.folders) {
++        if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(folder.id) ||
++            typeof folder.name !== "string" || !folder.name.startsWith("2.") || folders.has(folder.id)) {
++          throw new Error("Vault sync contained an invalid folder");
++        }
++        folders.set(folder.id, new FolderData(folder));
++      }
+       const shared = await this.stageSharedVault(response, staged, userId);
+       // A successful commit invalidates the read streams. A rejected write leaves the old views intact.
+       const generation = crypto.randomUUID();
+@@ -274,6 +283,7 @@
+         serverRevision,
+         securityFingerprint,
+         ciphers,
++        folders: Object.fromEntries(folders),
+       }));
+       if ((await this.authService.getAuthStatus(userId)) === AuthenticationStatus.LoggedOut) {
+         await Promise.all([
+diff --git a/libs/common/src/vault/services/folder/folder.service.ts b/libs/common/src/vault/services/folder/folder.service.ts
+--- a/libs/common/src/vault/services/folder/folder.service.ts
++++ b/libs/common/src/vault/services/folder/folder.service.ts
+@@ -8,7 +8,7 @@
+   shareReplay,
+   switchMap,
+   merge,
+-  filter,
++  of,
+   combineLatest,
+ } from "rxjs";
+ 
+@@ -32,6 +32,7 @@
+ import { FolderView } from "../../../vault/models/view/folder.view";
+ import { Cipher } from "../../models/domain/cipher";
+ import { FolderWithIdRequest } from "../../models/request/folder-with-id.request";
++import { trustedPilotSnapshot$ } from "../key-state/ciphers.state";
+ import { FOLDER_DECRYPTED_FOLDERS, FOLDER_ENCRYPTED_FOLDERS } from "../key-state/folder.state";
+ 
+ export class FolderService implements InternalFolderServiceAbstraction {
+@@ -58,14 +59,14 @@
+   ) {}
+ 
+   folders$(userId: UserId): Observable<Folder[]> {
+-    return this.encryptedFoldersState(userId).state$.pipe(
+-      map((folders) => {
+-        if (folders == null) {
+-          return [];
+-        }
+-
+-        return Object.values(folders).map((f) => new Folder(f));
+-      }),
++    return this.committedFolders$(userId).pipe(
++      map((folders) => Object.values(folders).map((folder) => new Folder(folder))),
++    );
++  }
++
++  private committedFolders$(userId: UserId): Observable<Record<string, FolderData>> {
++    return trustedPilotSnapshot$(this.stateProvider, userId).pipe(
++      map((snapshot) => snapshot?.folders ?? {}),
+     );
+   }
+ 
+@@ -83,13 +84,10 @@
+       const observable = merge(
+         this.forceFolderViews[userId],
+         combineLatest([
+-          this.encryptedFoldersState(userId).state$,
++          this.committedFolders$(userId),
+           this.keyService.userKey$(userId),
+         ]).pipe(
+-          filter(([folderData, userKey]) => folderData != null && userKey != null),
+-          switchMap(([folderData, _]) => {
+-            return this.decryptFolders(userId, folderData);
+-          }),
++          switchMap(([folders, key]) => key ? this.decryptFolders(folders, key) : of([])),
+         ),
+       ).pipe(shareReplay({ refCount: false, bufferSize: 1 }));
+ 
+@@ -257,27 +255,10 @@
+    * @returns a list of decrypted folders
+    */
+   private async decryptFolders(
+-    userId: UserId,
+     folderData: Record<string, FolderData>,
++    userKey: UserKey,
+   ): Promise<FolderView[]> {
+-    // Check if the decrypted folders are already cached
+-    const decrypted = await firstValueFrom(
+-      this.stateProvider.getUser(userId, FOLDER_DECRYPTED_FOLDERS).state$,
+-    );
+-    if (decrypted?.length) {
+-      return decrypted;
+-    }
+-
+-    if (folderData == null) {
+-      return [];
+-    }
+-
+-    const folders = Object.values(folderData).map((f) => new Folder(f));
+-    const userKey = await firstValueFrom(this.keyService.userKey$(userId));
+-    if (!userKey) {
+-      return [];
+-    }
+-
++    const folders = Object.values(folderData).map((folder) => new Folder(folder));
+     const decryptMeasurement = this.logService.startMeasurement(
+       PerfTrackGroup.Unlock,
+       "Folders",
+@@ -299,8 +280,6 @@
+     noneFolder.name = this.i18nService.t("noneFolder");
+     decryptedFolders.push(noneFolder);
+ 
+-    // Cache the decrypted folders
+-    await this.setDecryptedFolders(decryptedFolders, userId);
+     return decryptedFolders;
+   }
+ 
+diff --git a/libs/common/src/vault/services/key-state/ciphers.state.ts b/libs/common/src/vault/services/key-state/ciphers.state.ts
+--- a/libs/common/src/vault/services/key-state/ciphers.state.ts
++++ b/libs/common/src/vault/services/key-state/ciphers.state.ts
+@@ -15,6 +15,7 @@
+ } from "../../../platform/state";
+ import { CipherId, UserId } from "../../../types/guid";
+ import { CipherData } from "../../models/data/cipher.data";
++import { FolderData } from "../../models/data/folder.data";
+ import { LocalData } from "../../models/data/local.data";
+ import { CipherView } from "../../models/view/cipher.view";
+ import { AddEditCipherInfo } from "../../types/add-edit-cipher-info";
+@@ -71,6 +72,7 @@
+   serverRevision: number;
+   securityFingerprint: string;
+   ciphers: Record<string, CipherData>;
++  folders?: Record<string, FolderData>;
+ };
+ 
+ export const PILOT_VAULT_SNAPSHOT = new UserKeyDefinition<PilotVaultSnapshot>(
+@@ -95,12 +97,21 @@
+             !item.name ||
+             !!item.organizationId ||
+             !!item.collectionIds?.length,
+-        )
++        ) ||
++        (data.folders != null && (
++          typeof data.folders !== "object" || Array.isArray(data.folders) ||
++          Object.entries(data.folders).some(([id, folder]) =>
++            !id || id !== folder?.id || typeof folder.name !== "string" || !folder.name.startsWith("2."),
++          )
++        ))
+       ) {
+         return null;
+       }
+       return {
+         ...data,
++        folders: Object.fromEntries(Object.entries(data.folders ?? {}).map(([id, folder]) => [
++          id, FolderData.fromJSON(folder),
++        ])),
+         ciphers: Object.fromEntries(
+           Object.entries(data.ciphers).map(([id, item]) => [id, CipherData.fromJSON(item)]),
+         ),

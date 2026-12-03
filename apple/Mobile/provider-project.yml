@@ -1,0 +1,42 @@
+include:
+  - project.yml
+name: ClavigerMobileProvider
+targets:
+  ClavigerMobile:
+    dependencies:
+      - target: ClavigerMobilePasswordProvider
+        embed: true
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Support/PasswordProvider.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: "$(CLAVIGER_HOST_PROFILE)"
+  ClavigerMobilePasswordProvider:
+    type: app-extension
+    platform: iOS
+    sources:
+      - PasswordProvider.swift
+      - CredentialIdentityIndexer.swift
+      - ../ClavigerCore
+    info:
+      path: Support/PasswordProviderInfo.plist
+      properties:
+        CFBundleDisplayName: Claviger
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasskeys: true
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PasswordProvider
+    dependencies:
+      - sdk: AuthenticationServices.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(CLAVIGER_MOBILE_BUNDLE_ID).autofill"
+        CODE_SIGN_ENTITLEMENTS: Support/PasswordProvider.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: "$(CLAVIGER_EXTENSION_PROFILE)"
+        OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(SRCROOT)/Support/module.modulemap"

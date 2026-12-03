@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Claviger</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="hdr">
+    <div class="brand">
+      <img src="icons/claviger-32.png" alt="Claviger" width="20" height="20" />
+      <span>Claviger</span>
+    </div>
+    <div class="hdr-controls">
+      <nav id="viewTabs" class="tab-bar" role="tablist" aria-label="Popup views" hidden>
+        <button id="tabVault" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="itemsView">Vault</button>
+        <button id="tabGenerate" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="generatorView">Generate</button>
+      </nav>
+      <button id="lockBtn" class="icon-btn" type="button" aria-label="Lock vault" title="Lock vault" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <section id="saveBanner" class="banner" hidden>
+    <div id="saveHeadline" class="banner-title"></div>
+    <div id="saveSub" class="banner-sub"></div>
+    <div class="banner-actions">
+      <button id="saveAcceptBtn" class="btn primary" type="button">Save to Claviger</button>
+      <button id="saveDismissBtn" class="btn ghost" type="button">Dismiss</button>
+    </div>
+  </section>
+
+  <main id="main">
+    <section id="statusView" class="status" hidden>
+      <p id="statusTitle" class="status-title">Vault Locked</p>
+      <p id="statusSub" class="status-sub">Unlock with Touch ID in Claviger Desktop</p>
+      <button id="unlockBtn" class="btn primary full" type="button">Unlock with Touch ID</button>
+      <button id="fallbackToggleBtn" class="link-btn" type="button" hidden>Use PIN or Master Password</button>
+
+      <form id="fallbackUnlockForm" class="fallback-form" hidden>
+        <div class="seg-group" role="group" aria-label="Unlock method">
+          <button id="modePinBtn" class="seg-btn" type="button" aria-pressed="false">PIN</button>
+          <button id="modePwdBtn" class="seg-btn" type="button" aria-pressed="true">Master Password</button>
+        </div>
+        <div class="secret-input-wrap">
+          <input
+            id="fallbackSecretInput"
+            class="field-input"
+            type="password"
+            placeholder="Master password"
+            autocomplete="current-password"
+            spellcheck="false"
+            required
+          />
+          <button id="fallbackEyeBtn" class="eye-btn" type="button" aria-label="Show secret" aria-pressed="false">Show</button>
+        </div>
+        <p id="fallbackError" class="error-text" role="alert" hidden></p>
+        <div class="fallback-actions">
+          <button id="fallbackSubmitBtn" class="btn primary full" type="submit">Unlock</button>
+          <button id="fallbackBackBtn" class="link-btn" type="button">Back to Touch ID</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="itemsView" role="tabpanel" aria-labelledby="tabVault" hidden>
+      <div id="listContainer">
+        <div class="origin-bar">
+          <span id="originLabel" class="origin-text"></span>
+        </div>
+        <input
+          id="filterInput"
+          class="search"
+          type="search"
+          placeholder="Search all logins or enter domain…"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Search vault logins"
+        />
+        <div id="suggestedSection" class="list-section" hidden>
+          <h2 class="section-heading">Suggested for this site</h2>
+          <ul id="suggestedList" class="list"></ul>
+        </div>
+        <div id="allItemsSection" class="list-section" hidden>
+          <h2 class="section-heading">All items</h2>
+          <ul id="allItemsList" class="list"></ul>
+        </div>
+        <p id="emptyMsg" class="empty" hidden>No matching logins found.</p>
+      </div>
+
+      <article id="detailView" class="detail-card" hidden>
+        <div class="detail-nav">
+          <button id="detailBackBtn" class="btn sm ghost" type="button">← Back</button>
+          <button id="detailFillBtn" class="btn sm primary" type="button">Fill</button>
+        </div>
+        <div class="detail-hero">
+          <div id="detailMonogram" class="monogram lg" aria-hidden="true"></div>
+          <div class="detail-hero-meta">
+            <h2 id="detailName" class="detail-name"></h2>
+            <p id="detailHost" class="detail-host"></p>
+          </div>
+        </div>
+
+        <div class="detail-fields">
+          <div class="field-row">
+            <div class="field-content">
+              <span class="field-label">Username</span>
+              <span id="detailUsername" class="field-value"></span>
+            </div>
+            <div class="field-actions">
+              <button id="detailCopyUserBtn" class="btn sm ghost" type="button">Copy</button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-content">
+              <span class="field-label">Password</span>
+              <span id="detailPassword" class="field-value mono">••••••••••••</span>
+            </div>
+            <div class="field-actions">
+              <button id="detailRevealPwdBtn" class="btn sm ghost" type="button" aria-pressed="false">Reveal</button>
+              <button id="detailCopyPwdBtn" class="btn sm ghost" type="button">Copy</button>
+              <button id="detailLargeTypeBtn" class="btn sm ghost" type="button">Large</button>
+            </div>
+          </div>
+
+          <div id="detailTotpRow" class="field-row totp-row" hidden>
+            <div class="field-content">
+              <span class="field-label">Verification Code</span>
+              <div class="totp-display">
+                <span id="detailTotpCode" class="totp-code">••• •••</span>
+                <div class="totp-ring-wrap" aria-label="Code refresh timer">
+                  <svg class="totp-ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle class="totp-ring-track" cx="12" cy="12" r="9"></circle>
+                    <circle id="detailTotpRing" class="totp-ring-fill" cx="12" cy="12" r="9"></circle>
+                  </svg>
+                  <span id="detailTotpSecs" class="totp-secs">30</span>
+                </div>
+              </div>
+            </div>
+            <div class="field-actions">
+              <button id="detailRevealTotpBtn" class="btn sm ghost" type="button" hidden>Reveal</button>
+              <button id="detailCopyTotpBtn" class="btn sm ghost" type="button">Copy</button>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section id="generatorView" class="generator" role="tabpanel" aria-labelledby="tabGenerate" hidden>
+      <div class="seg-group" role="group" aria-label="Password mode">
+        <button id="genModeRandom" class="seg-btn" type="button" aria-pressed="true">Random</button>
+        <button id="genModeMemorable" class="seg-btn" type="button" aria-pressed="false">Memorable</button>
+      </div>
+
+      <div class="gen-output-card">
+        <output id="genOutput" class="gen-output" aria-live="polite"></output>
+        <div class="strength-bar-track" aria-hidden="true">
+          <div id="genStrengthFill" class="strength-bar-fill"></div>
+        </div>
+        <div class="gen-strength-row">
+          <span id="genStrengthLabel" class="strength-label">Strong</span>
+          <div class="gen-quick-actions">
+            <button id="genRefreshBtn" class="btn sm ghost" type="button">Refresh</button>
+            <button id="genCopyBtn" class="btn sm ghost" type="button">Copy</button>
+            <button id="genFillBtn" class="btn sm primary" type="button">Fill Page</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="genRandomOpts" class="gen-opts">
+        <label class="slider-row" for="genLengthRange">
+          <span>Length</span>
+          <span id="genLengthVal" class="pill-val">20</span>
+        </label>
+        <input id="genLengthRange" class="range-input" type="range" min="8" max="64" value="20" />
+        <div class="check-grid">
+          <label class="check-item"><input id="genUpper" type="checkbox" checked /> Uppercase</label>
+          <label class="check-item"><input id="genNumbers" type="checkbox" checked /> Numbers</label>
+          <label class="check-item"><input id="genSymbols" type="checkbox" checked /> Symbols</label>
+          <label class="check-item"><input id="genNoAmbiguous" type="checkbox" /> Avoid ambiguous</label>
+        </div>
+      </div>
+
+      <div id="genMemorableOpts" class="gen-opts" hidden>
+        <label class="slider-row" for="genWordsRange">
+          <span>Words</span>
+          <span id="genWordsVal" class="pill-val">4</span>
+        </label>
+        <input id="genWordsRange" class="range-input" type="range" min="3" max="8" value="4" />
+        <div class="mem-row">
+          <label class="select-label" for="genSeparator">Separator</label>
+          <select id="genSeparator" class="select-input">
+            <option value="-">Hyphen (-)</option>
+            <option value="_">Underscore (_)</option>
+            <option value=".">Period (.)</option>
+            <option value=" ">Space</option>
+          </select>
+        </div>
+        <label class="check-item"><input id="genCapitalize" type="checkbox" checked /> Capitalize words</label>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="largeTypeDialog" class="lt-dialog" aria-labelledby="ltTitle">
+    <div class="lt-header">
+      <h2 id="ltTitle" class="lt-title">Large Type</h2>
+      <div class="lt-actions">
+        <button id="ltCopyBtn" class="btn sm primary" type="button">Copy</button>
+        <button id="ltCloseBtn" class="btn sm ghost" type="button">Close</button>
+      </div>
+    </div>
+    <div id="ltGrid" class="lt-grid"></div>
+  </dialog>
+
+  <footer id="toast" class="footer-toast" role="status" aria-live="polite" hidden></footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

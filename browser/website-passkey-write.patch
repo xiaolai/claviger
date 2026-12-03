@@ -1,0 +1,694 @@
+diff --git a/apps/browser/src/autofill/fido2/background/fido2.background.ts b/apps/browser/src/autofill/fido2/background/fido2.background.ts
+index f70fd11..230849e 100644
+--- a/apps/browser/src/autofill/fido2/background/fido2.background.ts
++++ b/apps/browser/src/autofill/fido2/background/fido2.background.ts
+@@ -53,9 +53,8 @@ export class Fido2Background implements Fido2BackgroundInterface {
+   };
+   private readonly extensionMessageHandlers: Fido2BackgroundExtensionMessageHandlers = {
+     fido2AbortRequest: ({ message }) => this.abortRequest(message),
+-    fido2RegisterCredentialRequest: async () => {
+-      throw new FallbackRequestedError();
+-    },
++    fido2RegisterCredentialRequest: ({ message, sender }) =>
++      this.registerCredentialRequest(message, sender),
+     fido2GetCredentialRequest: ({ message, sender }) => this.getCredentialRequest(message, sender),
+   };
+ 
+@@ -68,6 +67,7 @@ export class Fido2Background implements Fido2BackgroundInterface {
+     private authService: AuthService,
+     private permissionsPolicy: PermissionsPolicyBackground,
+     private domainSettingsService: DomainSettingsService,
++    private passkeyWriteSupported: () => Promise<boolean> = async () => false,
+   ) {}
+ 
+   /**
+@@ -300,6 +300,37 @@ export class Fido2Background implements Fido2BackgroundInterface {
+     }
+   }
+ 
++  private async registerCredentialRequest(
++    message: Fido2ExtensionMessage,
++    sender: chrome.runtime.MessageSender,
++  ): Promise<CreateCredentialResult> {
++    if ((await this.getAuthStatus()) !== AuthenticationStatus.Unlocked ||
++        !(await this.passkeyWriteSupported())) throw new FallbackRequestedError();
++    const request = message.data as CreateCredentialParams;
++    const requestFrameUrl = await this.liveAssertionFrame(sender);
++    const origin = new URL(requestFrameUrl).origin;
++    if (request.origin !== origin) {
++      throw new DOMException("The request origin does not match the browser document.", "SecurityError");
++    }
++    await this.enforcePermissionsPolicyGate(sender, WebAuthnPermissionsPolicyFeature.Create);
++    if (this.activeCredentialRequests.has(sender.tab!.id!)) {
++      throw new DOMException("A passkey request is already open for this tab.", "NotAllowedError");
++    }
++    const isCurrent = async () =>
++      await this.liveAssertionFrame(sender) === requestFrameUrl &&
++      (await this.getAuthStatus()) === AuthenticationStatus.Unlocked;
++    const result = await this.handleCredentialRequest<CreateCredentialResult>(
++      { ...message, data: { ...request, origin, sameOriginWithAncestors: true } },
++      { ...sender.tab!, requestFrameUrl, confirmPasskeyDocument: isCurrent },
++      (data, tab, abortController) =>
++        this.fido2ClientService.createCredential(data as CreateCredentialParams, tab, abortController),
++    );
++    if (!(await isCurrent())) {
++      throw new DOMException("The request document or vault changed.", "NotAllowedError");
++    }
++    return result;
++  }
++
+   /**
+    * Gets a FIDO2 credential with the provided request data.
+    *
+diff --git a/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts b/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
+index 18fc797..166a7dc 100644
+--- a/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
++++ b/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
+@@ -119,6 +119,7 @@ export type BrowserFido2Message = { sessionId: string } & (
+  */
+ export type BrowserFido2ParentWindowReference = chrome.tabs.Tab & {
+   requestFrameUrl: string | undefined;
++  confirmPasskeyDocument?: () => Promise<boolean>;
+ };
+ 
+ /**
+diff --git a/apps/browser/src/autofill/popup/fido2/fido2.component.ts b/apps/browser/src/autofill/popup/fido2/fido2.component.ts
+index 31ac79e..4ac6b00 100644
+--- a/apps/browser/src/autofill/popup/fido2/fido2.component.ts
++++ b/apps/browser/src/autofill/popup/fido2/fido2.component.ts
+@@ -203,7 +203,8 @@ export class Fido2Component implements OnInit, OnDestroy {
+             this.displayedCiphers = this.ciphers.filter(
+               (cipher) =>
+                 cipher.login.matchesUri(url, equivalentDomains) &&
+-                Fido2Utils.cipherHasNoOtherPasskeys(cipher, message.userHandle),
++                cipher.organizationId == null && !cipher.isDeleted && !cipher.isArchived &&
++                !cipher.login.hasFido2Credentials,
+             );
+ 
+             this.passkeyAction = PasskeyActions.Register;
+@@ -296,21 +297,10 @@ export class Fido2Component implements OnInit, OnDestroy {
+         userVerified,
+       });
+     } else if (data?.type === BrowserFido2MessageTypes.ConfirmNewCredentialRequest) {
+-      if (this.cipher.login.hasFido2Credentials) {
+-        const confirmed = await this.dialogService.openSimpleDialog({
+-          title: { key: "overwritePasskey" },
+-          content: { key: "overwritePasskeyAlert" },
+-          type: "warning",
+-        });
+-
+-        if (!confirmed) {
+-          return false;
+-        }
+-      }
+-
+-      // TODO: Revert to use fido2 user verification service once user verification for passkeys is approved for production.
+-      // PM-4577 - https://github.com/bitwarden/clients/pull/8746
+-      const userVerified = await this.handleUserVerification(data.userVerification, this.cipher);
++      if (this.cipher.organizationId != null || this.cipher.isDeleted || this.cipher.isArchived ||
++          this.cipher.login.hasFido2Credentials) return;
++      const userVerified = await this.passwordRepromptService.showPasswordPrompt();
++      if (!userVerified) return;
+ 
+       this.send({
+         sessionId: this.sessionId,
+@@ -324,59 +314,25 @@ export class Fido2Component implements OnInit, OnDestroy {
+   }
+ 
+   protected async saveNewLogin() {
+-    const data = this.message$.value;
+-
+-    if (data?.type === BrowserFido2MessageTypes.ConfirmNewCredentialRequest) {
+-      const name = data.credentialName || data.rpId;
+-      // TODO: Revert to check for user verification once user verification for passkeys is approved for production.
+-      // PM-4577 - https://github.com/bitwarden/clients/pull/8746
+-      await this.createNewCipher(name, data.userName);
+-
+-      if (this.sessionId == null || this.cipher == null) {
+-        return;
+-      }
+-      // We are bypassing user verification pending approval.
+-      this.send({
+-        sessionId: this.sessionId,
+-        cipherId: this.cipher.id,
+-        type: BrowserFido2MessageTypes.ConfirmNewCredentialResponse,
+-        userVerified: data.userVerification,
+-      });
+-    }
+-
++    if (this.message$.value?.type !== BrowserFido2MessageTypes.ConfirmNewCredentialRequest ||
++        this.sessionId == null || this.loading) return;
++    if (!(await this.passwordRepromptService.showPasswordPrompt())) return;
++    this.send({
++      sessionId: this.sessionId,
++      cipherId: "claviger-new-passkey-login",
++      type: BrowserFido2MessageTypes.ConfirmNewCredentialResponse,
++      userVerified: true,
++    });
+     this.loading = true;
+   }
+ 
+   async handleCipherItemSelect(item: CipherView) {
+     this.cipher = item;
+-
+     await this.submit();
+   }
+ 
+   async addCipher() {
+-    const data = this.message$.value;
+-
+-    if (
+-      data?.type === BrowserFido2MessageTypes.ConfirmNewCredentialRequest &&
+-      this.sessionId != null &&
+-      this.url != null
+-    ) {
+-      await this.router.navigate(["/add-cipher"], {
+-        queryParams: {
+-          type: CipherType.Login.toString(),
+-          name: data.credentialName || data.rpId,
+-          uri: this.url,
+-          uilocation: "popout",
+-          username: data.userName,
+-          senderTabId: this.senderTabId,
+-          sessionId: this.sessionId,
+-          userVerification: data.userVerification,
+-          singleActionPopout: `${VaultPopoutType.fido2Popout}_${this.sessionId}`,
+-        },
+-      });
+-    }
+-
+-    return;
++    await this.saveNewLogin();
+   }
+ 
+   async getEquivalentDomains(): Promise<Set<string>> {
+@@ -449,41 +405,6 @@ export class Fido2Component implements OnInit, OnDestroy {
+     this.destroy$.complete();
+   }
+ 
+-  private buildCipher(name: string, username: string) {
+-    if (this.url == null) {
+-      return;
+-    }
+-    const url = this.url;
+-    this.cipher = new CipherView();
+-    this.cipher.name = name;
+-
+-    this.cipher.type = CipherType.Login;
+-    this.cipher.login = new LoginView();
+-    this.cipher.login.username = username;
+-    this.cipher.login.uris = [new LoginUriView()];
+-    this.cipher.login.uris[0].uri = url;
+-    this.cipher.card = new CardView();
+-    this.cipher.identity = new IdentityView();
+-    this.cipher.secureNote = new SecureNoteView();
+-    this.cipher.secureNote.type = SecureNoteType.Generic;
+-    this.cipher.reprompt = CipherRepromptType.None;
+-  }
+-
+-  private async createNewCipher(name: string, username: string) {
+-    const activeUserId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+-
+-    this.buildCipher(name, username);
+-    if (this.cipher == null) {
+-      return;
+-    }
+-    try {
+-      const result = await this.cipherService.createWithServer(this.cipher, activeUserId);
+-      this.cipher.id = result.id;
+-    } catch (e) {
+-      this.logService.error(e);
+-    }
+-  }
+-
+   // TODO: Remove and use fido2 user verification service once user verification for passkeys is approved for production.
+   private async handleUserVerification(
+     userVerificationRequested: boolean,
+diff --git a/apps/browser/src/background/main.background.ts b/apps/browser/src/background/main.background.ts
+index 32ce2de..cba062f 100644
+--- a/apps/browser/src/background/main.background.ts
++++ b/apps/browser/src/background/main.background.ts
+@@ -1,3 +1,4 @@
++import { saveWebsitePasskey } from "../pilot/passkey-save";
+ // FIXME: Update this file to be type safe and remove this and next line
+ // @ts-strict-ignore
+ import "core-js/proposals/explicit-resource-management";
+@@ -1560,6 +1561,14 @@ export default class MainBackground {
+       this.syncService,
+       this.accountService,
+       this.logService,
++      async (window, user, params, ceremony, signal) => {
++        if (!window.requestFrameUrl || !window.confirmPasskeyDocument) {
++          throw new DOMException("The browser document is no longer available.", "NotAllowedError");
++        }
++        return await saveWebsitePasskey(this, user, window.requestFrameUrl, params, ceremony, async () =>
++          !signal?.aborted && await window.confirmPasskeyDocument(),
++        );
++      },
+     );
+     this.fido2ActiveRequestManager = new Fido2ActiveRequestManager();
+     this.fido2ClientService = new Fido2ClientService(
+@@ -1606,6 +1615,8 @@ export default class MainBackground {
+       this.authService,
+       permissionsPolicyBackground,
+       this.domainSettingsService,
++      async () => (await firstValueFrom(this.configService.serverConfig$))
++        ?.featureStates?.["claviger-passkey-write"] === true,
+     );
+ 
+     const logoutService = new DefaultLogoutService(
+diff --git a/apps/browser/src/pilot/passkey-save.ts b/apps/browser/src/pilot/passkey-save.ts
+new file mode 100644
+index 0000000..63c5c0e
+--- /dev/null
++++ b/apps/browser/src/pilot/passkey-save.ts
+@@ -0,0 +1,192 @@
++import { firstValueFrom } from "rxjs";
++
++import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
++import { USER_KEY_ID } from "@bitwarden/common/key-management/state-definitions";
++import { UserId } from "@bitwarden/common/types/guid";
++import { CipherType } from "@bitwarden/common/vault/enums";
++import { CipherRequest } from "@bitwarden/common/vault/models/request/cipher.request";
++import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
++import type { Fido2CredentialView } from "@bitwarden/common/vault/models/view/fido2-credential.view";
++import { LoginUriView } from "@bitwarden/common/vault/models/view/login-uri.view";
++import { UriMatchStrategy } from "@bitwarden/common/models/domain/domain-service";
++import { trustedPilotSnapshot$ } from "@bitwarden/common/vault/services/key-state/ciphers.state";
++// eslint-disable-next-line no-restricted-imports
++import { EncString } from "@bitwarden/legacy-crypto";
++
++import type MainBackground from "../background/main.background";
++
++import {
++  type EncryptedPasskey,
++  pilotItemID,
++  requestPilotCreate,
++  requestPilotEdit,
++} from "./read-only-transport";
++
++export async function saveWebsitePasskey(
++  main: MainBackground,
++  user: UserId,
++  requestUrl: string,
++  passkey: Fido2CredentialView,
++  selectedId: string,
++  isDocumentCurrent: () => Promise<boolean>,
++) {
++  const unavailable = () => new DOMException("Claviger could not confirm the passkey save.", "NotAllowedError");
++  const url = new URL(requestUrl);
++  if (url.protocol !== "https:" || url.username || url.password) throw unavailable();
++
++  const generation = (await firstValueFrom(trustedPilotSnapshot$(main.stateProvider, user)))?.generation;
++  const keyID = await readKeyID();
++  async function readKeyID() {
++    return (await firstValueFrom(main.stateProvider.getUser(user, USER_KEY_ID).state$)) ?? null;
++  }
++  async function current() {
++    return generation != null && await isDocumentCurrent() &&
++      (await firstValueFrom(main.accountService.activeAccount$))?.id === user &&
++      (await main.authService.getAuthStatus(user)) === AuthenticationStatus.Unlocked &&
++      (await firstValueFrom(trustedPilotSnapshot$(main.stateProvider, user)))?.generation === generation &&
++      await readKeyID() === keyID;
++  }
++  const token = await main.tokenService.getAccessToken(user);
++  const capability = (await firstValueFrom(main.configService.serverConfig$))
++    ?.featureStates?.["claviger-passkey-write"];
++  if (!token || capability !== true || !(await current())) throw unavailable();
++
++  // Reuse the exact serialized request and operation identifier after a transport failure.
++  async function deliver<T extends { status: number }>(request: () => Promise<T>) {
++    if (!(await current())) throw unavailable();
++    const first = await request().catch((): undefined => undefined);
++    if (first && first.status < 500) return first;
++    if (!(await current())) throw unavailable();
++    return await request().catch((): undefined => undefined);
++  }
++
++  if (selectedId === "claviger-new-passkey-login") {
++    const model = new CipherView();
++    model.name = url.hostname;
++    model.login.username = passkey.userName;
++    model.login.fido2Credentials = [passkey];
++    const uri = new LoginUriView();
++    uri.uri = url.origin + "/";
++    uri.match = UriMatchStrategy.Exact;
++    model.login.uris = [uri];
++
++    const request = new CipherRequest(await main.cipherService.encrypt(model, user));
++    const encodedUri = request.login?.uris?.[0];
++    const credential = request.login?.fido2Credentials?.[0];
++    if (!encodedUri?.uri || !encodedUri.uriChecksum || !credential ||
++        request.encryptedFor !== user || (request.encryptedByKeyId ?? null) !== keyID) throw unavailable();
++
++    const body = {
++      operation: crypto.randomUUID(),
++      encryptedFor: user,
++      encryptedByKeyId: request.encryptedByKeyId,
++      key: request.key || undefined,
++      name: request.name,
++      item: {
++        type: "passkeyLogin" as const,
++        fields: {
++          username: request.login.username || undefined,
++          website: { uri: encodedUri.uri, uriChecksum: encodedUri.uriChecksum },
++          passkey: {
++            credentialId: credential.credentialId,
++            keyType: credential.keyType,
++            keyAlgorithm: credential.keyAlgorithm,
++            keyCurve: credential.keyCurve,
++            keyValue: credential.keyValue,
++            rpId: credential.rpId,
++            userHandle: credential.userHandle ?? undefined,
++            userName: credential.userName ?? undefined,
++            counter: credential.counter,
++            rpName: credential.rpName ?? undefined,
++            userDisplayName: credential.userDisplayName ?? undefined,
++            discoverable: credential.discoverable,
++            creationDate: credential.creationDate,
++          },
++        },
++      },
++    };
++    const result = await deliver(() => requestPilotCreate(token, body));
++    if (result?.status !== 200 || !result.id) throw unavailable();
++  } else {
++    if (!pilotItemID.test(selectedId)) throw unavailable();
++    const encrypted = await main.cipherService.get(selectedId, user);
++    if (!encrypted) throw unavailable();
++    const selected = await main.cipherService.decrypt(encrypted, user);
++    const sameOrigin = selected.login?.uris?.some((record) => {
++      try { return new URL(record.uri).origin === url.origin; }
++      catch { return false; }
++    });
++    if (selected.type !== CipherType.Login || selected.organizationId != null ||
++        selected.isDeleted || selected.isArchived || selected.login?.fido2Credentials?.length || !sameOrigin) {
++      throw unavailable();
++    }
++    type Revision = {
++      revision: string;
++      userKeyId: string | null;
++      editReceipt: boolean;
++      cipher: {
++        id: string; organizationId: string | null; deletedDate: string | null;
++        archivedDate: string | null; edit: boolean; viewPassword: boolean; type: number;
++        name: string; key: string | null; reprompt: number; revisionDate: string;
++        login: { fido2Credentials?: EncryptedPasskey[] };
++      };
++    };
++    const wire = await requestPilotEdit(selectedId, token);
++    const base = wire.data as Revision | undefined;
++    const cipher = base?.cipher;
++    if (wire.status !== 200 || !base || !/^[a-f0-9]{64}$/.test(base.revision) ||
++        base.userKeyId !== keyID || base.editReceipt !== true ||
++        cipher?.id !== selectedId || cipher.organizationId != null ||
++        cipher.deletedDate != null || cipher.archivedDate != null || !cipher.login ||
++        cipher.login.fido2Credentials?.length || cipher.type !== CipherType.Login ||
++        cipher.edit !== true || cipher.viewPassword !== true ||
++        cipher.name !== encrypted.name?.encryptedString ||
++        (cipher.key ?? null) !== (encrypted.key?.encryptedString ?? null) ||
++        cipher.reprompt !== selected.reprompt ||
++        Date.parse(cipher.revisionDate) !== selected.revisionDate?.getTime()) throw unavailable();
++
++    const accountKey = await firstValueFrom(main.keyService.userKey$(user));
++    if (!accountKey) throw unavailable();
++    const key = cipher.key
++      ? await main.encryptService.unwrapSymmetricKey(new EncString(cipher.key), accountKey)
++      : accountKey;
++    if (!key) throw unavailable();
++    const seal = async (value: string) => {
++      const field = (await main.encryptService.encryptString(value, key)).encryptedString;
++      if (!field?.startsWith("2.")) throw unavailable();
++      return field;
++    };
++    const value: EncryptedPasskey = {
++      credentialId: await seal(passkey.credentialId),
++      keyType: await seal(passkey.keyType),
++      keyAlgorithm: await seal(passkey.keyAlgorithm),
++      keyCurve: await seal(passkey.keyCurve),
++      keyValue: await seal(passkey.keyValue),
++      rpId: await seal(passkey.rpId),
++      userHandle: passkey.userHandle ? await seal(passkey.userHandle) : undefined,
++      userName: passkey.userName ? await seal(passkey.userName) : undefined,
++      counter: await seal(String(passkey.counter)),
++      rpName: passkey.rpName ? await seal(passkey.rpName) : undefined,
++      userDisplayName: passkey.userDisplayName ? await seal(passkey.userDisplayName) : undefined,
++      discoverable: await seal(String(passkey.discoverable)),
++      creationDate: passkey.creationDate.toISOString(),
++    };
++    const body = {
++      revision: base.revision,
++      encryptedByKeyId: keyID,
++      operation: crypto.randomUUID(),
++      change: { field: "addPasskey" as const, value },
++    };
++    const result = await deliver(() => requestPilotEdit(selectedId, token, body));
++    const saved = result?.data as Revision | undefined;
++    const stored = saved?.cipher?.login?.fido2Credentials;
++    if (result?.status !== 200 || saved?.userKeyId !== keyID || saved?.cipher?.id !== selectedId ||
++        saved.revision === base.revision || stored?.length !== 1 ||
++        stored[0].credentialId !== value.credentialId || stored[0].keyValue !== value.keyValue) {
++      throw unavailable();
++    }
++  }
++  if (!(await current())) throw unavailable();
++  // An acknowledged write stays valid if an immediate refresh cannot finish.
++  void main.syncService.fullSync(true).catch(() => false);
++}
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index 8826cd1..e38bc94 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -16,6 +16,26 @@ export type PilotEditChange =
+   | { field: "clearNotes" | "removeFolder" }
+   | { field: "moveFolder"; value: string }
+   | { field: "favorite"; value: boolean };
++export type EncryptedPasskey = {
++  credentialId: string;
++  keyType: string;
++  keyAlgorithm: string;
++  keyCurve: string;
++  keyValue: string;
++  rpId: string;
++  userHandle?: string;
++  userName?: string;
++  counter: string;
++  rpName?: string;
++  userDisplayName?: string;
++  discoverable: string;
++  creationDate: string;
++};
++type PilotPasskeyEdit = Omit<PilotEditRequest, "change"> & {
++  operation: string;
++  change: { field: "addPasskey"; value: EncryptedPasskey };
++};
++
+ export type PilotEditRequest = {
+   revision: string;
+   encryptedByKeyId: string | null;
+@@ -26,7 +46,7 @@ export type LifecycleState = "active" | "archived" | "trash";
+ export type LifecycleAction = "archive" | "trash" | "restore" | "unarchive";
+ type LifecycleRequest = { revision: string; userKeyId: string | null; action: LifecycleAction };
+ 
+-export function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest) {
++export function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest | PilotPasskeyEdit) {
+   return requestItem("edit", id, token, edit);
+ }
+ 
+@@ -39,7 +59,7 @@ async function requestItem(
+   kind: "edit" | "lifecycle",
+   id: string,
+   token: string,
+-  write?: PilotEditRequest | LifecycleRequest,
++  write?: PilotEditRequest | LifecycleRequest | PilotPasskeyEdit,
+ ) {
+   if (!pilotItemID.test(id) || !/^[!-~]+$/.test(token)) {
+     throw new TypeError("Invalid conditional edit request");
+@@ -101,10 +121,18 @@ export type PilotCreateRequest = {
+   | { item: { type: TypedCreateKind; fields: TypedCreateFields } }
+ );
+ 
++type PilotPasskeyCreate = Pick<PilotCreateRequest, "operation" | "encryptedFor" | "encryptedByKeyId" | "key" | "name"> & {
++  item: { type: "passkeyLogin"; fields: {
++    username?: string;
++    website: { uri: string; uriChecksum: string };
++    passkey: EncryptedPasskey;
++  } };
++};
++
+ const createPath = "/api/ciphers/claviger-create-v1";
+ 
+ // No generic transport may submit this route. The action-popup worker owns this call.
+-export async function requestPilotCreate(token: string, body: PilotCreateRequest) {
++export async function requestPilotCreate(token: string, body: PilotCreateRequest | PilotPasskeyCreate) {
+   if (!/^[!-~]+$/.test(token)) throw new TypeError("Invalid create authorization");
+   const response = await nativeFetch(new URL(createPath, CLAVIGER_PILOT_ORIGIN), {
+     method: "POST",
+diff --git a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+index d355d31..5a069d2 100644
+--- a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
++++ b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+@@ -60,6 +60,13 @@ export class Fido2AuthenticatorService<
+     private syncService: SyncService,
+     private accountService: AccountService,
+     private logService?: LogService,
++    private saveWebsitePasskey?: (
++      window: ParentWindowReference,
++      user: UserId,
++      passkey: Fido2CredentialView,
++      selectedId: string,
++      signal?: AbortSignal,
++    ) => Promise<void>,
+   ) {}
+ 
+   async makeCredential(
+@@ -107,14 +114,10 @@ export class Fido2AuthenticatorService<
+       }
+ 
+       await userInterfaceSession.ensureUnlockedVault();
+-
+-      // Avoid syncing if we did it reasonably soon as the only reason for syncing is to validate excludeCredentials
+-      const lastSync = await firstValueFrom(this.syncService.activeUserLastSync$());
+-      const threshold = new Date().getTime() - 1000 * 60 * 30; // 30 minutes ago
+-
+-      if (!lastSync || lastSync.getTime() < threshold) {
+-        await this.syncService.fullSync(false);
++      if (!this.saveWebsitePasskey || !(await this.syncService.fullSync(true))) {
++        throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+       }
++      const activeUserId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+ 
+       const existingCipherIds = await this.findExcludedCredentials(
+         params.excludeCredentialDescriptorList,
+@@ -127,79 +130,22 @@ export class Fido2AuthenticatorService<
+         throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+       }
+ 
+-      let cipher: CipherView;
+-      let fido2Credential: Fido2CredentialView;
+-      let keyPair: CryptoKeyPair;
+-      let userVerified = false;
+-      let credentialId: string;
+-      let pubKeyDer: Uint8Array<ArrayBuffer>;
+       const response = await userInterfaceSession.confirmNewCredential({
+         credentialName: params.rpEntity.name,
+         userName: params.userEntity.name,
+         userHandle: Fido2Utils.arrayToString(params.userEntity.id),
+-        userVerification: params.requireUserVerification,
++        userVerification: true,
+         rpId: params.rpEntity.id,
+       });
+-      const cipherId = response.cipherId;
+-      userVerified = response.userVerified;
+-
+-      if (cipherId === undefined) {
+-        this.logService?.warning(
+-          `[Fido2Authenticator] Aborting because user confirmation was not received.`,
+-        );
++      if (!response.cipherId || !response.userVerified || abortController?.signal.aborted ||
++          activeUserId !== await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId))) {
+         throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+       }
+-
+-      try {
+-        keyPair = await createKeyPair();
+-        pubKeyDer = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey));
+-        const activeUserId = await firstValueFrom(
+-          this.accountService.activeAccount$.pipe(getUserId),
+-        );
+-
+-        const encrypted = await firstValueFrom(
+-          this.cipherService.ciphers$(activeUserId).pipe(
+-            map((ciphers) => ciphers[cipherId as CipherId]),
+-            filter((c) => c !== undefined),
+-            timeout({
+-              first: 5000,
+-              with: () => {
+-                this.logService?.error(
+-                  `[Fido2Authenticator] Aborting because cipher with ID ${cipherId} could not be found within timeout.`,
+-                );
+-                throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.Unknown);
+-              },
+-            }),
+-            map((c) => new Cipher(c, null)),
+-          ),
+-        );
+-
+-        cipher = await this.cipherService.decrypt(encrypted, activeUserId);
+-
+-        if (
+-          !userVerified &&
+-          (params.requireUserVerification || cipher.reprompt !== CipherRepromptType.None)
+-        ) {
+-          this.logService?.warning(
+-            `[Fido2Authenticator] Aborting because user verification was unsuccessful.`,
+-          );
+-          throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+-        }
+-
+-        fido2Credential = await createKeyView(params, keyPair.privateKey);
+-        cipher.login.fido2Credentials = [fido2Credential];
+-        // update username if username is missing
+-        if (Utils.isNullOrEmpty(cipher.login.username)) {
+-          cipher.login.username = fido2Credential.userName;
+-        }
+-        await this.cipherService.updateWithServer(cipher, activeUserId);
+-        credentialId = fido2Credential.credentialId;
+-      } catch (error) {
+-        this.logService?.error(
+-          `[Fido2Authenticator] Aborting because of unknown error when creating credential: ${error}`,
+-        );
+-        throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.Unknown);
+-      }
++      const keyPair = await createKeyPair();
++      const pubKeyDer = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey));
++      const fido2Credential = await createKeyView(params, keyPair.privateKey);
++      const credentialId = fido2Credential.credentialId;
++      const userVerified = response.userVerified;
+ 
+       const authData = await generateAuthData({
+         rpId: params.rpEntity.id,
+@@ -217,6 +163,8 @@ export class Fido2AuthenticatorService<
+         }),
+       );
+ 
++      await this.saveWebsitePasskey(window, activeUserId, fido2Credential,
++        response.cipherId, abortController?.signal);
+       return {
+         credentialId: parseCredentialId(credentialId),
+         attestationObject,
+@@ -359,12 +307,10 @@ export class Fido2AuthenticatorService<
+     }
+ 
+     const activeUserId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+-    const ciphers = await this.passkeyCiphers(activeUserId);
++    const ciphers = await this.passkeyCiphers(activeUserId, false);
+     return ciphers
+-      .filter(
+-        (cipher) =>
+-          cipher.organizationId == undefined &&
+-          ids.includes(cipher.login.fido2Credentials[0].credentialId),
++      .filter((cipher) =>
++        cipher.login.fido2Credentials.some((credential) => ids.includes(credential.credentialId)),
+       )
+       .map((cipher) => cipher.id);
+   }
+@@ -395,7 +341,7 @@ export class Fido2AuthenticatorService<
+    * Non-deleted login ciphers holding a passkey, fully decrypted. Picked on list views first,
+    * so a passkey lookup never decrypts the whole vault.
+    */
+-  private async passkeyCiphers(userId: UserId): Promise<CipherView[]> {
++  private async passkeyCiphers(userId: UserId, assertion = true): Promise<CipherView[]> {
+     const listViews = await firstValueFrom(
+       this.cipherService.cipherListViews$(userId).pipe(filterOutNullish()),
+     );
+@@ -412,7 +358,8 @@ export class Fido2AuthenticatorService<
+     const decrypted = await this.cipherService.getAllDecryptedForIds(userId, ids);
+     return decrypted.filter((cipher) =>
+       !cipher.isDeleted && !cipher.isArchived && cipher.organizationId == null &&
+-      cipher.login?.fido2Credentials?.length === 1 && cipher.login.fido2Credentials[0].counter === 0,
++      cipher.login?.fido2Credentials?.length > 0 &&
++      (!assertion || (cipher.login.fido2Credentials.length === 1 && cipher.login.fido2Credentials[0].counter === 0)),
+     );
+   }
+ 

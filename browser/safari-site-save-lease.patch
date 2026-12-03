@@ -1,0 +1,155 @@
+diff --git a/apps/browser/src/pilot/site-save.ts b/apps/browser/src/pilot/site-save.ts
+index 5104700..35a6f2a 100644
+--- a/apps/browser/src/pilot/site-save.ts
++++ b/apps/browser/src/pilot/site-save.ts
+@@ -29,6 +29,7 @@ type ArmedPage = {
+   origin: string;
+   expires: number;
+   update: boolean;
++  heartbeatDocument?: string;
+   draft?: SiteLoginDraft | SitePasswordDraft;
+ };
+
+@@ -249,6 +250,32 @@ function watchLoginSubmit(nonce: string) {
+   return true;
+ }
+
++// Safari can unload its event page well before the site-save grant expires.
++function watchSiteSaveHeartbeat(nonce: string, expires: number) {
++  let stopped = false;
++  let timer: number | undefined;
++  const stop = () => {
++    stopped = true;
++    window.clearTimeout(timer);
++  };
++  const tick = async () => {
++    const remaining = expires - Date.now();
++    if (stopped || remaining <= 0) return;
++    if (document.visibilityState === "visible") {
++      try {
++        const reply = await chrome.runtime.sendMessage({ command: "pilotSiteHeartbeat", nonce });
++        if (reply?.result !== true) return;
++      } catch {
++        return;
++      }
++    }
++    if (!stopped) timer = window.setTimeout(tick, Math.min(10_000, remaining));
++  };
++  window.addEventListener("pagehide", stop, { once: true });
++  timer = window.setTimeout(tick, 10_000);
++  return true;
++}
++
+ export class PilotSiteSave {
+   private page?: ArmedPage;
+   private expiry?: ReturnType<typeof setTimeout>;
+@@ -269,12 +296,13 @@ export class PilotSiteSave {
+     chrome.webNavigation.onHistoryStateUpdated?.addListener(invalidateArmedPage);
+     chrome.webNavigation.onReferenceFragmentUpdated?.addListener(invalidateArmedPage);
+     chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, url }) => {
+-      if (
+-        frameId === 0 &&
+-        this.page?.tab === tabId &&
+-        (!URL.canParse(url) || new URL(url).origin !== this.page.origin)
+-      )
++      const page = this.page;
++      if (frameId !== 0 || page?.tab !== tabId) return;
++      if (!URL.canParse(url) || new URL(url).origin !== page.origin) {
+         this.clear();
++      } else if (page.draft) {
++        void this.refreshHeartbeat(page);
++      }
+     });
+   }
+
+@@ -320,8 +348,9 @@ export class PilotSiteSave {
+         func: watchLoginSubmit,
+         args: [page.nonce],
+       });
+-      if (this.page !== page || !current() ||
+-          injected?.documentId !== page.document || injected.result !== true) {
++      if (injected?.documentId !== page.document || injected.result !== true ||
++          this.page !== page || !current() || !(await this.startHeartbeat(page, page.document)) ||
++          this.page !== page || !current()) {
+         if (this.page === page) this.clear();
+         else this.revoke(page);
+         return false;
+@@ -374,6 +403,46 @@ export class PilotSiteSave {
+       page.draft = { name: url.hostname, username, password, website: url.href };
+     }
+     this.showBadge(page);
++    void this.refreshHeartbeat(page);
++  }
++
++  heartbeat(nonce: unknown, sender: chrome.runtime.MessageSender) {
++    const page = this.page;
++    return !!page && page.expires > Date.now() && nonce === page.nonce &&
++      !!page.heartbeatDocument && this.senderMatches(page, sender, page.heartbeatDocument);
++  }
++
++  private async refreshHeartbeat(page: ArmedPage) {
++    try {
++      const frame = await chrome.webNavigation.getFrame({ tabId: page.tab, frameId: 0 });
++      if (this.page === page && page.expires > Date.now() && frame?.documentId &&
++          !frame.errorOccurred && activeDocument(frame.documentLifecycle) &&
++          URL.canParse(frame.url) && new URL(frame.url).origin === page.origin) {
++        await this.startHeartbeat(page, frame.documentId);
++      }
++    } catch {
++      // The tab or destination document may already be gone.
++    }
++  }
++
++  private async startHeartbeat(page: ArmedPage, documentId: string) {
++    if (page.heartbeatDocument === documentId) return true;
++    page.heartbeatDocument = documentId;
++    let installed = false;
++    try {
++      const [injected] = await chrome.scripting.executeScript({
++        target: { tabId: page.tab, documentIds: [documentId] },
++        world: "ISOLATED",
++        func: watchSiteSaveHeartbeat,
++        args: [page.nonce, page.expires],
++      });
++      installed = injected?.documentId === documentId && injected.result === true;
++      return installed;
++    } finally {
++      if (!installed && page.heartbeatDocument === documentId) {
++        page.heartbeatDocument = undefined;
++      }
++    }
+   }
+
+   invalidate(nonce: unknown, sender: chrome.runtime.MessageSender) {
+@@ -381,9 +450,13 @@ export class PilotSiteSave {
+     if (page && !page.draft && page.nonce === nonce && this.senderMatches(page, sender)) this.clear();
+   }
+
+-  private senderMatches(page: ArmedPage, sender: chrome.runtime.MessageSender) {
++  private senderMatches(
++    page: ArmedPage,
++    sender: chrome.runtime.MessageSender,
++    documentId = page.document,
++  ) {
+     return sender.id === chrome.runtime.id && sender.frameId === 0 &&
+-      sender.tab?.id === page.tab && sender.documentId === page.document &&
++      sender.tab?.id === page.tab && sender.documentId === documentId &&
+       activeDocument(sender.documentLifecycle) &&
+       !!sender.url && URL.canParse(sender.url) && new URL(sender.url).origin === page.origin &&
+       (sender.origin === undefined || sender.origin === page.origin);
+diff --git a/apps/browser/src/background/runtime.background.ts b/apps/browser/src/background/runtime.background.ts
+--- a/apps/browser/src/background/runtime.background.ts
++++ b/apps/browser/src/background/runtime.background.ts
+@@ -137,3 +137,4 @@ export default class RuntimeBackground {
+         "pilotSiteStatus",
+         "pilotSiteReview",
++        "pilotSiteHeartbeat",
+         "pilotSiteCanUpdate",
+@@ -229,4 +230,7 @@ export default class RuntimeBackground {
+       case "pilotSiteReview":
+         return this.pilotPopupCreate.site.review(sender, this.pilotPopupCreate.siteSession());
++      case "pilotSiteHeartbeat":
++        return this.pilotPopupCreate.siteSession()() &&
++          this.pilotPopupCreate.site.heartbeat(msg.nonce, sender);
+       case "pilotSiteCanUpdate":
+         return this.pilotPopupEdit.passwordChangeAvailable();

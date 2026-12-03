@@ -1,0 +1,820 @@
+diff --git a/apps/browser/src/popup/app.component.html b/apps/browser/src/popup/app.component.html
+--- a/apps/browser/src/popup/app.component.html
++++ b/apps/browser/src/popup/app.component.html
+@@ -20,6 +20,5 @@
+       class="tw-flex tw-items-center tw-justify-between tw-bg-[#142e2b] tw-text-white tw-px-4 tw-py-2"
+     >
+       <strong class="tw-font-semibold">Claviger</strong>
+-      <span class="tw-text-xs">Read-only</span>
+       @if (pilotUnlocked$ | async) {
+         <span class="tw-text-xs" aria-live="polite" data-testid="pilot-sync-status">
+diff --git a/apps/browser/src/background/runtime.background.ts b/apps/browser/src/background/runtime.background.ts
+index ddf69d3..1ffb408 100644
+--- a/apps/browser/src/background/runtime.background.ts
++++ b/apps/browser/src/background/runtime.background.ts
+@@ -47,6 +47,7 @@ import { AutofillLifecycleService } from "../autofill/services/abstractions/auto
+ import { AutofillService } from "../autofill/services/abstractions/autofill.service";
+ import { FORCE_TARGETING_RULES_UPDATE_COMMAND } from "../autofill/services/targeting-rules-data.service";
+ import { getSubFrameUrlVariations } from "../autofill/utils/url-variations";
++import { PilotPopupEdit } from "../pilot/popup-edit";
+ import { PilotPopupFill } from "../pilot/popup-fill";
+ import { BrowserApi } from "../platform/browser/browser-api";
+ import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
+@@ -60,6 +61,7 @@ import { GET_CIPHER_LIST_VIEWS } from "../vault/services/foreground-cipher.servi
+ import MainBackground from "./main.background";
+ 
+ export default class RuntimeBackground {
++  private readonly pilotPopupEdit: PilotPopupEdit;
+   private readonly pilotPopupFill: PilotPopupFill;
+   private onInstalledReason: string = null;
+   private lockedVaultPendingNotifications: LockedVaultPendingNotificationsData[] = [];
+@@ -84,6 +86,7 @@ export default class RuntimeBackground {
+     private intraprocessMessageSender: IntraprocessMessageSender,
+     private fillAssistEventReceiver: FillAssistEventReceiver,
+   ) {
++    this.pilotPopupEdit = new PilotPopupEdit(main);
+     this.pilotPopupFill = new PilotPopupFill(main, autofillOrchestrator);
+     // onInstalled listener must be wired up before anything else, so we do it in the ctor
+     chrome.runtime.onInstalled.addListener((details: any) => {
+@@ -124,6 +127,9 @@ export default class RuntimeBackground {
+         "getUserPremiumStatus",
+         "getUrlAutofillTargetingRules",
+         "collectPageDetailsForPopup",
++        "pilotBeginEdit",
++        "pilotSaveEdit",
++        "pilotCancelEdit",
+         "pilotBeginFill",
+         "pilotFinishFill",
+         "pilotCancelFill",
+@@ -197,6 +203,12 @@ export default class RuntimeBackground {
+             .pipe(filter((views) => views != null)),
+         );
+       }
++      case "pilotBeginEdit":
++        return this.pilotPopupEdit.begin(msg.cipherId, msg.password, sender);
++      case "pilotSaveEdit":
++        return this.pilotPopupEdit.save(msg.ticket, msg.change, sender);
++      case "pilotCancelEdit":
++        return this.pilotPopupEdit.cancel(msg.ticket, sender);
+       case "pilotBeginFill":
+         return this.pilotPopupFill.begin(msg.tabId, msg.tabUrl, msg.cipherId, sender);
+       case "pilotFinishFill":
+diff --git a/apps/browser/src/pilot/popup-edit.ts b/apps/browser/src/pilot/popup-edit.ts
+new file mode 100644
+index 0000000..48878cf
+--- /dev/null
++++ b/apps/browser/src/pilot/popup-edit.ts
+@@ -0,0 +1,299 @@
++import { combineLatest, distinctUntilChanged, firstValueFrom, map, of, switchMap } from "rxjs";
++
++import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
++import { USER_KEY_ID } from "@bitwarden/common/key-management/state-definitions";
++import { UserId } from "@bitwarden/common/types/guid";
++import { CipherRepromptType, CipherType } from "@bitwarden/common/vault/enums";
++import { trustedPilotSnapshot$ } from "@bitwarden/common/vault/services/key-state/ciphers.state";
++// eslint-disable-next-line no-restricted-imports
++import { EncString } from "@bitwarden/legacy-crypto";
++
++import type MainBackground from "../background/main.background";
++
++import { actionPopupDocument } from "./popup-fill";
++import { pilotItemID, type PilotEditChange, requestPilotEdit } from "./read-only-transport";
++
++export type EditReply =
++  | { status: "ready"; ticket: string; name: string; notes: string }
++  | {
++      status:
++        "saved" | "saved-needs-sync" | "conflict" | "uncertain" | "unavailable" | "wrong-password";
++    };
++
++type CipherRecord = { name: string; notes: string | null; key: string | null };
++type EditBase = { revision: string; cipher: CipherRecord; keyID: string | null };
++type EditLease = {
++  ticket: string;
++  generation: string;
++  user: UserId;
++  document: string;
++  serial: number;
++  expires: number;
++  id: string;
++  base: EditBase;
++};
++
++function fieldCipher(value: unknown): value is string {
++  return typeof value === "string" && value.startsWith("2.");
++}
++
++function parseBase(data: unknown, id: string, keyID: string | null): EditBase | undefined {
++  if (!data || typeof data !== "object") return undefined;
++  const message = data as Record<string, unknown>;
++  if (
++    message.userKeyId !== keyID ||
++    typeof message.revision !== "string" ||
++    !/^[a-f0-9]{64}$/.test(message.revision) ||
++    !message.cipher ||
++    typeof message.cipher !== "object"
++  )
++    return undefined;
++  const cipher = message.cipher as Record<string, unknown>;
++  if (
++    cipher.id !== id ||
++    cipher.organizationId != null ||
++    cipher.deletedDate != null ||
++    cipher.archivedDate != null ||
++    cipher.data != null ||
++    cipher.partialData != null ||
++    cipher.edit !== true ||
++    cipher.viewPassword !== true ||
++    !(
++      cipher.reprompt === CipherRepromptType.None || cipher.reprompt === CipherRepromptType.Password
++    ) ||
++    ![CipherType.Login, CipherType.SecureNote, CipherType.Card, CipherType.Identity].some(
++      (type) => type === cipher.type,
++    ) ||
++    !fieldCipher(cipher.name) ||
++    (cipher.notes !== null && !fieldCipher(cipher.notes)) ||
++    (cipher.key !== null && !fieldCipher(cipher.key))
++  )
++    return undefined;
++  return {
++    revision: message.revision,
++    keyID,
++    cipher: {
++      name: cipher.name,
++      notes: fieldCipher(cipher.notes) ? cipher.notes : null,
++      key: fieldCipher(cipher.key) ? cipher.key : null,
++    },
++  };
++}
++
++function parseChange(input: unknown): PilotEditChange | undefined {
++  if (!input || typeof input !== "object") return undefined;
++  const change = input as Record<string, unknown>;
++  if (change.field === "clearNotes" && Object.keys(change).length === 1)
++    return { field: "clearNotes" };
++  if (Object.keys(change).length !== 2 || typeof change.value !== "string" || !change.value)
++    return undefined;
++  const bytes = new TextEncoder().encode(change.value).length;
++  if (change.field === "name" && bytes <= 256 && change.value.trim()) {
++    return { field: "name", value: change.value };
++  }
++  if (change.field === "notes" && bytes <= 8192) return { field: "notes", value: change.value };
++  return undefined;
++}
++
++export class PilotPopupEdit {
++  private pending?: EditLease;
++  private serial = 0;
++  private generation?: string;
++  private user?: UserId;
++  private saving = false;
++
++  constructor(private readonly main: MainBackground) {
++    main.accountService.activeAccount$
++      .pipe(
++        map((account) => account?.id),
++        distinctUntilChanged(),
++        switchMap((id) =>
++          id
++            ? combineLatest([
++                main.authService.authStatusFor$(id),
++                trustedPilotSnapshot$(main.stateProvider, id).pipe(
++                  map((state) => state?.generation),
++                  distinctUntilChanged(),
++                ),
++              ]).pipe(
++                map(([status, generation]) =>
++                  status === AuthenticationStatus.Unlocked ? { user: id, generation } : undefined,
++                ),
++              )
++            : of(undefined),
++        ),
++      )
++      .subscribe((state) => {
++        this.serial++;
++        this.pending = undefined;
++        this.user = state?.user;
++        this.generation = state?.generation;
++      });
++  }
++
++  async begin(
++    id: unknown,
++    password: unknown,
++    sender: chrome.runtime.MessageSender,
++  ): Promise<EditReply> {
++    const unavailable = { status: "unavailable" } as const;
++    if (
++      typeof id !== "string" ||
++      !pilotItemID.test(id) ||
++      typeof password !== "string" ||
++      !password ||
++      this.saving
++    ) {
++      return unavailable;
++    }
++    const user = this.user;
++    const generation = this.generation;
++    const epoch = this.serial;
++    const document = await actionPopupDocument(sender);
++    if (!user || !generation || !document || epoch !== this.serial || this.saving)
++      return unavailable;
++    const serial = ++this.serial;
++    this.pending = undefined;
++    try {
++      const snapshot = await firstValueFrom(trustedPilotSnapshot$(this.main.stateProvider, user));
++      if (snapshot?.generation !== generation || !snapshot.ciphers[id] || serial !== this.serial)
++        return unavailable;
++      if (!(await this.main.masterPasswordUnlockService.proofOfDecryption(password, user)))
++        return { status: "wrong-password" };
++
++      const token = await this.main.tokenService.getAccessToken(user);
++      const keyID = await firstValueFrom(this.main.stateProvider.getUser(user, USER_KEY_ID).state$);
++      if (!token || serial !== this.serial || document !== (await actionPopupDocument(sender)))
++        return unavailable;
++      const wire = await requestPilotEdit(id, token);
++      const base = parseBase(wire.data, id, keyID ?? null);
++      if (!base || serial !== this.serial) return unavailable;
++      const key = await this.cipherKey(user, base);
++      if (!key) return unavailable;
++      const name = await this.main.encryptService.decryptString(
++        new EncString(base.cipher.name),
++        key,
++      );
++      const notes = base.cipher.notes
++        ? await this.main.encryptService.decryptString(new EncString(base.cipher.notes), key)
++        : "";
++      if (document !== (await actionPopupDocument(sender)) || serial !== this.serial)
++        return unavailable;
++      const ticket = crypto.randomUUID();
++      this.pending = {
++        ticket,
++        generation,
++        user,
++        document,
++        id,
++        base,
++        serial,
++        expires: Date.now() + 120_000,
++      };
++      return { status: "ready", ticket, name, notes };
++    } catch {
++      return unavailable;
++    }
++  }
++
++  async cancel(ticket: unknown, sender: chrome.runtime.MessageSender): Promise<void> {
++    const lease = this.pending;
++    if (
++      lease &&
++      lease.ticket === ticket &&
++      lease.document === (await actionPopupDocument(sender)) &&
++      this.pending === lease
++    ) {
++      this.pending = undefined;
++    }
++  }
++
++  async save(
++    ticket: unknown,
++    input: unknown,
++    sender: chrome.runtime.MessageSender,
++  ): Promise<EditReply> {
++    const unavailable = { status: "unavailable" } as const;
++    const lease = this.pending;
++    const change = parseChange(input);
++    if (
++      !lease ||
++      lease.ticket !== ticket ||
++      !change ||
++      this.saving ||
++      lease.document !== (await actionPopupDocument(sender)) ||
++      this.pending !== lease ||
++      !this.isCurrent(lease)
++    ) {
++      return unavailable;
++    }
++    this.pending = undefined;
++    this.saving = true;
++    try {
++      const token = await this.main.tokenService.getAccessToken(lease.user);
++      const keyID = await firstValueFrom(
++        this.main.stateProvider.getUser(lease.user, USER_KEY_ID).state$,
++      );
++      if (!token || (keyID ?? null) !== lease.base.keyID) return unavailable;
++      const key = await this.cipherKey(lease.user, lease.base);
++      if (!key) return unavailable;
++      let encrypted: PilotEditChange = { field: "clearNotes" };
++      if (change.field !== "clearNotes") {
++        const ciphertext = (await this.main.encryptService.encryptString(change.value, key))
++          .encryptedString;
++        if (!ciphertext?.startsWith("2.")) return unavailable;
++        encrypted = { field: change.field, value: ciphertext };
++      }
++      if (lease.document !== (await actionPopupDocument(sender)) || !this.isCurrent(lease))
++        return unavailable;
++
++      const outcome = await requestPilotEdit(lease.id, token, {
++        revision: lease.base.revision,
++        encryptedByKeyId: lease.base.keyID,
++        change: encrypted,
++      }).catch((): undefined => undefined);
++      if (!this.isCurrent(lease)) return unavailable;
++      if (outcome?.status === 409) return { status: "conflict" };
++      if ([401, 404, 405, 501].includes(outcome?.status ?? 0)) return unavailable;
++      const confirms = (data: unknown) => {
++        const saved = parseBase(data, lease.id, lease.base.keyID);
++        return (
++          !!saved &&
++          saved.revision !== lease.base.revision &&
++          (encrypted.field === "clearNotes"
++            ? saved.cipher.notes === null
++            : saved.cipher[encrypted.field] === encrypted.value)
++        );
++      };
++      if (!confirms(outcome?.data)) {
++        const refreshed = await requestPilotEdit(lease.id, token).catch((): undefined => undefined);
++        if (!this.isCurrent(lease)) return unavailable;
++        if (!confirms(refreshed?.data)) return { status: "uncertain" };
++      }
++      const synced = await this.main.syncService.fullSync(true).catch(() => false);
++      return { status: synced ? "saved" : "saved-needs-sync" };
++    } catch {
++      return unavailable;
++    } finally {
++      this.saving = false;
++    }
++  }
++
++  private isCurrent(lease: EditLease): boolean {
++    return (
++      lease.serial === this.serial &&
++      lease.user === this.user &&
++      lease.generation === this.generation &&
++      lease.expires > Date.now()
++    );
++  }
++
++  private async cipherKey(user: UserId, base: EditBase) {
++    const userKey = await firstValueFrom(this.main.keyService.userKey$(user));
++    if (!userKey || !base.cipher.key) return userKey;
++    return await this.main.encryptService.unwrapSymmetricKey(
++      new EncString(base.cipher.key),
++      userKey,
++    );
++  }
++}
+diff --git a/apps/browser/src/pilot/popup-fill.ts b/apps/browser/src/pilot/popup-fill.ts
+index 48da320..657bfc1 100644
+--- a/apps/browser/src/pilot/popup-fill.ts
++++ b/apps/browser/src/pilot/popup-fill.ts
+@@ -84,7 +84,7 @@ export class PilotPopupFill {
+     const epoch = this.epoch;
+     const generation = this.generation;
+     const navigationEpoch = this.navigationEpoch(tabId);
+-    const paneDocumentId = await this.actionPopupDocument(sender);
++    const paneDocumentId = await actionPopupDocument(sender);
+     if (!userId || !generation || !paneDocumentId) {
+       return undefined;
+     }
+@@ -127,7 +127,7 @@ export class PilotPopupFill {
+     if (
+       !request ||
+       request.token !== token ||
+-      request.paneDocumentId !== (await this.actionPopupDocument(sender)) ||
++      request.paneDocumentId !== (await actionPopupDocument(sender)) ||
+       this.pending !== request
+     ) {
+       return false;
+@@ -182,7 +182,7 @@ export class PilotPopupFill {
+     const request = this.pending;
+     if (
+       request?.token === token &&
+-      request.paneDocumentId === (await this.actionPopupDocument(sender)) &&
++      request.paneDocumentId === (await actionPopupDocument(sender)) &&
+       this.pending === request
+     ) {
+       this.pending = undefined;
+@@ -225,29 +225,29 @@ export class PilotPopupFill {
+   private navigationEpoch(tabId: number) {
+     return this.navigations.get(tabId) ?? 0;
+   }
++}
+ 
+-  private async actionPopupDocument(sender: chrome.runtime.MessageSender) {
+-    const popupUrl = chrome.runtime.getURL("popup/index.html");
+-    if (
+-      sender.id !== chrome.runtime.id ||
+-      sender.tab != null ||
+-      !sender.url ||
+-      sender.url.split(/[?#]/, 1)[0] !== popupUrl
+-    ) {
+-      return undefined;
+-    }
++export async function actionPopupDocument(sender: chrome.runtime.MessageSender) {
++  const popupUrl = chrome.runtime.getURL("popup/index.html");
++  if (
++    sender.id !== chrome.runtime.id ||
++    sender.tab != null ||
++    !sender.url ||
++    sender.url.split(/[?#]/, 1)[0] !== popupUrl
++  ) {
++    return undefined;
++  }
+ 
+-    // Chrome's one-shot runtime messages can omit documentId for the browser action popup.
+-    // Match the browser-reported action document to this tab-less, extension-origin sender.
+-    const contexts = await chrome.runtime.getContexts({ contextTypes: ["POPUP"] });
+-    const [popup] = contexts;
+-    if (
+-      contexts.length !== 1 ||
+-      popup.documentUrl?.split(/[?#]/, 1)[0] !== popupUrl ||
+-      (sender.documentId != null && sender.documentId !== popup.documentId)
+-    ) {
+-      return undefined;
+-    }
+-    return popup.documentId;
++  // Chrome's one-shot runtime messages can omit documentId for the browser action popup.
++  // Match the browser-reported action document to this tab-less, extension-origin sender.
++  const contexts = await chrome.runtime.getContexts({ contextTypes: ["POPUP"] });
++  const [popup] = contexts;
++  if (
++    contexts.length !== 1 ||
++    popup.documentUrl?.split(/[?#]/, 1)[0] !== popupUrl ||
++    (sender.documentId != null && sender.documentId !== popup.documentId)
++  ) {
++    return undefined;
+   }
++  return popup.documentId;
+ }
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index da4dfda..b694978 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -4,6 +4,61 @@ declare const CLAVIGER_PILOT_ORIGIN: string;
+ 
+ const nativeFetch = globalThis.fetch.bind(globalThis);
+ const packagedOrigin = chrome.runtime.getURL("");
++const editPath = /^\/api\/ciphers\/[a-f0-9-]+\/claviger-edit-v1$/;
++export const pilotItemID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
++
++export type PilotEditChange = { field: "name" | "notes"; value: string } | { field: "clearNotes" };
++export type PilotEditRequest = {
++  revision: string;
++  encryptedByKeyId: string | null;
++  change: PilotEditChange;
++};
++
++// The ordinary fetch wrapper below continues to refuse this endpoint.
++export async function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest) {
++  if (!pilotItemID.test(id) || !/^[!-~]+$/.test(token)) {
++    throw new TypeError("Invalid conditional edit request");
++  }
++  const response = await nativeFetch(
++    new URL("/api/ciphers/" + id + "/claviger-edit-v1", CLAVIGER_PILOT_ORIGIN),
++    {
++      method: edit ? "PATCH" : "GET",
++      headers: {
++        Accept: "application/json",
++        Authorization: "Bearer " + token,
++        ...(edit ? { "Content-Type": "application/json" } : {}),
++      },
++      credentials: "omit",
++      cache: "no-store",
++      redirect: "error",
++      signal: AbortSignal.timeout(15_000),
++      ...(edit ? { body: JSON.stringify(edit) } : {}),
++    },
++  );
++  if (response.status !== 200) {
++    await response.body?.cancel();
++    return { status: response.status };
++  }
++  const limit = 4 * 1024 * 1024;
++  const reader = response.body?.getReader();
++  if (!reader) throw new Error("Missing conditional edit response");
++  const decoder = new TextDecoder("utf-8", { fatal: true });
++  let total = 0;
++  let json = "";
++  try {
++    for (;;) {
++      const { value, done } = await reader.read();
++      if (done) break;
++      total += value.length;
++      if (total > limit) throw new Error("Conditional edit response exceeded its limit");
++      json += decoder.decode(value, { stream: true });
++    }
++    return { status: 200, data: JSON.parse(json + decoder.decode()) as unknown };
++  } finally {
++    await reader.cancel();
++    reader.releaseLock();
++  }
++}
+ 
+ // DNR can check the route and method but cannot check the OAuth grant body.
+ if (typeof XMLHttpRequest !== "undefined") {
+@@ -17,9 +72,9 @@ if (typeof XMLHttpRequest !== "undefined") {
+     const endpoint = new URL(url, location.href);
+     if (
+       endpoint.origin === CLAVIGER_PILOT_ORIGIN &&
+-      endpoint.pathname === "/identity/connect/token"
++      (endpoint.pathname === "/identity/connect/token" || editPath.test(endpoint.pathname))
+     ) {
+-      throw new TypeError("Claviger token requests require validated fetch");
++      throw new TypeError("Claviger restricted requests require validated fetch");
+     }
+     Reflect.apply(nativeOpen, this, [method, url, ...options]);
+   };
+@@ -55,15 +110,30 @@ globalThis.fetch = async (input, init) => {
+ };
+ 
+ const TOKEN_FIELDS = new Set([
+-  "grant_type", "client_id", "scope", "username", "password", "refresh_token", "devicetype",
+-  "deviceidentifier", "devicename", "authrequest", "twofactortoken", "twofactorprovider",
+-  "twofactorremember", "newdeviceotp",
++  "grant_type",
++  "client_id",
++  "scope",
++  "username",
++  "password",
++  "refresh_token",
++  "devicetype",
++  "deviceidentifier",
++  "devicename",
++  "authrequest",
++  "twofactortoken",
++  "twofactorprovider",
++  "twofactorremember",
++  "newdeviceotp",
+ ]);
+ 
+ function isSupportedTokenForm(request: Request, body: string): boolean {
+   const type = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+-  if (type !== "application/x-www-form-urlencoded" || body.length > 32 * 1024 ||
+-      !/^[a-zA-Z0-9._~*%&=+-]+$/.test(body) || body.split("&").some((field) => !field.includes("="))) {
++  if (
++    type !== "application/x-www-form-urlencoded" ||
++    body.length > 32 * 1024 ||
++    !/^[a-zA-Z0-9._~*%&=+-]+$/.test(body) ||
++    body.split("&").some((field) => !field.includes("="))
++  ) {
+     return false;
+   }
+   try {
+diff --git a/apps/browser/src/vault/popup/components/vault/view/view.component.html b/apps/browser/src/vault/popup/components/vault/view/view.component.html
+index a842890..21128d0 100644
+--- a/apps/browser/src/vault/popup/components/vault/view/view.component.html
++++ b/apps/browser/src/vault/popup/components/vault/view/view.component.html
+@@ -11,6 +11,67 @@
+   @if (unsupportedProtectedItem) {
+     <p>Protected items of this type are unavailable in the read-only pilot.</p>
+   }
++  @if (cipher?.edit && !draft) {
++    <button
++      type="button"
++      bitButton
++      buttonType="secondary"
++      data-testid="pilot-edit-item"
++      [disabled]="editorBusy"
++      (click)="openPilotEditor()"
++    >
++      Edit item
++    </button>
++  }
++  @if (draft) {
++    <form class="tw-grid tw-gap-3" (ngSubmit)="savePilotEditor()">
++      <label
++        >Field
++        <select name="editField" [(ngModel)]="editField" [disabled]="editorBusy">
++          <option value="name">Name</option>
++          <option value="notes">Notes</option>
++        </select>
++      </label>
++      @if (editField === "name") {
++        <label
++          >Name
++          <input type="text" name="editName" data-testid="pilot-edit-name" [(ngModel)]="editName"
++        /></label>
++      } @else {
++        <label
++          >Notes
++          <textarea
++            name="editNotes"
++            data-testid="pilot-edit-notes"
++            [(ngModel)]="editNotes"
++          ></textarea>
++        </label>
++      }
++      <div class="tw-flex tw-gap-2">
++        <button
++          type="button"
++          bitButton
++          buttonType="secondary"
++          [disabled]="editorBusy"
++          (click)="cancelPilotEditor()"
++        >
++          Cancel
++        </button>
++        <button
++          type="submit"
++          bitButton
++          buttonType="primary"
++          data-testid="pilot-edit-save"
++          [disabled]="!canSavePilotEdit"
++        >
++          Save
++        </button>
++      </div>
++    </form>
++  }
++  @if (editMessage) {
++    <p role="status" data-testid="pilot-edit-status">{{ editMessage }}</p>
++  }
+   @if (cipher) {
+     <app-cipher-view
+       [cipher]="cipher"
+diff --git a/apps/browser/src/vault/popup/components/vault/view/view.component.ts b/apps/browser/src/vault/popup/components/vault/view/view.component.ts
+index 09a4fc7..c6e79b3 100644
+--- a/apps/browser/src/vault/popup/components/vault/view/view.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/view/view.component.ts
+@@ -62,6 +62,7 @@ import {
+ } from "@bitwarden/vault";
+ 
+ import { sendExtensionMessage } from "../../../../../autofill/utils/index";
++import type { EditReply } from "../../../../../pilot/popup-edit";
+ import { BrowserApi } from "../../../../../platform/browser/browser-api";
+ import BrowserPopupUtils from "../../../../../platform/browser/browser-popup-utils";
+ import { PopOutComponent } from "../../../../../platform/popup/components/pop-out.component";
+@@ -176,11 +177,125 @@ export class ViewComponent {
+         takeUntilDestroyed(),
+       )
+       .subscribe(() => {
++        this.clearPilotEditor();
+         this.cipher = null;
+         void this.router.navigateByUrl("/tabs/vault");
+       });
+   }
+ 
++  protected draft?: Extract<EditReply, { status: "ready" }>;
++  protected editField: "name" | "notes" = "name";
++  protected editName = "";
++  protected editNotes = "";
++  protected editMessage = "";
++  protected editorBusy = false;
++  protected editorConsumed = false;
++
++  protected async openPilotEditor(): Promise<void> {
++    const id = this.cipher?.id;
++    if (!id || this.editorBusy) return;
++    this.editMessage = "";
++    this.editorBusy = true;
++    try {
++      let reply: EditReply | undefined;
++      const proof = await this.passwordRepromptService.showPasswordPrompt(async (password) => {
++        const response = await BrowserApi.sendMessageWithResponse<{ result?: EditReply }>(
++          "pilotBeginEdit",
++          { cipherId: id, password },
++        );
++        reply = response?.result;
++        return reply?.status !== "wrong-password";
++      });
++      if (this.cipher?.id !== id) return;
++      if (!proof) {
++        if (reply?.status === "wrong-password")
++          this.editMessage = "The master password did not match.";
++        return;
++      }
++      if (reply?.status !== "ready") {
++        this.editMessage = "Conditional editing is unavailable for this item.";
++        return;
++      }
++      this.draft = reply;
++      this.editField = "name";
++      this.editName = reply.name;
++      this.editNotes = reply.notes;
++      this.editorConsumed = false;
++    } catch {
++      this.editMessage = "The editor could not be opened.";
++    } finally {
++      this.editorBusy = false;
++    }
++  }
++
++  protected get canSavePilotEdit(): boolean {
++    if (!this.draft || this.editorBusy || this.editorConsumed) return false;
++    const value = this.editField === "name" ? this.editName.trim() : this.editNotes;
++    const original = this.editField === "name" ? this.draft.name : this.draft.notes;
++    const limit = this.editField === "name" ? 256 : 8192;
++    return (
++      value !== original &&
++      (this.editField !== "name" || !!value) &&
++      new TextEncoder().encode(value).length <= limit
++    );
++  }
++
++  protected cancelPilotEditor(): void {
++    const ticket = this.draft?.ticket;
++    this.clearPilotEditor();
++    if (ticket)
++      void BrowserApi.sendMessageWithResponse("pilotCancelEdit", { ticket }).catch(() => {});
++  }
++
++  protected async savePilotEditor(): Promise<void> {
++    if (!this.canSavePilotEdit || !this.draft) return;
++    const { ticket } = this.draft;
++    const value = this.editField === "name" ? this.editName.trim() : this.editNotes;
++    const change =
++      this.editField === "notes" && !value
++        ? { field: "clearNotes" }
++        : { field: this.editField, value };
++    this.editorBusy = true;
++    this.editorConsumed = true;
++    this.editMessage = "Saving…";
++    try {
++      const response = await BrowserApi.sendMessageWithResponse<{ result?: EditReply }>(
++        "pilotSaveEdit",
++        { ticket, change },
++      );
++      switch (response?.result?.status) {
++        case "saved":
++          this.clearPilotEditor();
++          this.editMessage = "Item saved.";
++          break;
++        case "saved-needs-sync":
++          this.clearPilotEditor();
++          this.editMessage = "Item saved. Sync to display the change.";
++          break;
++        case "conflict":
++          this.editMessage =
++            "The item changed. Close this editor and reopen the item before saving.";
++          break;
++        case "unavailable":
++          this.editMessage = "Conditional editing is unavailable for this item.";
++          break;
++        default:
++          this.editMessage = "The save could not be confirmed. Sync before trying again.";
++      }
++    } catch {
++      this.editMessage = "The save could not be confirmed. Sync before trying again.";
++    } finally {
++      this.editorBusy = false;
++    }
++  }
++
++  private clearPilotEditor() {
++    this.draft = undefined;
++    this.editName = "";
++    this.editNotes = "";
++    this.editMessage = "";
++  }
++
+   protected isProtectedItem() {
+     return this.cipher?.reprompt !== CipherRepromptType.None;
+   }
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+index 4e1a1be..1971a7a 100644
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -3,7 +3,7 @@ const routes = require("../src/pilot/transport-routes.json");
+ 
+ function developerIdentity(origin) {
+   // This public key selects browser-local extension storage. It does not sign a package.
+-  const context = "Claviger unpacked Chromium deployment v1\0";
++  const context = "Claviger unpacked Chromium conditional editor v1\0";
+   const seed = crypto
+     .createHash("sha256")
+     .update(context + origin)
+@@ -41,9 +41,10 @@ function pilotOrigin() {
+ 
+ function applyManifestPolicy(manifest) {
+   const origin = pilotOrigin();
+-  manifest.name = "Claviger Read-only Pilot";
++  manifest.name = "Claviger Conditional Editor";
+   manifest.short_name = "Claviger";
+-  manifest.description = "Read, copy, and fill from an existing Vaultwarden vault.";
++  manifest.description =
++    "Read, fill, and edit an existing Vaultwarden vault with conditional revisions.";
+   manifest.author = "Claviger contributors";
+   delete manifest.homepage_url;
+   manifest.action.default_title = manifest.name;
+@@ -105,6 +106,20 @@ function networkRules() {
+       },
+     });
+   }
++  // Chrome's DNR compiler rejects a fully expanded UUID regex at its memory ceiling.
++  // The broker and the server require a canonical UUID inside this route family.
++  rules.push({
++    id: rules.length + 1,
++    priority: 2,
++    action: { type: "allow" },
++    condition: {
++      initiatorDomains: [extensionId],
++      requestMethods: ["get", "patch"],
++      resourceTypes: ["xmlhttprequest"],
++      isUrlFilterCaseSensitive: true,
++      regexFilter: `^${escape(origin)}/api/ciphers/[a-f0-9-]+/claviger-edit-v1$`,
++    },
++  });
+   return rules;
+ }
+ 

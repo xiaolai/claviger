@@ -1,0 +1,474 @@
+diff --git a/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts b/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
+index 166a7dc..893881e 100644
+--- a/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
++++ b/apps/browser/src/autofill/fido2/services/browser-fido2-user-interface.service.ts
+@@ -82,6 +82,7 @@ export type BrowserFido2Message = { sessionId: string } & (
+     }
+   | {
+       type: typeof BrowserFido2MessageTypes.ConfirmNewCredentialRequest;
++      resumePasskey?: boolean;
+       credentialName: string;
+       userName: string;
+       userHandle: string;
+@@ -268,6 +269,7 @@ export class BrowserFido2UserInterfaceSession implements Fido2UserInterfaceSessi
+   }
+ 
+   async confirmNewCredential({
++    resumePasskey,
+     credentialName,
+     userName,
+     userHandle,
+@@ -276,6 +278,7 @@ export class BrowserFido2UserInterfaceSession implements Fido2UserInterfaceSessi
+   }: NewCredentialParams): Promise<{ cipherId: string; userVerified: boolean }> {
+     const data: BrowserFido2Message = {
+       type: BrowserFido2MessageTypes.ConfirmNewCredentialRequest,
++      resumePasskey,
+       sessionId: this.sessionId,
+       credentialName,
+       userName,
+diff --git a/apps/browser/src/autofill/popup/fido2/fido2.component.html b/apps/browser/src/autofill/popup/fido2/fido2.component.html
+index d1e5b4e..c6aaf49 100644
+--- a/apps/browser/src/autofill/popup/fido2/fido2.component.html
++++ b/apps/browser/src/autofill/popup/fido2/fido2.component.html
+@@ -7,7 +7,7 @@
+           | i18n
+       }}"
+     >
+-      @if (showNewPasskeyButton) {
++      @if (showNewPasskeyButton && !resumingPasskey) {
+         <button
+           bitButton
+           buttonType="primary"
+@@ -22,7 +22,7 @@
+     </popup-header>
+ 
+     <div class="tw-p-2">
+-      @if (passkeyAction === PasskeyActions.Register) {
++      @if (passkeyAction === PasskeyActions.Register && !resumingPasskey) {
+         <bit-section>
+           <bit-search
+             appAutofocus
+@@ -38,7 +38,11 @@
+       @switch (data.message.type) {
+         @case (BrowserFido2MessageTypes.ConfirmNewCredentialRequest) {
+           <bit-section>
+-            @if (displayedCiphers.length > 0) {
++            @if (data.message.resumePasskey) {
++              <button bitButton buttonType="primary" type="button" (click)="saveNewLogin()" [loading]="loading">
++                Resume passkey save
++              </button>
++            } @else if (displayedCiphers.length > 0) {
+               <bit-section-header>
+                 <h2 bitTypography="h6">{{ "chooseCipherForPasskeySave" | i18n }}</h2>
+               </bit-section-header>
+@@ -49,8 +53,7 @@
+                   (onSelected)="handleCipherItemSelect($event)"
+                 ></app-fido2-cipher-row>
+               }
+-            }
+-            @if (!displayedCiphers.length) {
++            } @else {
+               <bit-status-lockup>
+                 <bit-svg slot="graphic" [content]="noResultsIcon"></bit-svg>
+                 <ng-container slot="title">{{
+diff --git a/apps/browser/src/autofill/popup/fido2/fido2.component.ts b/apps/browser/src/autofill/popup/fido2/fido2.component.ts
+index 4ac6b00..f33df54 100644
+--- a/apps/browser/src/autofill/popup/fido2/fido2.component.ts
++++ b/apps/browser/src/autofill/popup/fido2/fido2.component.ts
+@@ -184,6 +184,11 @@ export class Fido2Component implements OnInit, OnDestroy {
+       concatMap(async (message) => {
+         switch (message.type) {
+           case BrowserFido2MessageTypes.ConfirmNewCredentialRequest: {
++            if (message.resumePasskey) {
++              this.displayedCiphers = [];
++              this.passkeyAction = PasskeyActions.Register;
++              break;
++            }
+             if (this.url == null) {
+               this.displayedCiphers = [];
+               break;
+@@ -313,13 +318,19 @@ export class Fido2Component implements OnInit, OnDestroy {
+     this.loading = true;
+   }
+ 
++  protected get resumingPasskey() {
++    const message = this.message$.value;
++    return message?.type === BrowserFido2MessageTypes.ConfirmNewCredentialRequest && message.resumePasskey;
++  }
++
+   protected async saveNewLogin() {
+-    if (this.message$.value?.type !== BrowserFido2MessageTypes.ConfirmNewCredentialRequest ||
++    const message = this.message$.value;
++    if (message?.type !== BrowserFido2MessageTypes.ConfirmNewCredentialRequest ||
+         this.sessionId == null || this.loading) return;
+     if (!(await this.passwordRepromptService.showPasswordPrompt())) return;
+     this.send({
+       sessionId: this.sessionId,
+-      cipherId: "claviger-new-passkey-login",
++      cipherId: message.resumePasskey ? "claviger-resume-passkey" : "claviger-new-passkey-login",
+       type: BrowserFido2MessageTypes.ConfirmNewCredentialResponse,
+       userVerified: true,
+     });
+diff --git a/apps/browser/src/pilot/passkey-save.ts b/apps/browser/src/pilot/passkey-save.ts
+index 63c5c0e..63106cd 100644
+--- a/apps/browser/src/pilot/passkey-save.ts
++++ b/apps/browser/src/pilot/passkey-save.ts
+@@ -2,6 +2,12 @@ import { firstValueFrom } from "rxjs";
+ 
+ import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
+ import { USER_KEY_ID } from "@bitwarden/common/key-management/state-definitions";
++import type {
++  Fido2AuthenticatorMakeCredentialResult,
++  Fido2AuthenticatorMakeCredentialsParams,
++} from "@bitwarden/common/platform/abstractions/fido2/fido2-authenticator.service.abstraction";
++import type { WebsitePasskeyCeremony } from "@bitwarden/common/platform/services/fido2/fido2-authenticator.service";
++import { Fido2Utils } from "@bitwarden/common/platform/services/fido2/fido2-utils";
+ import { UserId } from "@bitwarden/common/types/guid";
+ import { CipherType } from "@bitwarden/common/vault/enums";
+ import { CipherRequest } from "@bitwarden/common/vault/models/request/cipher.request";
+@@ -22,15 +28,75 @@ import {
+   requestPilotEdit,
+ } from "./read-only-transport";
+ 
++declare const CLAVIGER_PILOT_ORIGIN: string;
++
++type CreateBody = Extract<Parameters<typeof requestPilotCreate>[1], { item: { type: "passkeyLogin" } }>;
++type EditBody = Extract<Parameters<typeof requestPilotEdit>[2], { operation: string }>;
++type SaveResult = Fido2AuthenticatorMakeCredentialResult;
++type EncodedResult = { [K in Exclude<keyof SaveResult, "publicKeyAlgorithm">]: string };
++type Mutation = { create: CreateBody } | { destination: string; edit: EditBody };
++type PendingPasskey = Mutation & {
++  scope: string;
++  keyID: string | null;
++  result: EncodedResult;
++};
++
++type Revision = {
++  revision: string;
++  userKeyId: string | null;
++  editReceipt: boolean;
++  cipher: {
++    id: string; organizationId: string | null; deletedDate: string | null;
++    archivedDate: string | null; edit: boolean; viewPassword: boolean; type: number;
++    name: string; key: string | null; reprompt: number; revisionDate: string;
++    login: { fido2Credentials?: EncryptedPasskey[] };
++  };
++};
++
++const pendingSaves = new Set<string>();
++const unavailable = () => new DOMException("Claviger could not confirm the passkey save.", "NotAllowedError");
++
++async function registrationScope(user: UserId, origin: string, params: Fido2AuthenticatorMakeCredentialsParams) {
++  const hash = Fido2Utils.bufferSourceToUint8Array(params.hash);
++  if (hash.byteLength !== 32) throw unavailable();
++  const encode = Fido2Utils.arrayToString;
++  const fields = [
++    "claviger browser website passkey v1", CLAVIGER_PILOT_ORIGIN, user, origin, encode(hash),
++    params.rpEntity.id, params.rpEntity.name, encode(params.userEntity.id), params.userEntity.name,
++    params.userEntity.displayName, params.requireResidentKey, params.requireUserVerification,
++    params.excludeCredentialDescriptorList?.map(({ id }) =>
++      encode(Fido2Utils.bufferSourceToUint8Array(id))).sort() ?? [],
++  ];
++  return encode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(fields)))));
++}
++
++function encodeResult(result: SaveResult): EncodedResult {
++  return {
++    credentialId: Fido2Utils.arrayToString(result.credentialId),
++    attestationObject: Fido2Utils.arrayToString(result.attestationObject),
++    authData: Fido2Utils.arrayToString(result.authData),
++    publicKey: Fido2Utils.arrayToString(result.publicKey),
++  };
++}
++
++function decodeResult(result: EncodedResult): SaveResult {
++  return {
++    credentialId: Fido2Utils.stringToArray(result.credentialId),
++    attestationObject: Fido2Utils.stringToArray(result.attestationObject),
++    authData: Fido2Utils.stringToArray(result.authData),
++    publicKey: Fido2Utils.stringToArray(result.publicKey),
++    publicKeyAlgorithm: -7,
++  };
++}
++
+ export async function saveWebsitePasskey(
+   main: MainBackground,
+   user: UserId,
+   requestUrl: string,
+-  passkey: Fido2CredentialView,
+-  selectedId: string,
++  params: Fido2AuthenticatorMakeCredentialsParams,
++  ceremony: WebsitePasskeyCeremony,
+   isDocumentCurrent: () => Promise<boolean>,
+ ) {
+-  const unavailable = () => new DOMException("Claviger could not confirm the passkey save.", "NotAllowedError");
+   const url = new URL(requestUrl);
+   if (url.protocol !== "https:" || url.username || url.password) throw unavailable();
+ 
+@@ -60,7 +126,63 @@ export async function saveWebsitePasskey(
+     return await request().catch((): undefined => undefined);
+   }
+ 
+-  if (selectedId === "claviger-new-passkey-login") {
++  const accountKey = await firstValueFrom(main.keyService.userKey$(user));
++  if (!accountKey) throw unavailable();
++  const scope = await registrationScope(user, url.origin, params);
++  const journal = "clavigerPasskeyRegistration:" + scope;
++  if (pendingSaves.has(journal)) throw unavailable();
++  pendingSaves.add(journal);
++  try {
++    let entry: PendingPasskey | undefined;
++    const sealed: unknown = (await chrome.storage.local.get(journal))[journal];
++    if (sealed !== undefined) {
++      if (typeof sealed !== "string" || !sealed.startsWith("2.") || sealed.length > 65_536) throw unavailable();
++      const plain = await main.encryptService.decryptString(new EncString(sealed), accountKey);
++      entry = JSON.parse(plain) as PendingPasskey;
++      if (entry.scope !== scope || entry.keyID !== keyID) throw unavailable();
++    }
++    if (!(await current())) throw unavailable();
++    const selection = await ceremony.confirm(entry != null);
++    if (!(await current())) throw unavailable();
++    if (entry) {
++      if (selection !== "claviger-resume-passkey") throw unavailable();
++    } else {
++      const { credential, result } = await ceremony.generate();
++      const mutation = selection === "claviger-new-passkey-login"
++        ? await prepareCreate(credential)
++        : await prepareEdit(selection, credential);
++      entry = { ...mutation, scope, keyID, result: encodeResult(result) };
++      const encrypted = (await main.encryptService.encryptString(JSON.stringify(entry), accountKey)).encryptedString;
++      if (!encrypted?.startsWith("2.") || encrypted.length > 65_536 || !(await current())) throw unavailable();
++      await chrome.storage.local.set({ [journal]: encrypted });
++    }
++
++    const result = decodeResult(entry.result);
++    if ("create" in entry) {
++      const body = entry.create;
++      const reply = await deliver(() => requestPilotCreate(token, body));
++      if (reply?.status !== 200 || !reply.id) throw unavailable();
++    } else {
++      const { destination, edit } = entry;
++      const reply = await deliver(() => requestPilotEdit(destination, token, edit));
++      const saved = reply?.data as Revision | undefined;
++      const stored = saved?.cipher?.login?.fido2Credentials;
++      if (reply?.status !== 200 || saved?.userKeyId !== keyID || saved.cipher?.id !== destination ||
++          saved.revision === edit.revision || stored?.length !== 1 ||
++          stored[0].credentialId !== edit.change.value.credentialId ||
++          stored[0].keyValue !== edit.change.value.keyValue) {
++        throw unavailable();
++      }
++    }
++    if (!(await current())) throw unavailable();
++    // Retain the reply so the same ceremony can be resumed after a lost handoff.
++    void main.syncService.fullSync(true).catch(() => false);
++    return result;
++  } finally {
++    pendingSaves.delete(journal);
++  }
++
++  async function prepareCreate(passkey: Fido2CredentialView): Promise<Mutation> {
+     const model = new CipherView();
+     model.name = url.hostname;
+     model.login.username = passkey.userName;
+@@ -76,7 +198,7 @@ export async function saveWebsitePasskey(
+     if (!encodedUri?.uri || !encodedUri.uriChecksum || !credential ||
+         request.encryptedFor !== user || (request.encryptedByKeyId ?? null) !== keyID) throw unavailable();
+ 
+-    const body = {
++    const body: CreateBody = {
+       operation: crypto.randomUUID(),
+       encryptedFor: user,
+       encryptedByKeyId: request.encryptedByKeyId,
+@@ -105,9 +227,10 @@ export async function saveWebsitePasskey(
+         },
+       },
+     };
+-    const result = await deliver(() => requestPilotCreate(token, body));
+-    if (result?.status !== 200 || !result.id) throw unavailable();
+-  } else {
++    return { create: body };
++  }
++
++  async function prepareEdit(selectedId: string, passkey: Fido2CredentialView): Promise<Mutation> {
+     if (!pilotItemID.test(selectedId)) throw unavailable();
+     const encrypted = await main.cipherService.get(selectedId, user);
+     if (!encrypted) throw unavailable();
+@@ -120,17 +243,6 @@ export async function saveWebsitePasskey(
+         selected.isDeleted || selected.isArchived || selected.login?.fido2Credentials?.length || !sameOrigin) {
+       throw unavailable();
+     }
+-    type Revision = {
+-      revision: string;
+-      userKeyId: string | null;
+-      editReceipt: boolean;
+-      cipher: {
+-        id: string; organizationId: string | null; deletedDate: string | null;
+-        archivedDate: string | null; edit: boolean; viewPassword: boolean; type: number;
+-        name: string; key: string | null; reprompt: number; revisionDate: string;
+-        login: { fido2Credentials?: EncryptedPasskey[] };
+-      };
+-    };
+     const wire = await requestPilotEdit(selectedId, token);
+     const base = wire.data as Revision | undefined;
+     const cipher = base?.cipher;
+@@ -145,8 +257,6 @@ export async function saveWebsitePasskey(
+         cipher.reprompt !== selected.reprompt ||
+         Date.parse(cipher.revisionDate) !== selected.revisionDate?.getTime()) throw unavailable();
+ 
+-    const accountKey = await firstValueFrom(main.keyService.userKey$(user));
+-    if (!accountKey) throw unavailable();
+     const key = cipher.key
+       ? await main.encryptService.unwrapSymmetricKey(new EncString(cipher.key), accountKey)
+       : accountKey;
+@@ -171,22 +281,12 @@ export async function saveWebsitePasskey(
+       discoverable: await seal(String(passkey.discoverable)),
+       creationDate: passkey.creationDate.toISOString(),
+     };
+-    const body = {
++    const body: EditBody = {
+       revision: base.revision,
+       encryptedByKeyId: keyID,
+       operation: crypto.randomUUID(),
+       change: { field: "addPasskey" as const, value },
+     };
+-    const result = await deliver(() => requestPilotEdit(selectedId, token, body));
+-    const saved = result?.data as Revision | undefined;
+-    const stored = saved?.cipher?.login?.fido2Credentials;
+-    if (result?.status !== 200 || saved?.userKeyId !== keyID || saved?.cipher?.id !== selectedId ||
+-        saved.revision === base.revision || stored?.length !== 1 ||
+-        stored[0].credentialId !== value.credentialId || stored[0].keyValue !== value.keyValue) {
+-      throw unavailable();
+-    }
++    return { destination: selectedId, edit: body };
+   }
+-  if (!(await current())) throw unavailable();
+-  // An acknowledged write stays valid if an immediate refresh cannot finish.
+-  void main.syncService.fullSync(true).catch(() => false);
+ }
+diff --git a/libs/common/src/platform/abstractions/fido2/fido2-user-interface.service.abstraction.ts b/libs/common/src/platform/abstractions/fido2/fido2-user-interface.service.abstraction.ts
+index 06329fd..aec3fb4 100644
+--- a/libs/common/src/platform/abstractions/fido2/fido2-user-interface.service.abstraction.ts
++++ b/libs/common/src/platform/abstractions/fido2/fido2-user-interface.service.abstraction.ts
+@@ -2,6 +2,7 @@
+  * Parameters used to ask the user to confirm the creation of a new credential.
+  */
+ export interface NewCredentialParams {
++  resumePasskey?: boolean;
+   /**
+    * The name of the credential.
+    */
+diff --git a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+index 5a069d2..4e003c9 100644
+--- a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
++++ b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+@@ -45,6 +45,14 @@ export const AAGUID = new Uint8Array([
+ 
+ const KeyUsages: KeyUsage[] = ["sign"];
+ 
++export type WebsitePasskeyCeremony = {
++  confirm: (resumePasskey: boolean) => Promise<string>;
++  generate: () => Promise<{
++    credential: Fido2CredentialView;
++    result: Fido2AuthenticatorMakeCredentialResult;
++  }>;
++};
++
+ /**
+  * Bitwarden implementation of the WebAuthn Authenticator Model as described by W3C
+  * https://www.w3.org/TR/webauthn-3/#sctn-authenticator-model
+@@ -63,10 +71,10 @@ export class Fido2AuthenticatorService<
+     private saveWebsitePasskey?: (
+       window: ParentWindowReference,
+       user: UserId,
+-      passkey: Fido2CredentialView,
+-      selectedId: string,
++      params: Fido2AuthenticatorMakeCredentialsParams,
++      ceremony: WebsitePasskeyCeremony,
+       signal?: AbortSignal,
+-    ) => Promise<void>,
++    ) => Promise<Fido2AuthenticatorMakeCredentialResult>,
+   ) {}
+ 
+   async makeCredential(
+@@ -130,48 +138,39 @@ export class Fido2AuthenticatorService<
+         throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+       }
+ 
+-      const response = await userInterfaceSession.confirmNewCredential({
+-        credentialName: params.rpEntity.name,
+-        userName: params.userEntity.name,
+-        userHandle: Fido2Utils.arrayToString(params.userEntity.id),
+-        userVerification: true,
+-        rpId: params.rpEntity.id,
+-      });
+-      if (!response.cipherId || !response.userVerified || abortController?.signal.aborted ||
+-          activeUserId !== await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId))) {
+-        throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
+-      }
+-      const keyPair = await createKeyPair();
+-      const pubKeyDer = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey));
+-      const fido2Credential = await createKeyView(params, keyPair.privateKey);
+-      const credentialId = fido2Credential.credentialId;
+-      const userVerified = response.userVerified;
+-
+-      const authData = await generateAuthData({
+-        rpId: params.rpEntity.id,
+-        credentialId: parseCredentialId(credentialId),
+-        counter: fido2Credential.counter,
+-        userPresence: true,
+-        userVerification: userVerified,
+-        keyPair,
+-      });
+-      const attestationObject = new Uint8Array(
+-        CBOR.encode({
+-          fmt: "none",
+-          attStmt: {},
+-          authData,
+-        }),
+-      );
+-
+-      await this.saveWebsitePasskey(window, activeUserId, fido2Credential,
+-        response.cipherId, abortController?.signal);
+-      return {
+-        credentialId: parseCredentialId(credentialId),
+-        attestationObject,
+-        authData,
+-        publicKey: pubKeyDer,
+-        publicKeyAlgorithm: -7,
+-      };
++      return await this.saveWebsitePasskey(window, activeUserId, params, {
++        confirm: async (resumePasskey) => {
++          const response = await userInterfaceSession.confirmNewCredential({
++            credentialName: params.rpEntity.name,
++            userName: params.userEntity.name,
++            userHandle: Fido2Utils.arrayToString(params.userEntity.id),
++            userVerification: true,
++            rpId: params.rpEntity.id,
++            resumePasskey,
++          });
++          if (!response.cipherId || !response.userVerified || abortController?.signal.aborted ||
++              activeUserId !== await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId))) {
++            throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed);
++          }
++          return response.cipherId;
++        },
++        generate: async () => {
++          const keyPair = await createKeyPair();
++          const publicKey = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey));
++          const credential = await createKeyView(params, keyPair.privateKey);
++          const credentialId = parseCredentialId(credential.credentialId);
++          const authData = await generateAuthData({
++            rpId: params.rpEntity.id,
++            credentialId,
++            counter: credential.counter,
++            userPresence: true,
++            userVerification: true,
++            keyPair,
++          });
++          const attestationObject = new Uint8Array(CBOR.encode({ fmt: "none", attStmt: {}, authData }));
++          return { credential, result: { credentialId, attestationObject, authData, publicKey, publicKeyAlgorithm: -7 } };
++        },
++      }, abortController?.signal);
+     } finally {
+       userInterfaceSession.close();
+     }

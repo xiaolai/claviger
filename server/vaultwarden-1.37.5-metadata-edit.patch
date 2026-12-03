@@ -1,0 +1,243 @@
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -250,11 +250,20 @@
+ #[cfg(sqlite)]
+ #[get("/ciphers/<cipher_id>/claviger-edit-v1")]
+ async fn get_claviger_cipher_revision(cipher_id: CipherId, headers: Headers, conn: DbConn) -> JsonResult {
+-    let cipher = Cipher::claviger_read_personal(&cipher_id, &headers.user.uuid, &conn).await?;
++    let current = Cipher::claviger_read_personal(&cipher_id, &headers.user.uuid, &conn).await?;
++    claviger_edit_reply(current, &headers, &conn).await
++}
++
++#[cfg(sqlite)]
++async fn claviger_edit_reply(current: crate::db::models::ClavigerCipherRevision, headers: &Headers, conn: &DbConn) -> JsonResult {
++    let mut dto = current.cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, conn).await?;
++    dto["folderId"] = json!(current.folder_id);
++    dto["favorite"] = json!(current.favorite);
+     Ok(Json(json!({
+-        "revision": cipher.claviger_revision()?,
+-        "userKeyId": headers.user.key_id,
+-        "cipher": cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, &conn).await?,
++        "revision": current.revision,
++        "userKeyId": current.key_id,
++        "metadataEdit": true,
++        "cipher": dto,
+     })))
+ }
+ 
+@@ -282,7 +291,7 @@
+         err!("Expected a Claviger revision token");
+     }
+     edit.change.validate()?;
+-    let cipher = Cipher::claviger_update_personal(
++    let current = Cipher::claviger_update_personal(
+         &cipher_id,
+         &headers.user.uuid,
+         edit.revision,
+@@ -293,18 +302,14 @@
+     .await?;
+     nt.send_cipher_update(
+         UpdateType::SyncCipherUpdate,
+-        &cipher,
++        &current.cipher,
+         &[headers.user.uuid.clone()],
+         &headers.device,
+         None,
+         &conn,
+     )
+     .await;
+-    Ok(Json(json!({
+-        "revision": cipher.claviger_revision()?,
+-        "userKeyId": headers.user.key_id,
+-        "cipher": cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, &conn).await?,
+-    })))
++    claviger_edit_reply(current, &headers, &conn).await
+ }
+ 
+ #[cfg(sqlite)]
+diff --git a/src/db/models/cipher.rs b/src/db/models/cipher.rs
+--- a/src/db/models/cipher.rs
++++ b/src/db/models/cipher.rs
+@@ -74,6 +74,9 @@
+         value: String,
+     },
+     ClearNotes,
++    MoveFolder { value: FolderId },
++    RemoveFolder,
++    Favorite { value: bool },
+ }
+ 
+ #[cfg(sqlite)]
+@@ -86,7 +89,7 @@
+             Self::Notes {
+                 value,
+             } => (value, CONFIG._max_note_size()),
+-            Self::ClearNotes => return Ok(()),
++            Self::ClearNotes | Self::MoveFolder { .. } | Self::RemoveFolder | Self::Favorite { .. } => return Ok(()),
+         };
+         validate_claviger_field(value, limit)
+     }
+@@ -108,6 +111,15 @@
+         err!("Invalid encrypted field");
+     }
+     Ok(())
++}
++
++#[cfg(sqlite)]
++pub(crate) struct ClavigerCipherRevision {
++    pub cipher: Cipher,
++    pub revision: String,
++    pub folder_id: Option<FolderId>,
++    pub favorite: bool,
++    pub key_id: Option<super::KeyId>,
+ }
+ 
+ #[cfg(sqlite)]
+@@ -129,9 +141,19 @@
+         cipher.ok_or_else(|| crate::error::Error::new_msg("Personal item unavailable").with_code(404))
+     }
+ 
+-    pub fn claviger_revision(&self) -> crate::api::ApiResult<String> {
+-        // Include all stored cipher fields, including full DB timestamp precision.
+-        // The locked comparison and mutation use the same row in SQLite.
++    fn claviger_snapshot(self, db: &mut SqliteConnection, owner: &UserId) -> crate::api::ApiResult<ClavigerCipherRevision> {
++        use crate::db::schema::{favorites, users};
++
++        // Include metadata that the stock bulk move route changes without touching the cipher row.
++        let folders = folders_ciphers::table.inner_join(folders::table)
++            .filter(folders_ciphers::cipher_uuid.eq(&self.uuid))
++            .filter(folders::user_uuid.eq(owner))
++            .select(folders_ciphers::folder_uuid)
++            .order(folders_ciphers::folder_uuid.asc())
++            .load::<FolderId>(db)?;
++        let favorite = favorites::table.find((owner, &self.uuid)).first::<Favorite>(db).optional()?.is_some();
++        let key_id = users::table.find(owner).select(users::key_id).first::<Option<super::KeyId>>(db)?;
++
+         let encoded = serde_json::to_vec(&(
+             &self.uuid,
+             self.created_at,
+@@ -147,13 +169,21 @@
+             &self.password_history,
+             self.deleted_at,
+             self.reprompt,
++            &folders,
++            favorite,
+         ))?;
+-        Ok(crate::crypto::sha256_hex(&encoded))
+-    }
+-
+-    pub async fn claviger_read_personal(id: &CipherId, owner: &UserId, conn: &DbConn) -> crate::api::ApiResult<Self> {
++        Ok(ClavigerCipherRevision {
++            cipher: self,
++            revision: crate::crypto::sha256_hex(&encoded),
++            folder_id: folders.into_iter().next(),
++            favorite,
++            key_id,
++        })
++    }
++
++    pub(crate) async fn claviger_read_personal(id: &CipherId, owner: &UserId, conn: &DbConn) -> crate::api::ApiResult<ClavigerCipherRevision> {
+         db_run! { conn:
+-            sqlite { Self::claviger_personal_row(conn, id, owner) }
++            sqlite { conn.transaction(|db| Self::claviger_personal_row(db, id, owner)?.claviger_snapshot(db, owner)) }
+             postgresql, mysql { Err(crate::error::Error::new_msg("Conditional edits require SQLite").with_code(501)) }
+         }
+     }
+@@ -210,31 +240,41 @@
+         }
+     }
+ 
+-    pub async fn claviger_update_personal(
++    pub(crate) async fn claviger_update_personal(
+         id: &CipherId,
+         owner: &UserId,
+         expected_revision: String,
+         encrypted_by_key_id: Option<super::KeyId>,
+         change: ClavigerCipherChange,
+         conn: &DbConn,
+-    ) -> crate::api::ApiResult<Self> {
+-        use crate::db::schema::users;
++    ) -> crate::api::ApiResult<ClavigerCipherRevision> {
++        use crate::db::schema::{favorites, users};
+ 
+         db_run! { conn:
+             sqlite {
+                 conn.immediate_transaction(|db| {
+-                    let mut cipher = Self::claviger_personal_row(db, id, owner)?;
+-                    let current_user_key = users::table.find(owner).select(users::key_id).first::<Option<super::KeyId>>(db)?;
+-                    if current_user_key != encrypted_by_key_id {
++                    let current = Self::claviger_personal_row(db, id, owner)?.claviger_snapshot(db, owner)?;
++                    if current.key_id != encrypted_by_key_id {
+                         err_code!("The account key has changed. Reload it before editing.", 409);
+                     }
+-                    if cipher.claviger_revision()? != expected_revision {
++                    if current.revision != expected_revision {
+                         err_code!("The saved item has changed. Reload it before editing.", 409);
+                     }
++                    let mut cipher = current.cipher;
+                     match change {
+                         ClavigerCipherChange::Name { value } => cipher.name = value,
+                         ClavigerCipherChange::Notes { value } => cipher.notes = Some(value),
+                         ClavigerCipherChange::ClearNotes => cipher.notes = None,
++                        ClavigerCipherChange::MoveFolder { value } => Self::claviger_move_folder(db, id, owner, Some(value))?,
++                        ClavigerCipherChange::RemoveFolder => Self::claviger_move_folder(db, id, owner, None)?,
++                        ClavigerCipherChange::Favorite { value } if value != current.favorite => {
++                            if value {
++                                diesel::insert_into(favorites::table).values((favorites::user_uuid.eq(owner), favorites::cipher_uuid.eq(id))).execute(db)?;
++                            } else {
++                                diesel::delete(favorites::table.find((owner, id))).execute(db)?;
++                            }
++                        }
++                        ClavigerCipherChange::Favorite { .. } => {},
+                     }
+                     let now = Utc::now().naive_utc();
+                     cipher.updated_at = now.max(cipher.updated_at + TimeDelta::seconds(1));
+@@ -247,12 +287,34 @@
+                     diesel::update(users::table.find(owner).filter(users::updated_at.lt(now)))
+                         .set(users::updated_at.eq(now))
+                         .execute(db)?;
+-                    Ok(cipher)
++                    cipher.claviger_snapshot(db, owner)
+                 })
+             }
+             postgresql, mysql { Err(crate::error::Error::new_msg("Conditional edits require SQLite").with_code(501)) }
+         }
+     }
++
++    fn claviger_move_folder(
++        db: &mut SqliteConnection,
++        id: &CipherId,
++        owner: &UserId,
++        folder: Option<FolderId>,
++    ) -> EmptyResult {
++        if let Some(ref target) = folder {
++            use diesel::dsl::{exists, select};
++            if !select(exists(folders::table.find(target).filter(folders::user_uuid.eq(owner)))).get_result::<bool>(db)? {
++                err_code!("Folder is unavailable", 404);
++            }
++        }
++        let owned_folders = folders::table.filter(folders::user_uuid.eq(owner)).select(folders::uuid);
++        diesel::delete(folders_ciphers::table.filter(folders_ciphers::cipher_uuid.eq(id))
++            .filter(folders_ciphers::folder_uuid.eq_any(owned_folders))).execute(db)?;
++        if let Some(folder) = folder {
++            diesel::insert_into(folders_ciphers::table).values(FolderCipher::new(folder, id.clone())).execute(db)?;
++        }
++        Ok(())
++    }
++
+ }
+ 
+ pub enum RepromptType {
+diff --git a/src/db/models/mod.rs b/src/db/models/mod.rs
+--- a/src/db/models/mod.rs
++++ b/src/db/models/mod.rs
+@@ -24,7 +24,7 @@
+ #[cfg(sqlite)]
+ pub use self::cipher::ClavigerCipherChange;
+ #[cfg(sqlite)]
+-pub(crate) use self::cipher::validate_claviger_field;
++pub(crate) use self::cipher::{ClavigerCipherRevision, validate_claviger_field};
+ pub use self::cipher::{Cipher, CipherId, RepromptType};
+ pub use self::collection::{Collection, CollectionCipher, CollectionId, CollectionUser};
+ pub use self::device::{Device, DeviceId, DeviceType, DeviceWithAuthRequest, PushId};

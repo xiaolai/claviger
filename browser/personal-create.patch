@@ -1,0 +1,1079 @@
+diff --git a/apps/browser/src/background/runtime.background.ts b/apps/browser/src/background/runtime.background.ts
+index e5642a9..f1566fa 100644
+--- a/apps/browser/src/background/runtime.background.ts
++++ b/apps/browser/src/background/runtime.background.ts
+@@ -47,6 +47,7 @@ import { AutofillLifecycleService } from "../autofill/services/abstractions/auto
+ import { AutofillService } from "../autofill/services/abstractions/autofill.service";
+ import { FORCE_TARGETING_RULES_UPDATE_COMMAND } from "../autofill/services/targeting-rules-data.service";
+ import { getSubFrameUrlVariations } from "../autofill/utils/url-variations";
++import { PilotPopupCreate } from "../pilot/popup-create";
+ import { PilotPopupEdit } from "../pilot/popup-edit";
+ import { PilotPopupFill } from "../pilot/popup-fill";
+ import { BrowserApi } from "../platform/browser/browser-api";
+@@ -61,6 +62,7 @@ import { GET_CIPHER_LIST_VIEWS } from "../vault/services/foreground-cipher.servi
+ import MainBackground from "./main.background";
+ 
+ export default class RuntimeBackground {
++  private readonly pilotPopupCreate: PilotPopupCreate;
+   private readonly pilotPopupEdit: PilotPopupEdit;
+   private readonly pilotPopupFill: PilotPopupFill;
+   private onInstalledReason: string = null;
+@@ -86,6 +88,7 @@ export default class RuntimeBackground {
+     private intraprocessMessageSender: IntraprocessMessageSender,
+     private fillAssistEventReceiver: FillAssistEventReceiver,
+   ) {
++    this.pilotPopupCreate = new PilotPopupCreate(main);
+     this.pilotPopupEdit = new PilotPopupEdit(main);
+     this.pilotPopupFill = new PilotPopupFill(main, autofillOrchestrator);
+     // onInstalled listener must be wired up before anything else, so we do it in the ctor
+@@ -129,6 +132,11 @@ export default class RuntimeBackground {
+         "collectPageDetailsForPopup",
+         "pilotLifecycleItems",
+         "pilotLifecycleChange",
++        "pilotSiteArm",
++        "pilotSiteStatus",
++        "pilotSiteReview",
++        "pilotCreateStatus",
++        "pilotCreateLogin",
+         "pilotBeginEdit",
+         "pilotSaveEdit",
+         "pilotCancelEdit",
+@@ -209,6 +217,21 @@ export default class RuntimeBackground {
+         return this.pilotPopupEdit.lifecycleItems(sender);
+       case "pilotLifecycleChange":
+         return this.pilotPopupEdit.lifecycleChange(msg.cipherId, msg.action, msg.password, sender);
++      case "pilotSiteArm":
++        return this.pilotPopupCreate.site.arm(sender, this.pilotPopupCreate.siteSession());
++      case "pilotSiteStatus":
++        return this.pilotPopupCreate.site.status(sender, this.pilotPopupCreate.siteSession());
++      case "pilotSiteReview":
++        return this.pilotPopupCreate.site.review(sender, this.pilotPopupCreate.siteSession());
++      case "pilotSiteSubmission":
++        if (this.pilotPopupCreate.siteSession()()) {
++          this.pilotPopupCreate.site.receive(msg.nonce, msg.username, msg.password, sender);
++        }
++        return undefined;
++      case "pilotCreateStatus":
++        return this.pilotPopupCreate.status(sender, msg.check === true);
++      case "pilotCreateLogin":
++        return this.pilotPopupCreate.create(msg.draft, sender);
+       case "pilotBeginEdit":
+         return this.pilotPopupEdit.begin(msg.cipherId, msg.password, sender);
+       case "pilotSaveEdit":
+diff --git a/apps/browser/src/pilot/popup-create.ts b/apps/browser/src/pilot/popup-create.ts
+new file mode 100644
+index 0000000..3fae448
+--- /dev/null
++++ b/apps/browser/src/pilot/popup-create.ts
+@@ -0,0 +1,278 @@
++import { distinctUntilChanged, firstValueFrom, map, of, switchMap } from "rxjs";
++
++import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
++import { UriMatchStrategy } from "@bitwarden/common/models/domain/domain-service";
++import { UserId } from "@bitwarden/common/types/guid";
++import { CipherType } from "@bitwarden/common/vault/enums";
++import { CipherRequest } from "@bitwarden/common/vault/models/request/cipher.request";
++import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
++import { LoginUriView } from "@bitwarden/common/vault/models/view/login-uri.view";
++import { trustedPilotSnapshot$ } from "@bitwarden/common/vault/services/key-state/ciphers.state";
++
++import type MainBackground from "../background/main.background";
++
++import { actionPopupDocument } from "./popup-fill";
++import { requestPilotCreate, type PilotCreateRequest } from "./read-only-transport";
++import { PilotSiteSave } from "./site-save";
++
++export type CreateStatus =
++  "available" | "pending" | "saved" | "completed" | "rejected" | "unavailable";
++type CreateEntry = { version: 2; body: PilotCreateRequest; fingerprint: string };
++type Draft = { name: string; username: string; password: string; website: string };
++type Scope = { user: UserId; document: string; epoch: number; journal: string };
++type EncryptedLogin = {
++  name: string;
++  key?: string | null;
++  login?: {
++    username?: string | null;
++    password?: string | null;
++    uris?: { uri?: string | null; uriChecksum?: string | null; match?: number | null }[] | null;
++  } | null;
++};
++
++const digestPattern = /^[a-f0-9]{64}$/;
++const encoder = new TextEncoder();
++
++function readDraft(value: unknown): Draft | undefined {
++  if (!value || typeof value !== "object") return undefined;
++  const draft = value as Record<string, unknown>;
++  const { name, username, password, website } = draft;
++  if (
++    typeof name !== "string" ||
++    !name.trim() ||
++    encoder.encode(name.trim()).length > 256 ||
++    typeof username !== "string" ||
++    encoder.encode(username).length > 256 ||
++    typeof password !== "string" ||
++    !password ||
++    encoder.encode(password).length > 1024 ||
++    typeof website !== "string" ||
++    encoder.encode(website).length > 1024
++  )
++    return undefined;
++  if (website) {
++    const url = URL.canParse(website) ? new URL(website) : undefined;
++    if (
++      !url ||
++      !/^https:\/\//i.test(website) ||
++      /[\s\\#]/u.test(website) ||
++      url.protocol !== "https:" ||
++      !url.hostname ||
++      url.username ||
++      url.password
++    )
++      return undefined;
++  }
++  return { name: name.trim(), username, password, website };
++}
++
++async function fingerprint(item: EncryptedLogin): Promise<string> {
++  // This hashes randomized ciphertext. The journal holds no plaintext draft or token.
++  const fields = [
++    item.name,
++    item.key ?? null,
++    item.login?.username ?? null,
++    item.login?.password ?? null,
++    (item.login?.uris ?? []).map((uri) => [
++      uri.uri ?? null,
++      uri.uriChecksum ?? null,
++      uri.match ?? null,
++    ]),
++  ];
++  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(fields)));
++  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
++}
++
++export class PilotPopupCreate {
++  private user?: UserId;
++  private epoch = 0;
++  private running = false;
++  readonly site: PilotSiteSave;
++
++  constructor(private readonly main: MainBackground) {
++    this.site = new PilotSiteSave(() => main.badgeService);
++    main.accountService.activeAccount$
++      .pipe(
++        map((account) => account?.id),
++        distinctUntilChanged(),
++        switchMap((user) =>
++          user
++            ? main.authService
++                .authStatusFor$(user)
++                .pipe(
++                  map((status) => (status === AuthenticationStatus.Unlocked ? user : undefined)),
++                )
++            : of(undefined),
++        ),
++        distinctUntilChanged(),
++      )
++      .subscribe((user) => {
++        this.user = user;
++        this.epoch++;
++        this.site.clear();
++      });
++  }
++
++  siteSession() {
++    const epoch = this.epoch;
++    return () => this.user !== undefined && this.epoch === epoch;
++  }
++
++  async status(sender: chrome.runtime.MessageSender, check: boolean): Promise<CreateStatus> {
++    return this.run(sender, async (scope) => {
++      const entry = await this.entry(scope);
++      if (!entry) return "available";
++      if (!check) return "pending";
++      const recovered = await this.reconcile(
++        scope,
++        typeof entry === "string" ? entry : entry.fingerprint,
++      );
++      if (recovered !== "absent" || typeof entry === "string") {
++        return recovered === "absent" ? "pending" : recovered;
++      }
++      return this.submit(scope, sender, entry, false);
++    });
++  }
++
++  async create(input: unknown, sender: chrome.runtime.MessageSender): Promise<CreateStatus> {
++    const draft = readDraft(input);
++    if (!draft) return "rejected";
++    return this.run(sender, async (scope) => {
++      if (await this.entry(scope)) return "pending";
++      // Revalidate the personal-vault policy before admitting a write.
++      if (!(await this.main.syncService.fullSync(true)) || !(await this.current(scope, sender))) {
++        return "unavailable";
++      }
++      const model = new CipherView();
++      model.name = draft.name;
++      model.login.username = draft.username || undefined;
++      model.login.password = draft.password;
++      if (draft.website) {
++        const uri = new LoginUriView();
++        uri.uri = draft.website;
++        uri.match = UriMatchStrategy.Exact;
++        model.login.uris = [uri];
++      }
++      const request = new CipherRequest(await this.main.cipherService.encrypt(model, scope.user));
++      if (
++        request.encryptedFor !== scope.user ||
++        !request.login?.password ||
++        !(await this.current(scope, sender))
++      )
++        return "unavailable";
++      const uri = request.login.uris?.[0];
++      if (draft.website && (!uri?.uri || !uri.uriChecksum)) return "unavailable";
++      const body: PilotCreateRequest = {
++        operation: crypto.randomUUID(),
++        encryptedFor: scope.user,
++        encryptedByKeyId: request.encryptedByKeyId,
++        key: request.key || undefined,
++        name: request.name,
++        username: request.login.username || undefined,
++        password: request.login.password,
++        website:
++          uri?.uri && uri.uriChecksum ? { uri: uri.uri, uriChecksum: uri.uriChecksum } : undefined,
++      };
++      const entry = { version: 2, body, fingerprint: await fingerprint(request) } as const;
++      if (!(await this.current(scope, sender))) return "unavailable";
++      await chrome.storage.local.set({ [scope.journal]: entry });
++      return this.submit(scope, sender, entry, true);
++    });
++  }
++
++  private async run(
++    sender: chrome.runtime.MessageSender,
++    operation: (scope: Scope) => Promise<CreateStatus>,
++  ): Promise<CreateStatus> {
++    const user = this.user;
++    const epoch = this.epoch;
++    const document = await actionPopupDocument(sender);
++    if (!user || !document || epoch !== this.epoch || this.running) return "unavailable";
++    this.running = true;
++    try {
++      return await operation({ user, epoch, document, journal: "clavigerPendingCreate:" + user });
++    } catch {
++      return "unavailable";
++    } finally {
++      this.running = false;
++    }
++  }
++
++  private async entry(scope: Scope): Promise<CreateEntry | string | undefined> {
++    const saved = (await chrome.storage.local.get(scope.journal))[scope.journal];
++    if (saved === undefined) return undefined;
++    if (typeof saved === "string" && digestPattern.test(saved)) return saved;
++    const body = saved?.body;
++    const encrypted = (value: unknown): value is string =>
++      typeof value === "string" && value.length <= 4096 && value.startsWith("2.");
++    if (
++      saved?.version !== 2 ||
++      typeof saved.fingerprint !== "string" ||
++      !digestPattern.test(saved.fingerprint) ||
++      body?.encryptedFor !== scope.user ||
++      typeof body.operation !== "string" ||
++      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
++        body.operation,
++      ) ||
++      !encrypted(body.name) ||
++      !encrypted(body.password) ||
++      (body.username != null && !encrypted(body.username)) ||
++      (body.key != null && !encrypted(body.key)) ||
++      (body.website != null &&
++        (!encrypted(body.website.uri) || !encrypted(body.website.uriChecksum)))
++    ) {
++      throw new Error("The create journal is invalid");
++    }
++    return saved;
++  }
++
++  private async submit(
++    scope: Scope,
++    sender: chrome.runtime.MessageSender,
++    entry: CreateEntry,
++    fresh: boolean,
++  ): Promise<CreateStatus> {
++    const token = await this.main.tokenService.getAccessToken(scope.user);
++    if (!token || !(await this.current(scope, sender))) return "pending";
++    const receipt = await requestPilotCreate(token, entry.body).catch((): undefined => undefined);
++    if (fresh && receipt && [401, 405, 411, 413, 415, 422, 429].includes(receipt.status)) {
++      await chrome.storage.local.remove(scope.journal);
++      return "rejected";
++    }
++    const reconciled = await this.reconcile(scope, entry.fingerprint, receipt?.id);
++    return reconciled === "absent" ? "pending" : reconciled;
++  }
++
++  private async current(scope: Scope, sender: chrome.runtime.MessageSender): Promise<boolean> {
++    return scope.document === (await actionPopupDocument(sender)) && scope.epoch === this.epoch;
++  }
++
++  private async reconcile(
++    scope: Scope,
++    journal: string,
++    id?: string,
++  ): Promise<"saved" | "completed" | "pending" | "absent"> {
++    if (scope.epoch !== this.epoch || !(await this.main.syncService.fullSync(true)))
++      return "pending";
++    const snapshot = await firstValueFrom(
++      trustedPilotSnapshot$(this.main.stateProvider, scope.user),
++    );
++    if (!snapshot || scope.epoch !== this.epoch) return "pending";
++
++    let matches = 0;
++    for (const item of Object.values(snapshot.ciphers)) {
++      if (
++        item.type === CipherType.Login &&
++        !item.organizationId &&
++        !item.deletedDate &&
++        !item.archivedDate &&
++        (await fingerprint(item)) === journal
++      )
++        matches++;
++    }
++    if (matches > 1 || scope.epoch !== this.epoch) return "pending";
++    if (matches === 0 && !id) return "absent";
++    await chrome.storage.local.remove(scope.journal);
++    return matches === 1 ? "saved" : "completed";
++  }
++}
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index 794d7df..03eefec 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -1,3 +1,5 @@
++import type { UserId } from "@bitwarden/common/types/guid";
++
+ import routes from "./transport-routes.json";
+ 
+ declare const CLAVIGER_PILOT_ORIGIN: string;
+@@ -81,6 +83,62 @@ async function requestItem(
+   }
+ }
+ 
++export type PilotCreateRequest = {
++  operation: string;
++  encryptedFor: UserId;
++  encryptedByKeyId?: string;
++  key?: string;
++  name: string;
++  username?: string;
++  password: string;
++  website?: { uri: string; uriChecksum: string };
++};
++
++const createPath = "/api/ciphers/claviger-create-v1";
++
++// No generic transport may submit this route. The action-popup worker owns this call.
++export async function requestPilotCreate(token: string, body: PilotCreateRequest) {
++  if (!/^[!-~]+$/.test(token)) throw new TypeError("Invalid create authorization");
++  const response = await nativeFetch(new URL(createPath, CLAVIGER_PILOT_ORIGIN), {
++    method: "POST",
++    headers: {
++      Accept: "application/json",
++      Authorization: "Bearer " + token,
++      "Content-Type": "application/json",
++    },
++    credentials: "omit",
++    cache: "no-store",
++    redirect: "error",
++    signal: AbortSignal.timeout(15_000),
++    body: JSON.stringify(body),
++  });
++  if (response.status !== 200) {
++    await response.body?.cancel();
++    return { status: response.status };
++  }
++  const reader = response.body?.getReader();
++  if (!reader) throw new TypeError("Missing create receipt");
++  const decoder = new TextDecoder("utf-8", { fatal: true });
++  let size = 0;
++  let json = "";
++  try {
++    for (;;) {
++      const part = await reader.read();
++      if (part.done) break;
++      size += part.value.length;
++      if (size > 1024) throw new TypeError("The create receipt exceeds its limit");
++      json += decoder.decode(part.value, { stream: true });
++    }
++    const id: unknown = JSON.parse(json + decoder.decode())?.id;
++    if (typeof id !== "string" || !pilotItemID.test(id))
++      throw new TypeError("Invalid create receipt");
++    return { status: response.status, id };
++  } finally {
++    await reader.cancel();
++    reader.releaseLock();
++  }
++}
++
+ // DNR can check the route and method but cannot check the OAuth grant body.
+ if (typeof XMLHttpRequest !== "undefined") {
+   const nativeOpen = XMLHttpRequest.prototype.open;
+@@ -93,7 +151,9 @@ if (typeof XMLHttpRequest !== "undefined") {
+     const endpoint = new URL(url, location.href);
+     if (
+       endpoint.origin === CLAVIGER_PILOT_ORIGIN &&
+-      (endpoint.pathname === "/identity/connect/token" || itemWriterPath.test(endpoint.pathname))
++      (endpoint.pathname === "/identity/connect/token" ||
++        endpoint.pathname === createPath ||
++        itemWriterPath.test(endpoint.pathname))
+     ) {
+       throw new TypeError("Claviger restricted requests require validated fetch");
+     }
+diff --git a/apps/browser/src/pilot/site-save.ts b/apps/browser/src/pilot/site-save.ts
+new file mode 100644
+index 0000000..8bbed4f
+--- /dev/null
++++ b/apps/browser/src/pilot/site-save.ts
+@@ -0,0 +1,351 @@
++import { of } from "rxjs";
++
++import type { BadgeService } from "../platform/badge/badge.service";
++import { BadgeStatePriority } from "../platform/badge/priority";
++
++import { actionPopupDocument } from "./popup-fill";
++
++declare const CLAVIGER_PILOT_ORIGIN: string;
++
++export type SiteSaveStatus = "idle" | "armed" | "ready";
++export type SiteLoginDraft = { name: string; username: string; password: string; website: string };
++type ArmedPage = {
++  nonce: string;
++  tab: number;
++  document: string;
++  url: string;
++  origin: string;
++  expires: number;
++  draft?: SiteLoginDraft;
++};
++
++// This function is serialized by executeScript and runs in the page's isolated world.
++function watchLoginSubmit(nonce: string) {
++  const controller = new AbortController();
++  const options = { capture: true, signal: controller.signal };
++  const revoke = (
++    request: { command?: string; nonce?: string },
++    sender: chrome.runtime.MessageSender,
++  ) => {
++    if (
++      sender.id === chrome.runtime.id &&
++      !sender.tab &&
++      request.command === "pilotSiteRevoke" &&
++      request.nonce === nonce
++    )
++      controller.abort();
++  };
++  chrome.runtime.onMessage.addListener(revoke);
++  controller.signal.addEventListener(
++    "abort",
++    () => chrome.runtime.onMessage.removeListener(revoke),
++    { once: true },
++  );
++  const armedUrl = location.href;
++  let activation: { form: HTMLFormElement; time: number } | undefined;
++  let stagedUsername: string | undefined;
++
++  const visible = (field: HTMLInputElement) =>
++    !field.matches(":disabled") &&
++    field.getClientRects().length > 0 &&
++    getComputedStyle(field).visibility === "visible";
++
++  const hasAutocomplete = (field: HTMLInputElement, token: string) =>
++    field.autocomplete.toLowerCase().split(/\s+/).includes(token);
++  const isUsername = (field: HTMLInputElement) =>
++    ["text", "email", "tel"].includes(field.type) &&
++    (hasAutocomplete(field, "username") || /^(user(name)?|email|login)$/i.test(field.name || field.id));
++  const recordActivation = (event: MouseEvent | KeyboardEvent) => {
++    if (!event.isTrusted || !(event.target instanceof Element)) return;
++    if (event instanceof KeyboardEvent && event.key !== "Enter") return;
++    const control = event.target.closest("button, input");
++    if (
++      !(control instanceof HTMLInputElement || control instanceof HTMLButtonElement) ||
++      !control.form
++    )
++      return;
++    if (event instanceof MouseEvent && !["submit", "image"].includes(control.type)) return;
++    activation = { form: control.form, time: performance.now() };
++  };
++
++  document.addEventListener("click", recordActivation, options);
++  document.addEventListener("keydown", recordActivation, options);
++  document.addEventListener(
++    "submit",
++    (event) => {
++      const form = event.target;
++      if (
++        !event.isTrusted ||
++        !(form instanceof HTMLFormElement) ||
++        !navigator.userActivation.isActive ||
++        activation?.form !== form ||
++        performance.now() - activation.time > 1000
++      )
++        return;
++      activation = undefined;
++      const priorUsername = stagedUsername;
++      stagedUsername = undefined;
++      if (location.href !== armedUrl) return;
++
++      const submitter = event.submitter;
++      const override =
++        submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement
++          ? submitter
++          : undefined;
++      const action = override?.hasAttribute("formaction") ? override.formAction : form.action;
++      const method = override?.hasAttribute("formmethod") ? override.formMethod : form.method;
++      const target = override?.hasAttribute("formtarget") ? override.formTarget : form.target;
++      if (
++        !URL.canParse(action) ||
++        new URL(action).origin !== location.origin ||
++        method.toLowerCase() !== "post" ||
++        !["", "_self"].includes(target)
++      )
++        return;
++
++      const fields = Array.from(form.elements).filter(
++        (field): field is HTMLInputElement => field instanceof HTMLInputElement && visible(field),
++      );
++      const passwords = fields.filter((field) => field.type === "password");
++      const usernames = fields.filter(isUsername);
++      const [usernameField] = usernames;
++      const [password] = passwords;
++      if (passwords.length === 0) {
++        // Keep the first step in this isolated document. The worker only receives a complete draft.
++        if (
++          usernames.length === 1 && !usernameField.readOnly &&
++          hasAutocomplete(usernameField, "username") && usernameField.value &&
++          !fields.some((field) => hasAutocomplete(field, "one-time-code")) &&
++          new TextEncoder().encode(usernameField.value).length <= 256
++        ) {
++          stagedUsername = usernameField.value;
++        }
++        return;
++      }
++      if (
++        passwords.length !== 1 || password.readOnly ||
++        !password.value || hasAutocomplete(password, "new-password")
++      ) return;
++
++      const currentUsername =
++        usernames.length === 1 && !usernameField.readOnly ? usernameField.value : undefined;
++      const matchesStagedUsername =
++        usernames.length === 0 ||
++        (usernames.length === 1 &&
++          usernameField.readOnly &&
++          hasAutocomplete(usernameField, "username") &&
++          usernameField.value === priorUsername);
++      const username = currentUsername ||
++        (matchesStagedUsername && hasAutocomplete(password, "current-password")
++          ? priorUsername
++          : undefined);
++      if (!username) return;
++
++      controller.abort();
++      void chrome.runtime
++        .sendMessage({
++          command: "pilotSiteSubmission",
++          nonce,
++          username,
++          password: password.value,
++        })
++        .catch(() => {});
++    },
++    options,
++  );
++  window.addEventListener("pagehide", () => controller.abort(), { once: true, signal: controller.signal });
++  setTimeout(() => controller.abort(), 90_000);
++}
++
++export class PilotSiteSave {
++  private page?: ArmedPage;
++  private expiry?: ReturnType<typeof setTimeout>;
++
++  constructor(private readonly badge: () => BadgeService) {
++    chrome.tabs.onRemoved.addListener((tab) => {
++      if (this.page?.tab === tab) this.clear();
++    });
++    const invalidateArmedPage = ({ tabId, frameId, url }: {
++      tabId: number;
++      frameId: number;
++      url: string;
++    }) => {
++      if (frameId === 0 && this.page?.tab === tabId && !this.page.draft && this.page.url !== url) {
++        this.clear();
++      }
++    };
++    chrome.webNavigation.onHistoryStateUpdated.addListener(invalidateArmedPage);
++    chrome.webNavigation.onReferenceFragmentUpdated.addListener(invalidateArmedPage);
++    chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, url }) => {
++      if (
++        frameId === 0 &&
++        this.page?.tab === tabId &&
++        (!URL.canParse(url) || new URL(url).origin !== this.page.origin)
++      )
++        this.clear();
++    });
++  }
++
++  async arm(sender: chrome.runtime.MessageSender, current: () => boolean): Promise<boolean> {
++    const popup = await actionPopupDocument(sender);
++    if (!popup || !current()) return false;
++    const tab = await this.activeTab();
++    if (tab == null) return false;
++    const frame = await chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 });
++    if (!frame?.documentId || frame.documentLifecycle !== "active" || !URL.canParse(frame.url)) {
++      return false;
++    }
++    const url = new URL(frame.url);
++    if (
++      url.protocol !== "https:" ||
++      url.origin === CLAVIGER_PILOT_ORIGIN ||
++      url.username ||
++      url.password ||
++      url.href.length > 1024 ||
++      !current() ||
++      popup !== (await actionPopupDocument(sender))
++    )
++      return false;
++
++    this.clear();
++    const page = {
++      nonce: crypto.randomUUID(),
++      tab,
++      document: frame.documentId,
++      url: frame.url,
++      origin: url.origin,
++      expires: Date.now() + 90_000,
++    };
++    this.page = page;
++    try {
++      await chrome.scripting.executeScript({
++        target: { tabId: tab, documentIds: [page.document] },
++        world: "ISOLATED",
++        func: watchLoginSubmit,
++        args: [page.nonce],
++      });
++      if (this.page !== page || !current()) {
++        this.revoke(page);
++        return false;
++      }
++      this.expiry = setTimeout(() => {
++        if (this.page === page) this.clear();
++      }, 90_000);
++      return true;
++    } catch {
++      if (this.page === page) this.clear();
++      return false;
++    }
++  }
++
++  receive(
++    nonce: unknown,
++    username: unknown,
++    password: unknown,
++    sender: chrome.runtime.MessageSender,
++  ) {
++    const page = this.page;
++    if (
++      !page ||
++      page.draft ||
++      page.expires <= Date.now() ||
++      nonce !== page.nonce ||
++      sender.id !== chrome.runtime.id ||
++      sender.frameId !== 0 ||
++      sender.tab?.id !== page.tab ||
++      sender.documentId !== page.document ||
++      sender.documentLifecycle !== "active" ||
++      sender.url !== page.url ||
++      sender.origin !== page.origin ||
++      typeof username !== "string" ||
++      typeof password !== "string" ||
++      !username ||
++      !password
++    )
++      return;
++    const encoder = new TextEncoder();
++    if (encoder.encode(username).length > 256 || encoder.encode(password).length > 1024) return;
++
++    const url = new URL(page.url);
++    url.hash = "";
++    url.search = "";
++    page.draft = { name: url.hostname, username, password, website: url.href };
++    this.showBadge(page);
++  }
++
++  async status(
++    sender: chrome.runtime.MessageSender,
++    current: () => boolean,
++  ): Promise<SiteSaveStatus> {
++    const page = await this.access(sender, current);
++    return page?.draft ? "ready" : page ? "armed" : "idle";
++  }
++
++  async review(sender: chrome.runtime.MessageSender, current: () => boolean) {
++    const page = await this.access(sender, current);
++    const draft = page?.draft;
++    if (draft) this.clear();
++    return draft;
++  }
++
++  clear() {
++    const page = this.page;
++    this.page = undefined;
++    clearTimeout(this.expiry);
++    this.expiry = undefined;
++    if (!page) return;
++    if (page.draft) {
++      page.draft = undefined;
++      this.badge().clearState("claviger-site-save");
++    }
++    this.revoke(page);
++  }
++
++  private revoke(page: ArmedPage) {
++    void chrome.tabs
++      .sendMessage(
++        page.tab,
++        { command: "pilotSiteRevoke", nonce: page.nonce },
++        { documentId: page.document },
++      )
++      .catch(() => {});
++  }
++
++  private showBadge({ tab: id, origin, expires }: ArmedPage) {
++    this.badge().setState("claviger-site-save", ({ tabId, url }) =>
++      of(
++        tabId === id && expires > Date.now() && URL.canParse(url) && new URL(url).origin === origin
++          ? { priority: BadgeStatePriority.High, state: { text: "Save" } }
++          : undefined,
++      ),
++    );
++  }
++
++  private async access(sender: chrome.runtime.MessageSender, current: () => boolean) {
++    const page = this.page;
++    if (!page || !current() || page.expires <= Date.now()) return undefined;
++    const popup = await actionPopupDocument(sender);
++    if (!popup || page.tab !== (await this.activeTab())) return undefined;
++    const frame = await chrome.webNavigation.getFrame({ tabId: page.tab, frameId: 0 });
++    if (
++      !frame ||
++      frame.documentLifecycle !== "active" ||
++      !URL.canParse(frame.url) ||
++      new URL(frame.url).origin !== page.origin ||
++      popup !== (await actionPopupDocument(sender)) ||
++      page !== this.page ||
++      !current()
++    )
++      return undefined;
++    if (!page.draft && (frame.documentId !== page.document || frame.url !== page.url)) {
++      this.clear();
++      return undefined;
++    }
++    return page;
++  }
++
++  private async activeTab() {
++    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
++    return tab?.id;
++  }
++}
+diff --git a/apps/browser/src/vault/popup/components/vault/pilot-create.component.html b/apps/browser/src/vault/popup/components/vault/pilot-create.component.html
+new file mode 100644
+index 0000000..0fc1c64
+--- /dev/null
++++ b/apps/browser/src/vault/popup/components/vault/pilot-create.component.html
+@@ -0,0 +1,106 @@
++<section aria-label="New personal login" class="tw-grid tw-gap-2 tw-p-2">
++  @if (status() === "closed") {
++    <button type="button" bitButton buttonType="secondary" [disabled]="busy()" (click)="open()">
++      New personal login
++    </button>
++    @switch (site()) {
++      @case ("armed") {
++        <p role="status">Submit the sign-in form, then reopen Claviger to review it.</p>
++      }
++      @case ("ready") {
++        <button
++          type="button"
++          bitButton
++          buttonType="secondary"
++          [disabled]="busy()"
++          (click)="reviewSite()"
++        >
++          Review submitted login
++        </button>
++      }
++      @default {
++        <button
++          type="button"
++          bitButton
++          buttonType="secondary"
++          [disabled]="busy()"
++          (click)="armSite()"
++        >
++          Offer to save this site's login
++        </button>
++      }
++    }
++  } @else {
++    @if (status() === "available" || status() === "rejected") {
++      <form class="tw-grid tw-gap-2" (ngSubmit)="save()" autocomplete="off">
++        <label>Name <input name="name" [(ngModel)]="draft.name" required maxlength="256" /></label>
++        <label
++          >Username <input name="username" [(ngModel)]="draft.username" maxlength="256"
++        /></label>
++        <label
++          >Password
++          <input
++            name="password"
++            type="password"
++            [(ngModel)]="draft.password"
++            required
++            autocomplete="new-password"
++            maxlength="1024"
++          />
++        </label>
++        <label
++          >Website
++          <input
++            name="website"
++            type="url"
++            [(ngModel)]="draft.website"
++            placeholder="https://"
++            maxlength="1024"
++          />
++        </label>
++        <button
++          type="submit"
++          bitButton
++          buttonType="primary"
++          [disabled]="busy() || !draft.name.trim() || !draft.password"
++        >
++          Save login
++        </button>
++      </form>
++    }
++    @switch (status()) {
++      @case ("pending") {
++        <p role="status">The previous save has not been confirmed.</p>
++        <button
++          type="button"
++          bitButton
++          buttonType="secondary"
++          [disabled]="busy()"
++          (click)="check()"
++        >
++          Check previous save
++        </button>
++      }
++      @case ("saved") {
++        <p role="status">Login saved.</p>
++      }
++      @case ("completed") {
++        <p role="status">The previous save completed. The item changed or was removed afterward.</p>
++      }
++      @case ("rejected") {
++        <p role="status">The login was rejected. Check the fields before trying again.</p>
++      }
++      @case ("unavailable") {
++        <p role="status">
++          Login creation is unavailable. Open the toolbar with your vault unlocked.
++        </p>
++      }
++    }
++    <button type="button" bitButton buttonType="secondary" [disabled]="busy()" (click)="close()">
++      Close
++    </button>
++  }
++  @if (siteNotice()) {
++    <p role="status">{{ siteNotice() }}</p>
++  }
++</section>
+diff --git a/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts b/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts
+new file mode 100644
+index 0000000..0b5c80b
+--- /dev/null
++++ b/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts
+@@ -0,0 +1,97 @@
++import { ChangeDetectionStrategy, Component, OnInit, signal } from "@angular/core";
++import { FormsModule } from "@angular/forms";
++
++import { ButtonModule } from "@bitwarden/components";
++
++import type { SiteLoginDraft, SiteSaveStatus } from "../../../../pilot/site-save";
++import type { CreateStatus } from "../../../../pilot/popup-create";
++import { BrowserApi } from "../../../../platform/browser/browser-api";
++
++@Component({
++  selector: "app-pilot-create",
++  imports: [ButtonModule, FormsModule],
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  templateUrl: "./pilot-create.component.html",
++})
++export class PilotCreateComponent implements OnInit {
++  protected readonly status = signal<CreateStatus | "closed">("closed");
++  protected readonly site = signal<SiteSaveStatus>("idle");
++  protected readonly siteNotice = signal("");
++  protected readonly busy = signal(false);
++  protected draft = { name: "", username: "", password: "", website: "" };
++
++  async ngOnInit() {
++    this.site.set((await this.siteMessage<SiteSaveStatus>("pilotSiteStatus")) ?? "idle");
++  }
++
++  protected async armSite() {
++    if (await this.siteMessage<boolean>("pilotSiteArm")) {
++      this.site.set("armed");
++    } else {
++      this.siteNotice.set("Open a supported HTTPS sign-in page first.");
++    }
++  }
++
++  protected async reviewSite() {
++    const status = await this.send("pilotCreateStatus");
++    this.status.set(status);
++    if (status !== "available") return;
++    const draft = await this.siteMessage<SiteLoginDraft>("pilotSiteReview");
++    this.site.set("idle");
++    if (draft) this.draft = draft;
++    else this.siteNotice.set("The submitted login is no longer available.");
++  }
++
++  private async siteMessage<T>(command: "pilotSiteStatus" | "pilotSiteArm" | "pilotSiteReview") {
++    this.siteNotice.set("");
++    this.busy.set(true);
++    try {
++      return (await BrowserApi.sendMessageWithResponse<{ result?: T }>(command))?.result;
++    } catch {
++      return undefined;
++    } finally {
++      this.busy.set(false);
++    }
++  }
++
++  protected async open() {
++    this.status.set(await this.send("pilotCreateStatus"));
++  }
++
++  protected close() {
++    this.clear();
++    this.status.set("closed");
++  }
++
++  protected async check() {
++    this.status.set(await this.send("pilotCreateStatus", { check: true }));
++  }
++
++  protected async save() {
++    const result = await this.send("pilotCreateLogin", { draft: this.draft });
++    if (result === "saved" || result === "completed" || result === "pending") this.clear();
++    this.status.set(result);
++  }
++
++  private clear() {
++    this.draft = { name: "", username: "", password: "", website: "" };
++  }
++
++  private async send(
++    command: "pilotCreateStatus" | "pilotCreateLogin",
++    args?: { check?: true; draft?: typeof this.draft },
++  ): Promise<CreateStatus> {
++    this.busy.set(true);
++    try {
++      const response = await BrowserApi.sendMessageWithResponse<{ result?: CreateStatus }>(
++        command,
++        args,
++      );
++      return response?.result ?? "unavailable";
++    } catch {
++      return "unavailable";
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/apps/browser/src/vault/popup/components/vault/vault.component.html b/apps/browser/src/vault/popup/components/vault/vault.component.html
+index fdcd52b..5148b34 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault.component.html
++++ b/apps/browser/src/vault/popup/components/vault/vault.component.html
+@@ -16,6 +16,7 @@
+       <app-current-account></app-current-account>
+     </ng-container>
+   </popup-header>
++  <app-pilot-create slot="above-scroll-area"></app-pilot-create>
+   <!-- When vfo1 is enabled, the table (mounted below regardless of vaultState) owns this case
+        itself via EmptyVaultComponent — this hand-rolled block is legacy-path only. -->
+   @if (!vfo1Enabled() && vaultState === VaultStateEnum.Empty) {
+diff --git a/apps/browser/src/vault/popup/components/vault/vault.component.ts b/apps/browser/src/vault/popup/components/vault/vault.component.ts
+index 404d7c8..bbf68ce 100644
+--- a/apps/browser/src/vault/popup/components/vault/vault.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/vault.component.ts
+@@ -108,6 +108,7 @@ import {
+   NewItemInitialValues,
+ } from "./new-item-dropdown/new-item-dropdown.component";
+ import { AppVaultFabComponent } from "./vault-fab/vault-fab.component";
++import { PilotCreateComponent } from "./pilot-create.component";
+ import { VaultHeaderComponent } from "./vault-header/vault-header.component";
+ import { VaultPopupListTableComponent } from "./vault-popup-list-table/vault-popup-list-table.component";
+ import { VaultSwitcherComponent } from "./vault-switcher/vault-switcher.component";
+@@ -147,6 +148,7 @@ const NEW_EXPERIENCE_DARK_IMG = "../../../../images/new-experience/new-experienc
+     NewItemDropdownComponent,
+     AppVaultFabComponent,
+     ScrollingModule,
++    PilotCreateComponent,
+     VaultHeaderComponent,
+     AtRiskPasswordCalloutComponent,
+     CalloutModule,
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+index 975d621..2d70719 100644
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -3,7 +3,7 @@ const routes = require("../src/pilot/transport-routes.json");
+ 
+ function developerIdentity(origin) {
+   // This public key selects browser-local extension storage. It does not sign a package.
+-  const context = "Claviger unpacked Chromium conditional editor v1\0";
++  const context = "Claviger unpacked Chromium personal writer v1\0";
+   const seed = crypto
+     .createHash("sha256")
+     .update(context + origin)
+@@ -41,10 +41,9 @@ function pilotOrigin() {
+ 
+ function applyManifestPolicy(manifest) {
+   const origin = pilotOrigin();
+-  manifest.name = "Claviger Conditional Editor";
++  manifest.name = "Claviger Personal Writer";
+   manifest.short_name = "Claviger";
+-  manifest.description =
+-    "Read, fill, and edit an existing Vaultwarden vault with conditional revisions.";
++  manifest.description = "Read, fill, and save personal Vaultwarden logins.";
+   manifest.author = "Claviger contributors";
+   delete manifest.homepage_url;
+   manifest.action.default_title = manifest.name;
+@@ -122,6 +121,18 @@ function networkRules() {
+       },
+     });
+   }
++  rules.push({
++    id: rules.length + 1,
++    priority: 2,
++    action: { type: "allow" },
++    condition: {
++      initiatorDomains: [extensionId],
++      requestMethods: ["post"],
++      resourceTypes: ["xmlhttprequest"],
++      isUrlFilterCaseSensitive: true,
++      regexFilter: `^${escape(origin)}/api/ciphers/claviger-create-v1$`,
++    },
++  });
+   return rules;
+ }
+ 

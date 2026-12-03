@@ -1,0 +1,9 @@
+{
+  name: "entry",
+  version: "1.0.0",
+  description: "Claviger HarmonyOS NEXT entry module",
+  main: "",
+  author: "Claviger",
+  license: "MIT",
+  dependencies: {}
+}

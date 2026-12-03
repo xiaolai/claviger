@@ -1,0 +1,176 @@
+diff --git a/apps/browser/src/pilot/popup-fill.ts b/apps/browser/src/pilot/popup-fill.ts
+index 657bfc1..fcb3f37 100644
+--- a/apps/browser/src/pilot/popup-fill.ts
++++ b/apps/browser/src/pilot/popup-fill.ts
+@@ -97,7 +97,12 @@ export class PilotPopupFill {
+     const frame = await chrome.webNavigation
+       .getFrame({ tabId, frameId: 0 })
+       .catch((): undefined => undefined);
+-    if (!frame?.documentId || frame.url !== url || frame.documentLifecycle !== "active") {
++    // Firefox reports the live top-level frame and its document ID, but omits
++    // Chromium's documentLifecycle field. The fill remains document-addressed.
++    const activeDocument =
++      frame?.documentLifecycle === "active" ||
++      (location.protocol === "moz-extension:" && frame?.documentLifecycle === undefined);
++    if (!frame?.documentId || frame.errorOccurred || frame.url !== url || !activeDocument) {
+       return undefined;
+     }
+ 
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index 794d7df..00b6dff 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -1,9 +1,61 @@
++import { clavigerFirefox } from "./firefox-storage";
+ import routes from "./transport-routes.json";
+ 
+ declare const CLAVIGER_PILOT_ORIGIN: string;
+ 
+ const nativeFetch = globalThis.fetch.bind(globalThis);
+ const packagedOrigin = chrome.runtime.getURL("");
++
++export const transportReady = clavigerFirefox ? installFirefoxRules() : Promise.resolve();
++
++async function installFirefoxRules() {
++  const initiatorDomains = [new URL(packagedOrigin).hostname];
++  const url = CLAVIGER_PILOT_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
++  const rules: chrome.declarativeNetRequest.Rule[] = [{
++    id: 1,
++    priority: 1,
++    action: { type: "block" as chrome.declarativeNetRequest.RuleActionType },
++    condition: {
++      initiatorDomains,
++      regexFilter: "^(https?|wss?)://",
++      resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType,
++        "websocket" as chrome.declarativeNetRequest.ResourceType,
++        "ping" as chrome.declarativeNetRequest.ResourceType,
++        "other" as chrome.declarativeNetRequest.ResourceType],
++    },
++  }];
++  for (const [method, paths] of Object.entries(routes)) {
++    rules.push({
++      id: rules.length + 1,
++      priority: 2,
++      action: { type: "allow" as chrome.declarativeNetRequest.RuleActionType },
++      condition: {
++        initiatorDomains,
++        requestMethods: [method.toLowerCase() as chrome.declarativeNetRequest.RequestMethod],
++        resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType],
++        isUrlFilterCaseSensitive: true,
++        regexFilter: `^${url}(${paths.map((route) => route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`,
++      },
++    });
++  }
++  for (const route of ["edit", "lifecycle"]) {
++    rules.push({
++      id: rules.length + 1,
++      priority: 2,
++      action: { type: "allow" as chrome.declarativeNetRequest.RuleActionType },
++      condition: {
++        initiatorDomains,
++        requestMethods: ["get", "patch"] as chrome.declarativeNetRequest.RequestMethod[],
++        resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType],
++        isUrlFilterCaseSensitive: true,
++        regexFilter: `^${url}/api/ciphers/[a-f0-9-]+/claviger-${route}-v1$`,
++      },
++    });
++  }
++  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map(({ id }) => id), addRules: rules });
++}
++
++
+ const itemWriterPath = /^\/api\/ciphers\/[a-f0-9-]+\/claviger-(?:edit|lifecycle)-v1$/;
+ export const pilotItemID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ 
+@@ -21,13 +73,16 @@ export type PilotEditRequest = {
+ export type LifecycleState = "active" | "archived" | "trash";
+ export type LifecycleAction = "archive" | "trash" | "restore" | "unarchive";
+ type LifecycleRequest = { revision: string; userKeyId: string | null; action: LifecycleAction };
++type LifecycleWrite = LifecycleRequest & { operation: string };
+ 
+ export function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest) {
+   return requestItem("edit", id, token, edit);
+ }
+ 
+ export function requestPilotLifecycle(id: string, token: string, change?: LifecycleRequest) {
+-  return requestItem("lifecycle", id, token, change);
++  // Gecko can retry the same request body after a connection closes before response headers.
++  const write = change && { ...change, operation: crypto.randomUUID() };
++  return requestItem("lifecycle", id, token, write);
+ }
+ 
+ // The ordinary fetch wrapper below continues to refuse these endpoints.
+@@ -35,11 +90,12 @@ async function requestItem(
+   kind: "edit" | "lifecycle",
+   id: string,
+   token: string,
+-  write?: PilotEditRequest | LifecycleRequest,
++  write?: PilotEditRequest | LifecycleWrite,
+ ) {
+   if (!pilotItemID.test(id) || !/^[!-~]+$/.test(token)) {
+     throw new TypeError("Invalid conditional edit request");
+   }
++  await transportReady;
+   const response = await nativeFetch(
+     new URL("/api/ciphers/" + id + "/claviger-" + kind + "-v1", CLAVIGER_PILOT_ORIGIN),
+     {
+@@ -91,6 +147,9 @@ if (typeof XMLHttpRequest !== "undefined") {
+     ...options: [boolean?, (string | null)?, (string | null)?]
+   ) {
+     const endpoint = new URL(url, location.href);
++    if (clavigerFirefox && !endpoint.href.startsWith(packagedOrigin)) {
++      throw new TypeError("Claviger Firefox network requests require validated fetch");
++    }
+     if (
+       endpoint.origin === CLAVIGER_PILOT_ORIGIN &&
+       (endpoint.pathname === "/identity/connect/token" || itemWriterPath.test(endpoint.pathname))
+@@ -107,6 +166,7 @@ globalThis.fetch = async (input, init) => {
+     return nativeFetch(request);
+   }
+ 
++  await transportReady;
+   const url = new URL(request.url);
+   const allowedRoutes = Object.prototype.hasOwnProperty.call(routes, request.method)
+     ? routes[request.method as keyof typeof routes]
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+index 975d621..e019508 100644
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -39,7 +39,7 @@ function pilotOrigin() {
+   return url.origin;
+ }
+ 
+-function applyManifestPolicy(manifest) {
++function applyManifestPolicy(manifest, browser) {
+   const origin = pilotOrigin();
+   manifest.name = "Claviger Conditional Editor";
+   manifest.short_name = "Claviger";
+@@ -48,13 +48,24 @@ function applyManifestPolicy(manifest) {
+   manifest.author = "Claviger contributors";
+   delete manifest.homepage_url;
+   manifest.action.default_title = manifest.name;
+-  manifest.key = developerIdentity(origin).key;
++  if (browser === "firefox") {
++    const id = crypto.createHash("sha256").update("Claviger Firefox conditional writer v1\0" + origin)
++      .digest("hex").slice(0, 32);
++    manifest.browser_specific_settings.gecko.id = id + "@claviger.invalid";
++    manifest.browser_specific_settings.gecko.data_collection_permissions = { required: ["authenticationInfo"], optional: [] };
++    delete manifest.sidebar_action;
++    delete manifest.commands._execute_sidebar_action;
++  } else {
++    manifest.key = developerIdentity(origin).key;
++  }
+   manifest.permissions.push("declarativeNetRequest");
+   manifest.optional_permissions = [];
+   manifest.host_permissions = ["https://*/*"];
+-  manifest.declarative_net_request = {
+-    rule_resources: [{ id: "claviger_read_only", enabled: true, path: "claviger-rules.json" }],
+-  };
++  if (browser !== "firefox") {
++    manifest.declarative_net_request = {
++      rule_resources: [{ id: "claviger_read_only", enabled: true, path: "claviger-rules.json" }],
++    };
++  }
+   if (/(?:^|;)\s*connect-src(?:\s|;|$)/i.test(manifest.content_security_policy.extension_pages)) {
+     throw new Error("Review upstream connect-src before applying the Claviger policy");
+   }

@@ -1,0 +1,900 @@
+use crate::client::{
+    ConnectedVault, Endpoint, Failure, available_destination, origin, save_attachment,
+};
+use crate::snapshot;
+use std::{
+    collections::HashMap,
+    ffi::{CStr, CString, c_char, c_int},
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::Path,
+    ptr,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
+
+type Attachment = Zeroizing<Vec<u8>>;
+
+pub struct DesktopHealth {
+    groups: [Vec<usize>; 2],
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_health(
+    vault: *const ConnectedVault, checked: *mut usize, threshold: *mut usize,
+) -> *mut DesktopHealth {
+    let report = || -> Option<DesktopHealth> {
+        let vault = unsafe { vault.as_ref() }?;
+        let checked = unsafe { checked.as_mut() }?;
+        let threshold = unsafe { threshold.as_mut() }?;
+        let items = vault.items().ok()?;
+        let indices: HashMap<&str, usize> = items.iter().enumerate()
+            .filter_map(|(index, item)| Some((item["id"].as_str()?, index)))
+            .collect();
+        let findings = claviger_native_sdk::password_health(items);
+        let group = |name: &str| -> Option<Vec<usize>> {
+            findings[name].as_array()?.iter()
+                .map(|item| indices.get(item["id"].as_str()?).copied())
+                .collect()
+        };
+        let groups = [group("reused")?, group("short")?];
+        *checked = findings["passwordsChecked"].as_u64()?.try_into().ok()?;
+        *threshold = findings["shortPasswordThreshold"].as_u64()?.try_into().ok()?;
+        Some(DesktopHealth { groups })
+    };
+    catch_unwind(AssertUnwindSafe(report)).ok().flatten()
+        .map_or(ptr::null_mut(), |report| Box::into_raw(Box::new(report)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_health_count(
+    report: *const DesktopHealth, group: usize,
+) -> usize {
+    unsafe { report.as_ref() }.and_then(|report| report.groups.get(group)).map_or(0, Vec::len)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_health_item(
+    report: *const DesktopHealth, group: usize, index: usize,
+) -> usize {
+    unsafe { report.as_ref() }.and_then(|report| report.groups.get(group))
+        .and_then(|items| items.get(index)).copied().unwrap_or(usize::MAX)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_health_free(report: *mut DesktopHealth) {
+    if !report.is_null() {
+        drop(unsafe { Box::from_raw(report) });
+    }
+}
+
+fn status(failure: Failure) -> c_int {
+    match failure {
+        Failure::Input => 1,
+        Failure::Credentials => 2,
+        Failure::AuthenticatorRequired => 3,
+        Failure::Network => 4,
+        Failure::Protected => 5,
+        Failure::Schema => 6,
+        Failure::Destination => 7,
+        #[cfg(feature = "lifecycle")]
+        Failure::LifecycleUnavailable => 8,
+        #[cfg(feature = "lifecycle")]
+        Failure::LifecycleConflict => 9,
+        #[cfg(feature = "lifecycle")]
+        Failure::LifecycleUncertain => 10,
+        #[cfg(feature = "lifecycle")]
+        Failure::LifecycleSyncNeeded => 11,
+        #[cfg(feature = "edit")]
+        Failure::EditUnavailable => 8,
+        #[cfg(feature = "edit")]
+        Failure::EditConflict => 9,
+        #[cfg(feature = "edit")]
+        Failure::EditUncertain => 10,
+        #[cfg(feature = "create")]
+        Failure::CreatePlan => 1,
+        #[cfg(feature = "create")]
+        Failure::CreateUnavailable => 8,
+        #[cfg(feature = "create")]
+        Failure::CreateConflict => 9,
+        #[cfg(feature = "create")]
+        Failure::CreateUncertain => 10,
+        #[cfg(feature = "attachment-write")]
+        Failure::AttachmentPlan | Failure::AttachmentSource => 1,
+        #[cfg(feature = "attachment-write")]
+        Failure::AttachmentWriteUnavailable => 8,
+        #[cfg(feature = "attachment-write")]
+        Failure::AttachmentWriteConflict => 9,
+        #[cfg(feature = "attachment-write")]
+        Failure::AttachmentWriteUncertain => 10,
+    }
+}
+
+unsafe fn argument<'a>(value: *const c_char) -> Result<&'a str, Failure> {
+    unsafe { limited_argument(value, 16_384) }
+}
+
+unsafe fn limited_argument<'a>(value: *const c_char, max: usize) -> Result<&'a str, Failure> {
+    if value.is_null() {
+        return Err(Failure::Input);
+    }
+    let raw = unsafe { CStr::from_ptr(value) };
+    if raw.to_bytes().len() > max {
+        return Err(Failure::Input);
+    }
+    raw.to_str().map_err(|_| Failure::Input)
+}
+
+unsafe fn account(
+    server: *const c_char,
+    email: *const c_char,
+) -> Result<(url::Url, String), Failure> {
+    let server = origin(unsafe { argument(server)? }).ok_or(Failure::Input)?;
+    let email = unsafe { argument(email)? }.trim().to_ascii_lowercase();
+    if email.split('@').count() != 2
+        || email.starts_with('@')
+        || email.ends_with('@')
+        || email.chars().any(char::is_whitespace)
+    {
+        return Err(Failure::Input);
+    }
+    Ok((server, email))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_cache_id(
+    server: *const c_char,
+    email: *const c_char,
+) -> *mut c_char {
+    unsafe { account(server, email) }
+        .ok()
+        .map_or(ptr::null_mut(), |(server, email)| {
+            text(snapshot::identifier(&server, &email))
+        })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_cache_key(key: *mut [u8; 32]) -> c_int {
+    unsafe { key.as_mut() }
+        .is_some_and(snapshot::new_key)
+        .into()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_seal(
+    vault: *const ConnectedVault,
+    server: *const c_char,
+    email: *const c_char,
+    os_key: *const [u8; 32],
+    length: *mut usize,
+) -> *mut u8 {
+    if length.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        *length = 0;
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let os_key = unsafe { os_key.as_ref() }.ok_or(Failure::Input)?;
+        let (server, email) = unsafe { account(server, email)? };
+        snapshot::export(vault, &server, &email, os_key)
+    }));
+    if let Ok(Ok(envelope)) = result {
+        unsafe {
+            *length = envelope.len();
+        }
+        Box::into_raw(envelope.into_boxed_slice()).cast()
+    } else {
+        ptr::null_mut()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_free_cache(buffer: *mut u8, length: usize) {
+    if !buffer.is_null() {
+        drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(buffer, length)) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_unlock(
+    server: *const c_char,
+    email: *const c_char,
+    password: *const c_char,
+    os_key: *const [u8; 32],
+    envelope: *const u8,
+    length: usize,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    let result = catch_unwind(|| {
+        let (server, email) = unsafe { account(server, email)? };
+        let password = unsafe { argument(password)? };
+        let os_key = unsafe { os_key.as_ref() }.ok_or(Failure::Input)?;
+        if envelope.is_null() || length > snapshot::MAX_ENVELOPE {
+            return Err(Failure::Schema);
+        }
+        snapshot::open(
+            &server,
+            &email,
+            password,
+            unsafe { std::slice::from_raw_parts(envelope, length) },
+            os_key,
+        )
+    });
+    publish(result, result_status)
+}
+
+#[cfg(feature = "create")]
+#[repr(C)]
+pub struct CreateField {
+    name: *const c_char,
+    value: *const c_char,
+}
+
+#[cfg(any(feature = "create", feature = "attachment-write"))]
+fn text_result(
+    result_status: *mut c_int,
+    operation: impl FnOnce() -> Result<String, Failure>,
+) -> *mut c_char {
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let (output, code) = match catch_unwind(AssertUnwindSafe(operation)) {
+        Ok(Ok(output)) => (text(output), 0),
+        Ok(Err(error)) => (ptr::null_mut(), status(error)),
+        Err(_) => (ptr::null_mut(), 6),
+    };
+    unsafe { *result_status = code };
+    output
+}
+
+#[cfg(feature = "create")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_can_create(vault: *const ConnectedVault) -> c_int {
+    c_int::from(unsafe { vault.as_ref() }.is_some_and(ConnectedVault::desktop_can_create))
+}
+
+#[cfg(feature = "create")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_prepare_create(
+    vault: *const ConnectedVault,
+    kind: c_int,
+    name: *const c_char,
+    fields: *const CreateField,
+    count: usize,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut c_char {
+    use crate::client::CreateDraft;
+    text_result(result_status, || {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let name = unsafe { argument(name)? };
+        let password = unsafe { argument(password)? };
+        if count > 32 || (count != 0 && fields.is_null()) {
+            return Err(Failure::Input);
+        }
+        let fields = if count == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(fields, count) }
+        };
+        let mut values = std::collections::BTreeMap::new();
+        for field in fields {
+            let key = unsafe { limited_argument(field.name, 64)? };
+            let value = unsafe { argument(field.value)? };
+            if values.insert(key, value).is_some() {
+                return Err(Failure::Input);
+            }
+        }
+        let fields = values
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+        let draft = CreateDraft::from_desktop_fields(name.to_owned(), kind, fields)?;
+        vault.prepare_desktop_create(&draft, password)
+    })
+}
+
+#[cfg(feature = "create")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_submit_create(
+    vault: *const ConnectedVault,
+    plan: *const c_char,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut c_char {
+    text_result(result_status, || {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let plan = unsafe { limited_argument(plan, 131_072)? };
+        let password = unsafe { argument(password)? };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime
+            .block_on(vault.submit_desktop_create(plan, password))
+            .map(|id| id.to_string())
+    })
+}
+
+/// Valid UTF-8 strings and a writable status pointer must remain live until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_open(
+    server: *const c_char,
+    email: *const c_char,
+    password: *const c_char,
+    otp: *const c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    unsafe { open(server, email, password, otp, None, result_status) }
+}
+
+#[cfg(feature = "fixture")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_open_fixture(
+    server: *const c_char,
+    email: *const c_char,
+    password: *const c_char,
+    otp: *const c_char,
+    certificate: *const u8,
+    length: usize,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if certificate.is_null() || length == 0 || length > 65_536 {
+        if !result_status.is_null() {
+            unsafe { *result_status = 1 };
+        }
+        return ptr::null_mut();
+    }
+    let anchor = unsafe { std::slice::from_raw_parts(certificate, length) };
+    unsafe { open(server, email, password, otp, Some(anchor), result_status) }
+}
+
+unsafe fn open(
+    server: *const c_char,
+    email: *const c_char,
+    password: *const c_char,
+    otp: *const c_char,
+    anchor: Option<&[u8]>,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(|| {
+        let (server, email) = unsafe { account(server, email)? };
+        let password = unsafe { argument(password)? };
+        let otp = unsafe { argument(otp)? };
+        if anchor.is_some()
+            && (server.host_str() != Some("localhost")
+                || server.port().is_none()
+                || !email.ends_with("@claviger.invalid"))
+        {
+            return Err(Failure::Input);
+        }
+        let endpoint = Endpoint::new(server, anchor)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(endpoint.sign_in_desktop(&email, password, otp, Uuid::new_v4()))
+    });
+    publish(result, result_status)
+}
+
+fn publish(
+    result: std::thread::Result<Result<ConnectedVault, Failure>>,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    match result {
+        Ok(Ok(vault)) => {
+            unsafe { *result_status = 0 };
+            Arc::into_raw(Arc::new(vault)).cast_mut()
+        }
+        Ok(Err(err)) => {
+            unsafe { *result_status = status(err) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { *result_status = 6 };
+            ptr::null_mut()
+        }
+    }
+}
+
+/// The current owner must keep its reference alive until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_sync(
+    vault: *const ConnectedVault,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.sync_desktop())
+    }));
+    publish(result, result_status)
+}
+
+/// Each owner must release one open or retained reference.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_close(vault: *mut ConnectedVault) {
+    if !vault.is_null() {
+        unsafe { Arc::decrement_strong_count(vault) };
+    }
+}
+
+/// The current owner must keep its reference alive until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_retain(vault: *mut ConnectedVault) {
+    if !vault.is_null() {
+        unsafe { Arc::increment_strong_count(vault) };
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_attachment_count(
+    vault: *const ConnectedVault,
+    item: usize,
+) -> usize {
+    unsafe { vault.as_ref() }
+        .and_then(|vault| vault.desktop_attachments(item).ok())
+        .map_or(0, <[serde_json::Value]>::len)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_attachment_name(
+    vault: *const ConnectedVault,
+    item: usize,
+    attachment: usize,
+) -> *mut c_char {
+    unsafe { vault.as_ref() }
+        .and_then(|vault| vault.desktop_attachment_name(item, attachment).ok())
+        .map_or(ptr::null_mut(), text)
+}
+
+/// Perform proof and transfer on a worker. Release the returned bytes even when the UI locks.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_attachment_download(
+    vault: *const ConnectedVault,
+    item: usize,
+    attachment: usize,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut Attachment {
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let proof = if password.is_null() {
+            None
+        } else {
+            Some(unsafe { argument(password)? })
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.desktop_download(item, attachment, proof))
+    }));
+    match result {
+        Ok(Ok(contents)) => {
+            unsafe { *result_status = 0 };
+            Box::into_raw(Box::new(contents))
+        }
+        Ok(Err(failure)) => {
+            unsafe { *result_status = status(failure) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { *result_status = 6 };
+            ptr::null_mut()
+        }
+    }
+}
+
+unsafe fn attachment_path<'a>(destination: *const c_char) -> Result<&'a Path, Failure> {
+    #[cfg(windows)]
+    return Ok(Path::new(unsafe { argument(destination)? }));
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        if destination.is_null() {
+            return Err(Failure::Input);
+        }
+        let raw = unsafe { CStr::from_ptr(destination) }.to_bytes();
+        Ok(Path::new(std::ffi::OsStr::from_bytes(raw)))
+    }
+}
+
+#[cfg(feature = "attachment-write")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_attachment_writable(
+    vault: *const ConnectedVault,
+    item: usize,
+) -> c_int {
+    c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_attachment_writable(item)))
+}
+
+#[cfg(feature = "attachment-write")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_attachment_scope(
+    vault: *const ConnectedVault,
+    item: usize,
+) -> *mut c_char {
+    unsafe { vault.as_ref() }
+        .and_then(|vault| vault.desktop_attachment_scope(item))
+        .map_or(ptr::null_mut(), text)
+}
+
+#[cfg(feature = "attachment-write")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_prepare_attachment(
+    vault: *const ConnectedVault,
+    item: usize,
+    source: *const c_char,
+    attachment: usize,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut c_char {
+    use crate::client::DesktopAttachmentDraft;
+
+    text_result(result_status, || {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let password = unsafe { argument(password)? };
+        let draft = if source.is_null() {
+            DesktopAttachmentDraft::Remove(attachment)
+        } else {
+            DesktopAttachmentDraft::Upload(unsafe { attachment_path(source)? })
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.desktop_prepare_attachment(item, draft, password))
+    })
+}
+
+#[cfg(feature = "attachment-write")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_submit_attachment(
+    vault: *const ConnectedVault,
+    item: usize,
+    plan: *const c_char,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut c_char {
+    use crate::client::MAX_ATTACHMENT_PLAN;
+
+    text_result(result_status, || {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let plan = unsafe { limited_argument(plan, MAX_ATTACHMENT_PLAN as usize)? };
+        let password = unsafe { argument(password)? };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.desktop_submit_attachment(item, plan, password))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_attachment_check_destination(
+    destination: *const c_char,
+) -> c_int {
+    match unsafe { attachment_path(destination) }.and_then(available_destination) {
+        Ok(()) => 0,
+        Err(failure) => status(failure),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_attachment_save(
+    attachment: *const Attachment,
+    destination: *const c_char,
+) -> c_int {
+    let result = catch_unwind(|| {
+        let contents = unsafe { attachment.as_ref() }.ok_or(Failure::Input)?;
+        let destination = unsafe { attachment_path(destination)? };
+        save_attachment(destination, contents)
+    });
+    match result {
+        Ok(Ok(())) => 0,
+        Ok(Err(failure)) => status(failure),
+        Err(_) => 6,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_attachment_free(attachment: *mut Attachment) {
+    if !attachment.is_null() {
+        drop(unsafe { Box::from_raw(attachment) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_count(vault: *const ConnectedVault) -> usize {
+    unsafe { vault.as_ref() }.map_or(0, ConnectedVault::count)
+}
+
+#[cfg(feature = "lifecycle")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_lifecycle_count(vault: *const ConnectedVault) -> usize {
+    unsafe { vault.as_ref() }.map_or(0, ConnectedVault::desktop_lifecycle_count)
+}
+
+#[cfg(feature = "lifecycle")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_lifecycle_title(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> *mut c_char {
+    unsafe { vault.as_ref() }
+        .and_then(|item| item.desktop_lifecycle_title(index))
+        .map_or(ptr::null_mut(), |name| text(name.to_owned()))
+}
+
+#[cfg(feature = "lifecycle")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_lifecycle_state(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> c_int {
+    unsafe { vault.as_ref() }.map_or(0, |vault| vault.desktop_lifecycle_state(index))
+}
+
+#[cfg(feature = "lifecycle")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_lifecycle_editable(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> c_int {
+    c_int::from(
+        unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_lifecycle_editable(index)),
+    )
+}
+
+#[cfg(feature = "lifecycle")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_revoke_writes(vault: *const ConnectedVault) {
+    if let Some(vault) = unsafe { vault.as_ref() } {
+        vault.revoke_desktop_writes();
+    }
+}
+
+#[cfg(feature = "lifecycle")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_change_lifecycle(
+    vault: *const ConnectedVault,
+    index: usize,
+    action: c_int,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    use crate::client::LifecycleAction;
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let password = unsafe { argument(password)? };
+        let action = match action {
+            1 => LifecycleAction::Archive,
+            2 => LifecycleAction::Unarchive,
+            3 => LifecycleAction::Trash,
+            4 => LifecycleAction::Restore,
+            _ => return Err(Failure::Input),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.change_desktop_lifecycle(index, action, password))
+    }));
+    publish(result, result_status)
+}
+
+#[cfg(feature = "edit")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_editable(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> c_int {
+    c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_editable(index)))
+}
+
+#[cfg(feature = "edit")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_password_editable(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> c_int {
+    c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_password_editable(index)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_folder_count(vault: *const ConnectedVault) -> usize {
+    unsafe { vault.as_ref() }.map_or(0, |vault| vault.desktop_folders().len())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_folder_name(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> *mut c_char {
+    unsafe { vault.as_ref() }
+        .and_then(|vault| vault.desktop_folders().get(index))
+        .and_then(|folder| folder["name"].as_str())
+        .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_folder_id(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> *mut c_char {
+    unsafe { vault.as_ref() }
+        .and_then(|vault| vault.desktop_folders().get(index))
+        .and_then(|folder| folder["id"].as_str())
+        .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_matches_filter(
+    vault: *const ConnectedVault,
+    index: usize,
+    filter: c_int,
+    folder: usize,
+) -> c_int {
+    c_int::from(
+        unsafe { vault.as_ref() }
+            .is_some_and(|vault| vault.desktop_matches_filter(index, filter, folder)),
+    )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_matches_type(
+    vault: *const ConnectedVault,
+    index: usize,
+    kind: c_int,
+) -> c_int {
+    c_int::from(
+        unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_matches_type(index, kind)),
+    )
+}
+
+#[cfg(feature = "edit")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_edit(
+    vault: *const ConnectedVault,
+    index: usize,
+    field: c_int,
+    value: *const c_char,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    use crate::client::EditChange;
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let password = unsafe { argument(password)? };
+        let value = unsafe { argument(value)? };
+        let change = match field {
+            1 => EditChange::Name(value.to_owned()),
+            2 if value.is_empty() => EditChange::ClearNotes,
+            2 => EditChange::Notes(value.to_owned()),
+            3 if value == "true" => EditChange::Favorite(true),
+            3 if value == "false" => EditChange::Favorite(false),
+            4 if value.is_empty() => EditChange::RemoveFolder,
+            4 => {
+                let folder = value
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|index| vault.desktop_folders().get(index))
+                    .and_then(|folder| folder["id"].as_str())
+                    .ok_or(Failure::Input)?;
+                EditChange::MoveFolder(folder.to_owned())
+            }
+            5 => EditChange::ChangePassword(value.to_owned()),
+            _ => return Err(Failure::Input),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.change_desktop_edit(index, &change, password))
+    }));
+    publish(result, result_status)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_title(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> *mut c_char {
+    let Some(vault) = (unsafe { vault.as_ref() }) else {
+        return ptr::null_mut();
+    };
+    vault
+        .title(index)
+        .ok()
+        .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_describe(
+    vault: *const ConnectedVault,
+    index: usize,
+    password: *const c_char,
+) -> *mut c_char {
+    let Some(vault) = (unsafe { vault.as_ref() }) else {
+        return ptr::null_mut();
+    };
+    let password = if password.is_null() {
+        None
+    } else {
+        let Ok(value) = (unsafe { argument(password) }) else {
+            return ptr::null_mut();
+        };
+        Some(value)
+    };
+    vault
+        .describe(index, password)
+        .ok()
+        .map_or(ptr::null_mut(), text)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_code(
+    vault: *const ConnectedVault,
+    index: usize,
+    password: *const c_char,
+) -> *mut c_char {
+    let Some(vault) = (unsafe { vault.as_ref() }) else {
+        return ptr::null_mut();
+    };
+    let Ok(password) = (unsafe { argument(password) }) else {
+        return ptr::null_mut();
+    };
+    let Some(now) = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
+    else {
+        return ptr::null_mut();
+    };
+    vault
+        .desktop_totp(index, now, password)
+        .ok()
+        .map_or(ptr::null_mut(), text)
+}
+
+fn text(mut source: String) -> *mut c_char {
+    if source.as_bytes().contains(&0) {
+        let replacement = source.replace('\0', "�");
+        source.zeroize();
+        source = replacement;
+    }
+    CString::new(source).map_or(ptr::null_mut(), CString::into_raw)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_free(value: *mut c_char) {
+    if !value.is_null() {
+        unsafe { CString::from_raw(value) }.into_bytes().zeroize();
+    }
+}

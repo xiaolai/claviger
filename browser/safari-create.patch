@@ -1,0 +1,616 @@
+diff --git a/apps/browser/src/background/runtime.background.ts b/apps/browser/src/background/runtime.background.ts
+index fd7d12f..c5d8c4f 100644
+--- a/apps/browser/src/background/runtime.background.ts
++++ b/apps/browser/src/background/runtime.background.ts
+@@ -47,6 +47,7 @@ import { AutofillLifecycleService } from "../autofill/services/abstractions/auto
+ import { AutofillService } from "../autofill/services/abstractions/autofill.service";
+ import { FORCE_TARGETING_RULES_UPDATE_COMMAND } from "../autofill/services/targeting-rules-data.service";
+ import { getSubFrameUrlVariations } from "../autofill/utils/url-variations";
++import { PilotPopupCreate } from "../pilot/popup-create";
+ import { PilotPopupEdit } from "../pilot/popup-edit";
+ import { PilotPopupFill } from "../pilot/popup-fill";
+ import { installSafariPopupReceiver } from "../pilot/safari-popup-identity";
+@@ -62,6 +63,7 @@ import { GET_CIPHER_LIST_VIEWS } from "../vault/services/foreground-cipher.servi
+ import MainBackground from "./main.background";
+ 
+ export default class RuntimeBackground {
++  private readonly pilotPopupCreate: PilotPopupCreate;
+   private readonly pilotPopupEdit: PilotPopupEdit;
+   private readonly pilotPopupFill: PilotPopupFill;
+   private onInstalledReason: string = null;
+@@ -88,6 +90,7 @@ export default class RuntimeBackground {
+     private fillAssistEventReceiver: FillAssistEventReceiver,
+   ) {
+     installSafariPopupReceiver();
++    this.pilotPopupCreate = new PilotPopupCreate(main);
+     this.pilotPopupEdit = new PilotPopupEdit(main);
+     this.pilotPopupFill = new PilotPopupFill(main, autofillOrchestrator);
+     // onInstalled listener must be wired up before anything else, so we do it in the ctor
+@@ -132,6 +135,11 @@ export default class RuntimeBackground {
+         "pilotLifecycleItems",
+         "pilotLifecycleChange",
+         "pilotSyncAfterWrite",
++        "pilotSiteArm",
++        "pilotSiteStatus",
++        "pilotSiteReview",
++        "pilotCreateStatus",
++        "pilotCreateLogin",
+         "pilotBeginEdit",
+         "pilotSaveEdit",
+         "pilotCancelEdit",
+@@ -214,6 +222,24 @@ export default class RuntimeBackground {
+         return this.pilotPopupEdit.syncAfterWrite(sender);
+       case "pilotLifecycleChange":
+         return this.pilotPopupEdit.lifecycleChange(msg.cipherId, msg.action, msg.password, sender);
++      case "pilotSiteArm":
++        return this.pilotPopupCreate.site.arm(sender, this.pilotPopupCreate.siteSession());
++      case "pilotSiteStatus":
++        return this.pilotPopupCreate.site.status(sender, this.pilotPopupCreate.siteSession());
++      case "pilotSiteReview":
++        return this.pilotPopupCreate.site.review(sender, this.pilotPopupCreate.siteSession());
++      case "pilotSiteSubmission":
++        if (this.pilotPopupCreate.siteSession()()) {
++          this.pilotPopupCreate.site.receive(msg.nonce, msg.username, msg.password, sender);
++        }
++        return undefined;
++      case "pilotSiteInvalidated":
++        this.pilotPopupCreate.site.invalidate(msg.nonce, sender);
++        return undefined;
++      case "pilotCreateStatus":
++        return this.pilotPopupCreate.status(sender, msg.check === true);
++      case "pilotCreateLogin":
++        return this.pilotPopupCreate.create(msg.draft, sender);
+       case "pilotBeginEdit":
+         return this.pilotPopupEdit.begin(msg.cipherId, msg.password, sender);
+       case "pilotSaveEdit":
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index ae33759..cf63b90 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -1,3 +1,6 @@
++import type { UserId } from "@bitwarden/common/types/guid";
++
++import type { TypedCreateFields, TypedCreateKind } from "./typed-create-fields";
+ import { clavigerFirefox } from "./firefox-storage";
+ import routes from "./transport-routes.json";
+ 
+@@ -104,6 +107,69 @@ async function requestItem(
+   }
+ }
+ 
++const createPath = "/api/ciphers/claviger-create-v1";
++
++export type PilotCreateRequest = {
++  operation: string;
++  encryptedFor: UserId;
++  encryptedByKeyId?: string;
++  key?: string;
++  name: string;
++} & (
++  | {
++      item?: undefined;
++      username?: string;
++      password: string;
++      website?: { uri: string; uriChecksum: string };
++    }
++  | { item: { type: TypedCreateKind; fields: TypedCreateFields } }
++);
++
++// No generic transport may submit this route. The action-popup worker owns this call.
++export async function requestPilotCreate(token: string, body: PilotCreateRequest) {
++  if (!/^[!-~]+$/.test(token)) throw new TypeError("Invalid create authorization");
++  await transportReady;
++  const request = new Request(new URL(createPath, CLAVIGER_PILOT_ORIGIN), {
++    method: "POST",
++    headers: {
++      Accept: "application/json",
++      Authorization: "Bearer " + token,
++      "Content-Type": "application/json",
++    },
++    credentials: "omit",
++    cache: "no-store",
++    redirect: "error",
++    signal: AbortSignal.timeout(15_000),
++    body: JSON.stringify(body),
++  });
++  const response = await safariNativeFetch(request, createPath);
++  if (response.status !== 200) {
++    await response.body?.cancel();
++    return { status: response.status };
++  }
++  const reader = response.body?.getReader();
++  if (!reader) throw new TypeError("Missing create receipt");
++  const decoder = new TextDecoder("utf-8", { fatal: true });
++  let size = 0;
++  let json = "";
++  try {
++    for (;;) {
++      const part = await reader.read();
++      if (part.done) break;
++      size += part.value.length;
++      if (size > 1024) throw new TypeError("The create receipt exceeds its limit");
++      json += decoder.decode(part.value, { stream: true });
++    }
++    const id: unknown = JSON.parse(json + decoder.decode())?.id;
++    if (typeof id !== "string" || !pilotItemID.test(id))
++      throw new TypeError("Invalid create receipt");
++    return { status: response.status, id };
++  } finally {
++    await reader.cancel();
++    reader.releaseLock();
++  }
++}
++
+ // DNR can check the route and method but cannot check the OAuth grant body.
+ if (typeof XMLHttpRequest !== "undefined") {
+   const nativeOpen = XMLHttpRequest.prototype.open;
+@@ -119,7 +185,8 @@ if (typeof XMLHttpRequest !== "undefined") {
+     }
+     if (
+       endpoint.origin === CLAVIGER_PILOT_ORIGIN &&
+-      (endpoint.pathname === "/identity/connect/token" || itemWriterPath.test(endpoint.pathname))
++      (endpoint.pathname === "/identity/connect/token" || endpoint.pathname === createPath ||
++        itemWriterPath.test(endpoint.pathname))
+     ) {
+       throw new TypeError("Claviger restricted requests require validated fetch");
+     }
+diff --git a/apps/browser/src/pilot/site-save.ts b/apps/browser/src/pilot/site-save.ts
+index 8bbed4f..3a40929 100644
+--- a/apps/browser/src/pilot/site-save.ts
++++ b/apps/browser/src/pilot/site-save.ts
+@@ -7,6 +7,10 @@ import { actionPopupDocument } from "./popup-fill";
+ 
+ declare const CLAVIGER_PILOT_ORIGIN: string;
+ 
++function activeDocument(lifecycle: string | undefined) {
++  return lifecycle === "active" || lifecycle === undefined;
++}
++
+ export type SiteSaveStatus = "idle" | "armed" | "ready";
+ export type SiteLoginDraft = { name: string; username: string; password: string; website: string };
+ type ArmedPage = {
+@@ -21,6 +25,10 @@ type ArmedPage = {
+ 
+ // This function is serialized by executeScript and runs in the page's isolated world.
+ function watchLoginSubmit(nonce: string) {
++  // The isolated script revokes the grant on same-document changes, which Safari's
++  // browser-level history callbacks do not consistently report.
++  const navigation = (window as Window & { navigation?: EventTarget }).navigation;
++  if (!navigation) return false;
+   const controller = new AbortController();
+   const options = { capture: true, signal: controller.signal };
+   const revoke = (
+@@ -41,8 +49,16 @@ function watchLoginSubmit(nonce: string) {
+     () => chrome.runtime.onMessage.removeListener(revoke),
+     { once: true },
+   );
++  navigation.addEventListener("navigate", () => {
++    controller.abort();
++    void chrome.runtime.sendMessage({ command: "pilotSiteInvalidated", nonce }).catch(() => {});
++  }, { signal: controller.signal });
+   const armedUrl = location.href;
+-  let activation: { form: HTMLFormElement; time: number } | undefined;
++  let activation: {
++    form: HTMLFormElement;
++    time: number;
++    clickedSubmitter?: HTMLInputElement | HTMLButtonElement;
++  } | undefined;
+   let stagedUsername: string | undefined;
+ 
+   const visible = (field: HTMLInputElement) =>
+@@ -65,7 +81,16 @@ function watchLoginSubmit(nonce: string) {
+     )
+       return;
+     if (event instanceof MouseEvent && !["submit", "image"].includes(control.type)) return;
+-    activation = { form: control.form, time: performance.now() };
++    const trigger = {
++      form: control.form,
++      time: performance.now(),
++      clickedSubmitter: event instanceof MouseEvent && event.detail > 0 ? control : undefined,
++    };
++    activation = trigger;
++    if (trigger.clickedSubmitter) {
++      // Accept WebKit's trusted pointer default action only in the click's task.
++      setTimeout(() => { trigger.clickedSubmitter = undefined; }, 0);
++    }
+   };
+ 
+   document.addEventListener("click", recordActivation, options);
+@@ -74,12 +99,12 @@ function watchLoginSubmit(nonce: string) {
+     "submit",
+     (event) => {
+       const form = event.target;
++      const trigger = activation;
+       if (
+         !event.isTrusted ||
+         !(form instanceof HTMLFormElement) ||
+-        !navigator.userActivation.isActive ||
+-        activation?.form !== form ||
+-        performance.now() - activation.time > 1000
++        trigger?.form !== form ||
++        performance.now() - trigger.time > 1000
+       )
+         return;
+       activation = undefined;
+@@ -88,6 +113,9 @@ function watchLoginSubmit(nonce: string) {
+       if (location.href !== armedUrl) return;
+ 
+       const submitter = event.submitter;
++      const active = navigator.userActivation.isActive;
++      const clickedSubmit = !!submitter && submitter === trigger.clickedSubmitter;
++      if (!active && !clickedSubmit) return;
+       const override =
+         submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement
+           ? submitter
+@@ -111,7 +139,8 @@ function watchLoginSubmit(nonce: string) {
+       const [usernameField] = usernames;
+       const [password] = passwords;
+       if (passwords.length === 0) {
+-        // Keep the first step in this isolated document. The worker only receives a complete draft.
++        // Stage the first step only in the isolated document. The extension
++        // worker receives a draft only after the password step.
+         if (
+           usernames.length === 1 && !usernameField.readOnly &&
+           hasAutocomplete(usernameField, "username") && usernameField.value &&
+@@ -155,6 +184,7 @@ function watchLoginSubmit(nonce: string) {
+   );
+   window.addEventListener("pagehide", () => controller.abort(), { once: true, signal: controller.signal });
+   setTimeout(() => controller.abort(), 90_000);
++  return true;
+ }
+ 
+ export class PilotSiteSave {
+@@ -174,8 +204,8 @@ export class PilotSiteSave {
+         this.clear();
+       }
+     };
+-    chrome.webNavigation.onHistoryStateUpdated.addListener(invalidateArmedPage);
+-    chrome.webNavigation.onReferenceFragmentUpdated.addListener(invalidateArmedPage);
++    chrome.webNavigation.onHistoryStateUpdated?.addListener(invalidateArmedPage);
++    chrome.webNavigation.onReferenceFragmentUpdated?.addListener(invalidateArmedPage);
+     chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, url }) => {
+       if (
+         frameId === 0 &&
+@@ -192,7 +222,7 @@ export class PilotSiteSave {
+     const tab = await this.activeTab();
+     if (tab == null) return false;
+     const frame = await chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 });
+-    if (!frame?.documentId || frame.documentLifecycle !== "active" || !URL.canParse(frame.url)) {
++    if (!frame?.documentId || frame.errorOccurred || !activeDocument(frame.documentLifecycle) || !URL.canParse(frame.url)) {
+       return false;
+     }
+     const url = new URL(frame.url);
+@@ -218,14 +248,16 @@ export class PilotSiteSave {
+     };
+     this.page = page;
+     try {
+-      await chrome.scripting.executeScript({
++      const [injected] = await chrome.scripting.executeScript({
+         target: { tabId: tab, documentIds: [page.document] },
+         world: "ISOLATED",
+         func: watchLoginSubmit,
+         args: [page.nonce],
+       });
+-      if (this.page !== page || !current()) {
+-        this.revoke(page);
++      if (this.page !== page || !current() ||
++          injected?.documentId !== page.document || injected.result !== true) {
++        if (this.page === page) this.clear();
++        else this.revoke(page);
+         return false;
+       }
+       this.expiry = setTimeout(() => {
+@@ -250,13 +282,8 @@ export class PilotSiteSave {
+       page.draft ||
+       page.expires <= Date.now() ||
+       nonce !== page.nonce ||
+-      sender.id !== chrome.runtime.id ||
+-      sender.frameId !== 0 ||
+-      sender.tab?.id !== page.tab ||
+-      sender.documentId !== page.document ||
+-      sender.documentLifecycle !== "active" ||
++      !this.senderMatches(page, sender) ||
+       sender.url !== page.url ||
+-      sender.origin !== page.origin ||
+       typeof username !== "string" ||
+       typeof password !== "string" ||
+       !username ||
+@@ -273,6 +300,19 @@ export class PilotSiteSave {
+     this.showBadge(page);
+   }
+ 
++  invalidate(nonce: unknown, sender: chrome.runtime.MessageSender) {
++    const page = this.page;
++    if (page && !page.draft && page.nonce === nonce && this.senderMatches(page, sender)) this.clear();
++  }
++
++  private senderMatches(page: ArmedPage, sender: chrome.runtime.MessageSender) {
++    return sender.id === chrome.runtime.id && sender.frameId === 0 &&
++      sender.tab?.id === page.tab && sender.documentId === page.document &&
++      activeDocument(sender.documentLifecycle) &&
++      !!sender.url && URL.canParse(sender.url) && new URL(sender.url).origin === page.origin &&
++      (sender.origin === undefined || sender.origin === page.origin);
++  }
++
+   async status(
+     sender: chrome.runtime.MessageSender,
+     current: () => boolean,
+@@ -329,7 +369,8 @@ export class PilotSiteSave {
+     const frame = await chrome.webNavigation.getFrame({ tabId: page.tab, frameId: 0 });
+     if (
+       !frame ||
+-      frame.documentLifecycle !== "active" ||
++      frame.errorOccurred ||
++      !activeDocument(frame.documentLifecycle) ||
+       !URL.canParse(frame.url) ||
+       new URL(frame.url).origin !== page.origin ||
+       popup !== (await actionPopupDocument(sender)) ||
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+index b0523a7..fb80e96 100644
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -41,10 +41,10 @@ function pilotOrigin() {
+ 
+ function applyManifestPolicy(manifest, browser) {
+   const origin = pilotOrigin();
+-  manifest.name = "Claviger Conditional Editor";
++  manifest.name = "Claviger Personal Writer";
+   manifest.short_name = "Claviger";
+   manifest.description =
+-    "Read, fill, and edit an existing Vaultwarden vault with conditional revisions.";
++    "Read and save personal Vaultwarden items.";
+   manifest.author = "Claviger contributors";
+   delete manifest.homepage_url;
+   manifest.action.default_title = manifest.name;
+diff --git a/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts b/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts
+--- a/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts
+@@ -1,10 +1,11 @@
+-import { ChangeDetectionStrategy, Component, OnInit, signal } from "@angular/core";
++import { ChangeDetectionStrategy, Component, OnInit, computed, effect, signal } from "@angular/core";
+ import { FormsModule } from "@angular/forms";
+
+ import { ButtonModule } from "@bitwarden/components";
+
+ import type { SiteLoginDraft, SiteSaveStatus } from "../../../../pilot/site-save";
+ import type { CreateStatus } from "../../../../pilot/popup-create";
++import { keepSafariEditorActive } from "../../../../pilot/safari-popup-identity";
+ import {
+   isTypedCreateKind,
+   typedCreateFields,
+@@ -35,6 +36,17 @@ export class PilotCreateComponent implements OnInit {
+     identity: "identity",
+   };
+
++  private readonly needsHeartbeat = computed(() => {
++    const status = this.status();
++    return this.site() === "update-ready" || status === "available" || status === "rejected" || status === "pending";
++  });
++
++  constructor() {
++    effect((onCleanup) => {
++      if (this.needsHeartbeat()) onCleanup(keepSafariEditorActive());
++    });
++  }
++
+   protected selectType(kind: unknown) {
+     const name = this.draft.name;
+     this.clear();
+diff --git a/apps/browser/src/pilot/popup-create.ts b/apps/browser/src/pilot/popup-create.ts
+--- a/apps/browser/src/pilot/popup-create.ts
++++ b/apps/browser/src/pilot/popup-create.ts
+@@ -8,6 +8,8 @@
+ import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
+ import { LoginUriView } from "@bitwarden/common/vault/models/view/login-uri.view";
+ import { trustedPilotSnapshot$ } from "@bitwarden/common/vault/services/key-state/ciphers.state";
++// eslint-disable-next-line no-restricted-imports
++import { EncString } from "@bitwarden/legacy-crypto";
+
+ import type MainBackground from "../background/main.background";
+
+@@ -53,6 +55,16 @@
+   } | null;
+ };
+
++declare const CLAVIGER_PILOT_ORIGIN: string;
++
++type ClearJournal = () => Promise<void>;
++type NativeJournalAction =
++  | { action: "read" }
++  | { action: "retain"; id: string; sealed: string; ciphertext: null }
++  | { action: "clear"; id: string };
++type PendingCreate = { saved: CreateEntry | string; clear: ClearJournal };
++
++const operationID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+ const digestPattern = /^[a-f0-9]{64}$/;
+ const encoder = new TextEncoder();
+
+@@ -145,7 +157,11 @@
+           uri.match ?? null,
+         ]),
+       ];
+-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(fields)));
++  return sha256(fields);
++}
++
++async function sha256(value: unknown): Promise<string> {
++  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(value)));
+   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+ }
+
+@@ -186,17 +202,19 @@
+
+   async status(sender: chrome.runtime.MessageSender, check: boolean): Promise<CreateStatus> {
+     return this.run(sender, async (scope) => {
+-      const entry = await this.entry(scope);
+-      if (!entry) return "available";
++      const pending = await this.entry(scope);
++      if (!pending) return "available";
+       if (!check) return "pending";
++      const { saved, clear } = pending;
+       const recovered = await this.reconcile(
+         scope,
+-        typeof entry === "string" ? entry : entry.fingerprint,
++        typeof saved === "string" ? saved : saved.fingerprint,
++        clear,
+       );
+-      if (recovered !== "absent" || typeof entry === "string") {
++      if (recovered !== "absent" || typeof saved === "string") {
+         return recovered === "absent" ? "pending" : recovered;
+       }
+-      return this.submit(scope, sender, entry, false);
++      return this.submit(scope, sender, saved, clear, false);
+     });
+   }
+
+@@ -258,8 +276,8 @@
+       }
+       const entry = { version: 2, body, fingerprint: await fingerprint(request) } as const;
+       if (!(await this.current(scope, sender))) return "unavailable";
+-      await chrome.storage.local.set({ [scope.journal]: entry });
+-      return this.submit(scope, sender, entry, true);
++      const clear = await this.retain(scope, entry);
++      return this.submit(scope, sender, entry, clear, true);
+     });
+   }
+
+@@ -281,26 +299,81 @@
+     }
+   }
+
+-  private async entry(scope: Scope): Promise<CreateEntry | string | undefined> {
+-    const saved = (await chrome.storage.local.get(scope.journal))[scope.journal];
+-    if (saved === undefined) return undefined;
+-    if (typeof saved === "string" && digestPattern.test(saved)) return saved;
+-    const body = saved?.body;
++  private async sendRecovery(storageScope: string, action: NativeJournalAction) {
++    return browser.runtime.sendNativeMessage("dev.claviger.transport", {
++      type: "create-recovery-v1",
++      origin: CLAVIGER_PILOT_ORIGIN,
++      scope: storageScope,
++      ...action,
++    }) as Promise<{ ok?: boolean; record?: { id: string; sealed: string; ciphertext: null } | null }>;
++  }
++
++  private clearNative(storageScope: string, id: string): ClearJournal {
++    return async () => {
++      if ((await this.sendRecovery(storageScope, { action: "clear", id }))?.ok !== true) {
++        throw new Error("The create journal could not be cleared");
++      }
++    };
++  }
++
++  private async journalKey(user: UserId) {
++    const key = await firstValueFrom(this.main.keyService.userKey$(user));
++    if (!key) throw new Error("The create journal key is unavailable");
++    return key;
++  }
++
++  private async retain(scope: Scope, entry: CreateEntry): Promise<ClearJournal> {
++    const storageScope = await sha256([CLAVIGER_PILOT_ORIGIN, scope.user]);
++    const key = await this.journalKey(scope.user);
++    const sealed = (await this.main.encryptService.encryptString(JSON.stringify(entry), key))
++      .encryptedString;
++    const id = entry.body.operation;
++    if ((await this.sendRecovery(storageScope, { action: "retain", id, sealed, ciphertext: null }))
++      ?.ok !== true) {
++      throw new Error("The create journal could not be retained");
++    }
++    return this.clearNative(storageScope, id);
++  }
++
++  private async entry(scope: Scope): Promise<PendingCreate | undefined> {
++    const storageScope = await sha256([CLAVIGER_PILOT_ORIGIN, scope.user]);
++    const native = (await this.sendRecovery(storageScope, { action: "read" }))?.record;
++    if (native === undefined) throw new Error("The create journal could not be read");
++    if (native !== null) {
++      if (!operationID.test(native.id) || native.ciphertext !== null ||
++          typeof native.sealed !== "string") {
++        throw new Error("The native create journal is invalid");
++      }
++      const key = await this.journalKey(scope.user);
++      const json = await this.main.encryptService.decryptString(new EncString(native.sealed), key);
++      const saved = this.readEntry(JSON.parse(json), scope.user);
++      if (saved.body.operation !== native.id) throw new Error("The create journal ID does not match");
++      return { saved, clear: this.clearNative(storageScope, native.id) };
++    }
++    // The previous Safari writer used browser storage. Continue to honor any surviving entry.
++    const legacy = (await chrome.storage.local.get(scope.journal))[scope.journal];
++    if (legacy === undefined) return undefined;
++    const saved = typeof legacy === "string" && digestPattern.test(legacy)
++      ? legacy : this.readEntry(legacy, scope.user);
++    return { saved, clear: () => chrome.storage.local.remove(scope.journal) };
++  }
++
++  private readEntry(saved: unknown, user: UserId): CreateEntry {
++    const decoded = saved as CreateEntry | null;
++    const body = decoded?.body;
+     const encrypted = (value: unknown): value is string =>
+       typeof value === "string" && value.length <= 4096 && value.startsWith("2.");
+     if (
+-      saved?.version !== 2 ||
+-      typeof saved.fingerprint !== "string" ||
+-      !digestPattern.test(saved.fingerprint) ||
+-      body?.encryptedFor !== scope.user ||
++      decoded?.version !== 2 ||
++      typeof decoded.fingerprint !== "string" ||
++      !digestPattern.test(decoded.fingerprint) ||
++      body?.encryptedFor !== user ||
+       typeof body.operation !== "string" ||
+-      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+-        body.operation,
+-      ) ||
++      !operationID.test(body.operation) ||
+       !encrypted(body.name) ||
+       (body.key != null && !encrypted(body.key)) ||
+       (body.item == null
+-        ? !encrypted(body.password) ||
++        ? !("password" in body) || !encrypted(body.password) ||
+           (body.username != null && !encrypted(body.username)) ||
+           (body.website != null &&
+             (!encrypted(body.website.uri) || !encrypted(body.website.uriChecksum)))
+@@ -314,23 +387,24 @@
+     ) {
+       throw new Error("The create journal is invalid");
+     }
+-    return saved;
++    return decoded;
+   }
+
+   private async submit(
+     scope: Scope,
+     sender: chrome.runtime.MessageSender,
+     entry: CreateEntry,
++    clear: ClearJournal,
+     fresh: boolean,
+   ): Promise<CreateStatus> {
+     const token = await this.main.tokenService.getAccessToken(scope.user);
+     if (!token || !(await this.current(scope, sender))) return "pending";
+     const receipt = await requestPilotCreate(token, entry.body).catch((): undefined => undefined);
+     if (fresh && receipt && [401, 405, 411, 413, 415, 422, 429].includes(receipt.status)) {
+-      await chrome.storage.local.remove(scope.journal);
++      await clear();
+       return "rejected";
+     }
+-    const reconciled = await this.reconcile(scope, entry.fingerprint, receipt?.id);
++    const reconciled = await this.reconcile(scope, entry.fingerprint, clear, receipt?.id);
+     return reconciled === "absent" ? "pending" : reconciled;
+   }
+
+@@ -341,6 +415,7 @@
+   private async reconcile(
+     scope: Scope,
+     journal: string,
++    clear: ClearJournal,
+     id?: string,
+   ): Promise<"saved" | "completed" | "pending" | "absent"> {
+     if (scope.epoch !== this.epoch || !(await this.main.syncService.fullSync(true)))
+@@ -370,7 +445,7 @@
+     }
+     if (matches > 1 || scope.epoch !== this.epoch) return "pending";
+     if (matches === 0 && !id) return "absent";
+-    await chrome.storage.local.remove(scope.journal);
++    await clear();
+     return matches === 1 ? "saved" : "completed";
+   }
+ }

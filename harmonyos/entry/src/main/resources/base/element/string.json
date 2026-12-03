@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Claviger Password Manager entry module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger Vault UIAbility"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger System Password AutoFill Service"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger AutoFill"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Scan QR codes to import TOTP authenticator secrets"
+    }
+  ]
+}

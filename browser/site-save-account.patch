@@ -1,0 +1,63 @@
+diff --git a/apps/browser/src/pilot/site-save.ts b/apps/browser/src/pilot/site-save.ts
+index 8bbed4f..e80050e 100644
+--- a/apps/browser/src/pilot/site-save.ts
++++ b/apps/browser/src/pilot/site-save.ts
+@@ -55,6 +55,28 @@ function watchLoginSubmit(nonce: string) {
+   const isUsername = (field: HTMLInputElement) =>
+     ["text", "email", "tel"].includes(field.type) &&
+     (hasAutocomplete(field, "username") || /^(user(name)?|email|login)$/i.test(field.name || field.id));
++  const visibleInputs = (form: HTMLFormElement) => Array.from(form.elements).filter(
++    (field): field is HTMLInputElement => field instanceof HTMLInputElement && visible(field),
++  );
++
++  // A separate password page can already display the account chosen on the
++  // preceding page. Record only that existing form and its unchanged identity.
++  const initialAccounts = new WeakMap<HTMLFormElement, {
++    username: HTMLInputElement; password: HTMLInputElement; value: string;
++  }>();
++  for (const form of Array.from(document.forms)) {
++    const fields = visibleInputs(form);
++    const usernames = fields.filter(isUsername);
++    const passwords = fields.filter((field) => field.type === "password");
++    const [username] = usernames;
++    const [password] = passwords;
++    if (usernames.length === 1 && username.readOnly && hasAutocomplete(username, "username") &&
++        username.value && new TextEncoder().encode(username.value).length <= 256 &&
++        passwords.length === 1 && !password.readOnly && hasAutocomplete(password, "current-password")) {
++      initialAccounts.set(form, { username, password, value: username.value });
++    }
++  }
++
+   const recordActivation = (event: MouseEvent | KeyboardEvent) => {
+     if (!event.isTrusted || !(event.target instanceof Element)) return;
+     if (event instanceof KeyboardEvent && event.key !== "Enter") return;
+@@ -103,9 +125,7 @@ function watchLoginSubmit(nonce: string) {
+       )
+         return;
+ 
+-      const fields = Array.from(form.elements).filter(
+-        (field): field is HTMLInputElement => field instanceof HTMLInputElement && visible(field),
+-      );
++      const fields = visibleInputs(form);
+       const passwords = fields.filter((field) => field.type === "password");
+       const usernames = fields.filter(isUsername);
+       const [usernameField] = usernames;
+@@ -135,10 +155,15 @@ function watchLoginSubmit(nonce: string) {
+           usernameField.readOnly &&
+           hasAutocomplete(usernameField, "username") &&
+           usernameField.value === priorUsername);
++      const initial = initialAccounts.get(form);
++      const initialUsername =
++        priorUsername === undefined && usernames.length === 1 && usernameField.readOnly &&
++        hasAutocomplete(usernameField, "username") && initial?.username === usernameField &&
++        initial.password === password && initial.value === usernameField.value
++          ? initial.value : undefined;
++      const retainedUsername = matchesStagedUsername ? priorUsername : initialUsername;
+       const username = currentUsername ||
+-        (matchesStagedUsername && hasAutocomplete(password, "current-password")
+-          ? priorUsername
+-          : undefined);
++        (hasAutocomplete(password, "current-password") ? retainedUsername : undefined);
+       if (!username) return;
+ 
+       controller.abort();

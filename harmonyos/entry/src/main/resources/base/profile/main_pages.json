@@ -1,0 +1,10 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/SignInPage",
+    "pages/VaultListPage",
+    "pages/CipherDetailPage",
+    "pages/CipherEditPage",
+    "pages/SettingsPage"
+  ]
+}

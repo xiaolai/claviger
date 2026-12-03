@@ -1,0 +1,551 @@
+diff --git a/apps/browser/src/pilot/popup-create.ts b/apps/browser/src/pilot/popup-create.ts
+--- a/apps/browser/src/pilot/popup-create.ts
++++ b/apps/browser/src/pilot/popup-create.ts
+@@ -14,15 +14,38 @@
+ import { actionPopupDocument } from "./popup-fill";
+ import { requestPilotCreate, type PilotCreateRequest } from "./read-only-transport";
+ import { PilotSiteSave } from "./site-save";
++import {
++  isTypedCreateKind,
++  typedCreateFields,
++  type TypedCreateFields,
++  type TypedCreateKind,
++} from "./typed-create-fields";
+ 
+ export type CreateStatus =
+   "available" | "pending" | "saved" | "completed" | "rejected" | "unavailable";
+ type CreateEntry = { version: 2; body: PilotCreateRequest; fingerprint: string };
+-type Draft = { name: string; username: string; password: string; website: string };
++type LoginDraft = {
++  kind: "login";
++  name: string;
++  username: string;
++  password: string;
++  website: string;
++};
++type TypedDraft = { kind: TypedCreateKind; name: string; fields: TypedCreateFields };
++type Draft = LoginDraft | TypedDraft;
++const typedCipherTypes = {
++  secureNote: CipherType.SecureNote,
++  card: CipherType.Card,
++  identity: CipherType.Identity,
++};
+ type Scope = { user: UserId; document: string; epoch: number; journal: string };
+-type EncryptedLogin = {
++type EncryptedItem = {
+   name: string;
+   key?: string | null;
++  type: CipherType;
++  notes?: string | null;
++  card?: object | null;
++  identity?: object | null;
+   login?: {
+     username?: string | null;
+     password?: string | null;
+@@ -36,11 +59,20 @@
+ function readDraft(value: unknown): Draft | undefined {
+   if (!value || typeof value !== "object") return undefined;
+   const draft = value as Record<string, unknown>;
+-  const { name, username, password, website } = draft;
++  const { name, username, password, website, kind } = draft;
++  if (typeof name !== "string" || !name.trim() || encoder.encode(name.trim()).length > 256) {
++    return undefined;
++  }
++  if (isTypedCreateKind(kind)) {
++    const fields = readFields(
++      kind,
++      draft.fields,
++      (value, limit) => encoder.encode(value).length <= limit,
++    );
++    return fields ? { kind, name: name.trim(), fields } : undefined;
++  }
++  if (kind != null && kind !== "login") return undefined;
+   if (
+-    typeof name !== "string" ||
+-    !name.trim() ||
+-    encoder.encode(name.trim()).length > 256 ||
+     typeof username !== "string" ||
+     encoder.encode(username).length > 256 ||
+     typeof password !== "string" ||
+@@ -63,22 +95,56 @@
+     )
+       return undefined;
+   }
+-  return { name: name.trim(), username, password, website };
+-}
+-
+-async function fingerprint(item: EncryptedLogin): Promise<string> {
++  return { kind: "login", name: name.trim(), username, password, website };
++}
++
++function readFields(
++  kind: TypedCreateKind,
++  input: unknown,
++  accepts: (value: string, limit: number) => boolean,
++): TypedCreateFields | undefined {
++  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
++  const entries = new Map(
++    typedCreateFields[kind].map((field) => [field.key, "limit" in field ? field.limit : 256]),
++  );
++  const fields: TypedCreateFields = {};
++  for (const [key, value] of Object.entries(input)) {
++    const limit = entries.get(key);
++    if (!limit || typeof value !== "string" || !accepts(value, limit)) return undefined;
++    if (value) fields[key] = value;
++  }
++  return fields;
++}
++
++function encryptedFields(kind: TypedCreateKind, item: EncryptedItem): TypedCreateFields {
++  const data = kind === "secureNote" ? { notes: item.notes } : (item[kind] ?? {});
++  const fields = new Map(Object.entries(data));
++  return Object.fromEntries(
++    typedCreateFields[kind].flatMap(({ key }) => {
++      const value = fields.get(key);
++      return typeof value === "string" && value ? [[key, value]] : [];
++    }),
++  );
++}
++
++async function fingerprint(item: EncryptedItem): Promise<string> {
+   // This hashes randomized ciphertext. The journal holds no plaintext draft or token.
+-  const fields = [
+-    item.name,
+-    item.key ?? null,
+-    item.login?.username ?? null,
+-    item.login?.password ?? null,
+-    (item.login?.uris ?? []).map((uri) => [
+-      uri.uri ?? null,
+-      uri.uriChecksum ?? null,
+-      uri.match ?? null,
+-    ]),
+-  ];
++  const kind = (Object.keys(typedCipherTypes) as TypedCreateKind[]).find(
++    (candidate) => typedCipherTypes[candidate] === item.type,
++  );
++  const fields = kind
++    ? [item.name, item.key ?? null, kind, encryptedFields(kind, item)]
++    : [
++        item.name,
++        item.key ?? null,
++        item.login?.username ?? null,
++        item.login?.password ?? null,
++        (item.login?.uris ?? []).map((uri) => [
++          uri.uri ?? null,
++          uri.uriChecksum ?? null,
++          uri.match ?? null,
++        ]),
++      ];
+   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(fields)));
+   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+ }
+@@ -145,34 +211,51 @@
+       }
+       const model = new CipherView();
+       model.name = draft.name;
+-      model.login.username = draft.username || undefined;
+-      model.login.password = draft.password;
+-      if (draft.website) {
+-        const uri = new LoginUriView();
+-        uri.uri = draft.website;
+-        uri.match = UriMatchStrategy.Exact;
+-        model.login.uris = [uri];
++      if (draft.kind === "login") {
++        model.login.username = draft.username || undefined;
++        model.login.password = draft.password;
++        if (draft.website) {
++          const uri = new LoginUriView();
++          uri.uri = draft.website;
++          uri.match = UriMatchStrategy.Exact;
++          model.login.uris = [uri];
++        }
++      } else {
++        model.type = typedCipherTypes[draft.kind];
++        if (draft.kind === "secureNote") model.notes = draft.fields.notes;
++        else Object.assign(model[draft.kind], draft.fields);
+       }
+       const request = new CipherRequest(await this.main.cipherService.encrypt(model, scope.user));
+-      if (
+-        request.encryptedFor !== scope.user ||
+-        !request.login?.password ||
+-        !(await this.current(scope, sender))
+-      )
++      if (request.encryptedFor !== scope.user || !(await this.current(scope, sender))) {
+         return "unavailable";
+-      const uri = request.login.uris?.[0];
+-      if (draft.website && (!uri?.uri || !uri.uriChecksum)) return "unavailable";
+-      const body: PilotCreateRequest = {
++      }
++      const envelope = {
+         operation: crypto.randomUUID(),
+         encryptedFor: scope.user,
+         encryptedByKeyId: request.encryptedByKeyId,
+         key: request.key || undefined,
+         name: request.name,
+-        username: request.login.username || undefined,
+-        password: request.login.password,
+-        website:
+-          uri?.uri && uri.uriChecksum ? { uri: uri.uri, uriChecksum: uri.uriChecksum } : undefined,
+       };
++      let body: PilotCreateRequest;
++      if (draft.kind === "login") {
++        const login = request.login;
++        const uri = login?.uris?.[0];
++        if (!login?.password || (draft.website && (!uri?.uri || !uri.uriChecksum)))
++          return "unavailable";
++        body = {
++          ...envelope,
++          username: login.username || undefined,
++          password: login.password,
++          website:
++            uri?.uri && uri.uriChecksum
++              ? { uri: uri.uri, uriChecksum: uri.uriChecksum }
++              : undefined,
++        };
++      } else {
++        const fields = encryptedFields(draft.kind, request);
++        if (Object.keys(draft.fields).some((key) => !fields[key])) return "unavailable";
++        body = { ...envelope, item: { type: draft.kind, fields } };
++      }
+       const entry = { version: 2, body, fingerprint: await fingerprint(request) } as const;
+       if (!(await this.current(scope, sender))) return "unavailable";
+       await chrome.storage.local.set({ [scope.journal]: entry });
+@@ -215,11 +298,19 @@
+         body.operation,
+       ) ||
+       !encrypted(body.name) ||
+-      !encrypted(body.password) ||
+-      (body.username != null && !encrypted(body.username)) ||
+       (body.key != null && !encrypted(body.key)) ||
+-      (body.website != null &&
+-        (!encrypted(body.website.uri) || !encrypted(body.website.uriChecksum)))
++      (body.item == null
++        ? !encrypted(body.password) ||
++          (body.username != null && !encrypted(body.username)) ||
++          (body.website != null &&
++            (!encrypted(body.website.uri) || !encrypted(body.website.uriChecksum)))
++        : !isTypedCreateKind(body.item.type) ||
++          !readFields(
++            body.item.type,
++            body.item.fields,
++            (value, limit) =>
++              value.startsWith("2.") && value.length <= Math.ceil(((limit + 64) * 4) / 3) + 100,
++          ))
+     ) {
+       throw new Error("The create journal is invalid");
+     }
+@@ -262,7 +353,14 @@
+     let matches = 0;
+     for (const item of Object.values(snapshot.ciphers)) {
+       if (
+-        item.type === CipherType.Login &&
++        (
++          [
++            CipherType.Login,
++            CipherType.SecureNote,
++            CipherType.Card,
++            CipherType.Identity,
++          ] as CipherType[]
++        ).includes(item.type) &&
+         !item.organizationId &&
+         !item.deletedDate &&
+         !item.archivedDate &&
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -1,4 +1,6 @@
+ import type { UserId } from "@bitwarden/common/types/guid";
++
++import type { TypedCreateFields, TypedCreateKind } from "./typed-create-fields";
+ 
+ import routes from "./transport-routes.json";
+ 
+@@ -68,10 +70,15 @@
+   encryptedByKeyId?: string;
+   key?: string;
+   name: string;
+-  username?: string;
+-  password: string;
+-  website?: { uri: string; uriChecksum: string };
+-};
++} & (
++  | {
++      item?: undefined;
++      username?: string;
++      password: string;
++      website?: { uri: string; uriChecksum: string };
++    }
++  | { item: { type: TypedCreateKind; fields: TypedCreateFields } }
++);
+ 
+ const createPath = "/api/ciphers/claviger-create-v1";
+ 
+diff --git a/apps/browser/src/pilot/typed-create-fields.ts b/apps/browser/src/pilot/typed-create-fields.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/browser/src/pilot/typed-create-fields.ts
+@@ -0,0 +1,40 @@
++export const typedCreateFields = {
++  secureNote: [{ key: "notes", label: "Notes", limit: 4000 }],
++  card: [
++    { key: "cardholderName", label: "Cardholder name" },
++    { key: "brand", label: "Brand" },
++    { key: "number", label: "Card number", secret: true },
++    { key: "expMonth", label: "Expiry month" },
++    { key: "expYear", label: "Expiry year" },
++    { key: "code", label: "Security code", secret: true },
++  ],
++  identity: [
++    { key: "title", label: "Title" },
++    { key: "firstName", label: "First name" },
++    { key: "middleName", label: "Middle name" },
++    { key: "lastName", label: "Last name" },
++    { key: "address1", label: "Address line 1" },
++    { key: "address2", label: "Address line 2" },
++    { key: "address3", label: "Address line 3" },
++    { key: "city", label: "City" },
++    { key: "state", label: "State or province" },
++    { key: "postalCode", label: "Postal code" },
++    { key: "country", label: "Country" },
++    { key: "company", label: "Company" },
++    { key: "email", label: "Email" },
++    { key: "phone", label: "Phone" },
++    { key: "ssn", label: "Social security number", secret: true },
++    { key: "username", label: "Username" },
++    { key: "passportNumber", label: "Passport number", secret: true },
++    { key: "licenseNumber", label: "License number", secret: true },
++  ],
++} satisfies Record<string, { key: string; label: string; limit?: number; secret?: boolean }[]>;
++
++export type TypedCreateKind = keyof typeof typedCreateFields;
++export type TypedCreateFields = Record<string, string>;
++
++export function isTypedCreateKind(value: unknown): value is TypedCreateKind {
++  return (
++    typeof value === "string" && Object.prototype.hasOwnProperty.call(typedCreateFields, value)
++  );
++}
+diff --git a/apps/browser/src/vault/popup/components/vault/pilot-create.component.html b/apps/browser/src/vault/popup/components/vault/pilot-create.component.html
+--- a/apps/browser/src/vault/popup/components/vault/pilot-create.component.html
++++ b/apps/browser/src/vault/popup/components/vault/pilot-create.component.html
+@@ -1,7 +1,7 @@
+-<section aria-label="New personal login" class="tw-grid tw-gap-2 tw-p-2">
++<section aria-label="New personal item" class="tw-grid tw-gap-2 tw-p-2">
+   @if (status() === "closed") {
+     <button type="button" bitButton buttonType="secondary" [disabled]="busy()" (click)="open()">
+-      New personal login
++      New personal item
+     </button>
+     @switch (site()) {
+       @case ("armed") {
+@@ -34,37 +34,72 @@
+     @if (status() === "available" || status() === "rejected") {
+       <form class="tw-grid tw-gap-2" (ngSubmit)="save()" autocomplete="off">
+         <label>Name <input name="name" [(ngModel)]="draft.name" required maxlength="256" /></label>
+-        <label
+-          >Username <input name="username" [(ngModel)]="draft.username" maxlength="256"
+-        /></label>
+-        <label
+-          >Password
+-          <input
+-            name="password"
+-            type="password"
+-            [(ngModel)]="draft.password"
+-            required
+-            autocomplete="new-password"
+-            maxlength="1024"
+-          />
++        <label>
++          Item type
++          <select name="kind" [ngModel]="kind" (ngModelChange)="selectType($event)">
++            <option value="login">Login</option>
++            <option value="secureNote">Secure note</option>
++            <option value="card">Card</option>
++            <option value="identity">Identity</option>
++          </select>
+         </label>
+-        <label
+-          >Website
+-          <input
+-            name="website"
+-            type="url"
+-            [(ngModel)]="draft.website"
+-            placeholder="https://"
+-            maxlength="1024"
+-          />
+-        </label>
++        @if (kind === "login") {
++          <label
++            >Username <input name="username" [(ngModel)]="draft.username" maxlength="256"
++          /></label>
++          <label
++            >Password
++            <input
++              name="password"
++              type="password"
++              [(ngModel)]="draft.password"
++              required
++              autocomplete="new-password"
++              maxlength="1024"
++            />
++          </label>
++          <label
++            >Website
++            <input
++              name="website"
++              type="url"
++              [(ngModel)]="draft.website"
++              placeholder="https://"
++              maxlength="1024"
++            />
++          </label>
++        } @else {
++          <div class="tw-grid tw-max-h-56 tw-gap-2 tw-overflow-y-auto">
++            @for (field of visibleFields(); track field.key) {
++              <label class="tw-block">
++                {{ field.label }}
++                @if (kind === "secureNote") {
++                  <textarea
++                    [name]="field.key"
++                    [attr.name]="field.key"
++                    [(ngModel)]="fields[field.key]"
++                    [maxlength]="field.limit ?? 256"
++                  ></textarea>
++                } @else {
++                  <input
++                    [name]="field.key"
++                    [attr.name]="field.key"
++                    [(ngModel)]="fields[field.key]"
++                    [type]="field.secret ? 'password' : 'text'"
++                    [maxlength]="field.limit ?? 256"
++                  />
++                }
++              </label>
++            }
++          </div>
++        }
+         <button
+           type="submit"
+           bitButton
+           buttonType="primary"
+-          [disabled]="busy() || !draft.name.trim() || !draft.password"
++          [disabled]="busy() || !draft.name.trim() || (kind === 'login' && !draft.password)"
+         >
+-          Save login
++          Save {{ kindLabel[kind] }}
+         </button>
+       </form>
+     }
+@@ -82,17 +117,17 @@
+         </button>
+       }
+       @case ("saved") {
+-        <p role="status">Login saved.</p>
++        <p role="status">Item saved.</p>
+       }
+       @case ("completed") {
+         <p role="status">The previous save completed. The item changed or was removed afterward.</p>
+       }
+       @case ("rejected") {
+-        <p role="status">The login was rejected. Check the fields before trying again.</p>
++        <p role="status">The item was rejected. Check the fields before trying again.</p>
+       }
+       @case ("unavailable") {
+         <p role="status">
+-          Login creation is unavailable. Open the toolbar with your vault unlocked.
++          Item creation is unavailable. Open the toolbar with your vault unlocked.
+         </p>
+       }
+     }
+diff --git a/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts b/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts
+--- a/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts
++++ b/apps/browser/src/vault/popup/components/vault/pilot-create.component.ts
+@@ -5,6 +5,11 @@
+ 
+ import type { SiteLoginDraft, SiteSaveStatus } from "../../../../pilot/site-save";
+ import type { CreateStatus } from "../../../../pilot/popup-create";
++import {
++  isTypedCreateKind,
++  typedCreateFields,
++  type TypedCreateKind,
++} from "../../../../pilot/typed-create-fields";
+ import { BrowserApi } from "../../../../platform/browser/browser-api";
+ 
+ @Component({
+@@ -18,7 +23,30 @@
+   protected readonly site = signal<SiteSaveStatus>("idle");
+   protected readonly siteNotice = signal("");
+   protected readonly busy = signal(false);
+-  protected draft = { name: "", username: "", password: "", website: "" };
++  protected draft = this.emptyDraft();
++  protected kind: "login" | TypedCreateKind = "login";
++  protected fields: Record<string, string> = {};
++  protected readonly kindLabel = {
++    login: "login",
++    secureNote: "secure note",
++    card: "card",
++    identity: "identity",
++  };
++
++  protected selectType(kind: unknown) {
++    const name = this.draft.name;
++    this.clear();
++    this.draft.name = name;
++    this.kind = isTypedCreateKind(kind) ? kind : "login";
++  }
++
++  protected visibleFields(): { key: string; label: string; limit?: number; secret?: boolean }[] {
++    return this.kind === "login" ? [] : typedCreateFields[this.kind];
++  }
++
++  private emptyDraft() {
++    return { name: "", username: "", password: "", website: "" };
++  }
+ 
+   async ngOnInit() {
+     this.site.set((await this.siteMessage<SiteSaveStatus>("pilotSiteStatus")) ?? "idle");
+@@ -38,8 +66,10 @@
+     if (status !== "available") return;
+     const draft = await this.siteMessage<SiteLoginDraft>("pilotSiteReview");
+     this.site.set("idle");
+-    if (draft) this.draft = draft;
+-    else this.siteNotice.set("The submitted login is no longer available.");
++    if (draft) {
++      this.clear();
++      this.draft = draft;
++    } else this.siteNotice.set("The submitted login is no longer available.");
+   }
+ 
+   private async siteMessage<T>(command: "pilotSiteStatus" | "pilotSiteArm" | "pilotSiteReview") {
+@@ -68,18 +98,28 @@
+   }
+ 
+   protected async save() {
+-    const result = await this.send("pilotCreateLogin", { draft: this.draft });
++    const draft =
++      this.kind === "login"
++        ? this.draft
++        : { kind: this.kind, name: this.draft.name, fields: this.fields };
++    const result = await this.send("pilotCreateLogin", { draft });
+     if (result === "saved" || result === "completed" || result === "pending") this.clear();
+     this.status.set(result);
+   }
+ 
+   private clear() {
+-    this.draft = { name: "", username: "", password: "", website: "" };
++    this.draft = this.emptyDraft();
++    this.kind = "login";
++    this.fields = {};
+   }
+ 
+   private async send(
+     command: "pilotCreateStatus" | "pilotCreateLogin",
+-    args?: { check?: true; draft?: typeof this.draft },
++    args?: {
++      check?: true;
++      draft?:
++        typeof this.draft | { kind: TypedCreateKind; name: string; fields: Record<string, string> };
++    },
+   ): Promise<CreateStatus> {
+     this.busy.set(true);
+     try {

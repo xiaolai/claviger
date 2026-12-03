@@ -1,0 +1,4 @@
+{
+  "GET": ["/api/sync"],
+  "POST": ["/identity/accounts/prelogin", "/identity/connect/token"]
+}

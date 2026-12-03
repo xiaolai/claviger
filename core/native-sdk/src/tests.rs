@@ -1,0 +1,409 @@
+use super::*;
+
+#[test]
+fn password_generation_uses_only_selected_character_types() {
+    let password = generate_password(24, true, true, true, true).unwrap();
+    assert_eq!(password.len(), 24);
+    assert!(password.bytes().any(|b| b.is_ascii_uppercase()));
+    assert!(password.bytes().any(|b| b.is_ascii_lowercase()));
+    assert!(password.bytes().any(|b| b.is_ascii_digit()));
+    assert!(password.bytes().any(|b| b.is_ascii_punctuation()));
+    let digits = generate_password(8, false, false, true, false).unwrap();
+    assert_eq!(digits.len(), 8);
+    assert!(digits.bytes().all(|b| b.is_ascii_digit()));
+    assert!(generate_password(8, false, false, false, false).is_err());
+    assert!(generate_password(7, true, true, true, true).is_err());
+    assert!(generate_password(129, true, true, true, true).is_err());
+}
+
+#[test]
+fn password_health_excludes_protected_and_shared_logins_and_returns_only_findings() {
+    let login = |name: &str, password: &str| {
+        json!({"kind":"login","id":name,"name":name,"reprompt":false,
+            "fields":[{"id":"password","value":password}]})
+    };
+    let mut protected = login("Protected", "short");
+    protected["reprompt"] = json!(true);
+    let mut shared = login("Organization", "short");
+    shared["organizationId"] = json!("organization");
+    let mut collection = login("Collection", "short");
+    collection["collectionIds"] = json!(["collection"]);
+    let mut ambiguous = login("Ambiguous", "short");
+    ambiguous["reprompt"] = Value::Null;
+    let mut note = login("Note", "short");
+    note["kind"] = json!("note");
+    let items = [
+        login("Second reused", "a reused fixture password"),
+        login("Exact threshold", &"é".repeat(15)),
+        protected, shared, collection, ambiguous, note,
+        login("First reused", "a reused fixture password"),
+        login("Short", "short"),
+        login("Empty", ""),
+    ];
+    assert_eq!(
+        password_health(&items),
+        json!({"passwordsChecked":4,"shortPasswordThreshold":15,
+            "reused":[{"id":"First reused","name":"First reused"},{"id":"Second reused","name":"Second reused"}],
+            "short":[{"id":"Short","name":"Short"}]})
+    );
+}
+
+#[test]
+fn attachment_open_uses_the_item_and_attachment_keys_and_rejects_tampering() {
+    use bitwarden_crypto::OctetStreamBytes;
+    let user = SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![7; 64])).unwrap();
+    let item = SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![8; 64])).unwrap();
+    let file = SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![9; 64])).unwrap();
+    let item_envelope: EncString = BitwardenLegacyKeyBytes::from(vec![8; 64]).encrypt_with_key(&user).unwrap();
+    let file_envelope: EncString = BitwardenLegacyKeyBytes::from(vec![9; 64]).encrypt_with_key(&item).unwrap();
+    let record = json!({"key": item_envelope.to_string(), "attachmentKey": file_envelope.to_string()});
+    let data = b"Attachment fixture\0bytes".to_vec();
+    let encrypted: EncString = OctetStreamBytes::from(data.clone()).encrypt_with_key(&file).unwrap();
+    let mut bytes = encrypted.to_buffer().unwrap();
+    assert_eq!(decrypt_attachment(&record, &bytes, &user).unwrap(), data);
+    assert!(decrypt_attachment(&record, &bytes, &item).is_err());
+    let end = bytes.len() - 1;
+    bytes[end] ^= 0x40;
+    assert!(decrypt_attachment(&record, &bytes, &user).is_err());
+
+    let legacy: EncString = OctetStreamBytes::from(data.clone()).encrypt_with_key(&user).unwrap();
+    assert_eq!(decrypt_attachment(&json!({}), &legacy.to_buffer().unwrap(), &user).unwrap(), data);
+}
+
+#[test]
+fn attachment_seal_uses_an_independent_key_and_checks_write_eligibility() {
+    let user = VaultKey(SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![7; 64])).unwrap());
+    let item_bytes = BitwardenLegacyKeyBytes::from(vec![8; 64]);
+    let item_key = SymmetricCryptoKey::try_from(&item_bytes).unwrap();
+    let item_envelope: EncString = item_bytes.encrypt_with_key(&user.0).unwrap();
+    let mut item = json!({"type":2, "edit":true, "viewPassword":true});
+    let data = b"attachment\0\xff";
+    for key in [None, Some(&item_envelope)] {
+        item["key"] = json!(key.map(ToString::to_string));
+        let first = user.seal_attachment(&item, "fixture é.bin", data).unwrap();
+        let second = user.seal_attachment(&item, "fixture é.bin", data).unwrap();
+        let effective_key = if key.is_some() { &item_key } else { &user.0 };
+        let name: String = EncString::from_str(&first.encrypted_name).unwrap()
+            .decrypt_with_key(effective_key).unwrap();
+        assert_eq!(name, "fixture é.bin");
+        let key_bytes = |envelope: &str| -> Vec<u8> {
+            EncString::from_str(envelope).unwrap().decrypt_with_key(effective_key).unwrap()
+        };
+        assert_ne!(key_bytes(&first.wrapped_key), key_bytes(&second.wrapped_key));
+        let record = json!({"key": item["key"], "attachmentKey": first.wrapped_key});
+        assert_eq!(user.open_attachment(&record, &first.ciphertext).unwrap(), data);
+        assert!(user.open_attachment(&record, &second.ciphertext).is_err());
+    }
+    for (field, value) in [
+        ("type", json!(5)),
+        ("edit", json!(false)),
+        ("ViewPassword", json!(false)),
+        ("organizationId", json!("shared")),
+        ("archivedDate", json!("archived")),
+        ("deletedDate", json!("trashed")),
+    ] {
+        let mut denied = item.clone();
+        denied[field] = value;
+        assert!(user.seal_attachment(&denied, "fixture.bin", data).is_err());
+    }
+    for name in ["", ".", "..", "nested/path", "nested\\path", "bad\nname"] {
+        assert!(user.seal_attachment(&item, name, data).is_err());
+    }
+    assert!(user.seal_attachment(&item, "empty.bin", &[]).is_ok());
+    let padded_limit = (MAX_ATTACHMENT_BYTES - 49) / 16 * 16;
+    let large = vec![0; padded_limit];
+    let sealed = user.seal_attachment(&item, "max.bin", &large[..padded_limit - 1]).unwrap();
+    assert_eq!(sealed.ciphertext.len(), padded_limit + 49);
+    assert!(user.seal_attachment(&item, "too-large.bin", &large).is_err());
+}
+
+#[test]
+fn attachment_seal_stock_fixture() {
+    let Some(path) = std::env::var_os("CLAVIGER_ATTACHMENT_SEAL_FIXTURE") else { return };
+    let path = std::path::PathBuf::from(path);
+    let input = zeroize::Zeroizing::new(std::fs::read(path.join("input.json")).unwrap());
+    let mut input: Value = serde_json::from_slice(&input).unwrap();
+    let parameters = &mut input["parameters"];
+    assert!(parameters["salt"].as_str().unwrap().ends_with("@claviger.invalid"));
+    let key = VaultKey::open(parameters);
+    if let Value::String(mut password) = parameters["password"].take() {
+        password.zeroize();
+    }
+    let data = zeroize::Zeroizing::new(std::fs::read(path.join("source.bin")).unwrap());
+    let sealed = key.unwrap().seal_attachment(&input["cipher"], input["name"].as_str().unwrap(), &data)
+        .unwrap();
+    let metadata = json!({
+        "key": sealed.wrapped_key,
+        "fileName": sealed.encrypted_name,
+        "fileSize": sealed.ciphertext.len(),
+        "adminRequest": false,
+    });
+    std::fs::write(path.join("sealed.json"), metadata.to_string()).unwrap();
+    std::fs::write(path.join("sealed.bin"), sealed.ciphertext).unwrap();
+}
+
+#[test]
+fn inactive_personal_records_keep_only_a_management_summary() {
+    let key = SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![7; 64])).unwrap();
+    let name: EncString = "Inactive fixture".to_owned().encrypt_with_key(&key).unwrap();
+    let archive = json!({"id":"archive", "type":2, "name": name.to_string(),
+        "viewPassword":true, "edit":true, "reprompt":1,
+        "archivedDate":"2026-11-28T00:00:00Z", "permissions":{"restore":true,"delete":true}});
+    let mut trash = archive.clone();
+    trash["id"] = json!("trash");
+    trash["deletedDate"] = json!("2026-11-28T01:00:00Z");
+    let mut shared = trash.clone();
+    shared["organizationId"] = json!("organization");
+    let mut denied = trash.clone();
+    denied["permissions"]["restore"] = json!(false);
+    let projected = decrypt_items(&json!({"ciphers":[archive,trash,shared,denied]}), &key).unwrap();
+    assert_eq!(projected["items"], json!([]));
+    assert_eq!(projected["inactive"], json!([
+        {"id":"archive","name":"Inactive fixture","kind":"note","reprompt":true,"state":"archived"},
+        {"id":"trash","name":"Inactive fixture","kind":"note","reprompt":true,"state":"trash"}
+    ]));
+}
+
+#[test]
+fn conflicting_permission_aliases_cannot_authorize_a_record() {
+    let key = SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![7; 64])).unwrap();
+    let encrypted_name: EncString = "Fixture".to_owned().encrypt_with_key(&key).unwrap();
+    let cipher = json!({"id":"synthetic", "type":2, "name":encrypted_name.to_string(),
+        "viewPassword":true,"ViewPassword":false,"reprompt":0,"secureNote":{},
+        "permissions":{"delete":false,"restore":false}});
+    let projected = decrypt_items(&json!({"ciphers":[cipher]}), &key).unwrap();
+    assert_eq!(projected["items"], json!([]));
+    assert_eq!(projected["unavailable"], 1);
+}
+
+#[test]
+fn touch_id_user_key_round_trip_retains_the_key_and_bounds_the_buffers() {
+    let key = SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![7; 64])).unwrap();
+    let mut bytes = [0u8; 64];
+    unsafe {
+        assert_eq!(
+            claviger_sdk_export_user_key(&key, bytes.as_mut_ptr(), 63),
+            0
+        );
+        assert_eq!(
+            claviger_sdk_export_user_key(&key, bytes.as_mut_ptr(), bytes.len()),
+            64
+        );
+        assert!(claviger_sdk_import_user_key(bytes.as_ptr(), 31).is_null());
+        let restored = claviger_sdk_import_user_key(bytes.as_ptr(), bytes.len());
+        assert!(!restored.is_null());
+        assert!(restored.as_ref().unwrap().to_encoded().as_ref() == key.to_encoded().as_ref());
+        claviger_sdk_close(restored);
+    }
+}
+
+#[test]
+fn uses_the_sdk_totp_vector() {
+    let rfc6238_seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    let uri = format!("otpauth://totp/Fixture?secret={rfc6238_seed}&digits=8");
+    let args = json!({"op":"totp", "seed":uri, "time":59});
+    assert_eq!(invoke(args).unwrap()["code"], "94287082");
+}
+
+#[test]
+fn passphrases_use_bounded_unambiguous_words_from_the_pinned_list() {
+    for count in [4, 6, 12] {
+        let response = invoke(json!({"op": "passphrase", "words": count})).unwrap();
+        let words: Vec<_> = response.as_str().unwrap().split('-').collect();
+        assert_eq!(words.len(), count);
+        assert!(words.iter().all(|word| {
+            !word.is_empty()
+                && word.bytes().all(|byte| byte.is_ascii_lowercase())
+                && bitwarden_crypto::EFF_LONG_WORD_LIST.contains(word)
+        }));
+    }
+    for invalid in [json!(3), json!(13), json!(-1), json!(6.5), json!("6")] {
+        assert_eq!(
+            invoke(json!({"op": "passphrase", "words": invalid})),
+            Err("invalid")
+        );
+    }
+}
+
+#[test]
+fn bounded_kdf_configuration_and_both_algorithms() {
+    let mut args = json!({"op":"hash", "password":"synthetic", "salt":"fixture@example.test", "kdf":{"type":0, "iterations":600000}});
+    assert!(invoke(args.clone()).unwrap().is_string());
+    args["kdf"] = json!({"type":1,"iterations":2,"memory":16,"parallelism":1});
+    assert!(invoke(args.clone()).unwrap().is_string());
+    args["kdf"]["memory"] = json!(15);
+    assert_eq!(invoke(args.clone()), Err("kdf"));
+    args["kdf"]["memory"] = json!(16);
+    args["kdf"]["iterations"] = json!(1);
+    assert_eq!(invoke(args.clone()), Err("kdf"));
+    args["kdf"]["iterations"] = json!(2);
+    args["kdf"]["memory"] = json!(99999999);
+    assert_eq!(invoke(args), Err("kdf"));
+}
+
+#[test]
+fn authenticated_envelope_rejects_wrong_password_and_corruption() {
+    let kdf = Kdf::PBKDF2 {
+        iterations: NonZeroU32::new(5000).unwrap(),
+    };
+    let key = MasterKey::derive("synthetic", "fixture@example.test", &kdf).unwrap();
+    let (_, encrypted) = key.make_user_key().unwrap();
+    let mut args = json!({"op":"verify", "password":"synthetic", "salt":"fixture@example.test", "kdf":{"type":0, "iterations":5000}, "wrappedKey":encrypted.to_string()});
+    assert_eq!(invoke(args.clone()), Ok(json!(true)));
+    args["password"] = json!("wrong");
+    assert_eq!(invoke(args.clone()), Err("password"));
+    args["password"] = json!("synthetic");
+    args["wrappedKey"] = json!("bad");
+    assert_eq!(invoke(args), Err("ciphertext"));
+}
+
+#[test]
+fn restricted_or_unknown_data_is_never_projected() {
+    let key = SymmetricCryptoKey::make(bitwarden_crypto::SymmetricKeyAlgorithm::Aes256CbcHmac);
+    let id = "c6ff2f42-3d58-4b27-8b85-973753fd45bd";
+    let malformed = json!({"Id":id,"Type":1,"Name":"corrupt","ViewPassword":true,"Reprompt":0,"Permissions":{"Delete":true,"Restore":true}});
+    assert_eq!(decrypt_item(&malformed, &key), Err("ciphertext"));
+    for (name, value) in [
+        ("OrganizationId", json!(id)),
+        ("Type", json!(7)),
+        ("Reprompt", json!(99)),
+        ("ViewPassword", json!(false)),
+        ("ViewPassword", Value::Null),
+        ("Permissions", json!({"Delete":true})),
+    ] {
+        let mut denied = malformed.clone();
+        denied[name] = value;
+        assert_eq!(decrypt_item(&denied, &key), Ok(None));
+    }
+}
+
+#[test]
+fn corrupted_known_record_rejects_the_replacement_snapshot() {
+    use bitwarden_crypto::KeyEncryptable;
+    let key = SymmetricCryptoKey::make(bitwarden_crypto::SymmetricKeyAlgorithm::Aes256CbcHmac);
+    let name: EncString = "synthetic login".encrypt_with_key(&key).unwrap();
+    let valid = json!({
+        "id": "11d0ece5-ce90-4e9e-8d0a-9dd6f2f86f59",
+        "type": 1,
+        "name": name.to_string(),
+        "favorite": true,
+        "viewPassword": true,
+        "reprompt": 0,
+        "permissions": {"delete":true,"restore":true},
+        "login": {}
+    });
+    let mut invalid = valid.clone();
+    invalid["id"] = json!("d910ddef-c070-40a4-8b4b-b24217d2115f");
+    invalid["name"] = json!("unparseable encrypted field");
+    let projected = decrypt_items(&json!({"ciphers":[valid.clone()]}), &key).unwrap();
+    assert_eq!(projected["items"][0]["favorite"], true);
+    assert_eq!(
+        decrypt_items(&json!({"ciphers":[valid,invalid]}), &key),
+        Err("ciphertext")
+    );
+}
+
+#[test]
+fn decrypts_personal_folders_without_losing_items_when_a_folder_is_damaged() {
+    use bitwarden_crypto::KeyEncryptable;
+    let key = SymmetricCryptoKey::make(bitwarden_crypto::SymmetricKeyAlgorithm::Aes256CbcHmac);
+    let name: EncString = "Synthetic folder".encrypt_with_key(&key).unwrap();
+    let folder_id = "c6ff2f42-3d58-4b27-8b85-973753fd45bd";
+    let damaged_folder_id = "641dae02-fc5d-4b6b-9c0a-d80c34382fc1";
+    let login: EncString = "Synthetic login".encrypt_with_key(&key).unwrap();
+    let result = decrypt_items(
+        &json!({
+            "ciphers":[{"id":"11d0ece5-ce90-4e9e-8d0a-9dd6f2f86f59","Type":1,
+                "name":login.to_string(),"FolderId":damaged_folder_id,"ViewPassword":true,
+                "Reprompt":0,"Permissions":{"Delete":true,"Restore":true},"Login":{}}],
+            "folders":[{"Id":folder_id,"Name":name.to_string()},
+                {"id":damaged_folder_id,"name":"invalid ciphertext"}]
+        }),
+        &key,
+    )
+    .unwrap();
+    assert_eq!(
+        result["folders"],
+        json!([{
+            "id": folder_id,
+            "name":"Synthetic folder"
+        }])
+    );
+    assert_eq!(result["items"].as_array().unwrap().len(), 1);
+    assert_eq!(result["items"][0]["folderId"], damaged_folder_id);
+}
+
+#[test]
+fn conditional_edits_encrypt_with_the_original_item_key() {
+    use bitwarden_crypto::{KeyStore, key_slot_ids};
+    key_slot_ids! {
+        #[symmetric] enum SymmetricSlots { #[local] Local(LocalId) }
+        #[private] enum PrivateSlots { #[local] Local(LocalId) }
+        #[signing] enum SigningSlots { #[local] Local(LocalId) }
+        Slots => SymmetricSlots, PrivateSlots, SigningSlots;
+    }
+    let account = SymmetricCryptoKey::make(bitwarden_crypto::SymmetricKeyAlgorithm::Aes256CbcHmac);
+    let item_key = SymmetricCryptoKey::make(bitwarden_crypto::SymmetricKeyAlgorithm::Aes256CbcHmac);
+    let key_store = KeyStore::<Slots>::default();
+    let mut context = key_store.context();
+    let account_slot = context.add_local_symmetric_key(account.clone());
+    let item_slot = context.add_local_symmetric_key(item_key.clone());
+    let wrapped = context.wrap_symmetric_key(account_slot, item_slot).unwrap();
+    let original_name: EncString = "original".encrypt_with_key(&item_key).unwrap();
+    let mut item = json!({
+        "id": "11d0ece5-ce90-4e9e-8d0a-9dd6f2f86f59",
+        "type": 2, "name": original_name.to_string(), "key": wrapped.to_string(),
+        "viewPassword": true, "reprompt": 1, "permissions": {"delete":true,"restore":true},
+        "secureNote": {"type": 0}
+    });
+    for field in ["name", "notes"] {
+        let change =
+            encrypt_item_edit(&item, &json!({"field":field,"value":"new value"}), &account)
+                .unwrap();
+        assert_eq!(change["field"], field);
+        let ciphertext = encrypted(&change["value"]).unwrap();
+        let decrypted: String = ciphertext.decrypt_with_key(&item_key).unwrap();
+        assert_eq!(decrypted, "new value");
+        let wrong: Result<String, _> = ciphertext.decrypt_with_key(&account);
+        assert!(wrong.is_err());
+    }
+    let clear = json!({"field":"clearNotes"});
+    assert_eq!(
+        encrypt_item_edit(&item, &clear, &account),
+        Ok(clear.clone())
+    );
+    assert_eq!(
+        encrypt_item_edit(
+            &item,
+            &json!({"field":"clearNotes","value":"unexpected"}),
+            &account
+        ),
+        Err("invalid")
+    );
+    let replacement = json!({"field":"changePassword","value":"new fixture password"});
+    assert_eq!(encrypt_item_edit(&item, &replacement, &account), Err("invalid"));
+    let original_password: EncString = "old fixture password".encrypt_with_key(&item_key).unwrap();
+    item["type"] = json!(1);
+    item["edit"] = json!(true);
+    item["login"] = json!({"password": original_password.to_string()});
+    let mut ambiguous = item.clone();
+    ambiguous["login"]["Password"] = ambiguous["login"]["password"].clone();
+    assert_eq!(encrypt_item_edit(&ambiguous, &replacement, &account), Err("invalid"));
+    let encoded = encrypt_item_edit(&item, &replacement, &account).unwrap();
+    let actual: String = encrypted(&encoded["value"]).unwrap().decrypt_with_key(&item_key).unwrap();
+    assert_eq!(encoded["field"], "changePassword");
+    assert_eq!(actual, "new fixture password");
+    item["login"]["password"] = Value::Null;
+    assert_eq!(encrypt_item_edit(&item, &replacement, &account), Err("invalid"));
+    let mut legacy = item.clone();
+    let legacy_name: EncString = "legacy login".encrypt_with_key(&account).unwrap();
+    let legacy_password: EncString = "old fixture password".encrypt_with_key(&account).unwrap();
+    legacy["key"] = Value::Null;
+    legacy["name"] = json!(legacy_name.to_string());
+    legacy["login"]["password"] = json!(legacy_password.to_string());
+    let legacy_edit = encrypt_item_edit(&legacy, &replacement, &account).unwrap();
+    let actual: String = encrypted(&legacy_edit["value"]).unwrap().decrypt_with_key(&account).unwrap();
+    assert_eq!(actual, "new fixture password");
+    item["deletedDate"] = json!("2026-11-28T00:00:00.000000Z");
+    assert_eq!(encrypt_item_edit(&item, &clear, &account), Err("invalid"));
+}

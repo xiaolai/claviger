@@ -1,0 +1,168 @@
+diff --git a/migrations/sqlite/2026-10-08-120002_claviger_edit_receipts/down.sql b/migrations/sqlite/2026-10-08-120002_claviger_edit_receipts/down.sql
+new file mode 100644
+index 0000000..2f570f3
+--- /dev/null
++++ b/migrations/sqlite/2026-10-08-120002_claviger_edit_receipts/down.sql
+@@ -0,0 +1 @@
++DROP TABLE claviger_edit_receipts;
+diff --git a/migrations/sqlite/2026-10-08-120002_claviger_edit_receipts/up.sql b/migrations/sqlite/2026-10-08-120002_claviger_edit_receipts/up.sql
+new file mode 100644
+index 0000000..11b0404
+--- /dev/null
++++ b/migrations/sqlite/2026-10-08-120002_claviger_edit_receipts/up.sql
+@@ -0,0 +1,7 @@
++CREATE TABLE claviger_edit_receipts (
++    user_uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
++    operation TEXT NOT NULL,
++    request_digest TEXT NOT NULL,
++    result_revision TEXT NOT NULL,
++    PRIMARY KEY (user_uuid, operation)
++);
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+index 6559db3..699169b 100644
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -263,6 +263,7 @@ async fn claviger_edit_reply(current: crate::db::models::ClavigerCipherRevision,
+         "revision": current.revision,
+         "userKeyId": current.key_id,
+         "metadataEdit": true,
++        "editReceipt": true,
+         "cipher": dto,
+     })))
+ }
+@@ -274,6 +275,7 @@ struct ClavigerCipherEdit {
+     revision: String,
+     encrypted_by_key_id: Option<KeyId>,
+     change: crate::db::models::ClavigerCipherChange,
++    operation: Option<String>,
+ }
+ 
+ #[cfg(sqlite)]
+@@ -290,25 +292,33 @@ async fn patch_claviger_cipher(
+     if edit.revision.len() != 64 || !edit.revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+         err!("Expected a Claviger revision token");
+     }
++    if let Some(operation) = &edit.operation {
++        if !uuid::Uuid::parse_str(operation).is_ok_and(|id| id.get_version_num() == 4 && id.to_string() == *operation) {
++            err!("Expected a canonical version 4 edit operation ID");
++        }
++    }
+     edit.change.validate()?;
+-    let current = Cipher::claviger_update_personal(
++    let (current, changed) = Cipher::claviger_update_personal(
+         &cipher_id,
+         &headers.user.uuid,
+         edit.revision,
+         edit.encrypted_by_key_id,
+         edit.change,
++        edit.operation,
+         &conn,
+     )
+     .await?;
+-    nt.send_cipher_update(
+-        UpdateType::SyncCipherUpdate,
+-        &current.cipher,
+-        &[headers.user.uuid.clone()],
+-        &headers.device,
+-        None,
+-        &conn,
+-    )
+-    .await;
++    if changed {
++        nt.send_cipher_update(
++            UpdateType::SyncCipherUpdate,
++            &current.cipher,
++            &[headers.user.uuid.clone()],
++            &headers.device,
++            None,
++            &conn,
++        )
++        .await;
++    }
+     claviger_edit_reply(current, &headers, &conn).await
+ }
+ 
+diff --git a/src/db/models/cipher.rs b/src/db/models/cipher.rs
+index 4f8ebd2..ff14977 100644
+--- a/src/db/models/cipher.rs
++++ b/src/db/models/cipher.rs
+@@ -64,7 +64,7 @@ pub struct Cipher {
+ }
+ 
+ #[cfg(sqlite)]
+-#[derive(Deserialize)]
++#[derive(Deserialize, Serialize)]
+ #[serde(tag = "field", rename_all = "camelCase", deny_unknown_fields)]
+ pub enum ClavigerCipherChange {
+     Name {
+@@ -342,9 +342,10 @@ impl Cipher {
+         expected_revision: String,
+         encrypted_by_key_id: Option<super::KeyId>,
+         change: ClavigerCipherChange,
++        operation: Option<String>,
+         conn: &DbConn,
+-    ) -> crate::api::ApiResult<ClavigerCipherRevision> {
+-        use crate::db::schema::{favorites, users};
++    ) -> crate::api::ApiResult<(ClavigerCipherRevision, bool)> {
++        use crate::db::schema::{claviger_edit_receipts as receipts, favorites, users};
+ 
+         db_run! { conn:
+             sqlite {
+@@ -353,6 +354,21 @@ impl Cipher {
+                     if current.key_id != encrypted_by_key_id {
+                         err_code!("The account key has changed. Reload it before editing.", 409);
+                     }
++                    let request_digest = operation.as_ref()
++                        .map(|_| serde_json::to_vec(&(id, &expected_revision, &encrypted_by_key_id, &change))
++                            .map(|bytes| crate::crypto::sha256_hex(&bytes))).transpose()?;
++                    if let (Some(operation), Some(digest)) = (&operation, &request_digest) {
++                        let previous = receipts::table.find((owner, operation))
++                            .select((receipts::request_digest, receipts::result_revision))
++                            .first::<(String, String)>(db).optional()?;
++                        if let Some((previous_digest, result_revision)) = previous {
++                            if &previous_digest == digest && current.revision == result_revision &&
++                                current.lifecycle_state() == "active" {
++                                return Ok((current, false));
++                            }
++                            err_code!("The edit receipt or current item changed. Reload before editing.", 409);
++                        }
++                    }
+                     if current.revision != expected_revision || current.lifecycle_state() != "active" {
+                         err_code!("The saved item has changed. Reload it before editing.", 409);
+                     }
+@@ -383,7 +399,16 @@ impl Cipher {
+                     diesel::update(users::table.find(owner).filter(users::updated_at.lt(now)))
+                         .set(users::updated_at.eq(now))
+                         .execute(db)?;
+-                    cipher.claviger_snapshot(db, owner)
++                    let result = cipher.claviger_snapshot(db, owner)?;
++                    if let (Some(operation), Some(digest)) = (&operation, &request_digest) {
++                        diesel::insert_into(receipts::table).values((
++                            receipts::user_uuid.eq(owner),
++                            receipts::operation.eq(operation),
++                            receipts::request_digest.eq(digest),
++                            receipts::result_revision.eq(&result.revision),
++                        )).execute(db)?;
++                    }
++                    Ok((result, true))
+                 })
+             }
+             postgresql, mysql { Err(crate::error::Error::new_msg("Conditional edits require SQLite").with_code(501)) }
+diff --git a/src/db/schema.rs b/src/db/schema.rs
+index 5bd4035..da84f34 100644
+--- a/src/db/schema.rs
++++ b/src/db/schema.rs
+@@ -431,3 +431,13 @@ diesel::table! {
+         result_revision -> Text,
+     }
+ }
++
++#[cfg(sqlite)]
++diesel::table! {
++    claviger_edit_receipts (user_uuid, operation) {
++        user_uuid -> Text,
++        operation -> Text,
++        request_digest -> Text,
++        result_revision -> Text,
++    }
++}

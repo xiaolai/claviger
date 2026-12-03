@@ -1,0 +1,70 @@
+diff --git a/apps/browser/src/background/main.background.ts b/apps/browser/src/background/main.background.ts
+index 8e1c216..ce4f164 100644
+--- a/apps/browser/src/background/main.background.ts
++++ b/apps/browser/src/background/main.background.ts
+@@ -1952,12 +1952,11 @@ export default class MainBackground {
+     await this.runtimeBackground.init();
+     this.autofillOrchestrator.init();
+     this.commandsBackground.init();
+-    // Disable the side panel globally on startup so Bitwarden does not appear in
+-    // Chrome's side panel picker. It is enabled per-tab on demand when the user
+-    // triggers autofill triage via the context menu.
+-    if (BrowserApi.isSidePanelApiSupported) {
+-      await BrowserApi.setSidePanelOptions({ enabled: false });
+-    }
++    // Re-enable the global panel when upgrading profiles from the toolbar-only build.
++    await BrowserApi.setSidePanelOptions({
++      enabled: true,
++      path: "popup/index.html?uilocation=sidebar",
++    });
+     this.idleBackground.init();
+     this.syncServiceListener?.listener$().subscribe();
+     await this.targetingRulesDataService.init();
+diff --git a/apps/browser/src/pilot/popup-fill.ts b/apps/browser/src/pilot/popup-fill.ts
+index 48da320..acfb9aa 100644
+--- a/apps/browser/src/pilot/popup-fill.ts
++++ b/apps/browser/src/pilot/popup-fill.ts
+@@ -232,7 +232,7 @@ export class PilotPopupFill {
+       sender.id !== chrome.runtime.id ||
+       sender.tab != null ||
+       !sender.url ||
+-      sender.url.split(/[?#]/, 1)[0] !== popupUrl
++      sender.url.split("#", 1)[0] !== popupUrl
+     ) {
+       return undefined;
+     }
+@@ -243,7 +243,7 @@ export class PilotPopupFill {
+     const [popup] = contexts;
+     if (
+       contexts.length !== 1 ||
+-      popup.documentUrl?.split(/[?#]/, 1)[0] !== popupUrl ||
++      popup.documentUrl?.split("#", 1)[0] !== popupUrl ||
+       (sender.documentId != null && sender.documentId !== popup.documentId)
+     ) {
+       return undefined;
+diff --git a/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts b/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
+index 5bf0750..e4d05d5 100644
+--- a/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
++++ b/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
+@@ -57,6 +57,9 @@ export class VaultPopupAutofillService {
+     this._refreshCurrentTab$.pipe(startWith(null)),
+   ]).pipe(
+     switchMap(async ([senderTabId]) => {
++      if (BrowserPopupUtils.inSidebar(window)) {
++        return null;
++      }
+       if (senderTabId) {
+         return await BrowserApi.getTab(senderTabId);
+       }
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+index 4e1a1be..08fb73a 100644
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -47,6 +47,7 @@ function applyManifestPolicy(manifest) {
+   manifest.author = "Claviger contributors";
+   delete manifest.homepage_url;
+   manifest.action.default_title = manifest.name;
++  manifest.side_panel = { default_path: "popup/index.html?uilocation=sidebar" };
+   manifest.key = developerIdentity(origin).key;
+   manifest.permissions.push("declarativeNetRequest");
+   manifest.optional_permissions = [];

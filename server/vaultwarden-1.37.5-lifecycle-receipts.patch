@@ -1,0 +1,136 @@
+diff --git a/migrations/sqlite/2026-10-08-120001_claviger_lifecycle_receipts/down.sql b/migrations/sqlite/2026-10-08-120001_claviger_lifecycle_receipts/down.sql
+new file mode 100644
+index 0000000..02895ca
+--- /dev/null
++++ b/migrations/sqlite/2026-10-08-120001_claviger_lifecycle_receipts/down.sql
+@@ -0,0 +1 @@
++DROP TABLE claviger_lifecycle_receipts;
+diff --git a/migrations/sqlite/2026-10-08-120001_claviger_lifecycle_receipts/up.sql b/migrations/sqlite/2026-10-08-120001_claviger_lifecycle_receipts/up.sql
+new file mode 100644
+index 0000000..fcc16f2
+--- /dev/null
++++ b/migrations/sqlite/2026-10-08-120001_claviger_lifecycle_receipts/up.sql
+@@ -0,0 +1,7 @@
++CREATE TABLE claviger_lifecycle_receipts (
++    user_uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
++    operation TEXT NOT NULL,
++    request_digest TEXT NOT NULL,
++    result_revision TEXT NOT NULL,
++    PRIMARY KEY (user_uuid, operation)
++);
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+index 6cdb384..6559db3 100644
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -319,6 +319,7 @@ struct ClavigerLifecycleEdit {
+     revision: String,
+     user_key_id: Option<KeyId>,
+     action: crate::db::models::ClavigerLifecycleAction,
++    operation: Option<String>,
+ }
+ 
+ #[cfg(sqlite)]
+@@ -348,11 +349,18 @@ async fn patch_claviger_lifecycle(
+     if edit.revision.len() != 64 || !edit.revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+         err!("Expected a Claviger revision token");
+     }
+-    let current = Cipher::claviger_change_lifecycle(
+-        &cipher_id, &headers.user.uuid, edit.revision, edit.user_key_id, edit.action, &conn,
++    if let Some(operation) = &edit.operation {
++        if !uuid::Uuid::parse_str(operation).is_ok_and(|id| id.to_string() == *operation) {
++            err!("Expected a canonical lifecycle operation ID");
++        }
++    }
++    let (current, changed) = Cipher::claviger_change_lifecycle(
++        &cipher_id, &headers.user.uuid, edit.revision, edit.user_key_id, edit.action, edit.operation, &conn,
+     ).await?;
+-    nt.send_cipher_update(UpdateType::SyncCipherUpdate, &current.cipher,
+-        std::slice::from_ref(&headers.user.uuid), &headers.device, None, &conn).await;
++    if changed {
++        nt.send_cipher_update(UpdateType::SyncCipherUpdate, &current.cipher,
++            std::slice::from_ref(&headers.user.uuid), &headers.device, None, &conn).await;
++    }
+     Ok(claviger_lifecycle_reply(&current))
+ }
+ 
+diff --git a/src/db/models/cipher.rs b/src/db/models/cipher.rs
+index f1853f6..4f8ebd2 100644
+--- a/src/db/models/cipher.rs
++++ b/src/db/models/cipher.rs
+@@ -114,7 +114,7 @@ pub(crate) fn validate_claviger_field(value: &str, limit: usize) -> EmptyResult
+ }
+ 
+ #[cfg(sqlite)]
+-#[derive(Clone, Copy, Deserialize)]
++#[derive(Clone, Copy, Deserialize, Serialize)]
+ #[serde(rename_all = "camelCase")]
+ pub(crate) enum ClavigerLifecycleAction {
+     Archive,
+@@ -218,14 +218,29 @@ impl Cipher {
+         revision: String,
+         key_id: Option<super::KeyId>,
+         action: ClavigerLifecycleAction,
++        operation: Option<String>,
+         conn: &DbConn,
+-    ) -> crate::api::ApiResult<ClavigerCipherRevision> {
+-        use crate::db::schema::{archives, users};
++    ) -> crate::api::ApiResult<(ClavigerCipherRevision, bool)> {
++        use crate::db::schema::{archives, claviger_lifecycle_receipts as receipts, users};
+ 
+         db_run! { conn:
+             sqlite {
+                 conn.immediate_transaction(|db| {
+                     let current = Self::claviger_personal_row(db, id, owner)?.claviger_snapshot(db, owner)?;
++                    let request_digest = operation.as_ref()
++                        .map(|_| serde_json::to_vec(&(id, &revision, &key_id, action))
++                            .map(|bytes| crate::crypto::sha256_hex(&bytes))).transpose()?;
++                    if let (Some(operation), Some(digest)) = (&operation, &request_digest) {
++                        let prior = receipts::table.find((owner, operation))
++                            .select((receipts::request_digest, receipts::result_revision))
++                            .first::<(String, String)>(db).optional()?;
++                        if let Some((prior_digest, result_revision)) = prior {
++                            if &prior_digest == digest && current.revision == result_revision && current.key_id == key_id {
++                                return Ok((current, false));
++                            }
++                            err_code!("The lifecycle receipt or current item changed. Reload before editing.", 409);
++                        }
++                    }
+                     if current.revision != revision || current.key_id != key_id {
+                         err_code!("The saved item or account key changed. Reload before editing.", 409);
+                     }
+@@ -253,7 +268,16 @@ impl Cipher {
+                     diesel::update(users::table.find(owner))
+                         .set(users::updated_at.eq(now.max(previous + TimeDelta::milliseconds(1))))
+                         .execute(db)?;
+-                    cipher.claviger_snapshot(db, owner)
++                    let result = cipher.claviger_snapshot(db, owner)?;
++                    if let (Some(operation), Some(digest)) = (&operation, &request_digest) {
++                        diesel::insert_into(receipts::table).values((
++                            receipts::user_uuid.eq(owner),
++                            receipts::operation.eq(operation),
++                            receipts::request_digest.eq(digest),
++                            receipts::result_revision.eq(&result.revision),
++                        )).execute(db)?;
++                    }
++                    Ok((result, true))
+                 })
+             }
+             postgresql, mysql { Err(crate::error::Error::new_msg("Conditional item lifecycle requires SQLite").with_code(501)) }
+diff --git a/src/db/schema.rs b/src/db/schema.rs
+index 6162e1e..5bd4035 100644
+--- a/src/db/schema.rs
++++ b/src/db/schema.rs
+@@ -421,3 +421,13 @@ diesel::table! {
+         cipher_uuid -> Text,
+     }
+ }
++
++#[cfg(sqlite)]
++diesel::table! {
++    claviger_lifecycle_receipts (user_uuid, operation) {
++        user_uuid -> Text,
++        operation -> Text,
++        request_digest -> Text,
++        result_revision -> Text,
++    }
++}

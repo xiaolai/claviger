@@ -1,0 +1,537 @@
+diff --git a/apps/browser/src/popup/app.component.html b/apps/browser/src/popup/app.component.html
+--- a/apps/browser/src/popup/app.component.html
++++ b/apps/browser/src/popup/app.component.html
+@@ -44,6 +44,7 @@
+         </button>
+       }
+     </div>
++    <app-shared-collections />
+     <div [@routerTransition]="getRouteElevation(outlet)" class="tw-flex-1 tw-min-h-0">
+       <router-outlet #outlet="outlet"></router-outlet>
+     </div>
+diff --git a/apps/browser/src/popup/app.module.ts b/apps/browser/src/popup/app.module.ts
+--- a/apps/browser/src/popup/app.module.ts
++++ b/apps/browser/src/popup/app.module.ts
+@@ -47,6 +47,7 @@
+ import { AppComponent } from "./app.component";
+ import { ExtensionAnonLayoutWrapperComponent } from "./components/extension-anon-layout-wrapper/extension-anon-layout-wrapper.component";
+ import { ServicesModule } from "./services/services.module";
++import { SharedCollectionsComponent } from "./shared-collections.component";
+ import { TabsV2Component } from "./tabs-v2.component";
+ 
+ // Register the locales for the application
+@@ -56,6 +57,7 @@
+   imports: [
+     A11yModule,
+     AppRoutingModule,
++    SharedCollectionsComponent,
+     AutofillComponent,
+     AccountSecurityComponent,
+     ToastModule.forRoot({
+diff --git a/apps/browser/src/popup/shared-collections.component.ts b/apps/browser/src/popup/shared-collections.component.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/browser/src/popup/shared-collections.component.ts
+@@ -0,0 +1,195 @@
++import { AsyncPipe } from "@angular/common";
++import { ChangeDetectionStrategy, Component, inject, signal } from "@angular/core";
++import { combineLatest, firstValueFrom, from, map, of, startWith, switchMap } from "rxjs";
++
++import { Collection } from "@bitwarden/common/admin-console/models/collections";
++import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
++import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
++import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
++import { StateProvider } from "@bitwarden/common/platform/state";
++import { UserId } from "@bitwarden/common/types/guid";
++import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
++import { Cipher } from "@bitwarden/common/vault/models/domain/cipher";
++import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
++import {
++  PILOT_VAULT_FRESH_GENERATION,
++  PILOT_VAULT_SHARED,
++  PilotSharedVault,
++  trustedPilotSnapshot$,
++} from "@bitwarden/common/vault/services/key-state/ciphers.state";
++import { KeyService } from "@bitwarden/key-management";
++import { EncryptService } from "@bitwarden/legacy-crypto";
++import { PasswordRepromptService } from "@bitwarden/vault";
++
++type SharedCollection = { id: string; name: string; organizationId: string };
++type SharedView = {
++  generation: string;
++  collections: SharedCollection[];
++  items: CipherView[];
++};
++
++@Component({
++  selector: "app-shared-collections",
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [AsyncPipe],
++  template: `
++    @if (vault$ | async; as vault) {
++      <details class="tw-border-b tw-px-4 tw-py-2" data-testid="pilot-shared-collections"
++               (toggle)="panelToggled($any($event.target).open)">
++        <summary class="tw-cursor-pointer">Shared collections</summary>
++        <div class="tw-max-h-52 tw-overflow-auto tw-space-y-2 tw-py-2">
++          <label for="pilot-shared-scope" class="tw-block">Collection</label>
++          <select id="pilot-shared-scope" class="tw-w-full" [value]="scope()"
++                  (change)="chooseCollection($any($event.target).value)">
++            <option value="">All collections</option>
++            @for (collection of vault.collections; track collection.id) {
++              <option [value]="collection.id">{{ collection.name }}</option>
++            }
++          </select>
++          @for (item of vault.items; track item.id) {
++            @if (!scope() || item.collectionIds?.includes(scope())) {
++              <button type="button" class="tw-block tw-text-left tw-underline"
++                      (click)="openItem(vault, item)">{{ item.name }}</button>
++            }
++          }
++          @if (selection(); as item) {
++            <section class="tw-border-t tw-pt-2">
++              <button type="button" class="tw-underline" (click)="closeItem()">Hide item</button>
++              <dl>
++                @for (field of displayFields(item); track field.label) {
++                  <dt class="tw-font-semibold">{{ field.label }}</dt>
++                  <dd class="tw-break-all tw-whitespace-pre-wrap" [attr.data-shared-field]="field.label">{{ field.value }}</dd>
++                }
++              </dl>
++            </section>
++          }
++        </div>
++      </details>
++    }
++  `,
++})
++export class SharedCollectionsComponent {
++  private readonly accounts = inject(AccountService);
++  private readonly auth = inject(AuthService);
++  private readonly states = inject(StateProvider);
++  private readonly ciphers = inject(CipherService);
++  private readonly keys = inject(KeyService);
++  private readonly encrypt = inject(EncryptService);
++  private readonly reprompt = inject(PasswordRepromptService);
++  private active: SharedView | null = null;
++  private action = 0;
++
++  protected readonly scope = signal("");
++  protected readonly selection = signal<CipherView | null>(null);
++
++  protected readonly vault$ = combineLatest([this.accounts.activeAccount$, this.auth.activeAccountStatus$]).pipe(
++    switchMap(([account, status]) => {
++      if (account == null || status !== AuthenticationStatus.Unlocked) {
++        this.reset();
++        return of(null);
++      }
++      return combineLatest([
++        trustedPilotSnapshot$(this.states, account.id),
++        this.states.getUser(account.id, PILOT_VAULT_FRESH_GENERATION).state$,
++        this.states.getUser(account.id, PILOT_VAULT_SHARED).state$,
++      ]).pipe(
++        switchMap(([snapshot, fresh, shared]) => {
++          this.reset();
++          return snapshot != null && shared != null && snapshot.generation === fresh && shared.generation === fresh
++            ? from(this.readShared(account.id, shared)).pipe(startWith(null))
++            : of(null);
++        }),
++        map((view) => {
++          this.active = view;
++          return view;
++        }),
++        startWith(null),
++      );
++    }),
++  );
++
++  private async readShared(userId: UserId, shared: PilotSharedVault): Promise<SharedView | null> {
++    try {
++      const keys = await firstValueFrom(this.keys.orgKeys$(userId));
++      const collections = (await Promise.all(shared.collections.map(async (data) => {
++        try {
++          const key = keys?.[data.organizationId];
++          if (key == null) {
++            return null;
++          }
++          const view = await Collection.fromCollectionData(data).decrypt(key, this.encrypt);
++          return { id: view.id, name: view.name, organizationId: data.organizationId };
++        } catch {
++          return null;
++        }
++      }))).filter((view) => view != null).sort((a, b) => a.name.localeCompare(b.name));
++      const items = (await Promise.all(shared.ciphers.map(async (data) => {
++        try {
++          const view = await this.ciphers.decrypt(new Cipher(data), userId);
++          return view != null && !view.decryptionFailure && view.viewPassword === true &&
++            collections.some((collection) => collection.organizationId === view.organizationId &&
++              view.collectionIds?.includes(collection.id)) ? view : null;
++        } catch {
++          return null;
++        }
++      }))).filter((view) => view != null).sort((a, b) => a.name.localeCompare(b.name));
++      return items.length > 0 ? { generation: shared.generation, items, collections } : null;
++    } catch {
++      return null;
++    }
++  }
++
++  protected async openItem(vault: SharedView, item: CipherView) {
++    const revision = ++this.action;
++    this.selection.set(null);
++    if (this.active !== vault) {
++      return;
++    }
++    const approved = item.reprompt === 0 ||
++      (item.reprompt === 1 && await this.reprompt.showPasswordPrompt());
++    if (approved && revision === this.action && this.active === vault) {
++      this.selection.set(item);
++      setTimeout(() => {
++        if (revision === this.action) {
++          this.closeItem();
++        }
++      }, 30_000);
++    }
++  }
++
++  protected panelToggled(open: boolean) {
++    if (!open) {
++      this.closeItem();
++    }
++  }
++
++  protected chooseCollection(id: string) {
++    this.closeItem();
++    this.scope.set(id);
++  }
++
++  protected closeItem() {
++    ++this.action;
++    this.selection.set(null);
++  }
++
++  private reset() {
++    this.active = null;
++    this.closeItem();
++    this.scope.set("");
++  }
++
++  protected displayFields(item: CipherView): { label: string; value: string }[] {
++    const fields: [string, unknown][] = [
++      ["Username", item.login?.username], ["Password", item.login?.password],
++      ["Cardholder name", item.card?.cardholderName], ["Card number", item.card?.number],
++      ["Expiry month", item.card?.expMonth], ["Expiry year", item.card?.expYear],
++      ["Security code", item.card?.code], ["First name", item.identity?.firstName],
++      ["Last name", item.identity?.lastName], ["Email", item.identity?.email],
++      ["Phone", item.identity?.phone], ["Address", item.identity?.address1],
++      ["Notes", item.notes],
++    ];
++    return fields.filter((field): field is [string, string] => typeof field[1] === "string" && field[1] !== "")
++      .map(([label, value]) => ({ label, value }));
++  }
++}
+diff --git a/libs/common/src/admin-console/models/collections/collection.response.ts b/libs/common/src/admin-console/models/collections/collection.response.ts
+--- a/libs/common/src/admin-console/models/collections/collection.response.ts
++++ b/libs/common/src/admin-console/models/collections/collection.response.ts
+@@ -27,6 +27,7 @@
+   readOnly: boolean;
+   manage: boolean;
+   hidePasswords: boolean;
++  pilotSharedReadAllowed = false;
+   /** True when an enabled PAM access rule gates the collection's items. Derived by the server. */
+   hasEnabledAccessRule: boolean;
+ 
+diff --git a/libs/common/src/platform/sync/default-sync.service.ts b/libs/common/src/platform/sync/default-sync.service.ts
+--- a/libs/common/src/platform/sync/default-sync.service.ts
++++ b/libs/common/src/platform/sync/default-sync.service.ts
+@@ -16,6 +16,7 @@
+ import { ApiService } from "../../abstractions/api.service";
+ import { InternalOrganizationServiceAbstraction } from "../../admin-console/abstractions/organization/organization.service.abstraction";
+ import { InternalPolicyService } from "../../admin-console/abstractions/policy/policy.service.abstraction";
++import { CollectionData } from "../../admin-console/models/collections";
+ import { AccountService } from "../../auth/abstractions/account.service";
+ import { AuthService } from "../../auth/abstractions/auth.service";
+ import { AvatarService } from "../../auth/abstractions/avatar.service";
+@@ -41,6 +42,7 @@
+   PILOT_VAULT_FRESH_GENERATION,
+   PILOT_VAULT_SECURITY_BASELINE,
+   PILOT_VAULT_SNAPSHOT,
++  PILOT_VAULT_SHARED,
+ } from "../../vault/services/key-state/ciphers.state";
+ import { CipherData } from "../../vault/models/data/cipher.data";
+ import { Cipher } from "../../vault/models/domain/cipher";
+@@ -155,6 +157,13 @@
+     const syncMeasurement = this.logService.startMeasurement(PERF_TRACK_GROUP, PERF_TRACK, "total");
+     const inFlightApiCalls = this.getInFlightApiCalls(userId);
+     const freshness = this.stateProvider.getUser(userId, PILOT_VAULT_FRESH_GENERATION);
++    const sharedState = this.stateProvider.getUser(userId, PILOT_VAULT_SHARED);
++    let interrupted = false;
++    const authentication = this.authService.authStatusFor$(userId).subscribe((status) => {
++      if (status !== AuthenticationStatus.Unlocked) {
++        interrupted = true;
++      }
++    });
+ 
+     try {
+       const snapshotState = this.stateProvider.getUser(userId, PILOT_VAULT_SNAPSHOT);
+@@ -196,18 +205,22 @@
+         return this.syncCompleted(false, userId);
+       }
+ 
++      await sharedState.update(() => null);
+       const response = await this.fetchSyncResponse(userId, inFlightApiCalls, skipTokenRefresh);
+ 
+       if (response.profile?.id !== userId) {
+         throw new Error("Vault sync response belongs to a different account");
+       }
+-      const ciphers = this.stageCiphers(response.ciphers);
++      const staged = this.stageCiphers(response.ciphers);
++      const ciphers = Object.fromEntries(Object.entries(staged).filter(([, item]) =>
++        !item.organizationId && !item.collectionIds?.length
++      ));
+ 
+       const profile = response.profile;
+-      if (!this.isPersonalVault(response) || (stamp != null && stamp !== profile.securityStamp)) {
++      if (!this.isSupportedVault(response) || (stamp != null && stamp !== profile.securityStamp)) {
+         await this.logoutCallback?.("invalidSecurityStamp", userId);
+         throw new Error(
+-          "This account requires reauthentication or unsupported shared vault access",
++          "This account requires reauthentication or uses unsupported vault policies",
+         );
+       }
+       const securityFingerprint = await this.securityFingerprint(response);
+@@ -251,6 +264,7 @@
+         await this.tokenService.setSecurityStamp(profile.securityStamp, userId);
+       }
+ 
++      const shared = await this.stageSharedVault(response, staged, userId);
+       // A successful commit invalidates the read streams. A rejected write leaves the old views intact.
+       const generation = crypto.randomUUID();
+       await snapshotState.update(() => ({
+@@ -271,11 +285,20 @@
+       }
+       if ((await this.authService.getAuthStatus(userId)) === AuthenticationStatus.Unlocked) {
+         await freshness.update(() => generation);
++        if (!interrupted && shared.ciphers.length > 0) {
++          try {
++            await sharedState.update(() => ({ ...shared, generation }));
++          } catch {
++            // A shared snapshot that exceeds the session quota must not invalidate personal sync.
++            this.logService.warning("Read-only shared vault is unavailable for this sync");
++          }
++        }
+       }
+       syncMeasurement.finish([["Forced", forceSync]]);
+       return this.syncCompleted(true, userId);
+     } catch (e) {
+       await freshness.update(() => null);
++      await sharedState.update(() => null);
+       if (allowThrowOnError) {
+         this.syncCompleted(false, userId);
+         throw e;
+@@ -283,6 +306,7 @@
+         return this.syncCompleted(false, userId);
+       }
+     } finally {
++      authentication.unsubscribe();
+       // Cleared only after the response is processed, so a call for the same user that arrives
+       // during processing reuses this response instead of sending new requests. The identity
+       // check keeps a call from clearing an entry that a newer call created.
+@@ -335,22 +359,57 @@
+     return response;
+   }
+ 
+-  private isPersonalVault({ profile, ciphers, collections, policies, policiesNew }: SyncResponse) {
++  private isSupportedVault({ profile, policies, policiesNew }: SyncResponse) {
+     return (
+       !!profile?.securityStamp &&
+       !!profile.email &&
+       !profile.forcePasswordReset &&
+       !profile.usesKeyConnector &&
+-      !profile.organizations.length &&
+-      !profile.organizationsNew?.length &&
+       !profile.providers.length &&
+       !profile.providerOrganizations.length &&
+       !profile.premiumFromOrganization &&
+-      !collections.length &&
+       !policies?.length &&
+-      !policiesNew?.length &&
+-      ciphers.every((cipher) => !cipher.organizationId && !cipher.collectionIds?.length)
+-    );
++      !policiesNew?.length
++    );
++  }
++
++  private async stageSharedVault(response: SyncResponse, staged: Record<string, CipherData>, userId: UserId) {
++    const empty: { collections: CollectionData[]; ciphers: CipherData[] } = { collections: [], ciphers: [] };
++    const profile = response.profile;
++    const memberships = profile.organizations.filter((entry) =>
++      response.pilotConfirmedOrganizationIds?.has(entry.id) &&
++      entry.enabled === true && entry.status === 2 && entry.userId === userId &&
++      !entry.providerId && !entry.keyConnectorEnabled && !entry.useKeyConnector &&
++      typeof entry.key === "string" && /^[34]\./.test(entry.key)
++    );
++    const organizations = new Set(memberships.map((entry) => entry.id));
++    if (!memberships.length || organizations.size !== memberships.length) {
++      return empty;
++    }
++    const collections = response.collections.filter((entry) =>
++      entry.pilotSharedReadAllowed && organizations.has(entry.organizationId)
++    );
++    const collectionById = new Map<string, string>(collections.map((entry) => [entry.id, entry.organizationId]));
++    if (collections.length !== collectionById.size) {
++      return empty;
++    }
++    const allowed = response.ciphers.filter((item) =>
++      item.pilotSharedReadAllowed && !item.deletedDate && !item.archivedDate &&
++      organizations.has(item.organizationId) &&
++      item.collectionIds?.some((id) => collectionById.get(id) === item.organizationId)
++    );
++    if (!allowed.length) {
++      return empty;
++    }
++    try {
++      await this.keyService.setOrgKeys(memberships, [], userId);
++    } catch {
++      return empty;
++    }
++    return {
++      collections: collections.map((collection) => new CollectionData(collection)),
++      ciphers: allowed.map((item) => staged[item.id]),
++    };
+   }
+ 
+   private async securityFingerprint({ profile, userDecryption }: SyncResponse) {
+diff --git a/libs/common/src/platform/sync/sync.response.ts b/libs/common/src/platform/sync/sync.response.ts
+--- a/libs/common/src/platform/sync/sync.response.ts
++++ b/libs/common/src/platform/sync/sync.response.ts
+@@ -8,8 +8,15 @@
+ import { CipherResponse } from "../../vault/models/response/cipher.response";
+ import { FolderResponse } from "../../vault/models/response/folder.response";
+ 
++// Shared permissions require an explicit wire value. The upstream defaults also serve older servers.
++function explicit(object: Record<string, unknown>, name: string): unknown {
++  const matches = Object.keys(object ?? {}).filter((key) => key.toLowerCase() === name.toLowerCase());
++  return matches.length === 1 ? object[matches[0]] : undefined;
++}
++
+ export class SyncResponse extends BaseResponse {
+   profile?: ProfileResponse;
++  pilotConfirmedOrganizationIds = new Set<string>();
+   folders: FolderResponse[] = [];
+   collections: CollectionDetailsResponse[] = [];
+   ciphers: CipherResponse[] = [];
+@@ -33,6 +40,23 @@
+     }
+     if (profile != null) {
+       this.profile = new ProfileResponse(profile);
++      const memberships = explicit(profile, "organizations");
++      if (Array.isArray(memberships)) {
++        const identifiers = new Set<string>();
++        for (const membership of memberships) {
++          const id = explicit(membership, "id");
++          if (typeof id !== "string" || identifiers.has(id)) {
++            this.pilotConfirmedOrganizationIds.clear();
++            break;
++          }
++          identifiers.add(id);
++          if (explicit(membership, "enabled") === true && explicit(membership, "status") === 2 &&
++              explicit(membership, "userId") === this.profile.id &&
++              typeof explicit(membership, "key") === "string") {
++            this.pilotConfirmedOrganizationIds.add(id);
++          }
++        }
++      }
+     }
+ 
+     const folders = this.getResponseProperty("Folders");
+@@ -42,12 +66,35 @@
+ 
+     const collections = this.getResponseProperty("Collections");
+     if (collections != null) {
+-      this.collections = collections.map((c: any) => new CollectionDetailsResponse(c));
++      this.collections = collections.map((c: any) => {
++        const collection = new CollectionDetailsResponse(c);
++        collection.pilotSharedReadAllowed =
++          explicit(c, "id") === collection.id &&
++          typeof explicit(c, "id") === "string" &&
++          explicit(c, "organizationId") === collection.organizationId &&
++          typeof explicit(c, "organizationId") === "string" &&
++          explicit(c, "hidePasswords") === false &&
++          typeof explicit(c, "readOnly") === "boolean" &&
++          explicit(c, "type") === 0 &&
++          !collection.hasEnabledAccessRule;
++        return collection;
++      });
+     }
+ 
+     const ciphers = this.getResponseProperty("Ciphers");
+     if (ciphers != null) {
+-      this.ciphers = ciphers.map((c: any) => new CipherResponse(c));
++      this.ciphers = ciphers.map((c: any) => {
++        const cipher = new CipherResponse(c);
++        const organization = explicit(c, "organizationId");
++        const reprompt = explicit(c, "reprompt");
++        cipher.pilotSharedReadAllowed =
++          typeof organization === "string" &&
++          organization === cipher.organizationId &&
++          explicit(c, "viewPassword") === true &&
++          (reprompt === 0 || reprompt === 1) &&
++          Array.isArray(explicit(c, "collectionIds"));
++        return cipher;
++      });
+     }
+ 
+     const domains = this.getResponseProperty("Domains");
+diff --git a/libs/common/src/vault/models/response/cipher.response.ts b/libs/common/src/vault/models/response/cipher.response.ts
+--- a/libs/common/src/vault/models/response/cipher.response.ts
++++ b/libs/common/src/vault/models/response/cipher.response.ts
+@@ -41,6 +41,7 @@
+   favorite: boolean;
+   edit: boolean;
+   viewPassword: boolean;
++  pilotSharedReadAllowed = false;
+   permissions: CipherPermissionsApi;
+   organizationUseTotp: boolean;
+   revisionDate: string;
+diff --git a/libs/common/src/vault/services/key-state/ciphers.state.ts b/libs/common/src/vault/services/key-state/ciphers.state.ts
+--- a/libs/common/src/vault/services/key-state/ciphers.state.ts
++++ b/libs/common/src/vault/services/key-state/ciphers.state.ts
+@@ -3,10 +3,12 @@
+ import { combineLatest, map } from "rxjs";
+ import { Jsonify } from "type-fest";
+ 
++import { CollectionData } from "../../../admin-console/models/collections";
+ import {
+   CIPHERS_DISK,
+   CIPHERS_DISK_LOCAL,
+   CIPHERS_MEMORY,
++  StateDefinition,
+   StateProvider,
+   SYNC_DISK,
+   UserKeyDefinition,
+@@ -38,6 +40,26 @@
+   "clavigerFreshGeneration",
+   {
+     deserializer: (value) => (typeof value === "string" ? value : null),
++    clearOn: ["lock", "logout"],
++  },
++);
++
++export type PilotSharedVault = {
++  generation: string;
++  collections: CollectionData[];
++  ciphers: CipherData[];
++};
++
++// Browser large-object memory can spill into disk. Shared records require session-only storage.
++export const PILOT_VAULT_SHARED = new UserKeyDefinition<PilotSharedVault>(
++  new StateDefinition("clavigerShared", "memory"),
++  "clavigerSharedVault",
++  {
++    deserializer: (value) => value == null ? null : {
++      generation: value.generation,
++      collections: value.collections.map((collection) => CollectionData.fromJSON(collection)),
++      ciphers: value.ciphers.map((item) => CipherData.fromJSON(item)),
++    },
+     clearOn: ["lock", "logout"],
+   },
+ );

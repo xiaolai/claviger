@@ -1,0 +1,424 @@
+use super::{
+    ConnectedVault, Endpoint, Failure, HashSet, StatusCode, Uuid, Value, VaultKey, Zeroize,
+    Zeroizing, body, by_id, field, json, lifecycle::key_id,
+};
+use reqwest::{Method, RequestBuilder, Response};
+use serde::Deserialize;
+use zeroize::ZeroizeOnDrop;
+
+#[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(
+    tag = "field",
+    content = "value",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum EditChange {
+    Name(String),
+    Notes(String),
+    ChangePassword(String),
+    ClearNotes,
+    Favorite(bool),
+    MoveFolder(String),
+    RemoveFolder,
+}
+
+struct Snapshot {
+    revision: String,
+    cipher: Value,
+    metadata_edit: bool,
+    edit_receipt: bool,
+}
+
+pub(super) struct Access {
+    endpoint: Endpoint,
+    authorization: Zeroizing<String>,
+    key: VaultKey,
+    user_key_id: Option<String>,
+    item: Uuid,
+    folders: HashSet<Uuid>,
+}
+
+pub fn valid_revision(revision: &str) -> bool {
+    revision.len() == 64
+        && revision
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn editable(cipher: &Value) -> Result<bool, Failure> {
+    Ok(field(cipher, "organizationId")?.is_null()
+        && field(cipher, "partialData")?.is_null()
+        && field(cipher, "data")?.is_null()
+        && field(cipher, "archivedDate")?.is_null()
+        && field(cipher, "deletedDate")?.is_null()
+        && field(cipher, "edit")? == &Value::Bool(true))
+}
+
+fn login_password(cipher: &Value) -> Result<&Value, Failure> {
+    field(field(cipher, "login")?, "password")
+}
+
+fn has_editable_password(cipher: &Value) -> bool {
+    field(cipher, "type").ok().and_then(Value::as_u64) == Some(1)
+        && field(cipher, "viewPassword").ok().and_then(Value::as_bool) == Some(true)
+        && login_password(cipher).ok().and_then(Value::as_str)
+            .is_some_and(|value| value.starts_with("2."))
+}
+
+impl Endpoint {
+    pub(super) async fn supports_password_changes(&self) -> bool {
+        let request = self.common(self.client.get(self.url("/api/config")));
+        let Ok(response) = request.send().await else { return false };
+        if !response.status().is_success() {
+            return false;
+        }
+        body(response).await.is_ok_and(|config| {
+            field(&config, "featureStates")
+                .is_ok_and(|states| states["claviger-password-change"] == Value::Bool(true))
+        })
+    }
+}
+
+impl Access {
+    pub(super) fn new(
+        endpoint: Endpoint,
+        authorization: Zeroizing<String>,
+        key: VaultKey,
+        sync: &Value,
+        records: &[Value],
+        item: Uuid,
+    ) -> Result<Self, Failure> {
+        if !editable(by_id(records, item).ok_or(Failure::EditUnavailable)?)? {
+            return Err(Failure::EditUnavailable);
+        }
+        Self::with_folders(
+            endpoint,
+            authorization,
+            key,
+            key_id(sync)?,
+            field(sync, "folders")?,
+            item,
+        )
+    }
+
+    fn with_folders(
+        endpoint: Endpoint,
+        authorization: Zeroizing<String>,
+        key: VaultKey,
+        user_key_id: Option<String>,
+        folders: &Value,
+        item: Uuid,
+    ) -> Result<Self, Failure> {
+        let folders = folders.as_array().ok_or(Failure::Schema)?;
+        let mut folder_ids = HashSet::with_capacity(folders.len());
+        for folder in folders {
+            let id = field(folder, "id")?.as_str().ok_or(Failure::Schema)?;
+            let id = Uuid::parse_str(id).map_err(|_| Failure::Schema)?;
+            if !folder_ids.insert(id) {
+                return Err(Failure::Schema);
+            }
+        }
+        Ok(Self {
+            endpoint,
+            authorization,
+            key,
+            user_key_id,
+            item,
+            folders: folder_ids,
+        })
+    }
+
+    fn request(&self, method: Method) -> RequestBuilder {
+        let route = format!("/api/ciphers/{}/claviger-edit-v1", self.item);
+        let endpoint = &self.endpoint;
+        endpoint
+            .common(endpoint.client.request(method, endpoint.url(&route)))
+            .bearer_auth(self.authorization.as_str())
+    }
+
+    async fn parse(&self, response: Response) -> Result<Snapshot, Failure> {
+        let data = body(response).await?;
+        let revision = field(&data, "revision")?
+            .as_str()
+            .filter(|value| valid_revision(value))
+            .ok_or(Failure::Schema)?
+            .to_owned();
+        let key_id = field(&data, "userKeyId")?;
+        if key_id.as_str() != self.user_key_id.as_deref()
+            || (self.user_key_id.is_none() && !key_id.is_null())
+        {
+            return Err(Failure::Credentials);
+        }
+        let metadata_edit = field(&data, "metadataEdit")? == &Value::Bool(true);
+        let edit_receipt = field(&data, "editReceipt")? == &Value::Bool(true);
+        let cipher = field(&data, "cipher")?;
+        let id = field(cipher, "id")?
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok());
+        if id != Some(self.item) || !editable(cipher)? {
+            return Err(Failure::EditUnavailable);
+        }
+        Ok(Snapshot {
+            revision,
+            cipher: cipher.clone(),
+            metadata_edit,
+            edit_receipt,
+        })
+    }
+
+    async fn read(&self) -> Result<Snapshot, Failure> {
+        let response = self
+            .request(Method::GET)
+            .send()
+            .await
+            .map_err(|_| Failure::Network)?;
+        match response.status() {
+            StatusCode::OK => self.parse(response).await,
+            StatusCode::UNAUTHORIZED => Err(Failure::Credentials),
+            StatusCode::FORBIDDEN
+            | StatusCode::NOT_FOUND
+            | StatusCode::METHOD_NOT_ALLOWED
+            | StatusCode::NOT_IMPLEMENTED => Err(Failure::EditUnavailable),
+            _ => Err(Failure::Network),
+        }
+    }
+
+    async fn can_change_password(&self, snapshot: &Snapshot) -> bool {
+        snapshot.edit_receipt
+            && has_editable_password(&snapshot.cipher)
+            && self.endpoint.supports_password_changes().await
+    }
+
+    fn encrypt(&self, snapshot: &Snapshot, change: &EditChange) -> Result<Value, Failure> {
+        let mut draft = match change {
+            EditChange::Name(value) if !value.trim().is_empty() && value.len() <= 256 => {
+                json!({"field": "name", "value": value})
+            }
+            EditChange::Notes(value) if !value.is_empty() && value.len() <= 8192 => {
+                json!({"field": "notes", "value": value})
+            }
+            EditChange::ChangePassword(value) if !value.is_empty() && value.len() <= 4096 => {
+                json!({"field": "changePassword", "value": value})
+            }
+            EditChange::ClearNotes => json!({"field": "clearNotes"}),
+            EditChange::Favorite(value) if snapshot.metadata_edit => {
+                return Ok(json!({"field": "favorite", "value": value}));
+            }
+            EditChange::RemoveFolder if snapshot.metadata_edit => {
+                return Ok(json!({"field": "removeFolder"}));
+            }
+            EditChange::MoveFolder(value) if snapshot.metadata_edit => {
+                let folder = Uuid::parse_str(value).map_err(|_| Failure::Input)?;
+                if !self.folders.contains(&folder) {
+                    return Err(Failure::Input);
+                }
+                return Ok(json!({"field": "moveFolder", "value": folder}));
+            }
+            EditChange::Favorite(_) | EditChange::MoveFolder(_) | EditChange::RemoveFolder => {
+                return Err(Failure::EditUnavailable);
+            }
+            _ => return Err(Failure::Input),
+        };
+        let encrypted = self.key.encrypt_edit(&snapshot.cipher, &draft);
+        if let Value::String(mut plaintext) = draft["value"].take() {
+            plaintext.zeroize();
+        }
+        encrypted.map_err(|_| Failure::EditUnavailable)
+    }
+
+    async fn change(&self, revision: &str, change: &EditChange) -> Result<Value, Failure> {
+        let snapshot = self.read().await?;
+        if snapshot.revision != revision {
+            return Err(Failure::EditConflict);
+        }
+        self.apply(snapshot, change, || true).await
+    }
+
+    async fn apply(
+        &self,
+        snapshot: Snapshot,
+        change: &EditChange,
+        allowed: impl Fn() -> bool,
+    ) -> Result<Value, Failure> {
+        let changing_password = matches!(change, EditChange::ChangePassword(_));
+        if changing_password && !self.can_change_password(&snapshot).await {
+            return Err(Failure::EditUnavailable);
+        }
+        let encrypted = self.encrypt(&snapshot, change)?;
+        let revision = &snapshot.revision;
+        let mut request =
+            json!({"revision":revision, "encryptedByKeyId":self.user_key_id, "change":encrypted});
+        if changing_password {
+            request["operation"] = json!(Uuid::new_v4());
+        }
+        if !allowed() {
+            return Err(Failure::EditUnavailable);
+        }
+        let submit = || self.request(Method::PATCH).json(&request).send();
+        let mut response = submit().await;
+        if changing_password
+            && response.as_ref().map_or(true, |response| {
+                matches!(response.status().as_u16(), 502 | 503 | 504)
+            })
+            && allowed()
+        {
+            response = submit().await;
+        }
+        if let Ok(response) = response {
+            match response.status() {
+                StatusCode::OK => {
+                    if let Ok(saved) = self.parse(response).await {
+                        if confirms(&saved, &snapshot, &encrypted) {
+                            return Ok(json!({"id":self.item,"revision":saved.revision}));
+                        }
+                    }
+                }
+                StatusCode::CONFLICT => return Err(Failure::EditConflict),
+                StatusCode::UNAUTHORIZED => return Err(Failure::Credentials),
+                StatusCode::FORBIDDEN
+                | StatusCode::NOT_FOUND
+                | StatusCode::METHOD_NOT_ALLOWED
+                | StatusCode::NOT_IMPLEMENTED => return Err(Failure::EditUnavailable),
+                _ => {}
+            }
+        }
+        // Reconcile the returned ciphertext without beginning another operation.
+        let saved = self.read().await.map_err(|_| Failure::EditUncertain)?;
+        if !confirms(&saved, &snapshot, &encrypted) {
+            return Err(Failure::EditUncertain);
+        }
+        Ok(json!({"id":self.item,"revision":saved.revision}))
+    }
+}
+
+fn confirms(saved: &Snapshot, original: &Snapshot, encrypted: &Value) -> bool {
+    if saved.revision == original.revision {
+        return false;
+    }
+    let expected = &encrypted["value"];
+    if encrypted["field"] == "changePassword" {
+        return login_password(&saved.cipher).is_ok_and(|value| value == expected);
+    }
+    let (name, expected) = match encrypted["field"].as_str() {
+        Some("name") => ("name", expected),
+        Some("notes") => ("notes", expected),
+        Some("clearNotes") => ("notes", &Value::Null),
+        Some("favorite") => ("favorite", expected),
+        Some("moveFolder") => ("folderId", expected),
+        Some("removeFolder") => ("folderId", &Value::Null),
+        _ => return false,
+    };
+    field(&saved.cipher, name).is_ok_and(|value| value == expected)
+}
+
+impl ConnectedVault {
+    pub async fn edit_info(&self, proof: Option<&str>) -> Result<Value, Failure> {
+        self.authorize_mutation(proof)?;
+        let access = self.edit_access.as_ref().ok_or(Failure::EditUnavailable)?;
+        let snapshot = access.read().await?;
+        let password_change = access.can_change_password(&snapshot).await;
+        Ok(json!({"id":access.item,"revision":snapshot.revision,
+                  "metadataEdit":snapshot.metadata_edit,"passwordChange":password_change}))
+    }
+
+    pub async fn conditional_edit(
+        &self,
+        revision: &str,
+        change: &EditChange,
+        proof: Option<&str>,
+    ) -> Result<Value, Failure> {
+        self.authorize_mutation(proof)?;
+        self.edit_access
+            .as_ref()
+            .ok_or(Failure::EditUnavailable)?
+            .change(revision, change)
+            .await
+    }
+}
+
+#[cfg(feature = "desktop")]
+impl ConnectedVault {
+    fn desktop_edit_record(&self, index: usize) -> Option<(Uuid, &Value)> {
+        let id = Uuid::parse_str(self.item_at(index).ok()?["id"].as_str()?).ok()?;
+        let records = self.encrypted_records.as_ref()?.1.as_array()?;
+        let record = by_id(records, id)?;
+        editable(record).ok()?.then_some((id, record))
+    }
+
+    pub(crate) fn desktop_editable(&self, index: usize) -> bool {
+        self.desktop_session.is_some() && self.desktop_edit_record(index).is_some()
+    }
+
+    pub(crate) fn desktop_password_editable(&self, index: usize) -> bool {
+        self.desktop_session.as_ref().is_some_and(|session| session.password_changes)
+            && self.desktop_edit_record(index).is_some_and(|(_, item)| has_editable_password(item))
+    }
+
+    pub(crate) async fn change_desktop_edit(
+        &self,
+        index: usize,
+        change: &EditChange,
+        proof: &str,
+    ) -> Result<Self, Failure> {
+        use std::sync::atomic::Ordering;
+
+        let session = self
+            .desktop_session
+            .as_ref()
+            .ok_or(Failure::EditUnavailable)?;
+        let allowed = || !session.writes_revoked.load(Ordering::Acquire);
+        let (id, original) = self
+            .desktop_edit_record(index)
+            .ok_or(Failure::EditUnavailable)?;
+        if !allowed() {
+            return Err(Failure::EditUnavailable);
+        }
+        self.authorize_mutation(Some(proof))?;
+        let fresh = self.sync_desktop().await?;
+        let (_, records, folders) = fresh.encrypted_records.as_ref().ok_or(Failure::Schema)?;
+        if by_id(records.as_array().ok_or(Failure::Schema)?, id) != Some(original) {
+            return Err(Failure::EditConflict);
+        }
+
+        let access = Access::with_folders(
+            session.endpoint.clone(),
+            session.tokens.lock().await.access.clone(),
+            session.vault_key.clone(),
+            session.user_key_id.clone(),
+            folders,
+            id,
+        )?;
+        let snapshot = access.read().await?;
+        for key in [
+            "revisionDate",
+            "name",
+            "notes",
+            "key",
+            "folderId",
+            "favorite",
+        ] {
+            if field(original, key)? != field(&snapshot.cipher, key)? {
+                return Err(Failure::EditConflict);
+            }
+        }
+        access.apply(snapshot, change, allowed).await?;
+        self.sync_desktop()
+            .await
+            .map_err(|_| Failure::LifecycleSyncNeeded)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_edit_uses_unambiguous_wire_fields() {
+        let mut cipher = json!({"Type":1,"ViewPassword":true,"Login":{"Password":"2.fixture"}});
+        assert!(has_editable_password(&cipher));
+        cipher["Login"]["password"] = json!("2.other");
+        assert!(!has_editable_password(&cipher));
+        assert!(login_password(&cipher).is_err());
+    }
+}

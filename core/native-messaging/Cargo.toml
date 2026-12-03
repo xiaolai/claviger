@@ -1,0 +1,12 @@
+[package]
+name = "claviger-native-host"
+version = "0.3.0"
+edition = "2021"
+publish = false
+description = "Claviger Chrome Native Messaging host bridging 4-byte LE JSON stdio to Claviger macOS UNIX socket"
+
+[[bin]]
+name = "claviger-native-host"
+path = "src/main.rs"
+
+[dependencies]

@@ -1,0 +1,103 @@
+diff --git a/apps/browser/src/background/main.background.ts b/apps/browser/src/background/main.background.ts
+index 2a05b14..24e4f9d 100644
+--- a/apps/browser/src/background/main.background.ts
++++ b/apps/browser/src/background/main.background.ts
+@@ -2,6 +2,7 @@
+ // @ts-strict-ignore
+ import { clavigerFirefox } from "../pilot/firefox-storage";
+ import { transportReady } from "../pilot/read-only-transport";
++import { saveWebsitePasskey } from "../pilot/passkey-save";
+ 
+ import "core-js/proposals/explicit-resource-management";
+ 
+@@ -1563,6 +1564,14 @@ export default class MainBackground {
+       this.syncService,
+       this.accountService,
+       this.logService,
++      async (window, user, params, ceremony, signal) => {
++        if (!window.requestFrameUrl || !window.confirmPasskeyDocument) {
++          throw new DOMException("The browser document is no longer available.", "NotAllowedError");
++        }
++        return await saveWebsitePasskey(this, user, window.requestFrameUrl, params, ceremony, async () =>
++          !signal?.aborted && await window.confirmPasskeyDocument(),
++        );
++      },
+     );
+     this.fido2ActiveRequestManager = new Fido2ActiveRequestManager();
+     this.fido2ClientService = new Fido2ClientService(
+@@ -1609,6 +1618,8 @@ export default class MainBackground {
+       this.authService,
+       permissionsPolicyBackground,
+       this.domainSettingsService,
++      async () => (await firstValueFrom(this.configService.serverConfig$))
++        ?.featureStates?.["claviger-passkey-write"] === true,
+     );
+ 
+     const logoutService = new DefaultLogoutService(
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index 407678b..9d11bed 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -80,6 +80,26 @@ export type PilotEditChange =
+   | { field: "clearNotes" | "removeFolder" }
+   | { field: "moveFolder"; value: string }
+   | { field: "favorite"; value: boolean };
++export type EncryptedPasskey = {
++  credentialId: string;
++  keyType: string;
++  keyAlgorithm: string;
++  keyCurve: string;
++  keyValue: string;
++  rpId: string;
++  userHandle?: string;
++  userName?: string;
++  counter: string;
++  rpName?: string;
++  userDisplayName?: string;
++  discoverable: string;
++  creationDate: string;
++};
++type PilotPasskeyEdit = Omit<PilotEditRequest, "change"> & {
++  operation: string;
++  change: { field: "addPasskey"; value: EncryptedPasskey };
++};
++
+ export type PilotEditRequest = {
+   revision: string;
+   encryptedByKeyId: string | null;
+@@ -91,7 +111,7 @@ export type LifecycleAction = "archive" | "trash" | "restore" | "unarchive";
+ type LifecycleRequest = { revision: string; userKeyId: string | null; action: LifecycleAction };
+ type LifecycleWrite = LifecycleRequest & { operation: string };
+ 
+-export function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest) {
++export function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest | PilotPasskeyEdit) {
+   return requestItem("edit", id, token, edit);
+ }
+ 
+@@ -106,7 +126,7 @@ async function requestItem(
+   kind: "edit" | "lifecycle",
+   id: string,
+   token: string,
+-  write?: PilotEditRequest | LifecycleWrite,
++  write?: PilotEditRequest | LifecycleWrite | PilotPasskeyEdit,
+ ) {
+   if (!pilotItemID.test(id) || !/^[!-~]+$/.test(token)) {
+     throw new TypeError("Invalid conditional edit request");
+@@ -169,8 +189,16 @@ export type PilotCreateRequest = {
+   | { item: { type: TypedCreateKind; fields: TypedCreateFields } }
+ );
+ 
++type PilotPasskeyCreate = Pick<PilotCreateRequest, "operation" | "encryptedFor" | "encryptedByKeyId" | "key" | "name"> & {
++  item: { type: "passkeyLogin"; fields: {
++    username?: string;
++    website: { uri: string; uriChecksum: string };
++    passkey: EncryptedPasskey;
++  } };
++};
++
+ // No generic transport may submit this route. The action-popup worker owns this call.
+-export async function requestPilotCreate(token: string, body: PilotCreateRequest) {
++export async function requestPilotCreate(token: string, body: PilotCreateRequest | PilotPasskeyCreate) {
+   if (!/^[!-~]+$/.test(token)) throw new TypeError("Invalid create authorization");
+   await transportReady;
+   const response = await nativeFetch(new URL(createPath, CLAVIGER_PILOT_ORIGIN), {

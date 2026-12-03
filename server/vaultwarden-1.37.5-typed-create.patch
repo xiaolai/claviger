@@ -1,0 +1,205 @@
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -103,7 +103,7 @@
+         unarchive_cipher_selected,
+     ];
+     #[cfg(sqlite)]
+-    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher, post_claviger_login]].concat();
++    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher, post_claviger_create]].concat();
+     routes
+ }
+ 
+@@ -330,50 +330,164 @@
+ }
+ 
+ #[cfg(sqlite)]
++#[derive(Deserialize)]
++#[serde(untagged)]
++enum ClavigerCreate {
++    Login(ClavigerLoginCreate),
++    Typed(Box<ClavigerTypedCreate>),
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerTypedCreate {
++    operation: String,
++    encrypted_for: UserId,
++    encrypted_by_key_id: Option<KeyId>,
++    key: Option<String>,
++    name: String,
++    item: ClavigerTypedItem,
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", tag = "type", content = "fields", deny_unknown_fields)]
++enum ClavigerTypedItem {
++    SecureNote(ClavigerNoteFields),
++    Card(ClavigerCardFields),
++    Identity(ClavigerIdentityFields),
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(deny_unknown_fields)]
++struct ClavigerNoteFields {
++    notes: Option<String>,
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerCardFields {
++    cardholder_name: Option<String>,
++    brand: Option<String>,
++    number: Option<String>,
++    exp_month: Option<String>,
++    exp_year: Option<String>,
++    code: Option<String>,
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerIdentityFields {
++    title: Option<String>,
++    first_name: Option<String>,
++    middle_name: Option<String>,
++    last_name: Option<String>,
++    address1: Option<String>,
++    address2: Option<String>,
++    address3: Option<String>,
++    city: Option<String>,
++    state: Option<String>,
++    postal_code: Option<String>,
++    country: Option<String>,
++    company: Option<String>,
++    email: Option<String>,
++    phone: Option<String>,
++    ssn: Option<String>,
++    username: Option<String>,
++    passport_number: Option<String>,
++    license_number: Option<String>,
++}
++
++#[cfg(sqlite)]
++impl ClavigerTypedItem {
++    fn into_cipher(self, name: String) -> ApiResult<Cipher> {
++        use crate::db::models::validate_claviger_field;
++
++        let (item_type, notes, data) = match self {
++            Self::SecureNote(fields) => {
++                if let Some(notes) = &fields.notes {
++                    validate_claviger_field(notes, CONFIG._max_note_size())?;
++                }
++                (2, fields.notes, json!({ "type": 0 }))
++            }
++            Self::Card(fields) => (3, None, serde_json::to_value(fields)?),
++            Self::Identity(fields) => (4, None, serde_json::to_value(fields)?),
++        };
++        for value in data.as_object().into_iter().flat_map(|fields| fields.values()).filter_map(Value::as_str) {
++            validate_claviger_field(value, 1024)?;
++        }
++        let mut cipher = Cipher::new(item_type, name);
++        cipher.notes = notes;
++        cipher.data = data.to_string();
++        Ok(cipher)
++    }
++}
++
++#[cfg(sqlite)]
++impl ClavigerLoginCreate {
++    fn into_cipher(self) -> ApiResult<(Cipher, Option<KeyId>, String, String)> {
++        use crate::db::models::validate_claviger_field;
++
++        validate_claviger_field(&self.password, 4096)?;
++        if let Some(username) = &self.username {
++            validate_claviger_field(username, 1024)?;
++        }
++        let mut uris = Vec::new();
++        if let Some(website) = &self.website {
++            validate_claviger_field(&website.uri, 4096)?;
++            validate_claviger_field(&website.uri_checksum, 256)?;
++            uris.push(json!({ "uri": website.uri, "uriChecksum": website.uri_checksum, "match": 3 }));
++        }
++        // Preserve the exact serialized digest for login receipts from earlier versions.
++        let digest = crypto::sha256_hex(&serde_json::to_vec(&self)?);
++        let mut cipher = Cipher::new(1, self.name);
++        cipher.key = self.key;
++        cipher.data = json!({ "username": self.username, "password": self.password, "uris": uris }).to_string();
++        Ok((cipher, self.encrypted_by_key_id, self.operation, digest))
++    }
++}
++
++#[cfg(sqlite)]
+ #[post("/ciphers/claviger-create-v1", data = "<data>")]
+-async fn post_claviger_login(
+-    data: Json<ClavigerLoginCreate>,
+-    headers: Headers,
+-    conn: DbConn,
+-    nt: Notify<'_>,
+-) -> JsonResult {
++async fn post_claviger_create(data: Json<ClavigerCreate>, headers: Headers, conn: DbConn, nt: Notify<'_>) -> JsonResult {
+     use crate::db::models::validate_claviger_field;
+ 
+-    if data.encrypted_for != headers.user.uuid {
++    let (owner, operation, name, key) = match &*data {
++        ClavigerCreate::Login(item) => (&item.encrypted_for, &item.operation, &item.name, &item.key),
++        ClavigerCreate::Typed(item) => (&item.encrypted_for, &item.operation, &item.name, &item.key),
++    };
++    if owner != &headers.user.uuid {
+         err_code!("Invalid user cipher", Status::UnprocessableEntity.code);
+     }
+-    let operation = uuid::Uuid::parse_str(&data.operation)
++    let parsed = uuid::Uuid::parse_str(operation)
+         .map_err(|_| crate::error::Error::new_msg("Invalid create operation").with_code(422))?;
+-    if operation.get_version_num() != 4 || operation.to_string() != data.operation {
++    if parsed.get_version_num() != 4 || parsed.to_string() != *operation {
+         err_code!("Expected a canonical version 4 UUID", Status::UnprocessableEntity.code);
+     }
+     enforce_personal_ownership_policy(None, &headers, &conn).await?;
+-    validate_claviger_field(&data.name, 1024)?;
+-    validate_claviger_field(&data.password, 4096)?;
+-    if let Some(username) = &data.username {
+-        validate_claviger_field(username, 1024)?;
+-    }
+-    if let Some(key) = &data.key {
++    validate_claviger_field(name, 1024)?;
++    if let Some(key) = key {
+         validate_claviger_field(key, 1024)?;
+     }
+-    let mut uris = Vec::new();
+-    if let Some(website) = &data.website {
+-        validate_claviger_field(&website.uri, 4096)?;
+-        validate_claviger_field(&website.uri_checksum, 256)?;
+-        uris.push(json!({ "uri": website.uri, "uriChecksum": website.uri_checksum, "match": 3 }));
+-    }
+-    let data = data.into_inner();
+-    let digest = crypto::sha256_hex(&serde_json::to_vec(&data)?);
+-    let mut cipher = Cipher::new(1, data.name);
++    let (mut cipher, encrypted_by_key_id, operation, digest) = match data.into_inner() {
++        ClavigerCreate::Login(item) => item.into_cipher()?,
++        ClavigerCreate::Typed(item) => {
++            let digest = crypto::sha256_hex(&serde_json::to_vec(&*item)?);
++            let mut cipher = item.item.into_cipher(item.name)?;
++            cipher.key = item.key;
++            (cipher, item.encrypted_by_key_id, item.operation, digest)
++        }
++    };
+     cipher.user_uuid = Some(headers.user.uuid.clone());
+-    cipher.key = data.key;
+     cipher.reprompt = Some(RepromptType::None as i32);
+-    cipher.data = json!({ "username": data.username, "password": data.password, "uris": uris }).to_string();
+ 
+     let (id, created) = Cipher::claviger_create_login(
+         &headers.user.uuid,
+-        data.encrypted_by_key_id,
+-        data.operation,
++        encrypted_by_key_id,
++        operation,
+         digest,
+         cipher,
+         &conn,

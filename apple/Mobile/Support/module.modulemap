@@ -1,0 +1,4 @@
+module CClavigerSDK {
+    header "../../Support/include/ClavigerNativeSDK.h"
+    export *
+}

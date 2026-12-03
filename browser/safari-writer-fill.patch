@@ -1,0 +1,611 @@
+diff --git a/apps/browser/src/autofill/content/abstractions/autofill-init.ts b/apps/browser/src/autofill/content/abstractions/autofill-init.ts
+index 1fed566..9478ae9 100644
+--- a/apps/browser/src/autofill/content/abstractions/autofill-init.ts
++++ b/apps/browser/src/autofill/content/abstractions/autofill-init.ts
+@@ -15,6 +15,7 @@ export type AutofillExtensionMessage = {
+   subFrameUrl?: string;
+   subFrameId?: string;
+   pageDetailsUrl?: string;
++  safariNavigationEpoch?: number;
+   showAnimations?: boolean;
+   ciphers?: any;
+   isInlineMenuHidden?: boolean;
+diff --git a/apps/browser/src/autofill/content/autofill-init.ts b/apps/browser/src/autofill/content/autofill-init.ts
+index f536ed1..c3af44d 100644
+--- a/apps/browser/src/autofill/content/autofill-init.ts
++++ b/apps/browser/src/autofill/content/autofill-init.ts
+@@ -27,6 +27,13 @@ class AutofillInit implements AutofillInitInterface {
+   private collectPageDetailsOnLoadTimeout: number | NodeJS.Timeout | undefined;
+   private lastContextMenuClickedElement: HTMLElement | null = null;
+   private isMonitoring = false;
++  private readonly navigation = (window as Window & { navigation?: EventTarget }).navigation;
++  private navigationEpoch = 0;
++  private readonly observeNavigation = (event: Event) => {
++    if (event.isTrusted) {
++      this.navigationEpoch++;
++    }
++  };
+   private readonly extensionMessageHandlers: AutofillExtensionMessageHandlers = {
+     collectPageDetails: ({ message }) =>
+       this.isMonitoring ? this.collectPageDetails(message) : undefined,
+@@ -35,6 +42,10 @@ class AutofillInit implements AutofillInitInterface {
+     collectAutofillTriage: () =>
+       this.isMonitoring ? this.collectPageDetailsForContextMenu() : undefined,
+     fillForm: ({ message }) => (this.isMonitoring ? this.fillForm(message) : undefined),
++    clavigerFillNavigationEpoch: ({ message }: { message: AutofillExtensionMessage }) =>
++      this.isMonitoring && this.navigation && window.top === window && location.href === message.url
++        ? this.navigationEpoch
++        : undefined,
+     applyTargetedFields: ({ message }) =>
+       this.isMonitoring ? this.applyTargetedFields(message) : undefined,
+     clearTargetingRulesCache: () => this.handleClearTargetingRulesCache(),
+@@ -91,6 +102,7 @@ class AutofillInit implements AutofillInitInterface {
+    * be called once when the content script is loaded.
+    */
+   init() {
++    this.navigation?.addEventListener("navigate", this.observeNavigation);
+     this.setupExtensionMessageListeners();
+   }
+ 
+@@ -204,9 +216,32 @@ class AutofillInit implements AutofillInitInterface {
+    *
+    * @param {AutofillExtensionMessage} message
+    */
+-  private async fillForm({ fillScript, pageDetailsUrl, showAnimations }: AutofillExtensionMessage) {
+-    if ((document.defaultView || window).location.href !== pageDetailsUrl || !fillScript) {
+-      return;
++  private async fillForm({
++    fillScript,
++    pageDetailsUrl,
++    showAnimations,
++    safariNavigationEpoch,
++  }: AutofillExtensionMessage) {
++    const canInsert = safariNavigationEpoch === undefined
++      ? undefined
++      : () =>
++          this.isMonitoring &&
++          this.navigation != null &&
++          window.top === window &&
++          location.href === pageDetailsUrl &&
++          this.navigationEpoch === safariNavigationEpoch;
++    if (
++      (document.defaultView || window).location.href !== pageDetailsUrl ||
++      !fillScript ||
++      canInsert?.() === false
++    ) {
++      return false;
++    }
++
++    if (canInsert) {
++      // The Safari toolbar waits for the document to acknowledge insertion.
++      // An overlay status round trip inside that request can stall WebKit.
++      return this.insertAutofillContentService.fillForm(fillScript, showAnimations ?? true, canInsert);
+     }
+ 
+     this.blurFocusedFieldAndCloseInlineMenu();
+@@ -337,6 +372,7 @@ class AutofillInit implements AutofillInitInterface {
+   destroy() {
+     this.stopMonitoring();
+     globalThis.document.removeEventListener("contextmenu", this.handleContextMenuClick);
++    this.navigation?.removeEventListener("navigate", this.observeNavigation);
+     chrome.runtime.onMessage.removeListener(this.handleExtensionMessage);
+     this.lastContextMenuClickedElement = null;
+     this.autofillOverlayContentService?.destroy();
+diff --git a/apps/browser/src/autofill/models/autofill-script.ts b/apps/browser/src/autofill/models/autofill-script.ts
+index 94fbb46..606a0ae 100644
+--- a/apps/browser/src/autofill/models/autofill-script.ts
++++ b/apps/browser/src/autofill/models/autofill-script.ts
+@@ -14,7 +14,10 @@ export const FillScriptActionTypes = {
+ export type FillScriptActions = keyof typeof FillScriptActionTypes;
+ 
+ export type AutofillInsertActions = {
+-  [FillScriptActionTypes.fill_by_opid]: ({ opid, value }: { opid: string; value: string }) => void;
++  [FillScriptActionTypes.fill_by_opid]: (
++    { opid, value }: { opid: string; value: string },
++    canInsert?: () => boolean,
++  ) => void;
+   [FillScriptActionTypes.click_on_opid]: ({ opid }: { opid: string }) => void;
+   [FillScriptActionTypes.focus_by_opid]: ({ opid }: { opid: string }) => void;
+ };
+diff --git a/apps/browser/src/autofill/services/abstractions/autofill.service.ts b/apps/browser/src/autofill/services/abstractions/autofill.service.ts
+index c2145b4..cfd17a1 100644
+--- a/apps/browser/src/autofill/services/abstractions/autofill.service.ts
++++ b/apps/browser/src/autofill/services/abstractions/autofill.service.ts
+@@ -21,6 +21,7 @@ export interface PageDetail {
+ export interface AutoFillOptions {
+   cipher: CipherView;
+   canDisclose?: () => boolean;
++  safariNavigationEpoch?: number;
+   pageDetails: PageDetail[];
+   doc?: typeof self.document;
+   tab: chrome.tabs.Tab;
+diff --git a/apps/browser/src/autofill/services/autofill.service.ts b/apps/browser/src/autofill/services/autofill.service.ts
+index c059162..625a3aa 100644
+--- a/apps/browser/src/autofill/services/autofill.service.ts
++++ b/apps/browser/src/autofill/services/autofill.service.ts
+@@ -433,9 +433,12 @@ export default class AutofillService implements AutofillServiceInterface {
+       return AUTOFILL_DENIED;
+     }
+ 
+-    const activeAccount = await firstValueFrom(this.accountService.activeAccount$);
++    const activeAccount =
++      !options.skipLastUsed || options.allowTotpAutofill
++        ? await firstValueFrom(this.accountService.activeAccount$)
++        : undefined;
+     let canAccessPremium = false;
+-    if (activeAccount?.id) {
++    if (options.allowTotpAutofill && activeAccount?.id) {
+       canAccessPremium = await firstValueFrom(
+         this.billingAccountProfileStateService.hasPremiumFromAnySource$(activeAccount.id),
+       );
+@@ -498,17 +501,21 @@ export default class AutofillService implements AutofillServiceInterface {
+           await this.cipherService.updateLastUsedDate(options.cipher.id, activeAccount.id);
+         }
+ 
++        // Safari's protected toolbar waits for exact-document insertion.
++        // Decorative animation must not delay that one-shot request.
+         const showAnimations =
+-          (await firstValueFrom(this.animationControlService.enableAutofillAnimation$)) ?? true;
++          options.safariNavigationEpoch === undefined &&
++          ((await firstValueFrom(this.animationControlService.enableAutofillAnimation$)) ?? true);
+ 
+         if (!pd.documentId || !options.canDisclose?.()) {
+           return AutofillOutcome.Denied;
+         }
+         try {
+-          await BrowserApi.tabSendMessage(
++          const delivered = await BrowserApi.tabSendMessage(
+             tab,
+             {
+               command: "fillForm",
++              safariNavigationEpoch: options.safariNavigationEpoch,
+               fillScript: fillScript,
+               url: tab.url,
+               pageDetailsUrl: pd.details.url,
+@@ -517,6 +524,9 @@ export default class AutofillService implements AutofillServiceInterface {
+             { documentId: pd.documentId },
+             true,
+           );
++          if (options.safariNavigationEpoch !== undefined && delivered !== true) {
++            return AutofillOutcome.Denied;
++          }
+         } catch {
+           return AutofillOutcome.Denied;
+         }
+diff --git a/apps/browser/src/autofill/services/insert-autofill-content.service.ts b/apps/browser/src/autofill/services/insert-autofill-content.service.ts
+index a207e11..5ca3c7a 100644
+--- a/apps/browser/src/autofill/services/insert-autofill-content.service.ts
++++ b/apps/browser/src/autofill/services/insert-autofill-content.service.ts
+@@ -19,7 +19,7 @@ import { CollectAutofillContentService } from "./collect-autofill-content.servic
+ 
+ class InsertAutofillContentService implements InsertAutofillContentServiceInterface {
+   private readonly autofillInsertActions: AutofillInsertActions = {
+-    fill_by_opid: ({ opid, value }) => this.handleFillFieldByOpidAction(opid, value),
++    fill_by_opid: ({ opid, value }, ...guard) => this.handleFillFieldByOpidAction(opid, value, ...guard),
+     click_on_opid: ({ opid }) => this.handleClickOnFieldByOpidAction(opid),
+     focus_by_opid: ({ opid }) => this.handleFocusOnFieldByOpidAction(opid),
+   };
+@@ -42,7 +42,12 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+    * @returns {Promise<void>}
+    * @public
+    */
+-  async fillForm(fillScript: AutofillScript, showAnimations: boolean = true) {
++  async fillForm(
++    fillScript: AutofillScript,
++    showAnimations: boolean = true,
++    ...guard: [canInsert?: () => boolean]
++  ) {
++    const [canInsert] = guard;
+     this.showAnimations = showAnimations;
+     if (
+       !fillScript.script?.length ||
+@@ -50,12 +55,16 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+       this.userCancelledInsecureUrlAutofill(fillScript.requiresInsecurePageConfirmation) ||
+       this.userCancelledUntrustedIframeAutofill(fillScript)
+     ) {
+-      return;
++      return false;
+     }
+ 
+-    for (let index = 0; index < fillScript.script.length; index++) {
+-      await this.runFillScriptAction(fillScript.script[index]);
++    for (const action of fillScript.script) {
++      if (canInsert?.() === false) {
++        return false;
++      }
++      await this.runFillScriptAction(action, ...guard);
+     }
++    return canInsert?.() !== false;
+   }
+ 
+   /**
+@@ -125,7 +134,11 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+    * @returns {Promise<void>}
+    * @private
+    */
+-  private runFillScriptAction = ([action, opid, value]: FillScript): Promise<void> => {
++  private runFillScriptAction = (
++    [action, opid, value]: FillScript,
++    ...guard: [canInsert?: () => boolean]
++  ): Promise<void> => {
++    const [canInsert] = guard;
+     if (!opid || !this.autofillInsertActions[action]) {
+       return Promise.resolve();
+     }
+@@ -133,8 +146,12 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+     const delayActionsInMilliseconds = 20;
+     return new Promise((resolve) =>
+       setTimeout(() => {
++        if (canInsert?.() === false) {
++          resolve();
++          return;
++        }
+         if (action === FillScriptActionTypes.fill_by_opid && !!value?.length) {
+-          this.autofillInsertActions.fill_by_opid({ opid, value });
++          this.autofillInsertActions.fill_by_opid({ opid, value }, ...guard);
+         } else if (action === FillScriptActionTypes.click_on_opid) {
+           this.autofillInsertActions.click_on_opid({ opid });
+         } else if (action === FillScriptActionTypes.focus_by_opid) {
+@@ -152,9 +169,13 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+    * @param {string} value
+    * @private
+    */
+-  private handleFillFieldByOpidAction(opid: string, value: string) {
++  private handleFillFieldByOpidAction(
++    opid: string,
++    value: string,
++    ...guard: [canInsert?: () => boolean]
++  ) {
+     const element = this.collectAutofillContentService.getAutofillFieldElementByOpid(opid);
+-    this.insertValueIntoField(element, value);
++    this.insertValueIntoField(element, value, ...guard);
+   }
+ 
+   /**
+@@ -199,7 +220,11 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+    * @param {string} value
+    * @private
+    */
+-  private insertValueIntoField(element: FormFieldElement | null, value: string) {
++  private insertValueIntoField(
++    element: FormFieldElement | null,
++    value: string,
++    ...guard: [canInsert?: () => boolean]
++  ) {
+     if (!element || !value) {
+       return;
+     }
+@@ -212,7 +237,7 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+     }
+ 
+     if (!elementIsFillableFormField(element)) {
+-      this.handleInsertValueAndTriggerSimulatedEvents(element, () => (element.innerText = value));
++      this.handleInsertValueAndTriggerSimulatedEvents(element, () => (element.innerText = value), ...guard);
+       return;
+     }
+ 
+@@ -221,11 +246,11 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+       new Set(["checkbox", "radio"]).has(element.type) &&
+       new Set(["true", "y", "1", "yes", "✓"]).has(String(value).toLowerCase());
+     if (isFillableCheckboxOrRadioElement) {
+-      this.handleInsertValueAndTriggerSimulatedEvents(element, () => (element.checked = true));
++      this.handleInsertValueAndTriggerSimulatedEvents(element, () => (element.checked = true), ...guard);
+       return;
+     }
+ 
+-    this.handleInsertValueAndTriggerSimulatedEvents(element, () => (element.value = value));
++    this.handleInsertValueAndTriggerSimulatedEvents(element, () => (element.value = value), ...guard);
+   }
+ 
+   /**
+@@ -238,10 +263,16 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+   private handleInsertValueAndTriggerSimulatedEvents(
+     element: FormFieldElement,
+     valueChangeCallback: CallableFunction,
++    ...guard: [canInsert?: () => boolean]
+   ): void {
++    const [canInsert] = guard;
+     this.triggerPreInsertEventsOnElement(element);
++    // Page handlers can navigate synchronously during the preceding click or focus.
++    if (canInsert?.() === false) {
++      return;
++    }
+     valueChangeCallback();
+-    this.triggerPostInsertEventsOnElement(element);
++    this.triggerPostInsertEventsOnElement(element, ...guard);
+     this.triggerFillAnimationOnElement(element);
+   }
+ 
+@@ -269,9 +300,16 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
+    * @param {FormFieldElement} element
+    * @private
+    */
+-  private triggerPostInsertEventsOnElement(element: FormFieldElement): void {
++  private triggerPostInsertEventsOnElement(
++    element: FormFieldElement,
++    ...guard: [canInsert?: () => boolean]
++  ): void {
++    const [canInsert] = guard;
+     const autofilledValue = "value" in element ? element.value : "";
+     this.simulateUserKeyboardEventInteractions(element);
++    if (canInsert?.() === false) {
++      return;
++    }
+ 
+     if ("value" in element && autofilledValue !== element.value) {
+       element.value = autofilledValue;
+diff --git a/apps/browser/src/pilot/popup-fill.ts b/apps/browser/src/pilot/popup-fill.ts
+index 783dee1..b4146e3 100644
+--- a/apps/browser/src/pilot/popup-fill.ts
++++ b/apps/browser/src/pilot/popup-fill.ts
+@@ -9,13 +9,18 @@ import { CipherViewLikeUtils } from "@bitwarden/common/vault/utils/cipher-view-l
+ import { trustedPilotSnapshot$ } from "@bitwarden/common/vault/services/key-state/ciphers.state";
+ 
+ import { AutofillOutcome } from "../autofill/enums/autofill-outcome.enum";
++import type AutofillPageDetails from "../autofill/models/autofill-page-details";
+ import type { AutofillOrchestrator } from "../autofill/orchestration";
+ import type MainBackground from "../background/main.background";
++import { BrowserApi } from "../platform/browser/browser-api";
++
++import { safariActionPopupDocument } from "./safari-popup-identity";
+ 
+ type FillRequest = {
+   token: string;
+   epoch: number;
+   navigationEpoch: number;
++  safariNavigationEpoch?: number;
+   generation: string;
+   userId: UserId;
+   paneDocumentId: string;
+@@ -26,24 +31,23 @@ type FillRequest = {
+   expiresAt: number;
+ };
+ 
+-import { safariActionPopupDocument } from "./safari-popup-identity";
+-
+ export class PilotPopupFill {
+   private pending?: FillRequest;
+   private epoch = 0;
+   private userId?: UserId;
+   private generation?: string;
++  private readonly safari = ["webkit-extension:", "safari-web-extension:"].includes(location.protocol);
+   private readonly navigations = new Map<number, number>();
+ 
+   constructor(
+     private readonly main: MainBackground,
+     private readonly orchestrator: AutofillOrchestrator,
+   ) {
+-    // Keep Safari fixture fill disabled until the runtime can attest popup and navigation identity.
+     if (
+-      typeof chrome.runtime.getContexts !== "function" ||
+-      !chrome.webNavigation.onHistoryStateUpdated ||
+-      !chrome.webNavigation.onReferenceFragmentUpdated
++      !this.safari &&
++      (typeof chrome.runtime.getContexts !== "function" ||
++        !chrome.webNavigation.onHistoryStateUpdated ||
++        !chrome.webNavigation.onReferenceFragmentUpdated)
+     ) {
+       return;
+     }
+@@ -53,8 +57,8 @@ export class PilotPopupFill {
+       }
+     };
+     chrome.webNavigation.onCommitted.addListener(invalidateDocument);
+-    chrome.webNavigation.onHistoryStateUpdated.addListener(invalidateDocument);
+-    chrome.webNavigation.onReferenceFragmentUpdated.addListener(invalidateDocument);
++    chrome.webNavigation.onHistoryStateUpdated?.addListener(invalidateDocument);
++    chrome.webNavigation.onReferenceFragmentUpdated?.addListener(invalidateDocument);
+     chrome.tabs.onRemoved.addListener((tabId) => this.navigations.delete(tabId));
+ 
+     main.accountService.activeAccount$
+@@ -107,15 +111,23 @@ export class PilotPopupFill {
+     const frame = await chrome.webNavigation
+       .getFrame({ tabId, frameId: 0 })
+       .catch((): undefined => undefined);
+-    // Firefox reports the live top-level frame and its document ID, but omits
+-    // Chromium's documentLifecycle field. The fill remains document-addressed.
++    // Firefox and Safari can omit Chromium's documentLifecycle field.
++    // Both still require the browser-issued top-level document ID.
+     const activeDocument =
+       frame?.documentLifecycle === "active" ||
+-      (location.protocol === "moz-extension:" && frame?.documentLifecycle === undefined);
++      ((this.safari || location.protocol === "moz-extension:") &&
++        frame?.documentLifecycle === undefined);
+     if (!frame?.documentId || frame.errorOccurred || frame.url !== url || !activeDocument) {
+       return undefined;
+     }
+ 
++    let safariNavigationEpoch: number | undefined;
++    if (this.safari) {
++      safariNavigationEpoch = await this.readSafariNavigationEpoch(tab, frame.documentId, url);
++      if (!Number.isSafeInteger(safariNavigationEpoch)) {
++        return undefined;
++      }
++    }
+     const cipher = await this.resolveCipher(userId, generation, url, cipherId);
+     if (!cipher || epoch !== this.epoch || navigationEpoch !== this.navigationEpoch(tabId)) {
+       return undefined;
+@@ -125,6 +137,7 @@ export class PilotPopupFill {
+       token,
+       epoch,
+       navigationEpoch,
++      safariNavigationEpoch,
+       generation,
+       userId,
+       paneDocumentId,
+@@ -142,7 +155,7 @@ export class PilotPopupFill {
+     if (
+       !request ||
+       request.token !== token ||
+-      request.paneDocumentId !== (await actionPopupDocument(sender)) ||
++      !(await this.matchesPopup(request, sender)) ||
+       this.pending !== request
+     ) {
+       return false;
+@@ -157,6 +170,17 @@ export class PilotPopupFill {
+     if (!canDisclose()) {
+       return false;
+     }
++    const tab = await chrome.tabs.get(request.tabId).catch((): undefined => undefined);
++    if (!canDisclose() || !tab?.active || tab.url !== request.url) {
++      return false;
++    }
++    if (
++      this.safari &&
++      (await this.readSafariNavigationEpoch(tab, request.documentId, request.url)) !==
++        request.safariNavigationEpoch
++    ) {
++      return false;
++    }
+     const cipher = await this.resolveCipher(
+       request.userId,
+       request.generation,
+@@ -174,18 +198,22 @@ export class PilotPopupFill {
+     ) {
+       return false;
+     }
+-    const tab = await chrome.tabs.get(request.tabId).catch((): undefined => undefined);
+-    if (!canDisclose() || !tab?.active || tab.url !== request.url) {
++    if (!canDisclose()) {
+       return false;
+     }
+-    const pageDetails = (await this.orchestrator.collectPageDetails(tab, 0)).filter(
+-      (page) => page.documentId === request.documentId && page.details.url === request.url,
+-    );
++    // Safari's request is already scoped to a single browser-issued document.
++    // Read form details from that document directly, without the frame-wide broadcast.
++    const pageDetails = this.safari
++      ? await this.readSafariPageDetails(tab, request)
++      : (await this.orchestrator.collectPageDetails(tab, 0)).filter(
++          (page) => page.documentId === request.documentId && page.details.url === request.url,
++        );
+     const result = await this.orchestrator.fillCipher({
+       tab,
+       cipher,
+       pageDetails,
+       canDisclose,
++      safariNavigationEpoch: request.safariNavigationEpoch,
+       allowUntrustedIframe: false,
+       allowTotpAutofill: false,
+       skipLastUsed: true,
+@@ -197,7 +225,7 @@ export class PilotPopupFill {
+     const request = this.pending;
+     if (
+       request?.token === token &&
+-      request.paneDocumentId === (await actionPopupDocument(sender)) &&
++      (await this.matchesPopup(request, sender)) &&
+       this.pending === request
+     ) {
+       this.pending = undefined;
+@@ -205,6 +233,37 @@ export class PilotPopupFill {
+     return false;
+   }
+ 
++  private async matchesPopup(request: FillRequest, sender: chrome.runtime.MessageSender) {
++    if (this.safari) {
++      // Begin already attested this exact browser-issued document. A second challenge
++      // would require the busy proof dialog to handle an inbound message before it can finish.
++      return hasPopupSender(sender, chrome.runtime.getURL("popup/index.html")) &&
++        sender.documentId === request.paneDocumentId;
++    }
++    return request.paneDocumentId === (await actionPopupDocument(sender));
++  }
++
++  private readSafariNavigationEpoch(tab: chrome.tabs.Tab, documentId: string, url: string) {
++    return BrowserApi.tabSendMessage<{ command: string; url: string }, number>(
++      tab,
++      { command: "clavigerFillNavigationEpoch", url },
++      { documentId },
++      true,
++    ).catch((): undefined => undefined);
++  }
++
++  private async readSafariPageDetails(tab: chrome.tabs.Tab, request: FillRequest) {
++    const details = await BrowserApi.tabSendMessage<{ command: string }, AutofillPageDetails>(
++      tab,
++      { command: "collectPageDetailsImmediately" },
++      { documentId: request.documentId },
++      true,
++    ).catch((): undefined => undefined);
++    return details?.url === request.url
++      ? [{ tab, frameId: 0, documentId: request.documentId, details }]
++      : [];
++  }
++
+   private async resolveCipher(userId: UserId, generation: string, url: string, cipherId: string) {
+     const blocked = await firstValueFrom(this.main.domainSettingsService.blockedInteractionsUris$);
+     if (blocked && isUrlInList(url, blocked)) {
+@@ -242,14 +301,15 @@ export class PilotPopupFill {
+   }
+ }
+ 
++function hasPopupSender(sender: chrome.runtime.MessageSender, popupUrl: string) {
++  return sender.id === chrome.runtime.id &&
++    sender.tab == null &&
++    sender.url?.split(/[?#]/, 1)[0] === popupUrl;
++}
++
+ export async function actionPopupDocument(sender: chrome.runtime.MessageSender) {
+   const popupUrl = chrome.runtime.getURL("popup/index.html");
+-  if (
+-    sender.id !== chrome.runtime.id ||
+-    sender.tab != null ||
+-    !sender.url ||
+-    sender.url.split(/[?#]/, 1)[0] !== popupUrl
+-  ) {
++  if (!hasPopupSender(sender, popupUrl)) {
+     return undefined;
+   }
+ 
+diff --git a/apps/browser/src/platform/browser/browser-api.ts b/apps/browser/src/platform/browser/browser-api.ts
+index db9c146..bfcc884 100644
+--- a/apps/browser/src/platform/browser/browser-api.ts
++++ b/apps/browser/src/platform/browser/browser-api.ts
+@@ -1000,7 +1000,7 @@ export class BrowserApi {
+         target,
+         files: details.file ? [details.file] : null,
+         injectImmediately: details.runAt === "document_start",
+-        world: scriptingApiDetails?.world || chrome.scripting.ExecutionWorld.ISOLATED,
++        world: scriptingApiDetails?.world ?? ("ISOLATED" as chrome.scripting.ExecutionWorld),
+       });
+     }
+ 
+diff --git a/apps/browser/src/platform/services/browser-script-injector.service.ts b/apps/browser/src/platform/services/browser-script-injector.service.ts
+index 961a775..8f6b8e2 100644
+--- a/apps/browser/src/platform/services/browser-script-injector.service.ts
++++ b/apps/browser/src/platform/services/browser-script-injector.service.ts
+@@ -55,7 +55,7 @@ export class BrowserScriptInjectorService extends ScriptInjectorService {
+     if (BrowserApi.isManifestVersion(3)) {
+       try {
+         await BrowserApi.executeScriptInTab(tabId, injectionDetails, {
+-          world: mv3Details?.world ?? chrome.scripting.ExecutionWorld.ISOLATED,
++          world: mv3Details?.world ?? ("ISOLATED" as chrome.scripting.ExecutionWorld),
+         });
+       } catch (error) {
+         // Swallow errors for host permissions, since this is believed to be a Manifest V3 Chrome bug
+diff --git a/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts b/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
+index 5bf0750..7c3d3c1 100644
+--- a/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
++++ b/apps/browser/src/vault/popup/services/vault-popup-autofill.service.ts
+@@ -303,10 +303,17 @@ export class VaultPopupAutofillService {
+       }
+ 
+       const finish = async (password?: string) => {
+-        const response = await BrowserApi.sendMessageWithResponse<{ result?: boolean }>(
+-          "pilotFinishFill",
+-          { token: request.token, password },
+-        );
++        const response: { result?: boolean } | undefined =
++          ["webkit-extension:", "safari-web-extension:"].includes(location.protocol)
++            ? await browser.runtime.sendMessage({
++                command: "pilotFinishFill",
++                token: request.token,
++                password,
++              })
++            : await BrowserApi.sendMessageWithResponse("pilotFinishFill", {
++                token: request.token,
++                password,
++              });
+         return response?.result === true;
+       };
+       const filled = request.requiresPassword

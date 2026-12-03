@@ -1,0 +1,394 @@
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+index 97f5fd4..3adf643 100644
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -42,7 +42,7 @@ pub fn routes() -> Vec<Route> {
+     // vaultwarden factors in the org owner/admin status as part of
+     // determining the write accessibility of a cipher, so most
+     // admin/non-admin implementations can be shared.
+-    routes![
++    let routes = routes![
+         sync,
+         get_ciphers,
+         get_cipher,
+@@ -101,7 +101,10 @@ pub fn routes() -> Vec<Route> {
+         archive_cipher_selected,
+         unarchive_cipher_put,
+         unarchive_cipher_selected,
+-    ]
++    ];
++    #[cfg(sqlite)]
++    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher]].concat();
++    routes
+ }
+ 
+ pub async fn purge_trashed_ciphers(pool: DbPool) {
+@@ -244,6 +247,66 @@ async fn get_cipher(cipher_id: CipherId, headers: Headers, conn: DbConn) -> Json
+     Ok(Json(cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, &conn).await?))
+ }
+ 
++#[cfg(sqlite)]
++#[get("/ciphers/<cipher_id>/claviger-edit-v1")]
++async fn get_claviger_cipher_revision(cipher_id: CipherId, headers: Headers, conn: DbConn) -> JsonResult {
++    let cipher = Cipher::claviger_read_personal(&cipher_id, &headers.user.uuid, &conn).await?;
++    Ok(Json(json!({
++        "revision": cipher.claviger_revision()?,
++        "userKeyId": headers.user.key_id,
++        "cipher": cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, &conn).await?,
++    })))
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerCipherEdit {
++    revision: String,
++    encrypted_by_key_id: Option<KeyId>,
++    change: crate::db::models::ClavigerCipherChange,
++}
++
++#[cfg(sqlite)]
++#[patch("/ciphers/<cipher_id>/claviger-edit-v1", data = "<edit>")]
++async fn patch_claviger_cipher(
++    cipher_id: CipherId,
++    edit: Json<ClavigerCipherEdit>,
++    headers: Headers,
++    conn: DbConn,
++    nt: Notify<'_>,
++) -> JsonResult {
++    enforce_personal_ownership_policy(None, &headers, &conn).await?;
++    let edit = edit.into_inner();
++    if edit.revision.len() != 64 || !edit.revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
++        err!("Expected a Claviger revision token");
++    }
++    edit.change.validate()?;
++    let cipher = Cipher::claviger_update_personal(
++        &cipher_id,
++        &headers.user.uuid,
++        edit.revision,
++        edit.encrypted_by_key_id,
++        edit.change,
++        &conn,
++    )
++    .await?;
++    nt.send_cipher_update(
++        UpdateType::SyncCipherUpdate,
++        &cipher,
++        &[headers.user.uuid.clone()],
++        &headers.device,
++        None,
++        &conn,
++    )
++    .await;
++    Ok(Json(json!({
++        "revision": cipher.claviger_revision()?,
++        "userKeyId": headers.user.key_id,
++        "cipher": cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, &conn).await?,
++    })))
++}
++
+ #[get("/ciphers/<cipher_id>/admin")]
+ async fn get_cipher_admin(cipher_id: CipherId, headers: Headers, conn: DbConn) -> JsonResult {
+     // TODO: Implement this correctly
+@@ -728,9 +791,45 @@ async fn put_cipher(
+     conn: DbConn,
+     nt: Notify<'_>,
+ ) -> JsonResult {
+-    let data: CipherData = data.into_inner();
++    let data = data.into_inner();
++    #[cfg(sqlite)]
++    let require_current_revision =
++        data.organization_id.is_none() && crate::db::ACTIVE_DB_TYPE.get() == Some(&crate::db::DbConnType::Sqlite);
++    #[cfg(not(sqlite))]
++    let require_current_revision = false;
+ 
+-    let Some(mut cipher) = Cipher::find_by_uuid(&cipher_id, &conn).await else {
++    let update = async || update_existing_cipher(&cipher_id, data, &headers, &conn, nt, require_current_revision).await;
++    #[cfg(sqlite)]
++    let cipher = if require_current_revision {
++        let cipher = conn.sqlite_write_transaction(update).await?;
++        nt.send_cipher_update(
++            UpdateType::SyncCipherUpdate,
++            &cipher,
++            std::slice::from_ref(&headers.user.uuid),
++            &headers.device,
++            None,
++            &conn,
++        )
++        .await;
++        cipher
++    } else {
++        update().await?
++    };
++    #[cfg(not(sqlite))]
++    let cipher = update().await?;
++
++    Ok(Json(cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, &conn).await?))
++}
++
++async fn update_existing_cipher(
++    cipher_id: &CipherId,
++    data: CipherData,
++    headers: &Headers,
++    conn: &DbConn,
++    nt: Notify<'_>,
++    require_current_revision: bool,
++) -> ApiResult<Cipher> {
++    let Some(mut cipher) = Cipher::find_by_uuid(cipher_id, conn).await else {
+         err!("Cipher doesn't exist")
+     };
+ 
+@@ -739,7 +838,7 @@ async fn put_cipher(
+     // cipher itself, so the user shouldn't need write access to change these.
+     // Interestingly, upstream Bitwarden doesn't properly handle this either.
+ 
+-    if !cipher.is_write_accessible_to_user(&headers.user.uuid, &conn).await {
++    if !cipher.is_write_accessible_to_user(&headers.user.uuid, conn).await {
+         err!("Cipher is not write accessible")
+     }
+ 
+@@ -748,9 +847,23 @@ async fn put_cipher(
+         err!("Organization mismatch. Please resync the client before updating the cipher")
+     }
+ 
+-    update_cipher_from_data(&mut cipher, data, &headers, None, &conn, &nt, UpdateType::SyncCipherUpdate).await?;
+-
+-    Ok(Json(cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, &conn).await?))
++    let update_type = if require_current_revision {
++        let Some(expected) =
++            data.last_known_revision_date.as_deref().and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
++        else {
++            err_code!("A valid item revision is required. Resync and try again.", 428);
++        };
++        if expected.timestamp() != cipher.updated_at.and_utc().timestamp() {
++            err_code!("The saved item has changed. Resync and try again.", 409);
++        }
++        // The enclosing transaction owns the strict check and sends the
++        // notification after commit. All stock edit side effects run inside it.
++        UpdateType::None
++    } else {
++        UpdateType::SyncCipherUpdate
++    };
++    update_cipher_from_data(&mut cipher, data, headers, None, conn, &nt, update_type).await?;
++    Ok(cipher)
+ }
+ 
+ #[post("/ciphers/<cipher_id>/partial", data = "<data>")]
+diff --git a/src/db/mod.rs b/src/db/mod.rs
+index 2ccd7d4..0947d04 100644
+--- a/src/db/mod.rs
++++ b/src/db/mod.rs
+@@ -320,6 +320,34 @@ impl DbConnType {
+ }
+ 
+ impl DbConn {
++    #[cfg(sqlite)]
++    pub async fn sqlite_write_transaction<T>(&self, write: impl AsyncFnOnce() -> Result<T, Error>) -> Result<T, Error> {
++        use diesel::connection::{AnsiTransactionManager, TransactionManager};
++
++        let conn = self;
++        crate::db_run! { conn:
++            sqlite { AnsiTransactionManager::begin_transaction_sql(conn, "BEGIN IMMEDIATE").map_err(Error::from) }
++            mysql, postgresql { Err(Error::new_msg("SQLite transaction requires SQLite")) }
++        }?;
++
++        // The request owns this connection. If the request is dropped across an
++        // await, Diesel marks the pooled connection broken while its transaction
++        // is open, and SQLite rolls back when the connection is closed.
++        let result = write().await;
++        let succeeded = result.is_ok();
++        crate::db_run! { conn:
++            sqlite {
++                if succeeded {
++                    AnsiTransactionManager::commit_transaction(conn)
++                } else {
++                    AnsiTransactionManager::rollback_transaction(conn)
++                }.map_err(Error::from)
++            }
++            mysql, postgresql { Err(Error::new_msg("SQLite transaction requires SQLite")) }
++        }?;
++        result
++    }
++
+     pub async fn run<F, R>(&self, f: F) -> R
+     where
+         F: FnOnce(&mut DbConnInner) -> R + Send,
+diff --git a/src/db/models/cipher.rs b/src/db/models/cipher.rs
+index 630146e..bc9c4bc 100644
+--- a/src/db/models/cipher.rs
++++ b/src/db/models/cipher.rs
+@@ -63,6 +63,143 @@ pub struct Cipher {
+     pub reprompt: Option<i32>,
+ }
+ 
++#[cfg(sqlite)]
++#[derive(Deserialize)]
++#[serde(tag = "field", rename_all = "camelCase", deny_unknown_fields)]
++pub enum ClavigerCipherChange {
++    Name {
++        value: String,
++    },
++    Notes {
++        value: String,
++    },
++    ClearNotes,
++}
++
++#[cfg(sqlite)]
++impl ClavigerCipherChange {
++    pub fn validate(&self) -> EmptyResult {
++        let (value, limit) = match self {
++            Self::Name {
++                value,
++            } => (value, 8192),
++            Self::Notes {
++                value,
++            } => (value, CONFIG._max_note_size()),
++            Self::ClearNotes => return Ok(()),
++        };
++        if value.len() > limit {
++            err!("Encrypted field exceeds its maximum length");
++        }
++        let Some(payload) = value.strip_prefix("2.") else {
++            err!("Expected an authenticated encrypted field");
++        };
++        let parts = payload
++            .split('|')
++            .map(|value| data_encoding::BASE64.decode(value.as_bytes()))
++            .collect::<Result<Vec<_>, _>>();
++        if !matches!(parts.as_deref(), Ok([iv, body, mac]) if iv.len() == 16 && !body.is_empty()
++            && body.len().is_multiple_of(16) && mac.len() == 32)
++        {
++            err!("Invalid encrypted field");
++        }
++        Ok(())
++    }
++}
++
++#[cfg(sqlite)]
++impl Cipher {
++    fn claviger_personal_row(db: &mut SqliteConnection, id: &CipherId, owner: &UserId) -> crate::api::ApiResult<Self> {
++        use crate::db::schema::archives;
++        use diesel::dsl::{exists, not};
++
++        let archived = archives::table.filter(archives::user_uuid.eq(owner)).filter(archives::cipher_uuid.eq(id));
++        let cipher = ciphers::table
++            .find(id)
++            .filter(ciphers::user_uuid.eq(owner))
++            .filter(ciphers::organization_uuid.is_null())
++            .filter(ciphers::deleted_at.is_null())
++            .filter(ciphers::atype.between(1, 4))
++            .filter(not(exists(archived)))
++            .first(db)
++            .optional()?;
++        cipher.ok_or_else(|| crate::error::Error::new_msg("Personal item unavailable").with_code(404))
++    }
++
++    pub fn claviger_revision(&self) -> crate::api::ApiResult<String> {
++        // Include all stored cipher fields, including full DB timestamp precision.
++        // The locked comparison and mutation use the same row in SQLite.
++        let encoded = serde_json::to_vec(&(
++            &self.uuid,
++            self.created_at,
++            self.updated_at,
++            &self.user_uuid,
++            &self.organization_uuid,
++            &self.key,
++            self.atype,
++            &self.name,
++            &self.notes,
++            &self.fields,
++            &self.data,
++            &self.password_history,
++            self.deleted_at,
++            self.reprompt,
++        ))?;
++        Ok(crate::crypto::sha256_hex(&encoded))
++    }
++
++    pub async fn claviger_read_personal(id: &CipherId, owner: &UserId, conn: &DbConn) -> crate::api::ApiResult<Self> {
++        db_run! { conn:
++            sqlite { Self::claviger_personal_row(conn, id, owner) }
++            postgresql, mysql { Err(crate::error::Error::new_msg("Conditional edits require SQLite").with_code(501)) }
++        }
++    }
++
++    pub async fn claviger_update_personal(
++        id: &CipherId,
++        owner: &UserId,
++        expected_revision: String,
++        encrypted_by_key_id: Option<super::KeyId>,
++        change: ClavigerCipherChange,
++        conn: &DbConn,
++    ) -> crate::api::ApiResult<Self> {
++        use crate::db::schema::users;
++
++        db_run! { conn:
++            sqlite {
++                conn.immediate_transaction(|db| {
++                    let mut cipher = Self::claviger_personal_row(db, id, owner)?;
++                    let current_user_key = users::table.find(owner).select(users::key_id).first::<Option<super::KeyId>>(db)?;
++                    if current_user_key != encrypted_by_key_id {
++                        err_code!("The account key has changed. Reload it before editing.", 409);
++                    }
++                    if cipher.claviger_revision()? != expected_revision {
++                        err_code!("The saved item has changed. Reload it before editing.", 409);
++                    }
++                    match change {
++                        ClavigerCipherChange::Name { value } => cipher.name = value,
++                        ClavigerCipherChange::Notes { value } => cipher.notes = Some(value),
++                        ClavigerCipherChange::ClearNotes => cipher.notes = None,
++                    }
++                    let now = Utc::now().naive_utc();
++                    cipher.updated_at = now.max(cipher.updated_at + TimeDelta::seconds(1));
++                    diesel::update(ciphers::table.find(id))
++                        .set((
++                            ciphers::name.eq(&cipher.name), ciphers::notes.eq(&cipher.notes),
++                            ciphers::updated_at.eq(cipher.updated_at),
++                        ))
++                        .execute(db)?;
++                    diesel::update(users::table.find(owner).filter(users::updated_at.lt(now)))
++                        .set(users::updated_at.eq(now))
++                        .execute(db)?;
++                    Ok(cipher)
++                })
++            }
++            postgresql, mysql { Err(crate::error::Error::new_msg("Conditional edits require SQLite").with_code(501)) }
++        }
++    }
++}
++
+ pub enum RepromptType {
+     None = 0,
+     Password = 1,
+@@ -437,7 +574,16 @@ impl Cipher {
+ 
+     pub async fn save(&mut self, conn: &DbConn) -> EmptyResult {
+         self.update_users_revision(conn).await;
+-        self.updated_at = Utc::now().naive_utc();
++        let now = Utc::now().naive_utc();
++        // Official clients can send a whole-second revision. Advance at least
++        // one second so distinct saves always have distinct wire revisions.
++        #[cfg(sqlite)]
++        let now = if crate::db::ACTIVE_DB_TYPE.get() == Some(&crate::db::DbConnType::Sqlite) {
++            now.max(self.updated_at + TimeDelta::seconds(1))
++        } else {
++            now
++        };
++        self.updated_at = now;
+ 
+         db_run! { conn:
+             mysql {
+diff --git a/src/db/models/mod.rs b/src/db/models/mod.rs
+index fda76df..e0fdc03 100644
+--- a/src/db/models/mod.rs
++++ b/src/db/models/mod.rs
+@@ -21,6 +21,8 @@ mod user;
+ pub use self::archive::Archive;
+ pub use self::attachment::{Attachment, AttachmentId};
+ pub use self::auth_request::{AuthRequest, AuthRequestId};
++#[cfg(sqlite)]
++pub use self::cipher::ClavigerCipherChange;
+ pub use self::cipher::{Cipher, CipherId, RepromptType};
+ pub use self::collection::{Collection, CollectionCipher, CollectionId, CollectionUser};
+ pub use self::device::{Device, DeviceId, DeviceType, DeviceWithAuthRequest, PushId};

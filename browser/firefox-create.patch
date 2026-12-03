@@ -1,0 +1,183 @@
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index 00b6dff..407678b 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -1,10 +1,14 @@
+ import { clavigerFirefox } from "./firefox-storage";
++import type { UserId } from "@bitwarden/common/types/guid";
++
++import type { TypedCreateFields, TypedCreateKind } from "./typed-create-fields";
+ import routes from "./transport-routes.json";
+ 
+ declare const CLAVIGER_PILOT_ORIGIN: string;
+ 
+ const nativeFetch = globalThis.fetch.bind(globalThis);
+ const packagedOrigin = chrome.runtime.getURL("");
++const createPath = "/api/ciphers/claviger-create-v1";
+ 
+ export const transportReady = clavigerFirefox ? installFirefoxRules() : Promise.resolve();
+ 
+@@ -52,6 +56,18 @@ async function installFirefoxRules() {
+       },
+     });
+   }
++  rules.push({
++    id: rules.length + 1,
++    priority: 2,
++    action: { type: "allow" as chrome.declarativeNetRequest.RuleActionType },
++    condition: {
++      initiatorDomains,
++      requestMethods: ["post" as chrome.declarativeNetRequest.RequestMethod],
++      resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType],
++      isUrlFilterCaseSensitive: true,
++      regexFilter: `^${url}${createPath}$`,
++    },
++  });
+   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map(({ id }) => id), addRules: rules });
+ }
+ 
+@@ -137,6 +153,66 @@ async function requestItem(
+   }
+ }
+ 
++export type PilotCreateRequest = {
++  operation: string;
++  encryptedFor: UserId;
++  encryptedByKeyId?: string;
++  key?: string;
++  name: string;
++} & (
++  | {
++      item?: undefined;
++      username?: string;
++      password: string;
++      website?: { uri: string; uriChecksum: string };
++    }
++  | { item: { type: TypedCreateKind; fields: TypedCreateFields } }
++);
++
++// No generic transport may submit this route. The action-popup worker owns this call.
++export async function requestPilotCreate(token: string, body: PilotCreateRequest) {
++  if (!/^[!-~]+$/.test(token)) throw new TypeError("Invalid create authorization");
++  await transportReady;
++  const response = await nativeFetch(new URL(createPath, CLAVIGER_PILOT_ORIGIN), {
++    method: "POST",
++    headers: {
++      Accept: "application/json",
++      Authorization: "Bearer " + token,
++      "Content-Type": "application/json",
++    },
++    credentials: "omit",
++    cache: "no-store",
++    redirect: "error",
++    signal: AbortSignal.timeout(15_000),
++    body: JSON.stringify(body),
++  });
++  if (response.status !== 200) {
++    await response.body?.cancel();
++    return { status: response.status };
++  }
++  const reader = response.body?.getReader();
++  if (!reader) throw new TypeError("Missing create receipt");
++  const decoder = new TextDecoder("utf-8", { fatal: true });
++  let size = 0;
++  let json = "";
++  try {
++    for (;;) {
++      const part = await reader.read();
++      if (part.done) break;
++      size += part.value.length;
++      if (size > 1024) throw new TypeError("The create receipt exceeds its limit");
++      json += decoder.decode(part.value, { stream: true });
++    }
++    const id: unknown = JSON.parse(json + decoder.decode())?.id;
++    if (typeof id !== "string" || !pilotItemID.test(id))
++      throw new TypeError("Invalid create receipt");
++    return { status: response.status, id };
++  } finally {
++    await reader.cancel();
++    reader.releaseLock();
++  }
++}
++
+ // DNR can check the route and method but cannot check the OAuth grant body.
+ if (typeof XMLHttpRequest !== "undefined") {
+   const nativeOpen = XMLHttpRequest.prototype.open;
+@@ -152,7 +228,9 @@ if (typeof XMLHttpRequest !== "undefined") {
+     }
+     if (
+       endpoint.origin === CLAVIGER_PILOT_ORIGIN &&
+-      (endpoint.pathname === "/identity/connect/token" || itemWriterPath.test(endpoint.pathname))
++      (endpoint.pathname === "/identity/connect/token" ||
++        endpoint.pathname === createPath ||
++        itemWriterPath.test(endpoint.pathname))
+     ) {
+       throw new TypeError("Claviger restricted requests require validated fetch");
+     }
+diff --git a/apps/browser/src/pilot/site-save.ts b/apps/browser/src/pilot/site-save.ts
+index 8bbed4f..4a57bbd 100644
+--- a/apps/browser/src/pilot/site-save.ts
++++ b/apps/browser/src/pilot/site-save.ts
+@@ -7,6 +7,11 @@ import { actionPopupDocument } from "./popup-fill";
+ 
+ declare const CLAVIGER_PILOT_ORIGIN: string;
+ 
++function activeDocument(lifecycle: string | undefined) {
++  return lifecycle === "active" ||
++    (location.protocol === "moz-extension:" && lifecycle === undefined);
++}
++
+ export type SiteSaveStatus = "idle" | "armed" | "ready";
+ export type SiteLoginDraft = { name: string; username: string; password: string; website: string };
+ type ArmedPage = {
+@@ -192,7 +197,7 @@ export class PilotSiteSave {
+     const tab = await this.activeTab();
+     if (tab == null) return false;
+     const frame = await chrome.webNavigation.getFrame({ tabId: tab, frameId: 0 });
+-    if (!frame?.documentId || frame.documentLifecycle !== "active" || !URL.canParse(frame.url)) {
++    if (!frame?.documentId || frame.errorOccurred || !activeDocument(frame.documentLifecycle) || !URL.canParse(frame.url)) {
+       return false;
+     }
+     const url = new URL(frame.url);
+@@ -254,7 +259,7 @@ export class PilotSiteSave {
+       sender.frameId !== 0 ||
+       sender.tab?.id !== page.tab ||
+       sender.documentId !== page.document ||
+-      sender.documentLifecycle !== "active" ||
++      !activeDocument(sender.documentLifecycle) ||
+       sender.url !== page.url ||
+       sender.origin !== page.origin ||
+       typeof username !== "string" ||
+@@ -329,7 +334,8 @@ export class PilotSiteSave {
+     const frame = await chrome.webNavigation.getFrame({ tabId: page.tab, frameId: 0 });
+     if (
+       !frame ||
+-      frame.documentLifecycle !== "active" ||
++      frame.errorOccurred ||
++      !activeDocument(frame.documentLifecycle) ||
+       !URL.canParse(frame.url) ||
+       new URL(frame.url).origin !== page.origin ||
+       popup !== (await actionPopupDocument(sender)) ||
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+index e019508..d3ece1a 100644
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -41,15 +41,15 @@ function pilotOrigin() {
+ 
+ function applyManifestPolicy(manifest, browser) {
+   const origin = pilotOrigin();
+-  manifest.name = "Claviger Conditional Editor";
++  manifest.name = "Claviger Personal Writer";
+   manifest.short_name = "Claviger";
+   manifest.description =
+-    "Read, fill, and edit an existing Vaultwarden vault with conditional revisions.";
++    "Read, fill, edit, and save personal Vaultwarden items.";
+   manifest.author = "Claviger contributors";
+   delete manifest.homepage_url;
+   manifest.action.default_title = manifest.name;
+   if (browser === "firefox") {
+-    const id = crypto.createHash("sha256").update("Claviger Firefox conditional writer v1\0" + origin)
++    const id = crypto.createHash("sha256").update("Claviger Firefox personal writer v1\0" + origin)
+       .digest("hex").slice(0, 32);
+     manifest.browser_specific_settings.gecko.id = id + "@claviger.invalid";
+     manifest.browser_specific_settings.gecko.data_collection_permissions = { required: ["authenticationInfo"], optional: [] };

@@ -1,0 +1,3989 @@
+package dev.claviger.android
+
+import android.graphics.Rect
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowSizeClass
+import androidx.window.layout.FoldingFeature
+import kotlinx.coroutines.launch
+import java.net.URI
+import kotlin.math.roundToInt
+
+enum class VaultNavSection(val label: String, val icon: ImageVector) {
+    Vault("Vault", Icons.Default.Shield),
+    Health("Health", Icons.Default.HealthAndSafety),
+    Generator("Generator", Icons.Default.Key),
+    Settings("Settings", Icons.Default.Settings),
+}
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun AdaptiveVaultScreen(
+    uiState: VaultUiState,
+    foldingFeature: FoldingFeature?,
+    onPostureChanged: (FoldPosture) -> Unit,
+    onUnlock: (AuthCredentials) -> Unit,
+    onClearPendingLocalVault: () -> Unit = {},
+    onUnlockWithBiometrics: () -> Unit = {},
+    onUnlockWithPin: (String) -> Unit = {},
+    onClearAuthError: () -> Unit = {},
+    onLock: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSelectCategory: (VaultCategory) -> Unit,
+    onSelectItem: (String?) -> Unit,
+    onCopySecret: (label: String, value: String) -> Unit,
+    onClearCopiedToast: () -> Unit = {},
+    onRevealSecret: (itemId: String, secret: String) -> Unit,
+    onHideSecrets: () -> Unit,
+    onRequestReprompt: (PendingRepromptRequest) -> Unit = {},
+    onSubmitReprompt: (String) -> Unit = {},
+    onDismissReprompt: () -> Unit = {},
+    onOpenUri: (String) -> Unit = {},
+    onToggleLockOnFold: (Boolean) -> Unit,
+    onSelectClipboardClearSeconds: (Int) -> Unit = {},
+    onToggleBiometricUnlock: (Boolean) -> Unit = {},
+    onTogglePinUnlock: (enabled: Boolean, pin: String) -> Unit = { _, _ -> },
+    onSelectPinLength: (Int) -> Unit = {},
+    onOpenExtraPane: (VaultExtraPaneMode) -> Unit,
+    onSyncVault: () -> Unit = {},
+    onOpenCreateItem: () -> Unit = {},
+    onCloseCreateItem: () -> Unit = {},
+    onSubmitCreateItem: (CreateItemRequest) -> Unit = {},
+    onStartEditItem: (VaultItemSummary) -> Unit = {},
+    onUpdateEditDraft: (ItemEditDraft?) -> Unit = {},
+    onSaveEditItem: (ItemEditDraft) -> Unit = {},
+    onCancelEditItem: () -> Unit = {},
+    onDeleteItem: (String) -> Unit = {},
+    onArchiveItem: (String) -> Unit = {},
+    onOpenLocalVault: () -> Unit = {},
+    onOpenAutofillSettings: () -> Unit = {},
+    onDownloadAttachment: (VaultItemSummary, VaultAttachmentSummary) -> Unit = { _, _ -> },
+    onUpdateGeneratorOptions: (GeneratorOptions) -> Unit = {},
+    onRecordGeneratedPassword: (String) -> Unit = {},
+) {
+    val adaptiveInfo = currentWindowAdaptiveInfo()
+    val windowSizeClass = adaptiveInfo.windowSizeClass
+    val posture = adaptiveInfo.windowPosture
+    val haptic = LocalHapticFeedback.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val widthDpEstimate = when {
+        windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) ->
+            ClavigerTokens.Foldable.expandedMinWidthDp
+        windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND) ->
+            ClavigerTokens.Foldable.mediumMinWidthDp
+        else -> ClavigerTokens.Foldable.compactMaxWidthDp
+    }
+    val hasVerticalSeparatingHinge = foldingFeature != null &&
+        foldingFeature.orientation == FoldingFeature.Orientation.VERTICAL &&
+        (foldingFeature.isSeparating || foldingFeature.state == FoldingFeature.State.HALF_OPENED)
+
+    val resolvedPosture = remember(widthDpEstimate, posture.isTabletop, hasVerticalSeparatingHinge) {
+        resolveFoldPosture(
+            widthDp = widthDpEstimate,
+            isTabletop = posture.isTabletop,
+            hasVerticalSeparatingHinge = hasVerticalSeparatingHinge,
+        )
+    }
+
+    LaunchedEffect(resolvedPosture) {
+        onPostureChanged(resolvedPosture)
+    }
+
+    LaunchedEffect(uiState.copiedToastSeq, uiState.copiedToastMessage) {
+        val message = uiState.copiedToastMessage ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarHostState.showSnackbar(
+            message = message,
+            duration = SnackbarDuration.Short,
+        )
+        onClearCopiedToast()
+    }
+
+    val performCopy: (String, String) -> Unit = { label, value ->
+        if (value.isNotEmpty()) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onCopySecret(label, value)
+        }
+    }
+
+    if (!uiState.unlocked) {
+        LockedVaultScreen(
+            posture = resolvedPosture,
+            foldingFeature = foldingFeature,
+            statusMessage = uiState.statusMessage,
+            initialServerUrl = uiState.effectiveServerUrl,
+            initialEmail = uiState.effectiveEmail,
+            cachedServerUrl = uiState.serverUrl,
+            cachedEmail = uiState.email,
+            localVaultName = uiState.effectiveLocalVaultName,
+            hasPendingLocalVault = uiState.hasPendingLocalVault,
+            pendingLocalVaultVersion = uiState.pendingLocalVaultVersion,
+            hasCachedVault = uiState.effectiveHasCachedVault,
+            isAuthenticating = uiState.isAuthenticating,
+            authError = uiState.authError,
+            biometricReady = uiState.biometricAvailable && uiState.effectiveBiometricEnabled,
+            pinEnabled = uiState.effectivePinEnabled,
+            pinLength = uiState.pinLength,
+            pinFailedAttempts = uiState.pinFailedAttempts,
+            onUnlock = onUnlock,
+            onOpenLocalVault = onOpenLocalVault,
+            onClearPendingLocalVault = onClearPendingLocalVault,
+            onUnlockWithBiometrics = onUnlockWithBiometrics,
+            onUnlockWithPin = onUnlockWithPin,
+            onClearAuthError = onClearAuthError,
+        )
+        return
+    }
+
+    uiState.pendingReprompt?.let { pending ->
+        RepromptVerificationDialog(
+            request = pending,
+            isVerifying = uiState.isVerifyingReprompt,
+            error = uiState.repromptError,
+            onSubmit = onSubmitReprompt,
+            onDismiss = onDismissReprompt,
+        )
+    }
+
+    if (uiState.isCreateDialogOpen) {
+        CreateItemDialog(
+            isSubmitting = uiState.isMutating,
+            generatorOptions = uiState.generatorOptions,
+            generatedHistory = uiState.generatedHistory,
+            onUpdateGeneratorOptions = onUpdateGeneratorOptions,
+            onRecordGeneratedPassword = onRecordGeneratedPassword,
+            onCopyGenerated = { performCopy("Generated Password", it) },
+            onSubmit = onSubmitCreateItem,
+            onDismiss = onCloseCreateItem,
+        )
+    }
+
+    uiState.editDraft?.let { draft ->
+        EditItemDialog(
+            draft = draft,
+            isSubmitting = uiState.isMutating,
+            generatorOptions = uiState.generatorOptions,
+            generatedHistory = uiState.generatedHistory,
+            onUpdateGeneratorOptions = onUpdateGeneratorOptions,
+            onRecordGeneratedPassword = onRecordGeneratedPassword,
+            onCopyGenerated = { performCopy("Generated Password", it) },
+            onUpdateDraft = onUpdateEditDraft,
+            onSave = { onSaveEditItem(draft) },
+            onDismiss = onCancelEditItem,
+        )
+    }
+
+    var pendingArchiveItem by remember { mutableStateOf<VaultItemSummary?>(null) }
+    pendingArchiveItem?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!uiState.isMutating) pendingArchiveItem = null },
+            icon = { Icon(Icons.Default.Archive, contentDescription = null) },
+            title = { Text("Archive Item?") },
+            text = { Text("Archive \"${target.name}\"? It will be hidden from your active vault until unarchived.") },
+            confirmButton = {
+                Button(
+                    enabled = !uiState.isMutating,
+                    onClick = {
+                        pendingArchiveItem = null
+                        onArchiveItem(target.id)
+                    },
+                ) {
+                    Text("Archive")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isMutating,
+                    onClick = { pendingArchiveItem = null },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    var pendingDeleteItem by remember { mutableStateOf<VaultItemSummary?>(null) }
+    pendingDeleteItem?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!uiState.isMutating) pendingDeleteItem = null },
+            icon = { Icon(Icons.Default.Delete, contentDescription = null) },
+            title = { Text("Move to Trash?") },
+            text = { Text("Move \"${target.name}\" to Trash? You can restore it later from Trash.") },
+            confirmButton = {
+                Button(
+                    enabled = !uiState.isMutating,
+                    onClick = {
+                        pendingDeleteItem = null
+                        onDeleteItem(target.id)
+                    },
+                ) {
+                    Text("Move to Trash")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isMutating,
+                    onClick = { pendingDeleteItem = null },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(uiState.statusMessage) {
+        val msg = uiState.statusMessage
+        if (uiState.unlocked && !msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(message = msg, duration = SnackbarDuration.Short)
+        }
+    }
+
+    var activeNav by remember { mutableStateOf(VaultNavSection.Vault) }
+
+    val layoutType = if (resolvedPosture == FoldPosture.TabletopFlex) {
+        NavigationSuiteType.None
+    } else {
+        NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+    ) { outerPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(outerPadding)) {
+            NavigationSuiteScaffold(
+                layoutType = layoutType,
+                navigationSuiteItems = {
+                    VaultNavSection.entries.forEach { dest ->
+                        item(
+                            selected = activeNav == dest,
+                            onClick = { activeNav = dest },
+                            icon = { Icon(dest.icon, contentDescription = dest.label) },
+                            label = { Text(dest.label) },
+                        )
+                    }
+                },
+            ) {
+                when (activeNav) {
+                    VaultNavSection.Settings -> SettingsPane(
+                        lockOnFold = uiState.lockOnFold,
+                        biometricAvailable = uiState.biometricAvailable,
+                        biometricEnabled = uiState.biometricEnabled,
+                        pinEnabled = uiState.pinEnabled,
+                        pinLength = uiState.pinLength,
+                        clipboardClearSeconds = uiState.clipboardClearSeconds,
+                        autofillEnabled = uiState.autofillEnabled,
+                        onToggleLockOnFold = onToggleLockOnFold,
+                        onSelectClipboardClearSeconds = onSelectClipboardClearSeconds,
+                        onToggleBiometricUnlock = onToggleBiometricUnlock,
+                        onTogglePinUnlock = onTogglePinUnlock,
+                        onSelectPinLength = onSelectPinLength,
+                        onOpenAutofillSettings = onOpenAutofillSettings,
+                        onLock = onLock,
+                    )
+                    VaultNavSection.Generator -> GeneratorPane(
+                        options = uiState.generatorOptions,
+                        history = uiState.generatedHistory,
+                        onUpdateOptions = onUpdateGeneratorOptions,
+                        onRecordGenerated = onRecordGeneratedPassword,
+                        onCopyGenerated = { performCopy("Generated Password", it) },
+                    )
+                    VaultNavSection.Health -> VaultHealthPane(
+                        report = uiState.vaultHealth,
+                        onSelectItem = { itemId ->
+                            onSelectItem(itemId)
+                            activeNav = VaultNavSection.Vault
+                        },
+                    )
+                    VaultNavSection.Vault -> {
+                        if (resolvedPosture == FoldPosture.TabletopFlex) {
+                            val horizontalHinge = posture.hingeList.firstOrNull { !it.isVertical }
+                            val hingeRect = horizontalHinge?.bounds?.let {
+                                Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                            } ?: foldingFeature?.bounds
+                            TabletopFoldContainer(
+                                hingeBoundsInWindow = hingeRect,
+                                safetyMargin = ClavigerTokens.Foldable.creaseSafetyMargin,
+                                topDisplay = {
+                                    TabletopCredentialStage(
+                                        item = uiState.selectedItem,
+                                        revealedSecret = uiState.selectedItem?.let { uiState.revealedSecrets[it.id] },
+                                        revealRemainingSec = uiState.tabletopRevealRemainingSec,
+                                    )
+                                },
+                                bottomControls = {
+                                    TabletopActionDeck(
+                                        query = uiState.query,
+                                        items = uiState.filteredItems,
+                                        selectedItem = uiState.selectedItem,
+                                        isRevealed = uiState.selectedItem?.let { uiState.revealedSecrets.containsKey(it.id) } == true,
+                                        onQueryChange = onQueryChange,
+                                        onSelectItem = onSelectItem,
+                                        onCopyUser = { item ->
+                                            if (item.reprompt) {
+                                                onRequestReprompt(
+                                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyUsername),
+                                                )
+                                            } else {
+                                                performCopy("Username", item.username)
+                                            }
+                                        },
+                                        onCopyPass = { item ->
+                                            if (item.reprompt) {
+                                                onRequestReprompt(
+                                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyPassword),
+                                                )
+                                            } else {
+                                                performCopy("Password", item.password)
+                                            }
+                                        },
+                                        onCopyOtp = { item ->
+                                            if (item.reprompt) {
+                                                onRequestReprompt(
+                                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyTotp),
+                                                )
+                                            } else {
+                                                item.totpCode?.let { performCopy("TOTP", it) }
+                                            }
+                                        },
+                                        onGenerate = { activeNav = VaultNavSection.Generator },
+                                        onToggleReveal = { item ->
+                                            if (uiState.revealedSecrets.containsKey(item.id)) {
+                                                onHideSecrets()
+                                            } else if (item.reprompt) {
+                                                onRequestReprompt(
+                                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.RevealPassword),
+                                                )
+                                            } else {
+                                                onRevealSecret(item.id, item.password)
+                                            }
+                                        },
+                                        onLock = onLock,
+                                    )
+                                },
+                            )
+                        } else {
+                            val baseDirective = calculatePaneScaffoldDirective(adaptiveInfo)
+                            val clavigerDirective = remember(baseDirective, posture.hingeList) {
+                                baseDirective.copy(
+                                    horizontalPartitionSpacerSize = maxOf(
+                                        baseDirective.horizontalPartitionSpacerSize,
+                                        ClavigerTokens.Foldable.minVirtualCreaseGutter,
+                                    ),
+                                    defaultPanePreferredWidth = ClavigerTokens.Columns.listIdeal,
+                                )
+                            }
+                            val navigator = rememberListDetailPaneScaffoldNavigator<String>(
+                                scaffoldDirective = clavigerDirective,
+                            )
+                            val coroutineScope = rememberCoroutineScope()
+
+                            LaunchedEffect(uiState.extraPaneMode) {
+                                if (uiState.extraPaneMode == VaultExtraPaneMode.LargeType) {
+                                    navigator.navigateTo(ListDetailPaneScaffoldRole.Extra, VaultExtraPaneMode.LargeType.name)
+                                }
+                            }
+
+                            NavigableListDetailPaneScaffold(
+                                navigator = navigator,
+                                listPane = {
+                                    AnimatedPane {
+                                        VaultListPane(
+                                            uiState = uiState,
+                                            isCompactCover = resolvedPosture == FoldPosture.CompactCover,
+                                            onQueryChange = onQueryChange,
+                                            onSelectCategory = onSelectCategory,
+                                            onSelectItem = { itemId ->
+                                                onSelectItem(itemId)
+                                                coroutineScope.launch {
+                                                    navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, itemId)
+                                                }
+                                            },
+                                            onCopySecret = performCopy,
+                                            onRequestReprompt = onRequestReprompt,
+                                            onSyncVault = onSyncVault,
+                                            onOpenCreateItem = onOpenCreateItem,
+                                            onLock = onLock,
+                                        )
+                                    }
+                                },
+                                detailPane = {
+                                    AnimatedPane {
+                                        val activeId = navigator.currentDestination?.contentKey ?: uiState.selectedItemId
+                                        val item = uiState.items.firstOrNull { it.id == activeId }
+                                        VaultInspectorPane(
+                                            item = item,
+                                            revealedSecrets = uiState.revealedSecrets,
+                                            revealRemainingSec = uiState.tabletopRevealRemainingSec,
+                                            isMutating = uiState.isMutating,
+                                            onCopySecret = performCopy,
+                                            onRevealSecret = onRevealSecret,
+                                            onHideSecrets = onHideSecrets,
+                                            onRequestReprompt = onRequestReprompt,
+                                            onOpenUri = onOpenUri,
+                                            onEditItem = { target -> onStartEditItem(target) },
+                                            onArchiveItem = { target -> pendingArchiveItem = target },
+                                            onDeleteItem = { target -> pendingDeleteItem = target },
+                                            onDownloadAttachment = { target, att -> onDownloadAttachment(target, att) },
+                                            onOpenExtra = { mode ->
+                                                if (mode == VaultExtraPaneMode.LargeType && item != null && item.reprompt &&
+                                                    uiState.revealedSecrets[item.id] == null
+                                                ) {
+                                                    onRequestReprompt(
+                                                        PendingRepromptRequest(item.id, item.name, RepromptActionKind.LargeType),
+                                                    )
+                                                } else {
+                                                    onOpenExtraPane(mode)
+                                                    coroutineScope.launch {
+                                                        navigator.navigateTo(ListDetailPaneScaffoldRole.Extra, mode.name)
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                },
+                                extraPane = {
+                                    AnimatedPane {
+                                        VaultExtraPane(
+                                            mode = uiState.extraPaneMode,
+                                            item = uiState.selectedItem,
+                                            revealedSecret = uiState.selectedItem?.let { uiState.revealedSecrets[it.id] },
+                                            generatorOptions = uiState.generatorOptions,
+                                            generatedHistory = uiState.generatedHistory,
+                                            onUpdateGeneratorOptions = onUpdateGeneratorOptions,
+                                            onRecordGeneratedPassword = onRecordGeneratedPassword,
+                                            onCopySecret = performCopy,
+                                            onRequestReprompt = onRequestReprompt,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemBadge(
+    name: String,
+    size: Dp,
+) {
+    val bgColor = remember(name) { ClavigerTokens.Badge.colorForKey(name) }
+    val monogram = name.trim().take(1).uppercase().ifEmpty { "?" }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * ClavigerTokens.Badge.cornerRatio))
+            .background(bgColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = monogram,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            style = if (size >= ClavigerTokens.Badge.inspector) {
+                MaterialTheme.typography.titleMedium
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
+        )
+    }
+}
+
+@Composable
+private fun buildColorCodedSecret(
+    secret: String,
+    colors: ClavigerColors,
+): AnnotatedString = remember(secret, colors) {
+    buildAnnotatedString {
+        secret.forEach { ch ->
+            val color = when {
+                ch.isDigit() -> colors.secretDigit
+                ch.isLetter() -> colors.secretLetter
+                else -> colors.secretSymbol
+            }
+            withStyle(SpanStyle(color = color)) {
+                append(ch)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepromptVerificationDialog(
+    request: PendingRepromptRequest,
+    isVerifying: Boolean,
+    error: String?,
+    onSubmit: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var password by remember(request) { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isVerifying) onDismiss() },
+        icon = { Icon(Icons.Default.Lock, contentDescription = null) },
+        title = { Text("Master Password Required") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                Text(
+                    text = "Confirm your master password to access protected item \"${request.itemName}\".",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isVerifying,
+                    label = { Text("Master Password") },
+                    visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { visible = !visible },
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(
+                                if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (visible) "Hide password" else "Show password",
+                            )
+                        }
+                    },
+                )
+                if (!error.isNullOrBlank()) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val submitted = password
+                    password = ""
+                    onSubmit(submitted)
+                },
+                enabled = !isVerifying && password.isNotEmpty(),
+            ) {
+                if (isVerifying) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(ClavigerTokens.Icon.spinner),
+                        strokeWidth = ClavigerTokens.Icon.spinnerStroke,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                } else {
+                    Text("Verify")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isVerifying) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+private enum class VaultOnboardingSource {
+    SelfHostedServer,
+    LocalFile,
+}
+
+internal data class UnlockFormFields(
+    val serverUrl: String,
+    val email: String,
+    val masterPassword: String = "",
+    val otpCode: String = "",
+    val showTwoFactorField: Boolean = false,
+    val useMasterPasswordFallback: Boolean = false,
+)
+
+internal fun resetUnlockFieldsForCachedVault(
+    initialServerUrl: String,
+    initialEmail: String,
+): UnlockFormFields = UnlockFormFields(
+    serverUrl = initialServerUrl,
+    email = initialEmail,
+    masterPassword = "",
+    otpCode = "",
+    showTwoFactorField = false,
+    useMasterPasswordFallback = false,
+)
+
+@Composable
+private fun LockedVaultScreen(
+    posture: FoldPosture,
+    foldingFeature: FoldingFeature?,
+    statusMessage: String?,
+    initialServerUrl: String,
+    initialEmail: String,
+    cachedServerUrl: String = initialServerUrl,
+    cachedEmail: String = initialEmail,
+    localVaultName: String?,
+    hasCachedVault: Boolean,
+    isAuthenticating: Boolean,
+    authError: String?,
+    biometricReady: Boolean,
+    pinEnabled: Boolean,
+    pinLength: Int,
+    pinFailedAttempts: Int,
+    hasPendingLocalVault: Boolean = false,
+    pendingLocalVaultVersion: Long = 0L,
+    onUnlock: (AuthCredentials) -> Unit,
+    onOpenLocalVault: () -> Unit,
+    onClearPendingLocalVault: () -> Unit = {},
+    onUnlockWithBiometrics: () -> Unit,
+    onUnlockWithPin: (String) -> Unit,
+    onClearAuthError: () -> Unit,
+) {
+    var pinInput by remember(pinLength) { mutableStateOf("") }
+    var serverUrl by remember(initialServerUrl, hasPendingLocalVault, pendingLocalVaultVersion) { mutableStateOf(initialServerUrl) }
+    var email by remember(initialEmail, hasPendingLocalVault, pendingLocalVaultVersion) { mutableStateOf(initialEmail) }
+    var masterPassword by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var showSwitchAccount by remember(hasCachedVault, hasPendingLocalVault, pendingLocalVaultVersion) {
+        mutableStateOf(!hasPendingLocalVault && (!hasCachedVault || (initialEmail.isBlank() && localVaultName.isNullOrBlank())))
+    }
+    var useMasterPasswordFallback by remember(pinEnabled, hasCachedVault, hasPendingLocalVault, pendingLocalVaultVersion) {
+        mutableStateOf(hasPendingLocalVault)
+    }
+    var onboardingSource by remember { mutableStateOf(VaultOnboardingSource.SelfHostedServer) }
+    var showTwoFactorField by remember { mutableStateOf(false) }
+    val colors = LocalClavigerColors.current
+
+    LaunchedEffect(hasPendingLocalVault, pendingLocalVaultVersion) {
+        if (hasPendingLocalVault) {
+            showSwitchAccount = false
+            useMasterPasswordFallback = true
+        }
+    }
+
+    LaunchedEffect(authError) {
+        val msg = authError?.lowercase().orEmpty()
+        if (msg.contains("two-factor") || msg.contains("2fa") || msg.contains("authenticator") || msg.contains("otp")) {
+            showTwoFactorField = true
+        }
+    }
+
+    val isCachedUnlockView = hasCachedVault && !showSwitchAccount
+    val isPinFocusMode = isCachedUnlockView && pinEnabled && !hasPendingLocalVault && !useMasterPasswordFallback
+    val canSubmit = !isAuthenticating &&
+        masterPassword.isNotEmpty() &&
+        (isCachedUnlockView || (serverUrl.isNotBlank() && email.isNotBlank()))
+
+    val serverHost = remember(serverUrl) {
+        runCatching { URI(serverUrl.trim()).host ?: serverUrl.trim() }.getOrDefault(serverUrl.trim())
+    }
+    val accountBadgeLabel = remember(email, serverHost, localVaultName) {
+        when {
+            !localVaultName.isNullOrBlank() && email.isBlank() -> "$localVaultName · Local"
+            email.isNotBlank() && serverHost.isNotBlank() -> "$email · $serverHost"
+            email.isNotBlank() -> email
+            !localVaultName.isNullOrBlank() -> localVaultName
+            else -> ""
+        }
+    }
+
+    val content: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = ClavigerTokens.Spacing.xl, vertical = ClavigerTokens.Spacing.xl),
+            contentAlignment = Alignment.Center,
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = ClavigerTokens.Card.authMaxWidth),
+                shape = RoundedCornerShape(ClavigerTokens.Radius.panel),
+                colors = CardDefaults.cardColors(containerColor = colors.bgSurface),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(ClavigerTokens.Spacing.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ClavigerBrandMark(size = ClavigerTokens.Badge.hero)
+                    Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                    Text(
+                        text = if (isCachedUnlockView) "Claviger Locked" else "Sign in to Claviger",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (isCachedUnlockView && accountBadgeLabel.isNotBlank()) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
+                        Surface(
+                            shape = RoundedCornerShape(ClavigerTokens.Radius.pill),
+                            color = colors.bgSurfaceElevated,
+                        ) {
+                            Text(
+                                text = accountBadgeLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(
+                                    horizontal = ClavigerTokens.Spacing.md,
+                                    vertical = ClavigerTokens.Spacing.tight,
+                                ),
+                            )
+                        }
+                    }
+                    if (!statusMessage.isNullOrBlank()) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
+                        Text(
+                            text = statusMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!authError.isNullOrBlank()) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                        ) {
+                            Text(
+                                text = authError,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(ClavigerTokens.Spacing.md),
+                            )
+                        }
+                    }
+
+                    if (isPinFocusMode) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.lg))
+                        Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Pin.dotSpacing)) {
+                            repeat(pinLength) { index ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(ClavigerTokens.Pin.dotSize)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (index < pinInput.length) colors.totpRingActive else colors.bgChip,
+                                        ),
+                                )
+                            }
+                        }
+                        if (pinFailedAttempts > 0) {
+                            Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
+                            val remaining = (ClavigerTokens.Pin.maxAttempts - pinFailedAttempts).coerceAtLeast(0)
+                            Text(
+                                text = "$remaining attempts remaining before PIN wipe",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.lg))
+                        PinKeypadGrid(
+                            biometricReady = biometricReady,
+                            enabled = !isAuthenticating,
+                            onDigit = { digit ->
+                                if (authError != null) onClearAuthError()
+                                val next = (pinInput + digit).take(pinLength)
+                                pinInput = next
+                                if (next.length == pinLength && !isAuthenticating) {
+                                    pinInput = ""
+                                    onUnlockWithPin(next)
+                                }
+                            },
+                            onBackspace = {
+                                if (pinInput.isNotEmpty()) {
+                                    pinInput = pinInput.dropLast(1)
+                                }
+                            },
+                            onBiometric = onUnlockWithBiometrics,
+                        )
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                        TextButton(
+                            onClick = {
+                                pinInput = ""
+                                useMasterPasswordFallback = true
+                            },
+                            enabled = !isAuthenticating,
+                        ) {
+                            Text("Use Master Password")
+                        }
+                    } else if (isCachedUnlockView) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.lg))
+                        OutlinedTextField(
+                            value = masterPassword,
+                            onValueChange = {
+                                masterPassword = it
+                                if (authError != null) onClearAuthError()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            enabled = !isAuthenticating,
+                            label = { Text("Master Password") },
+                            placeholder = { Text("Enter master password") },
+                            visualTransformation = if (passwordVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (biometricReady) {
+                                        IconButton(
+                                            onClick = onUnlockWithBiometrics,
+                                            enabled = !isAuthenticating,
+                                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Fingerprint,
+                                                contentDescription = "Unlock with Biometrics",
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { passwordVisible = !passwordVisible },
+                                        modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.lg))
+                        Button(
+                            onClick = {
+                                val submitted = AuthCredentials(
+                                    serverUrl = serverUrl.trim(),
+                                    email = email.trim(),
+                                    masterPassword = masterPassword,
+                                    otp = "",
+                                    cachedOnly = true,
+                                )
+                                masterPassword = ""
+                                onUnlock(submitted)
+                            },
+                            enabled = canSubmit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                        ) {
+                            if (isAuthenticating) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(ClavigerTokens.Icon.spinner),
+                                    strokeWidth = ClavigerTokens.Icon.spinnerStroke,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                                Text("Unlocking…")
+                            } else {
+                                Text("Unlock")
+                            }
+                        }
+                        if (pinEnabled) {
+                            Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
+                            TextButton(
+                                onClick = { useMasterPasswordFallback = false },
+                                enabled = !isAuthenticating,
+                            ) {
+                                Text("Use $pinLength-digit PIN")
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.lg))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilterChip(
+                                selected = onboardingSource == VaultOnboardingSource.SelfHostedServer,
+                                onClick = { onboardingSource = VaultOnboardingSource.SelfHostedServer },
+                                label = { Text("Self-Hosted Server") },
+                            )
+                            FilterChip(
+                                selected = onboardingSource == VaultOnboardingSource.LocalFile,
+                                onClick = { onboardingSource = VaultOnboardingSource.LocalFile },
+                                label = { Text("Local Vault") },
+                            )
+                        }
+
+                        if (onboardingSource == VaultOnboardingSource.LocalFile) {
+                            Spacer(Modifier.height(ClavigerTokens.Spacing.lg))
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                                color = colors.bgSurfaceElevated,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(ClavigerTokens.Spacing.md),
+                                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                                ) {
+                                    Text(
+                                        text = "Device-Local Vault",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = "Open an existing local vault file directly from this device. No server sync or network connection is used.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(ClavigerTokens.Spacing.lg))
+                            Button(
+                                onClick = onOpenLocalVault,
+                                enabled = !isAuthenticating,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                            ) {
+                                Icon(Icons.Outlined.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                                Text("Open Local Vault File")
+                            }
+                        } else {
+                            Spacer(Modifier.height(ClavigerTokens.Spacing.lg))
+                            OutlinedTextField(
+                                value = serverUrl,
+                                onValueChange = {
+                                    serverUrl = it
+                                    if (authError != null) onClearAuthError()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                enabled = !isAuthenticating,
+                                label = { Text("Server URL") },
+                                placeholder = { Text("https://vault.example.com") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            )
+                            Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                            OutlinedTextField(
+                                value = email,
+                                onValueChange = {
+                                    email = it
+                                    if (authError != null) onClearAuthError()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                enabled = !isAuthenticating,
+                                label = { Text("Email") },
+                                placeholder = { Text("you@example.com") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            )
+                            Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                            OutlinedTextField(
+                                value = masterPassword,
+                                onValueChange = {
+                                    masterPassword = it
+                                    if (authError != null) onClearAuthError()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                enabled = !isAuthenticating,
+                                label = { Text("Master Password") },
+                                placeholder = { Text("Enter master password") },
+                                visualTransformation = if (passwordVisible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { passwordVisible = !passwordVisible },
+                                        modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                        )
+                                    }
+                                },
+                            )
+                            if (showTwoFactorField) {
+                                Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                                OutlinedTextField(
+                                    value = otpCode,
+                                    onValueChange = { raw ->
+                                        otpCode = raw.filter { it.isDigit() }.take(6)
+                                        if (authError != null) onClearAuthError()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    enabled = !isAuthenticating,
+                                    label = { Text("Authenticator Code") },
+                                    placeholder = { Text("6-digit 2FA code") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                )
+                            } else {
+                                Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
+                                TextButton(
+                                    onClick = { showTwoFactorField = true },
+                                    enabled = !isAuthenticating,
+                                ) {
+                                    Text("Enter 2FA Authenticator Code")
+                                }
+                            }
+                            Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                            Button(
+                                onClick = {
+                                    val submitted = AuthCredentials(
+                                        serverUrl = serverUrl.trim(),
+                                        email = email.trim(),
+                                        masterPassword = masterPassword,
+                                        otp = otpCode.trim(),
+                                    )
+                                    masterPassword = ""
+                                    otpCode = ""
+                                    onUnlock(submitted)
+                                },
+                                enabled = canSubmit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                            ) {
+                                if (isAuthenticating) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(ClavigerTokens.Icon.spinner),
+                                        strokeWidth = ClavigerTokens.Icon.spinnerStroke,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                    Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                                    Text("Signing In…")
+                                } else {
+                                    Text("Sign In & Unlock")
+                                }
+                            }
+                        }
+                    }
+
+                    if (hasCachedVault) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
+                        TextButton(
+                            onClick = {
+                                showSwitchAccount = !showSwitchAccount
+                                if (!showSwitchAccount) {
+                                    if (hasPendingLocalVault) {
+                                        onClearPendingLocalVault()
+                                    }
+                                    val reset = resetUnlockFieldsForCachedVault(
+                                        initialServerUrl = cachedServerUrl,
+                                        initialEmail = cachedEmail,
+                                    )
+                                    useMasterPasswordFallback = reset.useMasterPasswordFallback
+                                    serverUrl = reset.serverUrl
+                                    email = reset.email
+                                    masterPassword = reset.masterPassword
+                                    otpCode = reset.otpCode
+                                    showTwoFactorField = reset.showTwoFactorField
+                                    if (authError != null) onClearAuthError()
+                                }
+                            },
+                            enabled = !isAuthenticating,
+                        ) {
+                            Text(
+                                if (showSwitchAccount) "Back to Cached Vault" else "Sign In Online / Switch Account",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (posture == FoldPosture.TabletopFlex) {
+        TabletopFoldContainer(
+            hingeBoundsInWindow = foldingFeature?.bounds,
+            safetyMargin = ClavigerTokens.Foldable.creaseSafetyMargin,
+            topDisplay = {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ClavigerBrandMark(size = ClavigerTokens.Badge.inspector)
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
+                        Text("Claviger", style = MaterialTheme.typography.headlineSmall)
+                    }
+                }
+            },
+            bottomControls = content,
+        )
+    } else {
+        Surface(modifier = Modifier.fillMaxSize(), color = LocalClavigerColors.current.bgCanvas) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PinKeypadGrid(
+    biometricReady: Boolean,
+    enabled: Boolean,
+    onDigit: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onBiometric: () -> Unit,
+) {
+    val rows = listOf(
+        listOf("1", "2", "3"),
+        listOf("4", "5", "6"),
+        listOf("7", "8", "9"),
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Pin.keypadGap),
+    ) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Pin.keypadGap)) {
+                row.forEach { digit ->
+                    FilledTonalButton(
+                        onClick = { onDigit(digit) },
+                        enabled = enabled,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(ClavigerTokens.Pin.keypadButtonSize),
+                    ) {
+                        Text(
+                            text = digit,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Pin.keypadGap)) {
+            if (biometricReady) {
+                IconButton(
+                    onClick = onBiometric,
+                    enabled = enabled,
+                    modifier = Modifier.size(ClavigerTokens.Pin.keypadButtonSize),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Fingerprint,
+                        contentDescription = "Unlock with Biometrics",
+                    )
+                }
+            } else {
+                Spacer(Modifier.size(ClavigerTokens.Pin.keypadButtonSize))
+            }
+            FilledTonalButton(
+                onClick = { onDigit("0") },
+                enabled = enabled,
+                shape = CircleShape,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(ClavigerTokens.Pin.keypadButtonSize),
+            ) {
+                Text(
+                    text = "0",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            IconButton(
+                onClick = onBackspace,
+                enabled = enabled,
+                modifier = Modifier.size(ClavigerTokens.Pin.keypadButtonSize),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Backspace,
+                    contentDescription = "Delete Digit",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PasswordStrengthBar(
+    password: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalClavigerColors.current
+    val strength = remember(password) { evaluatePasswordStrength(password) }
+    val barColor = when (strength) {
+        PasswordStrength.Weak -> colors.strengthWeak
+        PasswordStrength.Fair -> colors.strengthFair
+        PasswordStrength.Good -> colors.strengthGood
+        PasswordStrength.Strong -> colors.strengthStrong
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+    ) {
+        LinearProgressIndicator(
+            progress = { strength.fraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ClavigerTokens.Spacing.tight)
+                .clip(RoundedCornerShape(ClavigerTokens.Radius.pill)),
+            color = barColor,
+            trackColor = colors.bgChip,
+        )
+        Text(
+            text = "Strength: ${strength.label}",
+            style = MaterialTheme.typography.labelSmall,
+            color = barColor,
+        )
+    }
+}
+
+@Composable
+private fun VaultListPane(
+    uiState: VaultUiState,
+    isCompactCover: Boolean,
+    onQueryChange: (String) -> Unit,
+    onSelectCategory: (VaultCategory) -> Unit,
+    onSelectItem: (String) -> Unit,
+    onCopySecret: (String, String) -> Unit,
+    onRequestReprompt: (PendingRepromptRequest) -> Unit,
+    onSyncVault: () -> Unit,
+    onOpenCreateItem: () -> Unit,
+    onLock: () -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    Scaffold(
+        containerColor = colors.bgCanvas,
+        topBar = {
+            if (!isCompactCover) {
+                Column(modifier = Modifier.fillMaxWidth().padding(ClavigerTokens.Spacing.md)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Claviger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onSyncVault,
+                                enabled = !uiState.isSyncing,
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                if (uiState.isSyncing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(ClavigerTokens.Icon.spinner),
+                                        strokeWidth = ClavigerTokens.Icon.spinnerStroke,
+                                    )
+                                } else {
+                                    Icon(Icons.Default.Sync, contentDescription = "Sync Vault")
+                                }
+                            }
+                            IconButton(
+                                onClick = onOpenCreateItem,
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "New Item")
+                            }
+                            IconButton(
+                                onClick = onLock,
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = "Lock Vault")
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = uiState.query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        placeholder = { Text("Search vault…") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
+                    CategoryChipRow(uiState.activeCategory, onSelectCategory)
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Claviger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onSyncVault,
+                            enabled = !uiState.isSyncing,
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            if (uiState.isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(ClavigerTokens.Icon.spinner),
+                                    strokeWidth = ClavigerTokens.Icon.spinnerStroke,
+                                )
+                            } else {
+                                Icon(Icons.Default.Sync, contentDescription = "Sync Vault")
+                            }
+                        }
+                        IconButton(
+                            onClick = onOpenCreateItem,
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "New Item")
+                        }
+                        IconButton(
+                            onClick = onLock,
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = "Lock Vault")
+                        }
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            if (isCompactCover) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.bgSurface)
+                        .imePadding()
+                        .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.sm),
+                ) {
+                    CategoryChipRow(uiState.activeCategory, onSelectCategory)
+                    Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
+                    OutlinedTextField(
+                        value = uiState.query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        placeholder = { Text("Search vault…") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = ClavigerTokens.Foldable.thumbBarHeight),
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(ClavigerTokens.Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+        ) {
+            items(uiState.filteredItems, key = { it.id }) { item ->
+                VaultItemRow(
+                    item = item,
+                    selected = item.id == uiState.selectedItemId,
+                    onClick = { onSelectItem(item.id) },
+                    onCopyUsername = {
+                        if (item.reprompt) {
+                            onRequestReprompt(
+                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyUsername),
+                            )
+                        } else if (item.username.isNotBlank()) {
+                            onCopySecret("Username", item.username)
+                        }
+                    },
+                    onCopyPassword = {
+                        if (item.reprompt) {
+                            onRequestReprompt(
+                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyPassword),
+                            )
+                        } else if (item.password.isNotBlank()) {
+                            onCopySecret("Password", item.password)
+                        }
+                    },
+                    onCopyOtp = {
+                        if (item.reprompt) {
+                            onRequestReprompt(
+                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyTotp),
+                            )
+                        } else {
+                            item.totpCode?.let { onCopySecret("TOTP", it) }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryChipRow(
+    activeCategory: VaultCategory,
+    onSelectCategory: (VaultCategory) -> Unit,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+        items(VaultCategory.entries, key = { it.name }) { category ->
+            FilterChip(
+                selected = activeCategory == category,
+                onClick = { onSelectCategory(category) },
+                label = { Text(category.label, maxLines = 1) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VaultItemRow(
+    item: VaultItemSummary,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onCopyUsername: () -> Unit,
+    onCopyPassword: () -> Unit,
+    onCopyOtp: () -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    if (!item.reprompt && item.username.isNotBlank()) {
+                        onCopyUsername()
+                    }
+                    false
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    if (item.password.isNotBlank()) {
+                        onCopyPassword()
+                    }
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        },
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = !item.reprompt && item.username.isNotBlank(),
+        enableDismissFromEndToStart = item.password.isNotBlank(),
+        backgroundContent = {
+            val isEndToStart = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val bg = if (isEndToStart) colors.totpRingActive else colors.bgChipSelected.copy(alpha = 0.85f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(ClavigerTokens.Radius.row))
+                    .background(bg)
+                    .padding(horizontal = ClavigerTokens.Spacing.lg),
+                contentAlignment = if (isEndToStart) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(ClavigerTokens.Icon.action),
+                    )
+                    Text(
+                        text = if (isEndToStart) "Copy Password" else "Copy Username",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        },
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                .clickable(onClick = onClick),
+            shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+            colors = CardDefaults.cardColors(
+                containerColor = if (selected) colors.bgSurfaceElevated else colors.bgSurface,
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = ClavigerTokens.Spacing.md,
+                        top = ClavigerTokens.Spacing.sm,
+                        bottom = ClavigerTokens.Spacing.sm,
+                        end = ClavigerTokens.Spacing.xs,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ItemBadge(name = item.name, size = ClavigerTokens.Badge.row)
+                Spacer(Modifier.width(ClavigerTokens.Spacing.md))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = if (item.reprompt) item.kind.label else item.subtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                ) {
+                    if (item.favorite) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = "Favorite",
+                            tint = colors.totpRingExpiring,
+                            modifier = Modifier.size(ClavigerTokens.Icon.indicator),
+                        )
+                    }
+                    if (item.hasTotp) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = "Has TOTP",
+                            tint = colors.totpRingActive,
+                            modifier = Modifier.size(ClavigerTokens.Icon.indicator),
+                        )
+                    }
+                    if (item.reprompt) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Protected",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(ClavigerTokens.Icon.indicator),
+                        )
+                    }
+                    if (item.username.isNotBlank() || item.password.isNotBlank() || item.hasTotp) {
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreVert,
+                                    contentDescription = "Quick Actions",
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                if (item.username.isNotBlank() && !item.reprompt) {
+                                    DropdownMenuItem(
+                                        text = { Text("Copy Username") },
+                                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onCopyUsername()
+                                        },
+                                    )
+                                }
+                                if (item.password.isNotBlank()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Copy Password") },
+                                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onCopyPassword()
+                                        },
+                                    )
+                                }
+                                if (item.hasTotp) {
+                                    DropdownMenuItem(
+                                        text = { Text("Copy One-Time Code") },
+                                        leadingIcon = { Icon(Icons.Outlined.Schedule, contentDescription = null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onCopyOtp()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Returns true only when the inspector is allowed to copy the item's password
+ * without a fresh master-password re-prompt.
+ */
+fun canCopyInspectorPassword(item: VaultItemSummary): Boolean = !item.reprompt
+
+/**
+ * Returns true only when the inspector is allowed to copy the item's username
+ * without a fresh master-password re-prompt.
+ */
+fun canCopyInspectorUsername(item: VaultItemSummary): Boolean = !item.reprompt
+
+@Composable
+private fun VaultInspectorPane(
+    item: VaultItemSummary?,
+    revealedSecrets: Map<String, String>,
+    revealRemainingSec: Int,
+    isMutating: Boolean = false,
+    onCopySecret: (String, String) -> Unit,
+    onRevealSecret: (String, String) -> Unit,
+    onHideSecrets: () -> Unit,
+    onRequestReprompt: (PendingRepromptRequest) -> Unit,
+    onOpenUri: (String) -> Unit,
+    onEditItem: (VaultItemSummary) -> Unit = {},
+    onArchiveItem: (VaultItemSummary) -> Unit = {},
+    onDeleteItem: (VaultItemSummary) -> Unit = {},
+    onDownloadAttachment: (VaultItemSummary, VaultAttachmentSummary) -> Unit = { _, _ -> },
+    onOpenExtra: (VaultExtraPaneMode) -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
+        if (item == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Select an Item", style = MaterialTheme.typography.titleMedium)
+            }
+            return@Surface
+        }
+
+        val revealedPassword = revealedSecrets[item.id]
+        val isTotpRevealed = !item.reprompt || revealedPassword != null || revealedSecrets[totpRevealKey(item.id)] != null
+        var historyExpanded by remember(item.id) { mutableStateOf(false) }
+        var overflowMenuExpanded by remember(item.id) { mutableStateOf(false) }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(ClavigerTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+        ) {
+            // Hero Header Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                colors = CardDefaults.cardColors(containerColor = colors.bgSurface),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(ClavigerTokens.Spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ItemBadge(name = item.name, size = ClavigerTokens.Badge.inspector)
+                    Spacer(Modifier.width(ClavigerTokens.Spacing.md))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                        ) {
+                            Text(
+                                text = item.kind.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (item.reprompt) {
+                                Surface(
+                                    shape = RoundedCornerShape(ClavigerTokens.Radius.pill),
+                                    color = colors.bgSurfaceElevated,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = ClavigerTokens.Spacing.sm,
+                                            vertical = ClavigerTokens.Spacing.xxs,
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Lock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(ClavigerTokens.Icon.indicator),
+                                        )
+                                        Text("Protected", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (item.favorite) {
+                        Icon(
+                            Icons.Default.Star,
+                            contentDescription = "Favorite",
+                            tint = colors.totpRingExpiring,
+                        )
+                    }
+                    IconButton(
+                        onClick = { onEditItem(item) },
+                        enabled = !isMutating,
+                        modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit Item")
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { overflowMenuExpanded = true },
+                            enabled = !isMutating,
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "More Actions")
+                        }
+                        DropdownMenu(
+                            expanded = overflowMenuExpanded,
+                            onDismissRequest = { overflowMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Archive Item") },
+                                leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuExpanded = false
+                                    onArchiveItem(item)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Move to Trash") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    overflowMenuExpanded = false
+                                    onDeleteItem(item)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Section 1: Credentials
+            if (item.username.isNotBlank() || item.password.isNotBlank()) {
+                InspectorSectionCard(title = "Credentials") {
+                    if (item.username.isNotBlank()) {
+                        val copyUsernameAction = {
+                            if (canCopyInspectorUsername(item)) {
+                                onCopySecret("Username", item.username)
+                            } else {
+                                onRequestReprompt(
+                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyUsername),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { copyUsernameAction() }
+                                .padding(
+                                    horizontal = ClavigerTokens.Spacing.md,
+                                    vertical = ClavigerTokens.Spacing.sm,
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Username",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    if (item.reprompt && revealedPassword == null) "••••••••" else item.username,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = { copyUsernameAction() },
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Username")
+                            }
+                        }
+                    }
+                    if (item.username.isNotBlank() && item.password.isNotBlank()) {
+                        HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                    }
+                    if (item.password.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (canCopyInspectorPassword(item)) {
+                                        onCopySecret("Password", item.password)
+                                    } else {
+                                        onRequestReprompt(
+                                            PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyPassword),
+                                        )
+                                    }
+                                }
+                                .padding(
+                                    horizontal = ClavigerTokens.Spacing.md,
+                                    vertical = ClavigerTokens.Spacing.sm,
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                                ) {
+                                    Text(
+                                        "Password",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (revealedPassword != null && revealRemainingSec > 0) {
+                                        Text(
+                                            text = "Hides in ${revealRemainingSec}s",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.totpRingActive,
+                                        )
+                                    }
+                                }
+                                if (revealedPassword != null) {
+                                    Text(
+                                        text = buildColorCodedSecret(revealedPassword, colors),
+                                        fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
+                                    PasswordStrengthBar(password = revealedPassword)
+                                } else {
+                                    Text(
+                                        text = "••••••••••••",
+                                        fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        if (revealedPassword != null) {
+                                            onHideSecrets()
+                                        } else if (item.reprompt) {
+                                            onRequestReprompt(
+                                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.RevealPassword),
+                                            )
+                                        } else {
+                                            onRevealSecret(item.id, item.password)
+                                        }
+                                    },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(
+                                        if (revealedPassword != null) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = if (revealedPassword != null) "Hide Password" else "Reveal Password",
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onOpenExtra(VaultExtraPaneMode.LargeType) },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Outlined.TextFields, contentDescription = "Large Type")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (canCopyInspectorPassword(item)) {
+                                            onCopySecret("Password", item.password)
+                                        } else {
+                                            onRequestReprompt(
+                                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyPassword),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Password")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 2: Verification Code (TOTP)
+            if (item.hasTotp && item.totpCode != null) {
+                InspectorSectionCard(title = "Verification Code") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (item.reprompt) {
+                                    onRequestReprompt(
+                                        PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyTotp),
+                                    )
+                                } else {
+                                    onCopySecret("TOTP", item.totpCode)
+                                }
+                            }
+                            .padding(
+                                horizontal = ClavigerTokens.Spacing.md,
+                                vertical = ClavigerTokens.Spacing.sm,
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TotpRing(
+                                remainingSec = item.totpRemainingSec,
+                                periodSec = item.totpPeriodSec,
+                                size = ClavigerTokens.Totp.ringSize,
+                                strokeWidth = ClavigerTokens.Stroke.totpRing,
+                            )
+                            Spacer(Modifier.width(ClavigerTokens.Spacing.md))
+                            Text(
+                                text = if (!isTotpRevealed) "••• •••" else item.totpCode,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (item.reprompt) {
+                                IconButton(
+                                    onClick = {
+                                        if (isTotpRevealed) {
+                                            onHideSecrets()
+                                        } else {
+                                            onRequestReprompt(
+                                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.RevealTotp),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isTotpRevealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = if (isTotpRevealed) "Hide Verification Code" else "Reveal Verification Code",
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (item.reprompt && !isTotpRevealed) {
+                                        onRequestReprompt(
+                                            PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyTotp),
+                                        )
+                                    } else {
+                                        onCopySecret("TOTP", item.totpCode)
+                                    }
+                                },
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy TOTP")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 3: Websites
+            val effectiveUris = if (item.uris.isNotEmpty()) item.uris else listOfNotNull(item.uri.takeIf { it.isNotBlank() })
+            if (effectiveUris.isNotEmpty()) {
+                InspectorSectionCard(title = "Websites") {
+                    effectiveUris.forEachIndexed { index, uri ->
+                        if (index > 0) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenUri(uri) }
+                                .padding(
+                                    horizontal = ClavigerTokens.Spacing.md,
+                                    vertical = ClavigerTokens.Spacing.sm,
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = uri,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.totpRingActive,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row {
+                                IconButton(
+                                    onClick = { onOpenUri(uri) },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open Website")
+                                }
+                                IconButton(
+                                    onClick = { onCopySecret("Website", uri) },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Website")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 4: Card / Identity / Custom Fields
+            if (item.cardFields.isNotEmpty()) {
+                InspectorFieldSection(
+                    title = "Card Details",
+                    item = item,
+                    fields = item.cardFields,
+                    revealedSecrets = revealedSecrets,
+                    onCopySecret = onCopySecret,
+                    onRevealSecret = onRevealSecret,
+                    onHideSecrets = onHideSecrets,
+                    onRequestReprompt = onRequestReprompt,
+                )
+            }
+            if (item.identityFields.isNotEmpty()) {
+                InspectorFieldSection(
+                    title = "Identity Details",
+                    item = item,
+                    fields = item.identityFields,
+                    revealedSecrets = revealedSecrets,
+                    onCopySecret = onCopySecret,
+                    onRevealSecret = onRevealSecret,
+                    onHideSecrets = onHideSecrets,
+                    onRequestReprompt = onRequestReprompt,
+                )
+            }
+            if (item.customFields.isNotEmpty()) {
+                InspectorFieldSection(
+                    title = "Custom Fields",
+                    item = item,
+                    fields = item.customFields,
+                    revealedSecrets = revealedSecrets,
+                    onCopySecret = onCopySecret,
+                    onRevealSecret = onRevealSecret,
+                    onHideSecrets = onHideSecrets,
+                    onRequestReprompt = onRequestReprompt,
+                )
+            }
+
+            // Section 5: Notes
+            if (item.notes.isNotBlank()) {
+                InspectorSectionCard(title = "Notes") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (item.reprompt) {
+                                    onRequestReprompt(
+                                        PendingRepromptRequest(
+                                            item.id,
+                                            item.name,
+                                            RepromptActionKind.CopyField,
+                                            fieldLabel = "Notes",
+                                            fieldValue = item.notes,
+                                        ),
+                                    )
+                                } else {
+                                    onCopySecret("Notes", item.notes)
+                                }
+                            }
+                            .padding(
+                                horizontal = ClavigerTokens.Spacing.md,
+                                vertical = ClavigerTokens.Spacing.sm,
+                            ),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = item.notes,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = {
+                                if (item.reprompt) {
+                                    onRequestReprompt(
+                                        PendingRepromptRequest(
+                                            item.id,
+                                            item.name,
+                                            RepromptActionKind.CopyField,
+                                            fieldLabel = "Notes",
+                                            fieldValue = item.notes,
+                                        ),
+                                    )
+                                } else {
+                                    onCopySecret("Notes", item.notes)
+                                }
+                            },
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Notes")
+                        }
+                    }
+                }
+            }
+
+            // Section 6: Password History
+            if (item.passwordHistory.isNotEmpty()) {
+                InspectorSectionCard(title = null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { historyExpanded = !historyExpanded }
+                            .padding(
+                                horizontal = ClavigerTokens.Spacing.md,
+                                vertical = ClavigerTokens.Spacing.sm,
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Password History (${item.passwordHistory.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Icon(
+                            imageVector = if (historyExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = if (historyExpanded) "Collapse" else "Expand",
+                        )
+                    }
+                    if (historyExpanded) {
+                        item.passwordHistory.forEachIndexed { idx, entry ->
+                            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                            val key = "${item.id}:history:$idx"
+                            val shown = revealedSecrets[key]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = ClavigerTokens.Spacing.md,
+                                        vertical = ClavigerTokens.Spacing.sm,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    if (entry.lastUsedDate.isNotBlank()) {
+                                        Text(
+                                            entry.lastUsedDate,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (shown != null) {
+                                        Text(
+                                            buildColorCodedSecret(shown, colors),
+                                            fontFamily = FontFamily.Monospace,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    } else {
+                                        Text(
+                                            "••••••••••••",
+                                            fontFamily = FontFamily.Monospace,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (shown != null) {
+                                            onHideSecrets()
+                                        } else if (item.reprompt) {
+                                            onRequestReprompt(
+                                                PendingRepromptRequest(
+                                                    item.id,
+                                                    item.name,
+                                                    RepromptActionKind.RevealField,
+                                                    fieldKey = key,
+                                                    fieldValue = entry.password,
+                                                ),
+                                            )
+                                        } else {
+                                            onRevealSecret(key, entry.password)
+                                        }
+                                    },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(
+                                        if (shown != null) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = "Reveal Historical Password",
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (item.reprompt) {
+                                            onRequestReprompt(
+                                                PendingRepromptRequest(
+                                                    item.id,
+                                                    item.name,
+                                                    RepromptActionKind.CopyField,
+                                                    fieldLabel = "Previous Password",
+                                                    fieldValue = entry.password,
+                                                ),
+                                            )
+                                        } else {
+                                            onCopySecret("Previous Password", entry.password)
+                                        }
+                                    },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Historical Password")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 7: Attachments
+            if (item.attachments.isNotEmpty()) {
+                InspectorSectionCard(title = "Attachments") {
+                    item.attachments.forEachIndexed { idx, att ->
+                        if (idx > 0) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = ClavigerTokens.Spacing.md,
+                                    vertical = ClavigerTokens.Spacing.sm,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.AttachFile,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(att.fileName, style = MaterialTheme.typography.bodyMedium)
+                                if (att.sizeName.isNotBlank()) {
+                                    Text(
+                                        att.sizeName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onDownloadAttachment(item, att) },
+                                enabled = !isMutating,
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Download,
+                                    contentDescription = "Download ${att.fileName}",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InspectorSectionCard(
+    title: String?,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = ClavigerTokens.Spacing.xs),
+            )
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+            colors = CardDefaults.cardColors(containerColor = colors.bgSurface),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun InspectorFieldSection(
+    title: String,
+    item: VaultItemSummary,
+    fields: List<VaultFieldEntry>,
+    revealedSecrets: Map<String, String>,
+    onCopySecret: (String, String) -> Unit,
+    onRevealSecret: (String, String) -> Unit,
+    onHideSecrets: () -> Unit,
+    onRequestReprompt: (PendingRepromptRequest) -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    InspectorSectionCard(title = title) {
+        fields.forEachIndexed { idx, field ->
+            if (idx > 0) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            val key = "${item.id}:field:${field.id}:$idx"
+            val revealed = revealedSecrets[key]
+            val masked = field.hidden && revealed == null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (item.reprompt && field.hidden) {
+                            onRequestReprompt(
+                                PendingRepromptRequest(
+                                    item.id,
+                                    item.name,
+                                    RepromptActionKind.CopyField,
+                                    fieldLabel = field.label,
+                                    fieldValue = field.value,
+                                ),
+                            )
+                        } else {
+                            onCopySecret(field.label, field.value)
+                        }
+                    }
+                    .padding(
+                        horizontal = ClavigerTokens.Spacing.md,
+                        vertical = ClavigerTokens.Spacing.sm,
+                    ),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        field.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (masked) {
+                        Text("••••••••", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+                    } else if (field.hidden) {
+                        Text(
+                            buildColorCodedSecret(revealed ?: field.value, colors),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    } else {
+                        Text(field.value, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Row {
+                    if (field.hidden) {
+                        IconButton(
+                            onClick = {
+                                if (revealed != null) {
+                                    onHideSecrets()
+                                } else if (item.reprompt) {
+                                    onRequestReprompt(
+                                        PendingRepromptRequest(
+                                            item.id,
+                                            item.name,
+                                            RepromptActionKind.RevealField,
+                                            fieldKey = key,
+                                            fieldValue = field.value,
+                                        ),
+                                    )
+                                } else {
+                                    onRevealSecret(key, field.value)
+                                }
+                            },
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(
+                                if (revealed != null) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (revealed != null) "Hide ${field.label}" else "Reveal ${field.label}",
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            if (item.reprompt && field.hidden) {
+                                onRequestReprompt(
+                                    PendingRepromptRequest(
+                                        item.id,
+                                        item.name,
+                                        RepromptActionKind.CopyField,
+                                        fieldLabel = field.label,
+                                        fieldValue = field.value,
+                                    ),
+                                )
+                            } else {
+                                onCopySecret(field.label, field.value)
+                            }
+                        },
+                        modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy ${field.label}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VaultExtraPane(
+    mode: VaultExtraPaneMode,
+    item: VaultItemSummary?,
+    revealedSecret: String?,
+    generatorOptions: GeneratorOptions,
+    generatedHistory: List<String>,
+    onUpdateGeneratorOptions: (GeneratorOptions) -> Unit,
+    onRecordGeneratedPassword: (String) -> Unit,
+    onCopySecret: (String, String) -> Unit,
+    onRequestReprompt: (PendingRepromptRequest) -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
+        when (mode) {
+            VaultExtraPaneMode.Generator -> GeneratorPane(
+                options = generatorOptions,
+                history = generatedHistory,
+                onUpdateOptions = onUpdateGeneratorOptions,
+                onRecordGenerated = onRecordGeneratedPassword,
+                onCopyGenerated = { onCopySecret("Password", it) },
+            )
+            VaultExtraPaneMode.LargeType -> {
+                if (item == null || item.password.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Select a login with a password", style = MaterialTheme.typography.titleMedium)
+                    }
+                } else if (item.reprompt && revealedSecret == null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(ClavigerTokens.Spacing.xl),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(ClavigerTokens.Badge.inspector))
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                        Text("Protected Password", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+                        Button(
+                            onClick = {
+                                onRequestReprompt(
+                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.LargeType),
+                                )
+                            },
+                        ) {
+                            Text("Verify Master Password")
+                        }
+                    }
+                } else {
+                    val secret = revealedSecret ?: item.password
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(ClavigerTokens.Spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Large Type", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${secret.length} characters",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onCopySecret("Password", secret) },
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Password")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md)) {
+                            Text("Letters", color = colors.secretLetter, style = MaterialTheme.typography.labelMedium)
+                            Text("Digits", color = colors.secretDigit, style = MaterialTheme.typography.labelMedium)
+                            Text("Symbols", color = colors.secretSymbol, style = MaterialTheme.typography.labelMedium)
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                        ) {
+                            secret.forEachIndexed { index, ch ->
+                                val charColor = when {
+                                    ch.isDigit() -> colors.secretDigit
+                                    ch.isLetter() -> colors.secretLetter
+                                    else -> colors.secretSymbol
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                                    color = colors.bgSurface,
+                                    modifier = Modifier.widthIn(min = ClavigerTokens.Card.largeTypeCell),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(
+                                            horizontal = ClavigerTokens.Spacing.sm,
+                                            vertical = ClavigerTokens.Spacing.tight,
+                                        ),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text(
+                                            text = ch.toString(),
+                                            color = charColor,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                        )
+                                        Text(
+                                            text = "${index + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Extra Tools", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+/**
+ * Tabletop / Flex Mode container that splits strictly around horizontal hinge bounds
+ * with a mandatory 12dp creaseSafetyMargin above and below the crease.
+ */
+@Composable
+fun TabletopFoldContainer(
+    hingeBoundsInWindow: Rect?,
+    safetyMargin: Dp,
+    topDisplay: @Composable () -> Unit,
+    bottomControls: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    var rootTopInWindowPx by remember { mutableIntStateOf(0) }
+    var rootHeightPx by remember { mutableIntStateOf(0) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                rootTopInWindowPx = coords.positionInWindow().y.toInt()
+                rootHeightPx = coords.size.height
+            },
+    ) {
+        val containerHeightDp = with(density) { rootHeightPx.toDp().value }
+        val localCreaseTopDp = if (hingeBoundsInWindow != null) {
+            with(density) { (hingeBoundsInWindow.top - rootTopInWindowPx).coerceAtLeast(0).toDp().value }
+        } else {
+            containerHeightDp / 2f
+        }
+        val localCreaseBottomDp = if (hingeBoundsInWindow != null) {
+            with(density) { (hingeBoundsInWindow.bottom - rootTopInWindowPx).coerceAtLeast(0).toDp().value }
+        } else {
+            containerHeightDp / 2f
+        }
+
+        val metrics = computeTabletopSplitMetrics(
+            containerHeightDp = containerHeightDp,
+            creaseTopDp = localCreaseTopDp,
+            creaseBottomDp = localCreaseBottomDp,
+            safetyMarginDp = safetyMargin.value,
+        )
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(metrics.topPaneHeightDp.dp),
+            ) {
+                topDisplay()
+            }
+            Spacer(modifier = Modifier.height(metrics.creaseSafeBandHeightDp.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                bottomControls()
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletopCredentialStage(
+    item: VaultItemSummary?,
+    revealedSecret: String?,
+    revealRemainingSec: Int,
+) {
+    val colors = LocalClavigerColors.current
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
+        if (item == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Select an Item Below", style = MaterialTheme.typography.titleLarge)
+            }
+            return@Surface
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(ClavigerTokens.Spacing.lg),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(item.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!item.reprompt) {
+                Text(item.username, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(ClavigerTokens.Spacing.md))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (item.hasTotp && item.totpCode != null && !item.reprompt) {
+                    TotpRing(
+                        remainingSec = item.totpRemainingSec,
+                        periodSec = item.totpPeriodSec,
+                        size = ClavigerTokens.Totp.ringSizeTabletop,
+                        strokeWidth = ClavigerTokens.Stroke.totpRingTabletop,
+                    )
+                    Spacer(Modifier.width(ClavigerTokens.Spacing.md))
+                    Text(
+                        text = item.totpCode,
+                        fontSize = ClavigerTokens.Totp.digitsTabletopSp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(ClavigerTokens.Spacing.xl))
+                }
+                Column {
+                    Text("PASSWORD", style = MaterialTheme.typography.labelSmall)
+                    if (revealedSecret != null) {
+                        Text(
+                            text = buildColorCodedSecret(revealedSecret, colors),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    } else {
+                        Text(
+                            text = "••••••••••••",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    if (revealedSecret != null && revealRemainingSec > 0) {
+                        Text("Auto-hides in ${revealRemainingSec}s", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletopActionDeck(
+    query: String,
+    items: List<VaultItemSummary>,
+    selectedItem: VaultItemSummary?,
+    isRevealed: Boolean,
+    onQueryChange: (String) -> Unit,
+    onSelectItem: (String?) -> Unit,
+    onCopyUser: (VaultItemSummary) -> Unit,
+    onCopyPass: (VaultItemSummary) -> Unit,
+    onCopyOtp: (VaultItemSummary) -> Unit,
+    onGenerate: () -> Unit,
+    onToggleReveal: (VaultItemSummary) -> Unit,
+    onLock: () -> Unit,
+) {
+    Surface(modifier = Modifier.fillMaxSize(), color = LocalClavigerColors.current.bgSurface) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(ClavigerTokens.Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    placeholder = { Text("Search or switch item…") },
+                    modifier = Modifier.weight(1f),
+                )
+                val quickItems = items.take(4)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                    items(quickItems, key = { it.id }) { item ->
+                        FilterChip(
+                            selected = item.id == selectedItem?.id,
+                            onClick = { onSelectItem(item.id) },
+                            label = { Text(item.name, maxLines = 1) },
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+            ) {
+                Button(
+                    onClick = { selectedItem?.let(onCopyUser) },
+                    enabled = selectedItem != null && !selectedItem.reprompt,
+                    modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                ) { Text("Copy User", maxLines = 1) }
+                Button(
+                    onClick = { selectedItem?.let(onCopyPass) },
+                    enabled = selectedItem != null,
+                    modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                ) { Text("Copy Pass", maxLines = 1) }
+                Button(
+                    onClick = { selectedItem?.let(onCopyOtp) },
+                    enabled = selectedItem != null && selectedItem.hasTotp,
+                    modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                ) { Text("Copy OTP", maxLines = 1) }
+                Button(
+                    onClick = onGenerate,
+                    modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                ) { Text("Generate", maxLines = 1) }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = { selectedItem?.let(onToggleReveal) },
+                    enabled = selectedItem != null,
+                ) {
+                    Text(if (isRevealed) "Hide Password" else "Reveal Password (30s)")
+                }
+                OutlinedButton(onClick = onLock) {
+                    Text("Lock")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TotpRing(
+    remainingSec: Int,
+    periodSec: Int = 30,
+    size: Dp,
+    strokeWidth: Dp,
+) {
+    val colors = LocalClavigerColors.current
+    val safePeriod = periodSec.coerceAtLeast(1)
+    val sweep = (remainingSec.coerceIn(0, safePeriod).toFloat() / safePeriod.toFloat()) * 360f
+    val ringColor = if (remainingSec <= ClavigerTokens.Totp.expiringThresholdSec) {
+        colors.totpRingExpiring
+    } else {
+        colors.totpRingActive
+    }
+    Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)
+            drawArc(color = colors.totpRingTrack, startAngle = 0f, sweepAngle = 360f, useCenter = false, style = stroke)
+            drawArc(color = ringColor, startAngle = -90f, sweepAngle = sweep, useCenter = false, style = stroke)
+        }
+        Text(text = remainingSec.toString(), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun SettingsPane(
+    lockOnFold: Boolean,
+    biometricAvailable: Boolean,
+    biometricEnabled: Boolean,
+    pinEnabled: Boolean,
+    pinLength: Int,
+    clipboardClearSeconds: Int,
+    autofillEnabled: Boolean,
+    onToggleLockOnFold: (Boolean) -> Unit,
+    onSelectClipboardClearSeconds: (Int) -> Unit,
+    onToggleBiometricUnlock: (Boolean) -> Unit,
+    onTogglePinUnlock: (Boolean, String) -> Unit,
+    onSelectPinLength: (Int) -> Unit,
+    onOpenAutofillSettings: () -> Unit,
+    onLock: () -> Unit,
+) {
+    var showPinSetupDialog by remember { mutableStateOf(false) }
+
+    if (showPinSetupDialog) {
+        PinSetupDialog(
+            pinLength = pinLength,
+            onSelectPinLength = onSelectPinLength,
+            onConfirm = { newPin ->
+                showPinSetupDialog = false
+                onTogglePinUnlock(true, newPin)
+            },
+            onDismiss = { showPinSetupDialog = false },
+        )
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = LocalClavigerColors.current.bgCanvas) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(ClavigerTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+        ) {
+            Text("Security & Auto-Lock", style = MaterialTheme.typography.titleLarge)
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Unlock with Fingerprint / Biometrics", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (biometricAvailable) {
+                            "Uses AndroidKeyStore hardware-backed key (with OS device credential fallback)"
+                        } else {
+                            "No biometric or device credential enrolled on this device"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = biometricEnabled,
+                    enabled = biometricAvailable,
+                    onCheckedChange = onToggleBiometricUnlock,
+                )
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Unlock with Local PIN", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "PBKDF2-SHA256 (200k) + AES-256-GCM · wipes after ${ClavigerTokens.Pin.maxAttempts} failed attempts",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = pinEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) {
+                            showPinSetupDialog = true
+                        } else {
+                            onTogglePinUnlock(false, "")
+                        }
+                    },
+                )
+            }
+            if (pinEnabled) {
+                OutlinedButton(onClick = { showPinSetupDialog = true }) {
+                    Text("Change $pinLength-digit PIN")
+                }
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                Text("Clipboard Auto-Clear", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Automatically clears copied secrets from the clipboard",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                    val options = listOf(15 to "15s", 30 to "30s", 60 to "60s", 0 to "Never")
+                    items(options, key = { it.first }) { (seconds, label) ->
+                        FilterChip(
+                            selected = clipboardClearSeconds == seconds,
+                            onClick = { onSelectClipboardClearSeconds(seconds) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("System AutoFill Service", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (autofillEnabled) {
+                            "Claviger is enabled as your Android AutoFill service"
+                        } else {
+                            "Enable Claviger in Android settings to autofill apps and browsers"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (autofillEnabled) {
+                    Icon(
+                        imageVector = Icons.Outlined.VerifiedUser,
+                        contentDescription = "AutoFill Enabled",
+                        tint = LocalClavigerColors.current.strengthStrong,
+                    )
+                } else {
+                    OutlinedButton(onClick = onOpenAutofillSettings) {
+                        Text("Enable")
+                    }
+                }
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Lock vault when folded", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Automatically locks when folding shut to cover screen",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = lockOnFold, onCheckedChange = onToggleLockOnFold)
+            }
+            Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
+            Button(
+                onClick = onLock,
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = null)
+                Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                Text("Lock Vault Now")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinSetupDialog(
+    pinLength: Int,
+    onSelectPinLength: (Int) -> Unit,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var pinInput by remember(pinLength) { mutableStateOf("") }
+    val colors = LocalClavigerColors.current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Set Up Local PIN") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(4, 6).forEach { length ->
+                        FilterChip(
+                            selected = pinLength == length,
+                            onClick = {
+                                pinInput = ""
+                                onSelectPinLength(length)
+                            },
+                            label = { Text("$length digits") },
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Pin.dotSpacing)) {
+                    repeat(pinLength) { index ->
+                        Box(
+                            modifier = Modifier
+                                .size(ClavigerTokens.Pin.dotSize)
+                                .clip(CircleShape)
+                                .background(
+                                    if (index < pinInput.length) colors.totpRingActive else colors.bgChip,
+                                ),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { raw -> pinInput = raw.filter { it.isDigit() }.take(pinLength) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("$pinLength-digit PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val value = pinInput
+                    pinInput = ""
+                    onConfirm(value)
+                },
+                enabled = pinInput.length == pinLength,
+            ) {
+                Text("Enable PIN")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun GeneratorPane(
+    options: GeneratorOptions,
+    history: List<String>,
+    onUpdateOptions: (GeneratorOptions) -> Unit,
+    onRecordGenerated: (String) -> Unit,
+    onCopyGenerated: (String) -> Unit,
+    onUsePassword: ((String) -> Unit)? = null,
+) {
+    val colors = LocalClavigerColors.current
+    var generated by remember { mutableStateOf(generateConfiguredPassword(options)) }
+    var showHistory by remember { mutableStateOf(false) }
+    var draftLength by remember(options.length) { mutableStateOf(options.length) }
+    var draftWordCount by remember(options.wordCount) { mutableStateOf(options.wordCount) }
+
+    fun regenerate(nextOptions: GeneratorOptions) {
+        onUpdateOptions(nextOptions)
+        val value = generateConfiguredPassword(nextOptions)
+        generated = value
+        onRecordGenerated(value)
+    }
+
+    LaunchedEffect(Unit) {
+        if (history.isEmpty()) {
+            onRecordGenerated(generated)
+        }
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(ClavigerTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+        ) {
+            Text("Password Generator", style = MaterialTheme.typography.titleLarge)
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onCopyGenerated(generated) },
+                shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                colors = CardDefaults.cardColors(containerColor = colors.bgSurface),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(ClavigerTokens.Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = buildColorCodedSecret(generated, colors),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { regenerate(options) },
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Regenerate")
+                        }
+                        IconButton(
+                            onClick = { onCopyGenerated(generated) },
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Generated")
+                        }
+                    }
+                    PasswordStrengthBar(password = generated)
+                    if (onUsePassword != null) {
+                        Button(
+                            onClick = {
+                                onRecordGenerated(generated)
+                                onUsePassword(generated)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                        ) {
+                            Text("Use Password")
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                FilterChip(
+                    selected = !options.passphraseMode,
+                    onClick = { regenerate(options.copy(passphraseMode = false)) },
+                    label = { Text("Password") },
+                )
+                FilterChip(
+                    selected = options.passphraseMode,
+                    onClick = { regenerate(options.copy(passphraseMode = true)) },
+                    label = { Text("Passphrase") },
+                )
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                colors = CardDefaults.cardColors(containerColor = colors.bgSurface),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(ClavigerTokens.Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                ) {
+                    if (!options.passphraseMode) {
+                        Text(
+                            "Length: $draftLength",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Slider(
+                            value = draftLength.toFloat(),
+                            onValueChange = {
+                                val nextLength = it.roundToInt().coerceIn(8, 64)
+                                if (nextLength != draftLength) {
+                                    draftLength = nextLength
+                                    generated = generateConfiguredPassword(options.copy(length = nextLength))
+                                }
+                            },
+                            onValueChangeFinished = {
+                                val nextOptions = options.copy(length = draftLength)
+                                onUpdateOptions(nextOptions)
+                                onRecordGenerated(generated)
+                            },
+                            valueRange = 8f..64f,
+                        )
+                        GeneratorToggleRow("Uppercase (A–Z)", options.useUpper) {
+                            if (it || options.useLower || options.useDigits || options.useSymbols) {
+                                regenerate(options.copy(useUpper = it))
+                            }
+                        }
+                        GeneratorToggleRow("Lowercase (a–z)", options.useLower) {
+                            if (it || options.useUpper || options.useDigits || options.useSymbols) {
+                                regenerate(options.copy(useLower = it))
+                            }
+                        }
+                        GeneratorToggleRow("Digits (0–9)", options.useDigits) {
+                            if (it || options.useUpper || options.useLower || options.useSymbols) {
+                                regenerate(options.copy(useDigits = it))
+                            }
+                        }
+                        GeneratorToggleRow("Symbols (!@#\$…)", options.useSymbols) {
+                            if (it || options.useUpper || options.useLower || options.useDigits) {
+                                regenerate(options.copy(useSymbols = it))
+                            }
+                        }
+                        GeneratorToggleRow("Avoid Ambiguous (O0Il1)", options.avoidAmbiguous) {
+                            regenerate(options.copy(avoidAmbiguous = it))
+                        }
+                    } else {
+                        Text(
+                            "Words: $draftWordCount",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Slider(
+                            value = draftWordCount.toFloat(),
+                            onValueChange = {
+                                val nextWords = it.roundToInt().coerceIn(4, 12)
+                                if (nextWords != draftWordCount) {
+                                    draftWordCount = nextWords
+                                    generated = generateConfiguredPassword(options.copy(wordCount = nextWords))
+                                }
+                            },
+                            onValueChangeFinished = {
+                                val nextOptions = options.copy(wordCount = draftWordCount)
+                                onUpdateOptions(nextOptions)
+                                onRecordGenerated(generated)
+                            },
+                            valueRange = 4f..12f,
+                            steps = 7,
+                        )
+                        Text("Separator", style = MaterialTheme.typography.labelLarge)
+                        val separators = listOf("-" to "Hyphen (-)", "_" to "Underscore (_)", "." to "Dot (.)", " " to "Space")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                            items(separators, key = { it.first }) { (sep, label) ->
+                                FilterChip(
+                                    selected = options.passphraseSeparator == sep,
+                                    onClick = { regenerate(options.copy(passphraseSeparator = sep)) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        GeneratorToggleRow("Capitalize Words", options.passphraseCapitalize) {
+                            regenerate(options.copy(passphraseCapitalize = it))
+                        }
+                    }
+                }
+            }
+
+            if (history.isNotEmpty()) {
+                InspectorSectionCard(title = "Session History (${history.size})") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showHistory = !showHistory }
+                            .padding(
+                                horizontal = ClavigerTokens.Spacing.md,
+                                vertical = ClavigerTokens.Spacing.sm,
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Recently generated (cleared on lock)",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showHistory) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = if (showHistory) "Collapse History" else "Expand History",
+                        )
+                    }
+                    if (showHistory) {
+                        history.forEach { entry ->
+                            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onCopyGenerated(entry) }
+                                    .padding(
+                                        horizontal = ClavigerTokens.Spacing.md,
+                                        vertical = ClavigerTokens.Spacing.sm,
+                                    ),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = buildColorCodedSecret(entry, colors),
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { onCopyGenerated(entry) },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Historical Password")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeneratorToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.minTouchTarget),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun VaultHealthPane(
+    report: VaultHealthReport,
+    onSelectItem: (String) -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(ClavigerTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+        ) {
+            Text(
+                "Vault Health",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                colors = CardDefaults.cardColors(containerColor = colors.bgSurface),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(ClavigerTokens.Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                ) {
+                    Text(
+                        text = if (report.totalIssueCount == 0) {
+                            "All ${report.checkedCount} checked logins look strong"
+                        } else {
+                            "${report.totalIssueCount} findings across ${report.checkedCount} checked logins"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Checks saved personal logins locally. Protected reprompt items are excluded.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.padding(top = ClavigerTokens.Spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                    ) {
+                        Text(
+                            "Reused: ${report.reusedItems.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Text(
+                            "Weak (<${report.weakThreshold} chars): ${report.weakItems.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+
+            if (report.reusedGroups.isNotEmpty()) {
+                InspectorSectionCard(title = "Reused Passwords") {
+                    report.reusedGroups.forEachIndexed { groupIndex, group ->
+                        if (groupIndex > 0) {
+                            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        }
+                        group.forEach { item ->
+                            HealthFindingRow(
+                                item = item,
+                                detail = "Shared across ${group.size} logins",
+                                onClick = { onSelectItem(item.id) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (report.weakItems.isNotEmpty()) {
+                InspectorSectionCard(title = "Weak Passwords (<${report.weakThreshold} chars)") {
+                    report.weakItems.forEachIndexed { index, item ->
+                        if (index > 0) {
+                            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        }
+                        HealthFindingRow(
+                            item = item,
+                            detail = "${item.password.length} characters",
+                            onClick = { onSelectItem(item.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthFindingRow(
+    item: VaultItemSummary,
+    detail: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+    ) {
+        Icon(
+            Icons.Default.Warning,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                item.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PasswordFieldWithGenerator(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    generatorOptions: GeneratorOptions,
+    generatedHistory: List<String>,
+    onUpdateGeneratorOptions: (GeneratorOptions) -> Unit,
+    onRecordGeneratedPassword: (String) -> Unit,
+    onCopyGenerated: (String) -> Unit,
+) {
+    var passwordVisible by remember { mutableStateOf(false) }
+    var showGeneratorSheet by remember { mutableStateOf(false) }
+
+    if (showGeneratorSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showGeneratorSheet = false },
+            sheetState = sheetState,
+        ) {
+            Box(modifier = Modifier.heightIn(max = 560.dp)) {
+                GeneratorPane(
+                    options = generatorOptions,
+                    history = generatedHistory,
+                    onUpdateOptions = onUpdateGeneratorOptions,
+                    onRecordGenerated = onRecordGeneratedPassword,
+                    onCopyGenerated = onCopyGenerated,
+                    onUsePassword = { generated ->
+                        onValueChange(generated)
+                        showGeneratorSheet = false
+                    },
+                )
+            }
+        }
+    }
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text("Password") },
+        singleLine = true,
+        enabled = enabled,
+        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { showGeneratorSheet = true },
+                    enabled = enabled,
+                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                ) {
+                    Icon(Icons.Default.Key, contentDescription = "Generate Password")
+                }
+                IconButton(
+                    onClick = { passwordVisible = !passwordVisible },
+                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                ) {
+                    Icon(
+                        if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = if (passwordVisible) "Hide Password" else "Show Password",
+                    )
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun CreateItemDialog(
+    isSubmitting: Boolean,
+    generatorOptions: GeneratorOptions,
+    generatedHistory: List<String>,
+    onUpdateGeneratorOptions: (GeneratorOptions) -> Unit,
+    onRecordGeneratedPassword: (String) -> Unit,
+    onCopyGenerated: (String) -> Unit,
+    onSubmit: (CreateItemRequest) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedKind by remember { mutableStateOf(VaultCategory.Logins) }
+    var name by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var uri by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var cardNumber by remember { mutableStateOf("") }
+    var cardExpMonth by remember { mutableStateOf("") }
+    var cardExpYear by remember { mutableStateOf("") }
+    var cardCode by remember { mutableStateOf("") }
+    var identityFirst by remember { mutableStateOf("") }
+    var identityLast by remember { mutableStateOf("") }
+    var identityEmail by remember { mutableStateOf("") }
+
+    val creatableKinds = listOf(
+        VaultCategory.Logins,
+        VaultCategory.Notes,
+        VaultCategory.Cards,
+        VaultCategory.Identities,
+    )
+
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        title = { Text("New Item") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+            ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                    items(creatableKinds, key = { it.name }) { kind ->
+                        FilterChip(
+                            selected = selectedKind == kind,
+                            onClick = { selectedKind = kind },
+                            label = { Text(kind.label) },
+                            enabled = !isSubmitting,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                when (selectedKind) {
+                    VaultCategory.Logins -> {
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            label = { Text("Username") },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        PasswordFieldWithGenerator(
+                            value = password,
+                            onValueChange = { password = it },
+                            enabled = !isSubmitting,
+                            generatorOptions = generatorOptions,
+                            generatedHistory = generatedHistory,
+                            onUpdateGeneratorOptions = onUpdateGeneratorOptions,
+                            onRecordGeneratedPassword = onRecordGeneratedPassword,
+                            onCopyGenerated = onCopyGenerated,
+                        )
+                        OutlinedTextField(
+                            value = uri,
+                            onValueChange = { uri = it },
+                            label = { Text("Website (https://…)") },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    VaultCategory.Notes -> {
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            label = { Text("Notes") },
+                            minLines = 3,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    VaultCategory.Cards -> {
+                        OutlinedTextField(
+                            value = cardNumber,
+                            onValueChange = { cardNumber = it },
+                            label = { Text("Card Number") },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                            OutlinedTextField(
+                                value = cardExpMonth,
+                                onValueChange = { cardExpMonth = it },
+                                label = { Text("MM") },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = cardExpYear,
+                                onValueChange = { cardExpYear = it },
+                                label = { Text("YYYY") },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = cardCode,
+                                onValueChange = { cardCode = it },
+                                label = { Text("CVV") },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    VaultCategory.Identities -> {
+                        OutlinedTextField(
+                            value = identityFirst,
+                            onValueChange = { identityFirst = it },
+                            label = { Text("First Name") },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = identityLast,
+                            onValueChange = { identityLast = it },
+                            label = { Text("Last Name") },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = identityEmail,
+                            onValueChange = { identityEmail = it },
+                            label = { Text("Email") },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isSubmitting && name.isNotBlank(),
+                onClick = {
+                    onSubmit(
+                        CreateItemRequest(
+                            kind = selectedKind,
+                            name = name.trim(),
+                            username = username,
+                            password = password,
+                            uri = uri,
+                            notes = notes,
+                            cardNumber = cardNumber,
+                            cardExpMonth = cardExpMonth,
+                            cardExpYear = cardExpYear,
+                            cardCode = cardCode,
+                            identityFirstName = identityFirst,
+                            identityLastName = identityLast,
+                            identityEmail = identityEmail,
+                        ),
+                    )
+                },
+            ) {
+                Text(if (isSubmitting) "Saving…" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isSubmitting, onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun EditItemDialog(
+    draft: ItemEditDraft,
+    isSubmitting: Boolean,
+    generatorOptions: GeneratorOptions,
+    generatedHistory: List<String>,
+    onUpdateGeneratorOptions: (GeneratorOptions) -> Unit,
+    onRecordGeneratedPassword: (String) -> Unit,
+    onCopyGenerated: (String) -> Unit,
+    onUpdateDraft: (ItemEditDraft?) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        title = { Text("Edit Item") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+            ) {
+                OutlinedTextField(
+                    value = draft.name,
+                    onValueChange = { onUpdateDraft(draft.copy(name = it, dirty = true)) },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                PasswordFieldWithGenerator(
+                    value = draft.password,
+                    onValueChange = { onUpdateDraft(draft.copy(password = it, dirty = true)) },
+                    enabled = !isSubmitting,
+                    generatorOptions = generatorOptions,
+                    generatedHistory = generatedHistory,
+                    onUpdateGeneratorOptions = onUpdateGeneratorOptions,
+                    onRecordGeneratedPassword = onRecordGeneratedPassword,
+                    onCopyGenerated = onCopyGenerated,
+                )
+                OutlinedTextField(
+                    value = draft.notes,
+                    onValueChange = { onUpdateDraft(draft.copy(notes = it, dirty = true)) },
+                    label = { Text("Notes") },
+                    minLines = 3,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isSubmitting && draft.name.isNotBlank(),
+                onClick = onSave,
+            ) {
+                Text(if (isSubmitting) "Saving…" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isSubmitting, onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ClavigerBrandMark(
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sx = w / 1024f
+        val sy = h / 1024f
+        val corner = w * 0.2237f
+
+        drawRoundRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                colors = listOf(
+                    ClavigerBrandColors.navyTop,
+                    ClavigerBrandColors.navyBottom,
+                ),
+            ),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+        )
+
+        val keyholePath = androidx.compose.ui.graphics.Path().apply {
+            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            // Outer circle: center (512, 512), radius 378
+            addOval(
+                androidx.compose.ui.geometry.Rect(
+                    left = (512f - 378f) * sx,
+                    top = (512f - 378f) * sy,
+                    right = (512f + 378f) * sx,
+                    bottom = (512f + 378f) * sy,
+                ),
+            )
+            // Inner keyhole cutout matching Claviger.icon/Assets/keyhole.svg
+            moveTo(404f * sx, 765.8f * sy)
+            lineTo(451.25f * sx, 542.915f * sy)
+            arcTo(
+                rect = androidx.compose.ui.geometry.Rect(
+                    left = (512f - 141.75f) * sx,
+                    top = (414.843f - 141.75f) * sy,
+                    right = (512f + 141.75f) * sx,
+                    bottom = (414.843f + 141.75f) * sy,
+                ),
+                startAngleDegrees = 115.377f,
+                sweepAngleDegrees = 309.246f,
+                forceMoveTo = false,
+            )
+            lineTo(620f * sx, 765.8f * sy)
+            close()
+        }
+
+        drawPath(
+            path = keyholePath,
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                colors = listOf(
+                    ClavigerBrandColors.ivoryTop,
+                    ClavigerBrandColors.ivoryBottom,
+                ),
+            ),
+        )
+    }
+}

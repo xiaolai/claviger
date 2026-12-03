@@ -1,0 +1,111 @@
+diff --git a/libs/vault/src/services/copy-cipher-field.service.spec.ts b/libs/vault/src/services/copy-cipher-field.service.spec.ts
+index 469f7756acd9270d87bcde4577e6ffe69bd61dc1..7bc9a02876cc127b3a3a0cfb63c0fd9a6e42fa69 100644
+--- a/libs/vault/src/services/copy-cipher-field.service.spec.ts
++++ b/libs/vault/src/services/copy-cipher-field.service.spec.ts
+@@ -58,6 +58,9 @@ describe("CopyCipherFieldService", () => {
+ 
+     beforeEach(() => {
+       cipher = mock<CipherView>();
++      cipher.type = CipherType.Login;
++      cipher.reprompt = CipherRepromptType.None;
++      cipher.viewPassword = true;
+       valueToCopy = "test";
+       actionType = "username";
+       skipReprompt = false;
+@@ -105,17 +108,17 @@ describe("CopyCipherFieldService", () => {
+       });
+ 
+       it("should show password prompt when actionType requires it", async () => {
+-        passwordRepromptService.showPasswordPrompt.mockResolvedValue(true);
++        passwordRepromptService.passwordRepromptCheck.mockResolvedValue(true);
+         const result = await service.copy(valueToCopy, actionType, cipher, skipReprompt);
+         expect(result).toBeTruthy();
+-        expect(passwordRepromptService.showPasswordPrompt).toHaveBeenCalled();
++        expect(passwordRepromptService.passwordRepromptCheck).toHaveBeenCalled();
+       });
+ 
+       it("should skip password prompt when cipher.reprompt is 'None'", async () => {
+         cipher.reprompt = CipherRepromptType.None;
+         const result = await service.copy(valueToCopy, actionType, cipher, skipReprompt);
+         expect(result).toBeTruthy();
+-        expect(passwordRepromptService.showPasswordPrompt).not.toHaveBeenCalled();
++        expect(passwordRepromptService.passwordRepromptCheck).not.toHaveBeenCalled();
+         expect(platformUtilsService.copyToClipboard).toHaveBeenCalled();
+       });
+ 
+@@ -123,18 +126,18 @@ describe("CopyCipherFieldService", () => {
+         skipReprompt = true;
+         const result = await service.copy(valueToCopy, actionType, cipher, skipReprompt);
+         expect(result).toBeTruthy();
+-        expect(passwordRepromptService.showPasswordPrompt).not.toHaveBeenCalled();
++        expect(passwordRepromptService.passwordRepromptCheck).not.toHaveBeenCalled();
+       });
+ 
+       it("should not show password prompt when valueToCopy is empty", async () => {
+         const result = await service.copy("", actionType, cipher, skipReprompt);
+         expect(result).toBeFalsy();
+-        expect(passwordRepromptService.showPasswordPrompt).not.toHaveBeenCalled();
++        expect(passwordRepromptService.passwordRepromptCheck).not.toHaveBeenCalled();
+         expect(platformUtilsService.copyToClipboard).not.toHaveBeenCalled();
+       });
+ 
+       it("should return early when password prompt is not confirmed", async () => {
+-        passwordRepromptService.showPasswordPrompt.mockResolvedValue(false);
++        passwordRepromptService.passwordRepromptCheck.mockResolvedValue(false);
+         const result = await service.copy(valueToCopy, actionType, cipher, skipReprompt);
+         expect(result).toBeFalsy();
+         expect(platformUtilsService.copyToClipboard).not.toHaveBeenCalled();
+@@ -206,17 +209,18 @@ describe("CopyCipherFieldService", () => {
+ 
+     describe("bank account fields", () => {
+       beforeEach(() => {
+-        cipher.reprompt = CipherRepromptType.Password;
+-        skipReprompt = false;
++        cipher.type = CipherType.BankAccount;
+       });
+ 
+       it.each(["accountNumber", "pin", "iban", "swiftCode"] as CopyAction[])(
+-        "requires password reprompt for protected field: %s",
++        "refuses protected non-login copy even with a valid proof: %s",
+         async (action) => {
+-          passwordRepromptService.showPasswordPrompt.mockResolvedValue(true);
++          cipher.reprompt = CipherRepromptType.Password;
++          passwordRepromptService.passwordRepromptCheck.mockResolvedValue(true);
+           const result = await service.copy(valueToCopy, action, cipher, skipReprompt);
+-          expect(result).toBeTruthy();
+-          expect(passwordRepromptService.showPasswordPrompt).toHaveBeenCalled();
++          expect(result).toBeFalsy();
++          expect(passwordRepromptService.passwordRepromptCheck).toHaveBeenCalledWith(cipher);
++          expect(platformUtilsService.copyToClipboard).not.toHaveBeenCalled();
+         },
+       );
+ 
+@@ -225,7 +229,7 @@ describe("CopyCipherFieldService", () => {
+         async (action) => {
+           const result = await service.copy(valueToCopy, action, cipher, skipReprompt);
+           expect(result).toBeTruthy();
+-          expect(passwordRepromptService.showPasswordPrompt).not.toHaveBeenCalled();
++          expect(passwordRepromptService.passwordRepromptCheck).not.toHaveBeenCalled();
+           expect(platformUtilsService.copyToClipboard).toHaveBeenCalled();
+         },
+       );
+@@ -285,9 +289,7 @@ describe("CopyCipherFieldService", () => {
+ 
+     describe("name fields", () => {
+       beforeEach(() => {
+-        cipher.reprompt = CipherRepromptType.Password;
+-        skipReprompt = false;
+-        passwordRepromptService.showPasswordPrompt.mockClear();
++        cipher.type = CipherType.Passport;
+       });
+ 
+       it.each(["givenName", "surname"] as CopyAction[])(
+@@ -295,7 +297,7 @@ describe("CopyCipherFieldService", () => {
+         async (action) => {
+           const result = await service.copy(valueToCopy, action, cipher, skipReprompt);
+           expect(result).toBeTruthy();
+-          expect(passwordRepromptService.showPasswordPrompt).not.toHaveBeenCalled();
++          expect(passwordRepromptService.passwordRepromptCheck).not.toHaveBeenCalled();
+         },
+       );
+ 

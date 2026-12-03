@@ -1,0 +1,79 @@
+#pragma once
+
+#include <stddef.h>
+typedef struct ClavigerDesktopVault ClavigerDesktopVault;
+typedef struct ClavigerDesktopAttachment ClavigerDesktopAttachment;
+typedef struct ClavigerDesktopHealth ClavigerDesktopHealth;
+
+ClavigerDesktopVault *claviger_desktop_open(
+    const char *server, const char *email, const char *password, const char *otp, int *status);
+ClavigerDesktopVault *claviger_desktop_sync(const ClavigerDesktopVault *vault, int *status);
+void claviger_desktop_retain(ClavigerDesktopVault *vault);
+void claviger_desktop_close(ClavigerDesktopVault *vault);
+size_t claviger_desktop_count(const ClavigerDesktopVault *vault);
+enum { VAULT_HEALTH_REUSED, VAULT_HEALTH_SHORT };
+/* Finding indices refer to the vault snapshot supplied when the report was opened. */
+ClavigerDesktopHealth *claviger_desktop_health(const ClavigerDesktopVault *vault, size_t *checked, size_t *threshold);
+size_t claviger_desktop_health_count(const ClavigerDesktopHealth *report, size_t group);
+size_t claviger_desktop_health_item(const ClavigerDesktopHealth *report, size_t group, size_t index);
+void claviger_desktop_health_free(ClavigerDesktopHealth *report);
+size_t claviger_desktop_folder_count(const ClavigerDesktopVault *vault);
+char *claviger_desktop_folder_name(const ClavigerDesktopVault *vault, size_t index);
+char *claviger_desktop_folder_id(const ClavigerDesktopVault *vault, size_t index);
+enum { VAULT_FILTER_ALL, VAULT_FILTER_FAVORITES, VAULT_FILTER_UNFILED, VAULT_FILTER_FOLDER };
+int claviger_desktop_matches_filter(const ClavigerDesktopVault *vault, size_t item, int filter, size_t folder);
+enum { VAULT_TYPE_ALL, VAULT_TYPE_LOGIN, VAULT_TYPE_NOTE, VAULT_TYPE_CARD, VAULT_TYPE_IDENTITY };
+int claviger_desktop_matches_type(const ClavigerDesktopVault *vault, size_t item, int kind);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+enum { VAULT_ACTIVE = 1, VAULT_ARCHIVED, VAULT_TRASHED };
+enum { ITEM_ARCHIVE = 1, ITEM_UNARCHIVE, ITEM_TRASH, ITEM_RESTORE };
+enum { LIFECYCLE_UNAVAILABLE = 8, LIFECYCLE_CONFLICT, LIFECYCLE_UNCERTAIN, LIFECYCLE_SYNC_NEEDED };
+size_t claviger_desktop_lifecycle_count(const ClavigerDesktopVault *vault);
+char *claviger_desktop_lifecycle_title(const ClavigerDesktopVault *vault, size_t index);
+int claviger_desktop_lifecycle_state(const ClavigerDesktopVault *vault, size_t index);
+int claviger_desktop_lifecycle_editable(const ClavigerDesktopVault *vault, size_t index);
+void claviger_desktop_revoke_writes(const ClavigerDesktopVault *vault);
+ClavigerDesktopVault *claviger_desktop_change_lifecycle(
+    const ClavigerDesktopVault *vault, size_t index, int action, const char *password, int *status);
+enum { ITEM_EDIT_NAME = 1, ITEM_EDIT_NOTES, ITEM_EDIT_FAVORITE, ITEM_EDIT_FOLDER, ITEM_EDIT_PASSWORD };
+int claviger_desktop_editable(const ClavigerDesktopVault *vault, size_t index);
+int claviger_desktop_password_editable(const ClavigerDesktopVault *vault, size_t index);
+/* Favorite accepts "true" or "false". Folder accepts a folder index or an empty string to remove it. */
+ClavigerDesktopVault *claviger_desktop_edit(
+    const ClavigerDesktopVault *vault, size_t index, int field, const char *value, const char *password, int *status);
+typedef struct { const char *name; const char *value; } ClavigerDesktopCreateField;
+int claviger_desktop_can_create(const ClavigerDesktopVault *vault);
+/* Use VAULT_TYPE_LOGIN, NOTE, CARD or IDENTITY. Persist the sealed plan before submitting it. */
+char *claviger_desktop_prepare_create(const ClavigerDesktopVault *vault, int kind, const char *name,
+    const ClavigerDesktopCreateField *fields, size_t count, const char *password, int *status);
+/* Replay the original plan until the server returns its item UUID. Sync is a separate action. */
+char *claviger_desktop_submit_create(const ClavigerDesktopVault *vault, const char *plan,
+    const char *password, int *status);
+int claviger_desktop_attachment_writable(const ClavigerDesktopVault *vault, size_t item);
+char *claviger_desktop_attachment_scope(const ClavigerDesktopVault *vault, size_t item);
+/* Set source for upload or pass NULL to remove the attachment at the given index. */
+char *claviger_desktop_prepare_attachment(const ClavigerDesktopVault *vault, size_t item,
+    const char *source, size_t attachment, const char *password, int *status);
+/* Store the sealed plan before submitting. A return value is the confirmed attachment ID. */
+char *claviger_desktop_submit_attachment(const ClavigerDesktopVault *vault, size_t item,
+    const char *plan, const char *password, int *status);
+#endif
+char *claviger_desktop_title(const ClavigerDesktopVault *vault, size_t index);
+char *claviger_desktop_describe(const ClavigerDesktopVault *vault, size_t index, const char *password);
+char *claviger_desktop_code(const ClavigerDesktopVault *vault, size_t index, const char *password);
+void claviger_desktop_free(char *text);
+size_t claviger_desktop_attachment_count(const ClavigerDesktopVault *vault, size_t item);
+char *claviger_desktop_attachment_name(const ClavigerDesktopVault *vault, size_t item, size_t attachment);
+ClavigerDesktopAttachment *claviger_desktop_attachment_download(
+    const ClavigerDesktopVault *vault, size_t item, size_t attachment, const char *password, int *status);
+int claviger_desktop_attachment_check_destination(const char *destination);
+int claviger_desktop_attachment_save(const ClavigerDesktopAttachment *attachment, const char *destination);
+void claviger_desktop_attachment_free(ClavigerDesktopAttachment *attachment);
+char *claviger_desktop_cache_id(const char *server, const char *email);
+int claviger_desktop_cache_key(unsigned char key[32]);
+unsigned char *claviger_desktop_seal(const ClavigerDesktopVault *vault, const char *server,
+                                    const char *email, const unsigned char key[32], size_t *length);
+void claviger_desktop_free_cache(unsigned char *buffer, size_t length);
+ClavigerDesktopVault *claviger_desktop_unlock(const char *server, const char *email, const char *password,
+                                              const unsigned char key[32], const unsigned char *envelope,
+                                              size_t length, int *status);

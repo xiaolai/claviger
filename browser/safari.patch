@@ -1,0 +1,451 @@
+diff --git a/apps/browser/src/background/main.background.ts b/apps/browser/src/background/main.background.ts
+index 8b4a463..5ee4148 100644
+--- a/apps/browser/src/background/main.background.ts
++++ b/apps/browser/src/background/main.background.ts
+@@ -2267,6 +2267,10 @@ export default class MainBackground {
+    * registered these system notification click events.
+    */
+   initNotificationSubscriptions() {
++    if (!this.systemNotificationService.isSupported()) {
++      return;
++    }
++
+     const handlers: Array<{
+       startsWith: string;
+       handler: (event: SystemNotificationEvent) => Promise<void>;
+diff --git a/apps/browser/src/pilot/popup-fill.ts b/apps/browser/src/pilot/popup-fill.ts
+index 38144ab..074bf14 100644
+--- a/apps/browser/src/pilot/popup-fill.ts
++++ b/apps/browser/src/pilot/popup-fill.ts
+@@ -37,6 +37,14 @@ export class PilotPopupFill {
+     private readonly main: MainBackground,
+     private readonly orchestrator: AutofillOrchestrator,
+   ) {
++    // Keep Safari fixture fill disabled until the runtime can attest popup and navigation identity.
++    if (
++      typeof chrome.runtime.getContexts !== "function" ||
++      !chrome.webNavigation.onHistoryStateUpdated ||
++      !chrome.webNavigation.onReferenceFragmentUpdated
++    ) {
++      return;
++    }
+     const invalidateDocument = ({ tabId, frameId }: { tabId: number; frameId: number }) => {
+       if (frameId === 0) {
+         this.navigations.set(tabId, (this.navigations.get(tabId) ?? 0) + 1);
+@@ -84,8 +92,11 @@ export class PilotPopupFill {
+     const epoch = this.epoch;
+     const generation = this.generation;
+     const navigationEpoch = this.navigationEpoch(tabId);
++    if (!userId || !generation) {
++      return undefined;
++    }
+     const paneDocumentId = await this.actionPopupDocument(sender);
+-    if (!userId || !generation || !paneDocumentId) {
++    if (!paneDocumentId) {
+       return undefined;
+     }
+ 
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -5,40 +5,49 @@
+ 
+ const nativeFetch = globalThis.fetch.bind(globalThis);
+ const packagedOrigin = chrome.runtime.getURL("");
++const safari = /^(?:webkit-extension|safari-web-extension):\/\//.test(packagedOrigin);
+ 
+-export const transportReady = clavigerFirefox ? installFirefoxRules() : Promise.resolve();
++export const transportReady = clavigerFirefox ? installExtensionOriginRules() : Promise.resolve();
+ 
+-async function installFirefoxRules() {
++async function installExtensionOriginRules() {
+   const initiatorDomains = [new URL(packagedOrigin).hostname];
++  // WebKit compiles URL filters as content blockers and rejects alternation.
++  const blockedSchemes = safari ? ["^https?://", "^wss?://"] : ["^(https?|wss?)://"];
+   const url = CLAVIGER_PILOT_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+-  const rules: chrome.declarativeNetRequest.Rule[] = [{
+-    id: 1,
++  const rules: chrome.declarativeNetRequest.Rule[] = blockedSchemes.map((regexFilter, index) => ({
++    id: index + 1,
+     priority: 1,
+     action: { type: "block" as chrome.declarativeNetRequest.RuleActionType },
+     condition: {
+       initiatorDomains,
+-      regexFilter: "^(https?|wss?)://",
++      regexFilter,
+       resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType,
+         "websocket" as chrome.declarativeNetRequest.ResourceType,
+         "ping" as chrome.declarativeNetRequest.ResourceType,
+         "other" as chrome.declarativeNetRequest.ResourceType],
+     },
+-  }];
+-  for (const [method, paths] of Object.entries(routes)) {
+-    rules.push({
+-      id: rules.length + 1,
+-      priority: 2,
+-      action: { type: "allow" as chrome.declarativeNetRequest.RuleActionType },
+-      condition: {
+-        initiatorDomains,
+-        requestMethods: [method.toLowerCase() as chrome.declarativeNetRequest.RequestMethod],
+-        resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType],
+-        isUrlFilterCaseSensitive: true,
+-        regexFilter: `^${url}(${paths.map((route) => route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`,
+-      },
+-    });
++  }));
++  if (!safari) {
++    const escape = (route: string) => route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
++    for (const [method, paths] of Object.entries(routes)) {
++      rules.push({
++        id: rules.length + 1,
++        priority: 2,
++        action: { type: "allow" as chrome.declarativeNetRequest.RuleActionType },
++        condition: {
++          initiatorDomains,
++          requestMethods: [method.toLowerCase() as chrome.declarativeNetRequest.RequestMethod],
++          resourceTypes: ["xmlhttprequest" as chrome.declarativeNetRequest.ResourceType],
++          isUrlFilterCaseSensitive: true,
++          regexFilter: `^${url}(${paths.map(escape).join("|")})$`,
++        },
++      });
++    }
+   }
+-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map(({ id }) => id), addRules: rules });
++  // Keep the old per-route IDs out of the new Safari session after an update.
++  const removeRuleIds = safari ? Array.from({ length: 2 + Object.values(routes).flat().length }, (_, i) => i + 1)
++    : rules.map(({ id }) => id);
++  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules: rules });
+ }
+ 
+ 
+@@ -53,7 +62,7 @@
+   ) {
+     const endpoint = new URL(url, location.href);
+     if (clavigerFirefox && !endpoint.href.startsWith(packagedOrigin)) {
+-      throw new TypeError("Claviger Firefox network requests require validated fetch");
++      throw new TypeError("Claviger extension network requests require validated fetch");
+     }
+     if (
+       endpoint.origin === CLAVIGER_PILOT_ORIGIN &&
+@@ -92,8 +101,36 @@
+     }
+     request.headers.set("content-type", "application/x-www-form-urlencoded");
+   }
++  if (safari) {
++    return safariNativeFetch(request, url.pathname + url.search);
++  }
+   return nativeFetch(new Request(request, { redirect: "error", credentials: "omit" }));
+ };
++
++// The Safari app extension owns HTTPS and independently checks the pinned route and method.
++async function safariNativeFetch(request: Request, route: string): Promise<Response> {
++  request.signal.throwIfAborted();
++  const reply = await browser.runtime.sendNativeMessage("dev.claviger.transport", {
++    type: "vault-request-v1",
++    origin: CLAVIGER_PILOT_ORIGIN,
++    method: request.method,
++    route,
++    headers: Object.fromEntries(request.headers),
++    body: request.method === "POST" ? await request.text() : "",
++  });
++  request.signal.throwIfAborted();
++  if (!reply || reply.failed || typeof reply.bodyBase64 !== "string" ||
++      typeof reply.contentType !== "string" || !Number.isInteger(reply.status)) {
++    throw new TypeError("Claviger Safari vault request failed");
++  }
++  const bytes = Uint8Array.from(atob(reply.bodyBase64), (char) => char.charCodeAt(0));
++  const response = new Response([204, 205, 304].includes(reply.status) ? null : bytes, {
++    status: reply.status,
++    headers: reply.contentType ? { "content-type": reply.contentType } : undefined,
++  });
++  Object.defineProperty(response, "url", { value: request.url });
++  return response;
++}
+ 
+ const TOKEN_FIELDS = new Set([
+   "grant_type", "client_id", "scope", "username", "password", "refresh_token", "devicetype",
+diff --git a/apps/browser/src/platform/services/platform-utils/browser-platform-utils.service.ts b/apps/browser/src/platform/services/platform-utils/browser-platform-utils.service.ts
+index e8dd8cc..3b9920a 100644
+--- a/apps/browser/src/platform/services/platform-utils/browser-platform-utils.service.ts
++++ b/apps/browser/src/platform/services/platform-utils/browser-platform-utils.service.ts
+@@ -31,7 +31,9 @@ export abstract class BrowserPlatformUtilsService implements PlatformUtilsServic
+     // Ordered from most specific to least specific. We try to discern the greatest detail
+     // for the type of extension the user is on by checking specific cases first and as we go down
+     // the list we hope to catch all by the most generic clients they could be on.
+-    if (BrowserPlatformUtilsService.isFirefox()) {
++    if (typeof location !== "undefined" && ["webkit-extension:", "safari-web-extension:"].includes(location.protocol)) {
++      this.deviceCache = DeviceType.SafariExtension;
++    } else if (BrowserPlatformUtilsService.isFirefox()) {
+       this.deviceCache = DeviceType.FirefoxExtension;
+     } else if (BrowserPlatformUtilsService.isDuckDuckGo()) {
+       // Must precede the Edge and Chrome checks: DuckDuckGo's Chromium build carries an
+diff --git a/apps/browser/src/platform/system-notifications/browser-system-notification.service.ts b/apps/browser/src/platform/system-notifications/browser-system-notification.service.ts
+index 7dcd8a1..17e0da2 100644
+--- a/apps/browser/src/platform/system-notifications/browser-system-notification.service.ts
++++ b/apps/browser/src/platform/system-notifications/browser-system-notification.service.ts
+@@ -19,6 +19,9 @@ import { fromChromeEvent } from "../browser/from-chrome-event";
+  * system notifications can be used they should use {@link SystemNotificationsService.isSupported}.
+  */
+ export function isNotificationsSupported() {
++  if (/^(?:webkit-extension|safari-web-extension):\/\//.test(chrome.runtime.getURL("/"))) {
++    return false;
++  }
+   return "notifications" in chrome && chrome.notifications != null;
+ }
+ 
+diff --git a/apps/browser/webpack.base.js b/apps/browser/webpack.base.js
+index 674d34e..a921b7f 100644
+--- a/apps/browser/webpack.base.js
++++ b/apps/browser/webpack.base.js
+@@ -52,7 +52,7 @@ module.exports.buildConfig = function buildConfig(params) {
+   if (params.configName !== "OSS") {
+     throw new Error("Claviger requires the upstream open-source build");
+   }
+-  if (manifestVersion !== 3 || !["chrome", "edge", "firefox"].includes(browser)) {
++  if (manifestVersion !== 3 || !["chrome", "edge", "firefox", "safari"].includes(browser)) {
+     throw new Error("Claviger requires a supported Manifest V3 browser");
+   }
+   const origin = clavigerPolicy.pilotOrigin();
+@@ -60,7 +60,7 @@ module.exports.buildConfig = function buildConfig(params) {
+   const originDefinition = () =>
+     new webpack.DefinePlugin({
+       CLAVIGER_PILOT_ORIGIN: JSON.stringify(origin),
+-      CLAVIGER_FIREFOX: browser === "firefox",
++      CLAVIGER_FIREFOX: browser === "firefox" || browser === "safari",
+     });
+ 
+   console.log(`Building Manifest Version ${manifestVersion} app - ${params.configName} version`);
+@@ -527,7 +527,7 @@ module.exports.buildConfig = function buildConfig(params) {
+       );
+     }
+ 
+-    const target = browser === "firefox" ? "web" : "webworker";
++    const target = ["firefox", "safari"].includes(browser) ? "web" : "webworker";
+ 
+     /**
+      * @type {import("webpack").Configuration}
+@@ -591,6 +591,9 @@ module.exports.buildConfig = function buildConfig(params) {
+     // within the root of the extension. This is a workaround to allow us to build Safari
+     // for manifest v2 and v3 without modifying the desktop project structure.
+     if (browser === "safari") {
++      const SafariBackgroundWasmPlugin = require("./webpack/claviger-safari-wasm");
++      backgroundConfig.output.wasmLoading = false;
++      backgroundConfig.plugins.push(new SafariBackgroundWasmPlugin());
+       backgroundConfig.plugins.push(
+         new CopyWebpackPlugin({
+           patterns: [
+diff --git a/apps/browser/webpack/claviger-policy.js b/apps/browser/webpack/claviger-policy.js
+--- a/apps/browser/webpack/claviger-policy.js
++++ b/apps/browser/webpack/claviger-policy.js
+@@ -53,13 +53,22 @@
+     manifest.browser_specific_settings.gecko.data_collection_permissions = { required: ["authenticationInfo"], optional: [] };
+     delete manifest.sidebar_action;
+     delete manifest.commands._execute_sidebar_action;
++  } else if (browser === "safari") {
++    delete manifest.browser_specific_settings;
++    manifest.background = { scripts: ["background.js"] };
++    const unsupported = new Set(["clipboardRead", "idle", "offscreen", "webRequestAuthProvider"]);
++    manifest.permissions = manifest.permissions.filter((permission) => !unsupported.has(permission));
++    delete manifest.sandbox;
++    for (const resource of manifest.web_accessible_resources) {
++      delete resource.use_dynamic_url;
++    }
+   } else {
+     manifest.key = developerIdentity(origin).key;
+   }
+   manifest.permissions.push("declarativeNetRequest");
+   manifest.optional_permissions = [];
+   manifest.host_permissions = ["https://*/*"];
+-  if (browser !== "firefox") {
++  if (!["firefox", "safari"].includes(browser)) {
+     manifest.declarative_net_request = {
+       rule_resources: [{ id: "claviger_read_only", enabled: true, path: "claviger-rules.json" }],
+     };
+@@ -67,7 +76,7 @@
+   if (/(?:^|;)\s*connect-src(?:\s|;|$)/i.test(manifest.content_security_policy.extension_pages)) {
+     throw new Error("Review upstream connect-src before applying the Claviger policy");
+   }
+-  manifest.content_security_policy.extension_pages += `; connect-src 'self' ${origin}; img-src 'self' data: blob:; form-action 'none'; frame-src 'self'; media-src 'none'`;
++  manifest.content_security_policy.extension_pages += `; connect-src 'self'${browser === "safari" ? "" : ` ${origin}`}; img-src 'self' data: blob:; form-action 'none'; frame-src 'self'; media-src 'none'`;
+   // Login fill has one explicit entry point, the extension action popup.
+   delete manifest.commands.autofill_login;
+   delete manifest.commands.autofill_card;
+diff --git a/apps/browser/webpack/claviger-safari-wasm.js b/apps/browser/webpack/claviger-safari-wasm.js
+new file mode 100644
+index 0000000..18cb60c
+--- /dev/null
++++ b/apps/browser/webpack/claviger-safari-wasm.js
+@@ -0,0 +1,79 @@
++const webpack = require("webpack");
++
++const pluginName = "ClavigerSafariBackgroundWasm";
++
++class SafariWasmRuntime extends webpack.RuntimeModule {
++  constructor() {
++    super("Claviger packaged Safari WASM");
++  }
++
++  generate() {
++    const globals = webpack.RuntimeGlobals;
++    const filename = this.compilation.getPath(
++      JSON.stringify(this.compilation.outputOptions.webassemblyModuleFilename),
++      {
++        hash: '" + ' + globals.getFullHash + '() + "',
++        module: {
++          id: '" + moduleId + "',
++          hash: '" + moduleHash + "',
++          hashWithLength: (length) => '" + moduleHash.slice(0, ' + length + ') + "',
++        },
++        runtime: this.chunk.runtime,
++      },
++    );
++
++    return `${globals.instantiateWasm} = function(exports, moduleId, moduleHash, imports) {
++      return new Promise(function(resolve, reject) {
++        const root = new URL(chrome.runtime.getURL("/"));
++        const asset = new URL(${globals.publicPath} + ${filename}, root);
++        if (!["webkit-extension:", "safari-web-extension:"].includes(root.protocol) || asset.protocol !== root.protocol ||
++            asset.host !== root.host || asset.username || asset.password || asset.search || asset.hash ||
++            !/^\\/[a-f0-9]{20}\\.module\\.wasm$/.test(asset.pathname)) {
++          reject(new Error("Claviger Safari requires packaged WASM"));
++          return;
++        }
++        const request = new XMLHttpRequest();
++        request.open("GET", asset.href);
++        request.responseType = "arraybuffer";
++        request.timeout = 15000;
++        request.onload = function() {
++          try {
++            const bytes = request.response;
++            if (request.status !== 200 || request.responseURL !== asset.href ||
++                !(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 67108864) {
++              throw new Error("Claviger could not read the packaged Safari SDK");
++            }
++            const module = new WebAssembly.Module(bytes);
++            const instance = new WebAssembly.Instance(module, imports);
++            resolve(Object.assign(exports, instance.exports));
++          } catch (error) {
++            reject(error);
++          }
++        };
++        request.onerror = request.onabort = request.ontimeout = function() {
++          reject(new Error("Claviger could not load the packaged Safari SDK"));
++        };
++        request.send();
++      });
++    };`;
++  }
++}
++
++// Safari loads the MV3 background as an extension page. Its packaged fetch and
++// asynchronous WASM paths can stay pending even though XHR can read the same asset.
++module.exports = class SafariBackgroundWasmPlugin {
++  apply(compiler) {
++    const globals = webpack.RuntimeGlobals;
++    compiler.hooks.thisCompilation.tap(pluginName, (compilation) => {
++      compilation.hooks.runtimeRequirementInTree
++        .for(globals.instantiateWasm)
++        .tap(pluginName, (chunk, requirements, { chunkGraph }) => {
++          if (!chunkGraph.hasModuleInGraph(chunk, (module) => module.type === "webassembly/async")) {
++            return;
++          }
++          requirements.add(globals.publicPath);
++          compilation.addRuntimeModule(chunk, new SafariWasmRuntime());
++        });
++    });
++  }
++};
+diff --git a/apps/browser/src/key-management/vault-timeout/vault-timeout.service.ts b/apps/browser/src/key-management/vault-timeout/vault-timeout.service.ts
+--- a/apps/browser/src/key-management/vault-timeout/vault-timeout.service.ts
++++ b/apps/browser/src/key-management/vault-timeout/vault-timeout.service.ts
+@@ -1,32 +1,2 @@
+-import { VaultTimeoutService as BaseVaultTimeoutService } from "@bitwarden/common/key-management/vault-timeout/services/vault-timeout.service";
+-
+-import { SafariApp } from "../../browser/safariApp";
+-
+-export default class VaultTimeoutService extends BaseVaultTimeoutService {
+-  startCheck() {
+-    if (this.platformUtilsService.isSafari()) {
+-      this.checkVaultTimeout().catch((error) => this.logService.error(error));
+-      this.checkSafari().catch((error) => this.logService.error(error));
+-      return;
+-    }
+-
+-    super.startCheck();
+-  }
+-
+-  // This is a work-around to safari adding an arbitrary delay to setTimeout and
+-  //  setIntervals. It works by calling the native extension which sleeps for 10s,
+-  //  efficiently replicating setInterval.
+-  async checkSafari() {
+-    while (true) {
+-      try {
+-        await SafariApp.sendMessageToApp("sleep");
+-        // FIXME: Verify that this floating promise is intentional. If it is, add an explanatory comment and ensure there is proper error handling.
+-        // eslint-disable-next-line @typescript-eslint/no-floating-promises
+-        this.checkVaultTimeout();
+-      } catch (e) {
+-        // eslint-disable-next-line
+-        console.log("Exception Safari VaultTimeout", e);
+-      }
+-    }
+-  }
+-}
++// Use browser alarms for lock checks. Claviger has no native Safari sleep bridge.
++export { VaultTimeoutService as default } from "@bitwarden/common/key-management/vault-timeout/services/vault-timeout.service";
+diff --git a/apps/browser/src/platform/browser/browser-api.ts b/apps/browser/src/platform/browser/browser-api.ts
+--- a/apps/browser/src/platform/browser/browser-api.ts
++++ b/apps/browser/src/platform/browser/browser-api.ts
+@@ -389,10 +389,13 @@
+       return await BrowserApi.tabsQueryFirst(options);
+     }
+ 
+-    const currentWindowId = (await BrowserApi.getCurrentWindow()).id;
++    const currentWindowId = (await BrowserApi.getCurrentWindow())?.id;
++    if (currentWindowId == null) {
++      return undefined;
++    }
+     const tabs = await BrowserApi.tabsQuery(options);
+ 
+-    if (tabs.length <= 1 || currentWindowId == null) {
++    if (tabs.length <= 1) {
+       return tabs[0];
+     }
+ 
+diff --git a/apps/browser/src/background/runtime.background.ts b/apps/browser/src/background/runtime.background.ts
+--- a/apps/browser/src/background/runtime.background.ts
++++ b/apps/browser/src/background/runtime.background.ts
+@@ -592,6 +592,11 @@
+     const vaultUrl = env.getWebVaultUrl();
+     const urlObj = new URL(vaultUrl);
+ 
++    if (urlObj.port) {
++      // Safari match patterns exclude ports. Filter to the exact origin after the query.
++      const tabs = await BrowserApi.tabsQuery({ url: `${urlObj.protocol}//${urlObj.hostname}/*` });
++      return tabs.filter((tab) => tab.url?.startsWith(urlObj.href));
++    }
+     return await BrowserApi.tabsQuery({ url: `${urlObj.href}*` });
+   }
+ 
+diff --git a/libs/key-management-ui/src/lock/components/master-password-lock/master-password-lock.component.ts b/libs/key-management-ui/src/lock/components/master-password-lock/master-password-lock.component.ts
+--- a/libs/key-management-ui/src/lock/components/master-password-lock/master-password-lock.component.ts
++++ b/libs/key-management-ui/src/lock/components/master-password-lock/master-password-lock.component.ts
+@@ -111,7 +111,17 @@
+     // Unlocking runs the KDF synchronously on the main thread, which blocks rendering. The button
+     // shows its spinner at once (`instantSpinner`); wait until it has been painted, one frame,
+     // rather than through the 75 ms spinner debounce.
+-    await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
++    // WebKit may suspend animation frames while the popup is hidden or closing.
++    await new Promise<void>((resolve) => {
++      const fallback = setTimeout(() => {
++        cancelAnimationFrame(frame);
++        resolve();
++      }, 100);
++      const frame = requestAnimationFrame(() => {
++        clearTimeout(fallback);
++        setTimeout(resolve);
++      });
++    });
+ 
+     await this.unlockViaMasterPassword(masterPassword, activeUserId);
+   };

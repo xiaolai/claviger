@@ -1,0 +1,7 @@
+mac 0.1.1
+Upstream author and maintainer: Jonathan Reem.
+Source: https://github.com/reem/rust-mac/tree/66afc663b68a65633ea165c742b5a9c6734581c2
+
+The upstream manifest and README offer MIT or Apache-2.0. This notice
+bundle includes the Apache-2.0 option and the standard license text from
+https://www.apache.org/licenses/LICENSE-2.0.txt.

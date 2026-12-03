@@ -1,0 +1,15 @@
+diff --git a/apps/browser/src/platform/browser/browser-api.ts b/apps/browser/src/platform/browser/browser-api.ts
+--- a/apps/browser/src/platform/browser/browser-api.ts
++++ b/apps/browser/src/platform/browser/browser-api.ts
+@@ -612,7 +612,9 @@
+     }
+ 
+-    // MV2/Safari — background page can use getExtensionViews
+-    if (BrowserApi.getExtensionViews({ type: "popup" }).length > 0) {
++    const popups = BrowserApi.getExtensionViews({ type: "popup" });
++    // Safari can retain an unfocused action popup in the view list.
++    const safari = /^(?:webkit-extension|safari-web-extension):\/\//.test(chrome.runtime.getURL(""));
++    if (popups.some((popup) => !safari || popup.document.hasFocus())) {
+       return true;
+     }
+ 

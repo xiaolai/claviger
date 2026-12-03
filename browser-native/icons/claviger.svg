@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="claviger-bg" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#143057"/>
+      <stop offset="100%" stop-color="#08172E"/>
+    </linearGradient>
+    <linearGradient id="claviger-keyhole" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FAF7F0"/>
+      <stop offset="100%" stop-color="#E3DED1"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="229.069" fill="url(#claviger-bg)"/>
+  <path fill="url(#claviger-keyhole)" fill-rule="evenodd" d="M512 134A378 378 0 1 1 512 890A378 378 0 1 1 512 134Z M404 765.8L451.25 542.915A141.75 141.75 0 1 1 572.75 542.915L620 765.8Z"/>
+</svg>

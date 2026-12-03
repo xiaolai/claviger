@@ -1,0 +1,757 @@
+diff --git a/migrations/sqlite/2026-10-08-120003_claviger_attachments/down.sql b/migrations/sqlite/2026-10-08-120003_claviger_attachments/down.sql
+new file mode 100644
+index 0000000..cb6e6ea
+--- /dev/null
++++ b/migrations/sqlite/2026-10-08-120003_claviger_attachments/down.sql
+@@ -0,0 +1,2 @@
++DROP TABLE claviger_attachment_gc;
++DROP TABLE claviger_attachment_operations;
+diff --git a/migrations/sqlite/2026-10-08-120003_claviger_attachments/up.sql b/migrations/sqlite/2026-10-08-120003_claviger_attachments/up.sql
+new file mode 100644
+index 0000000..21801ab
+--- /dev/null
++++ b/migrations/sqlite/2026-10-08-120003_claviger_attachments/up.sql
+@@ -0,0 +1,18 @@
++CREATE TABLE claviger_attachment_operations (
++    user_uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
++    operation TEXT NOT NULL,
++    request_digest TEXT NOT NULL,
++    file_id TEXT NOT NULL,
++    result_revision TEXT,
++    PRIMARY KEY (user_uuid, operation)
++);
++
++CREATE INDEX claviger_attachment_operations_file ON claviger_attachment_operations (file_id);
++
++CREATE TABLE claviger_attachment_gc (
++    file_id TEXT PRIMARY KEY NOT NULL,
++    cipher_uuid TEXT NOT NULL,
++    collect_after BIGINT NOT NULL
++);
++
++CREATE INDEX claviger_attachment_gc_due ON claviger_attachment_gc (collect_after);
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+index 354336d..aa6765f 100644
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -103,7 +103,7 @@ pub fn routes() -> Vec<Route> {
+         unarchive_cipher_selected,
+     ];
+     #[cfg(sqlite)]
+-    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher, post_claviger_create, get_claviger_lifecycle, patch_claviger_lifecycle]].concat();
++    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher, post_claviger_create, get_claviger_lifecycle, patch_claviger_lifecycle], claviger_attachments::routes()].concat();
+     routes
+ }
+ 
+@@ -247,6 +247,14 @@ async fn get_cipher(cipher_id: CipherId, headers: Headers, conn: DbConn) -> Json
+     Ok(Json(cipher.to_json(&headers.host, &headers.user.uuid, None, CipherSyncType::User, &conn).await?))
+ }
+ 
++#[cfg(sqlite)]
++#[path = "claviger_attachments.rs"]
++mod claviger_attachments;
++#[cfg(sqlite)]
++use claviger_attachments::CLAVIGER_ATTACHMENT_IO;
++#[cfg(sqlite)]
++use crate::db::models::claviger_attachment;
++
+ #[cfg(sqlite)]
+ #[get("/ciphers/<cipher_id>/claviger-edit-v1")]
+ async fn get_claviger_cipher_revision(cipher_id: CipherId, headers: Headers, conn: DbConn) -> JsonResult {
+@@ -1886,6 +1894,12 @@ async fn post_attachment_v2_data(
+     conn: DbConn,
+     nt: Notify<'_>,
+ ) -> EmptyResult {
++    #[cfg(sqlite)]
++    let _guard = if claviger_attachment::supported() { Some(CLAVIGER_ATTACHMENT_IO.lock().await) } else { None };
++    #[cfg(sqlite)]
++    if _guard.is_some() && claviger_attachment::managed(&attachment_id, &conn).await? {
++        err_code!("Attachment bytes are already committed", 409);
++    }
+     let attachment = match Attachment::find_by_id(&attachment_id, &conn).await {
+         Some(attachment) if cipher_id == attachment.cipher_uuid => Some(attachment),
+         Some(_) => err!("Attachment doesn't belong to cipher"),
+diff --git a/src/api/core/claviger_attachments.rs b/src/api/core/claviger_attachments.rs
+new file mode 100644
+index 0000000..b4da676
+--- /dev/null
++++ b/src/api/core/claviger_attachments.rs
+@@ -0,0 +1,179 @@
++use super::{
++    AttachmentId, CipherId, DbConn, EmptyResult, Form, Headers, Json, JsonResult, Notify, TempFile, UpdateType, Value,
++    crypto, enforce_personal_ownership_policy,
++};
++use crate::db::models::{claviger_attachment, validate_claviger_field};
++
++pub(super) fn routes() -> Vec<rocket::Route> {
++    routes![get_claviger_attachment_revision, post_claviger_attachment, delete_claviger_attachment]
++}
++
++pub(super) static CLAVIGER_ATTACHMENT_IO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
++
++fn check_claviger_attachment_storage() -> EmptyResult {
++    if !claviger_attachment::supported() {
++        err_code!("Conditional attachments require local Unix filesystem storage", 501);
++    }
++    Ok(())
++}
++
++fn check_claviger_attachment_request(request: &claviger_attachment::Request) -> EmptyResult {
++    if !is_claviger_attachment_digest(&request.revision)
++        || !uuid::Uuid::parse_str(&request.operation)
++            .is_ok_and(|id| id.get_version_num() == 4 && id.to_string() == request.operation)
++    {
++        err!("Expected an attachment revision and a version 4 operation ID");
++    }
++    Ok(())
++}
++
++fn is_claviger_attachment_digest(value: &str) -> bool {
++    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
++}
++
++fn claviger_attachment_reply(snapshot: claviger_attachment::Snapshot, file_id: Option<AttachmentId>) -> Json<Value> {
++    let attachments: Vec<_> = snapshot
++        .attachments
++        .iter()
++        .map(|file| {
++            json!({
++                "id": file.id, "fileName": file.file_name, "size": file.file_size.to_string(), "key": file.akey,
++            })
++        })
++        .collect();
++    Json(json!({
++        "revision": snapshot.revision,
++        "userKeyId": snapshot.item.key_id,
++        "attachmentId": file_id,
++        "cipher": {
++            "id": snapshot.item.cipher.uuid,
++            "type": snapshot.item.cipher.atype,
++            "key": snapshot.item.cipher.key,
++            "edit": true,
++            "viewPassword": true,
++            "reprompt": snapshot.item.cipher.reprompt.unwrap_or(0),
++            "attachments": attachments,
++        },
++    }))
++}
++
++#[get("/ciphers/<cipher_id>/claviger-attachments-v1")]
++async fn get_claviger_attachment_revision(cipher_id: CipherId, headers: Headers, conn: DbConn) -> JsonResult {
++    check_claviger_attachment_storage()?;
++    let snapshot = claviger_attachment::read(&cipher_id, &headers.user.uuid, &conn).await?;
++    Ok(claviger_attachment_reply(snapshot, None))
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerAttachmentMetadata {
++    request: claviger_attachment::Request,
++    file_name: String,
++    key: String,
++    sha256: String,
++}
++
++#[derive(rocket::FromForm)]
++struct ClavigerAttachmentUpload<'r> {
++    metadata: String,
++    data: TempFile<'r>,
++}
++
++#[post("/ciphers/<cipher_id>/claviger-attachments-v1", format = "multipart/form-data", data = "<form>")]
++async fn post_claviger_attachment(
++    cipher_id: CipherId,
++    form: Form<rocket::form::Strict<ClavigerAttachmentUpload<'_>>>,
++    headers: Headers,
++    conn: DbConn,
++    nt: Notify<'_>,
++) -> JsonResult {
++    use tokio::io::AsyncReadExt;
++
++    check_claviger_attachment_storage()?;
++    enforce_personal_ownership_policy(None, &headers, &conn).await?;
++    let form = form.into_inner().into_inner();
++    if form.metadata.len() > 4096 || form.data.len() > claviger_attachment::MAX_BYTES as u64 {
++        err_code!("Attachment exceeds its maximum size", 413);
++    }
++    let metadata: ClavigerAttachmentMetadata = serde_json::from_str(&form.metadata)
++        .map_err(|_| crate::error::Error::new_msg("Invalid attachment metadata"))?;
++    check_claviger_attachment_request(&metadata.request)?;
++    validate_claviger_field(&metadata.file_name, 1536)?;
++    validate_claviger_field(&metadata.key, 256)?;
++    let mut bytes = Vec::with_capacity(form.data.len() as usize);
++    form.data.open().await?.take(claviger_attachment::MAX_BYTES as u64 + 1).read_to_end(&mut bytes).await?;
++    if !(65..=claviger_attachment::MAX_BYTES).contains(&bytes.len())
++        || bytes[0] != 2
++        || !(bytes.len() - 49).is_multiple_of(16)
++        || !is_claviger_attachment_digest(&metadata.sha256)
++        || crypto::sha256_hex(&bytes) != metadata.sha256
++    {
++        err!("Invalid authenticated attachment payload or digest");
++    }
++    let upload = claviger_attachment::Upload {
++        name: metadata.file_name,
++        key: metadata.key,
++        hash: metadata.sha256,
++        bytes,
++    };
++    change_claviger_attachment(
++        cipher_id,
++        metadata.request,
++        claviger_attachment::Change::Upload(upload),
++        headers,
++        conn,
++        nt,
++    )
++    .await
++}
++
++#[delete("/ciphers/<cipher_id>/claviger-attachments-v1/<file_id>", data = "<request>")]
++async fn delete_claviger_attachment(
++    cipher_id: CipherId,
++    file_id: AttachmentId,
++    request: Json<claviger_attachment::Request>,
++    headers: Headers,
++    conn: DbConn,
++    nt: Notify<'_>,
++) -> JsonResult {
++    check_claviger_attachment_storage()?;
++    enforce_personal_ownership_policy(None, &headers, &conn).await?;
++    check_claviger_attachment_request(&request)?;
++    if file_id.0.len() != 20 || !file_id.0.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
++        err!("Expected an attachment ID");
++    }
++    let _guard = CLAVIGER_ATTACHMENT_IO.lock().await;
++    change_claviger_attachment(
++        cipher_id,
++        request.into_inner(),
++        claviger_attachment::Change::Remove(file_id),
++        headers,
++        conn,
++        nt,
++    )
++    .await
++}
++
++async fn change_claviger_attachment(
++    cipher_id: CipherId,
++    request: claviger_attachment::Request,
++    change: claviger_attachment::Change,
++    headers: Headers,
++    conn: DbConn,
++    nt: Notify<'_>,
++) -> JsonResult {
++    let (snapshot, file_id, changed) =
++        claviger_attachment::mutate(&cipher_id, &headers.user.uuid, request, change, &conn).await?;
++    if changed {
++        nt.send_cipher_update(
++            UpdateType::SyncCipherUpdate,
++            &snapshot.item.cipher,
++            std::slice::from_ref(&headers.user.uuid),
++            &headers.device,
++            None,
++            &conn,
++        )
++        .await;
++    }
++    Ok(claviger_attachment_reply(snapshot, Some(file_id)))
++}
+diff --git a/src/api/core/mod.rs b/src/api/core/mod.rs
+index 32dcc91..a607d46 100644
+--- a/src/api/core/mod.rs
++++ b/src/api/core/mod.rs
+@@ -222,6 +222,10 @@ fn config() -> Json<Value> {
+     feature_states.insert("pm-19148-innovation-archive".to_owned(), true);
+     #[cfg(sqlite)]
+     feature_states.insert("claviger-passkey-write".to_owned(), true);
++    #[cfg(sqlite)]
++    if crate::db::models::claviger_attachment::supported() {
++        feature_states.insert("claviger-attachment-write".to_owned(), true);
++    }
+ 
+     Json(json!({
+         // Note: The clients use this version to handle backwards compatibility concerns
+diff --git a/src/api/web.rs b/src/api/web.rs
+index 5af97d6..49d3846 100644
+--- a/src/api/web.rs
++++ b/src/api/web.rs
+@@ -230,7 +230,7 @@ async fn web_files(p: PathBuf) -> Cached<Option<NamedFile>> {
+ }
+ 
+ #[get("/attachments/<cipher_id>/<file_id>?<token>")]
+-async fn attachments(cipher_id: CipherId, file_id: AttachmentId, token: String) -> Option<NamedFile> {
++async fn attachments(cipher_id: CipherId, file_id: AttachmentId, token: String, conn: DbConn) -> Option<NamedFile> {
+     let Ok(claims) = decode_file_download(&token) else {
+         return None;
+     };
+@@ -238,6 +238,10 @@ async fn attachments(cipher_id: CipherId, file_id: AttachmentId, token: String)
+         return None;
+     }
+ 
++    let row = crate::db::models::Attachment::find_by_id(&file_id, &conn).await?;
++    if row.cipher_uuid != cipher_id {
++        return None;
++    }
+     NamedFile::open(Path::new(&CONFIG.attachments_folder()).join(cipher_id.as_ref()).join(file_id.as_ref())).await.ok()
+ }
+ 
+diff --git a/src/db/models/cipher.rs b/src/db/models/cipher.rs
+index fc50864..c9a46c8 100644
+--- a/src/db/models/cipher.rs
++++ b/src/db/models/cipher.rs
+@@ -181,7 +181,7 @@ impl ClavigerCipherRevision {
+ 
+ #[cfg(sqlite)]
+ impl Cipher {
+-    fn claviger_personal_row(db: &mut SqliteConnection, id: &CipherId, owner: &UserId) -> crate::api::ApiResult<Self> {
++    pub(super) fn claviger_personal_row(db: &mut SqliteConnection, id: &CipherId, owner: &UserId) -> crate::api::ApiResult<Self> {
+         let cipher = ciphers::table
+             .find(id)
+             .filter(ciphers::user_uuid.eq(owner))
+@@ -192,7 +192,7 @@ impl Cipher {
+         cipher.ok_or_else(|| crate::error::Error::new_msg("Personal item unavailable").with_code(404))
+     }
+ 
+-    fn claviger_snapshot(self, db: &mut SqliteConnection, owner: &UserId) -> crate::api::ApiResult<ClavigerCipherRevision> {
++    pub(super) fn claviger_snapshot(self, db: &mut SqliteConnection, owner: &UserId) -> crate::api::ApiResult<ClavigerCipherRevision> {
+         use crate::db::schema::{archives, favorites, users};
+ 
+         // Include metadata that the stock bulk move route changes without touching the cipher row.
+diff --git a/src/db/models/claviger_attachment.rs b/src/db/models/claviger_attachment.rs
+new file mode 100644
+index 0000000..227998c
+--- /dev/null
++++ b/src/db/models/claviger_attachment.rs
+@@ -0,0 +1,375 @@
++use std::{
++    fs,
++    io::{ErrorKind, Write},
++    path::{Path, PathBuf},
++};
++
++use bigdecimal::{BigDecimal, ToPrimitive};
++use chrono::{TimeDelta, Utc};
++use diesel::prelude::*;
++
++use crate::{
++    CONFIG,
++    api::{ApiResult, EmptyResult},
++    config::PathType,
++    crypto,
++    db::{
++        DbConn, DbConnType, DbPool,
++        schema::{
++            attachments, ciphers, claviger_attachment_gc as garbage, claviger_attachment_operations as operations,
++            users,
++        },
++    },
++};
++
++use super::{Attachment, AttachmentId, Cipher, CipherId, ClavigerCipherRevision, KeyId, UserId};
++
++pub const MAX_BYTES: usize = 16 * 1024 * 1024;
++const RESERVATION_SECONDS: i64 = 3600;
++
++#[derive(Deserialize, Serialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++pub struct Request {
++    pub revision: String,
++    pub encrypted_by_key_id: Option<KeyId>,
++    pub operation: String,
++}
++
++pub struct Upload {
++    pub name: String,
++    pub key: String,
++    pub hash: String,
++    pub bytes: Vec<u8>,
++}
++
++pub enum Change {
++    Upload(Upload),
++    Remove(AttachmentId),
++}
++
++pub struct Snapshot {
++    pub item: ClavigerCipherRevision,
++    pub revision: String,
++    pub attachments: Vec<Attachment>,
++}
++
++impl Snapshot {
++    fn load(db: &mut SqliteConnection, id: &CipherId, owner: &UserId) -> ApiResult<Self> {
++        let item = Cipher::claviger_personal_row(db, id, owner)?.claviger_snapshot(db, owner)?;
++        if item.lifecycle_state() != "active" {
++            err_code!("Personal item unavailable", 404);
++        }
++        let attachments: Vec<Attachment> =
++            attachments::table.filter(attachments::cipher_uuid.eq(id)).order(attachments::id.asc()).load(db)?;
++        let fields: Vec<_> = attachments.iter().map(|a| (&a.id, &a.file_name, a.file_size, &a.akey)).collect();
++        let revision = crypto::sha256_hex(&serde_json::to_vec(&(&item.revision, fields))?);
++        Ok(Self {
++            item,
++            revision,
++            attachments,
++        })
++    }
++}
++
++pub fn supported() -> bool {
++    cfg!(unix)
++        && DbConnType::from_url(&CONFIG.database_url()).is_ok_and(|kind| kind == DbConnType::Sqlite)
++        && CONFIG
++            .opendal_operator_for_path_type(&PathType::Attachments)
++            .is_ok_and(|operator| crate::storage::is_fs_operator(&operator))
++}
++
++pub async fn read(id: &CipherId, owner: &UserId, conn: &DbConn) -> ApiResult<Snapshot> {
++    db_run! { conn:
++        sqlite { conn.transaction(|db| Snapshot::load(db, id, owner)) }
++        postgresql, mysql { Err(crate::error::Error::new_msg("Conditional attachments require SQLite").with_code(501)) }
++    }
++}
++
++pub async fn mutate(
++    id: &CipherId,
++    owner: &UserId,
++    request: Request,
++    change: Change,
++    conn: &DbConn,
++) -> ApiResult<(Snapshot, AttachmentId, bool)> {
++    let detail = match &change {
++        Change::Upload(upload) => json!(["upload", upload.name, upload.key, upload.hash, upload.bytes.len()]),
++        Change::Remove(file_id) => json!(["remove", file_id]),
++    };
++    let digest = crypto::sha256_hex(&serde_json::to_vec(&(id, &request, detail))?);
++    db_run! { conn:
++        sqlite {
++            // Persist the cleanup obligation before touching the filesystem. A crash between
++            // these transactions leaves no visible metadata and lets retry or the job recover.
++            let file_id = conn.immediate_transaction(|db| reserve(db, id, owner, &request, &change, &digest))?;
++            let result = conn.immediate_transaction(|db| commit(db, id, owner, &request, change, &digest, &file_id))?;
++            if let Err(error) = conn.immediate_transaction(|db| collect(db, &file_id, Utc::now().timestamp())) {
++                warn!("Conditional attachment cleanup will be retried: {error}");
++            }
++            Ok((result.0, file_id, result.1))
++        }
++        postgresql, mysql { Err(crate::error::Error::new_msg("Conditional attachments require SQLite").with_code(501)) }
++    }
++}
++
++type Receipt = (String, AttachmentId, Option<String>);
++
++fn receipt(db: &mut SqliteConnection, owner: &UserId, request: &Request) -> ApiResult<Option<Receipt>> {
++    Ok(operations::table
++        .find((owner, &request.operation))
++        .select((operations::request_digest, operations::file_id, operations::result_revision))
++        .first(db)
++        .optional()?)
++}
++
++fn check(current: &Snapshot, request: &Request, revision: &str) -> EmptyResult {
++    if current.item.key_id != request.encrypted_by_key_id || current.revision != revision {
++        err_code!("The item or account key has changed. Reload before changing attachments.", 409);
++    }
++    Ok(())
++}
++
++fn reserve(
++    db: &mut SqliteConnection,
++    id: &CipherId,
++    owner: &UserId,
++    request: &Request,
++    change: &Change,
++    digest: &str,
++) -> ApiResult<AttachmentId> {
++    let current = Snapshot::load(db, id, owner)?;
++    let file_id = if let Some((prior_digest, file_id, result)) = receipt(db, owner, request)? {
++        if digest != prior_digest {
++            err_code!("This attachment operation ID is already in use", 409);
++        }
++        check(&current, request, result.as_deref().unwrap_or(&request.revision))?;
++        if result.is_some() {
++            return Ok(file_id);
++        }
++        file_id
++    } else {
++        check(&current, request, &request.revision)?;
++        let file_id = match change {
++            Change::Upload(_) => {
++                let file_id = crypto::generate_attachment_id();
++                if operations::table
++                    .filter(operations::file_id.eq(&file_id))
++                    .select(operations::file_id)
++                    .first::<AttachmentId>(db)
++                    .optional()?
++                    .is_some()
++                {
++                    err_code!("Attachment ID is already in use", 409);
++                }
++                file_id
++            }
++            Change::Remove(file_id) => file_id.clone(),
++        };
++        diesel::insert_into(operations::table)
++            .values((
++                operations::user_uuid.eq(owner),
++                operations::operation.eq(&request.operation),
++                operations::request_digest.eq(digest),
++                operations::file_id.eq(&file_id),
++            ))
++            .execute(db)?;
++        file_id
++    };
++    if let Change::Upload(upload) = change {
++        check_quota(db, owner, upload.bytes.len() as i64)?;
++        if attachments::table.find(&file_id).select(attachments::id).first::<AttachmentId>(db).optional()?.is_some() {
++            err_code!("Attachment ID is already in use", 409);
++        }
++        diesel::insert_into(garbage::table)
++            .values((
++                garbage::file_id.eq(&file_id),
++                garbage::cipher_uuid.eq(id),
++                garbage::collect_after.eq(Utc::now().timestamp() + RESERVATION_SECONDS),
++            ))
++            .on_conflict(garbage::file_id)
++            .do_nothing()
++            .execute(db)?;
++    } else if !current.attachments.iter().any(|attachment| attachment.id == file_id) {
++        err_code!("Attachment unavailable", 404);
++    }
++    Ok(file_id)
++}
++
++fn commit(
++    db: &mut SqliteConnection,
++    id: &CipherId,
++    owner: &UserId,
++    request: &Request,
++    change: Change,
++    digest: &str,
++    file_id: &AttachmentId,
++) -> ApiResult<(Snapshot, bool)> {
++    let current = Snapshot::load(db, id, owner)?;
++    let Some((prior_digest, prior_id, result)) = receipt(db, owner, request)? else {
++        err_code!("Attachment reservation expired", 409);
++    };
++    if prior_digest != digest || &prior_id != file_id {
++        err_code!("Attachment operation changed", 409);
++    }
++    if let Some(result) = result {
++        check(&current, request, &result)?;
++        return Ok((current, false));
++    }
++    check(&current, request, &request.revision)?;
++    let now = Utc::now();
++    match change {
++        Change::Upload(upload) => {
++            let reserved = garbage::table
++                .find(file_id)
++                .filter(garbage::cipher_uuid.eq(id))
++                .select(garbage::file_id)
++                .first::<AttachmentId>(db)
++                .optional()?
++                .is_some();
++            if !reserved
++                || attachments::table
++                    .find(file_id)
++                    .select(attachments::id)
++                    .first::<AttachmentId>(db)
++                    .optional()?
++                    .is_some()
++            {
++                err_code!("Attachment reservation changed", 409);
++            }
++            let size = upload.bytes.len() as i64;
++            check_quota(db, owner, size)?;
++            // The bytes must survive a crash before SQLite can publish the attachment row.
++            write_file(id, file_id, &upload.bytes)?;
++            diesel::insert_into(attachments::table)
++                .values(Attachment::new(file_id.clone(), id.clone(), upload.name, size, Some(upload.key)))
++                .execute(db)?;
++            diesel::delete(garbage::table.find(file_id)).execute(db)?;
++        }
++        Change::Remove(_) => {
++            let removed =
++                diesel::delete(attachments::table.find(file_id).filter(attachments::cipher_uuid.eq(id))).execute(db)?;
++            if removed != 1 {
++                err_code!("Attachment unavailable", 404);
++            }
++            diesel::insert_into(garbage::table)
++                .values((
++                    garbage::file_id.eq(file_id),
++                    garbage::cipher_uuid.eq(id),
++                    garbage::collect_after.eq(now.timestamp()),
++                ))
++                .execute(db)?;
++        }
++    }
++    let date = now.naive_utc();
++    let updated = date.max(current.item.cipher.updated_at + TimeDelta::seconds(1));
++    diesel::update(ciphers::table.find(id)).set(ciphers::updated_at.eq(updated)).execute(db)?;
++    diesel::update(users::table.find(owner).filter(users::updated_at.lt(date)))
++        .set(users::updated_at.eq(date))
++        .execute(db)?;
++    let result = Snapshot::load(db, id, owner)?;
++    diesel::update(operations::table.find((owner, &request.operation)))
++        .set(operations::result_revision.eq(&result.revision))
++        .execute(db)?;
++    Ok((result, true))
++}
++
++fn check_quota(db: &mut SqliteConnection, owner: &UserId, size: i64) -> EmptyResult {
++    if let Some(limit) = CONFIG.user_attachment_limit() {
++        let used: Option<BigDecimal> = attachments::table
++            .left_join(ciphers::table.on(ciphers::uuid.eq(attachments::cipher_uuid)))
++            .filter(ciphers::user_uuid.eq(owner))
++            .select(diesel::dsl::sum(attachments::file_size))
++            .first(db)?;
++        let used = used.map_or(0, |value| value.to_i64().unwrap_or(i64::MAX));
++        if limit.checked_mul(1024).and_then(|limit| limit.checked_sub(used)).is_none_or(|left| left < size) {
++            err_code!("Attachment storage limit exceeded", 413);
++        }
++    }
++    Ok(())
++}
++
++fn file_path(cipher: &CipherId, id: &AttachmentId) -> PathBuf {
++    Path::new(&CONFIG.attachments_folder()).join(cipher.as_ref()).join(id.as_ref())
++}
++
++fn write_file(cipher: &CipherId, id: &AttachmentId, bytes: &[u8]) -> EmptyResult {
++    let path = file_path(cipher, id);
++    let dir = path.parent().expect("attachment directory");
++    fs::create_dir_all(dir)?;
++    let pending = path.with_extension("claviger-pending");
++    let mut file = fs::File::create(&pending)?;
++    file.write_all(bytes)?;
++    file.sync_all()?;
++    fs::rename(&pending, &path)?;
++    fs::File::open(dir)?.sync_all()?;
++    fs::File::open(dir.parent().expect("attachment root"))?.sync_all()?;
++    Ok(())
++}
++
++fn collect(db: &mut SqliteConnection, file_id: &AttachmentId, now: i64) -> EmptyResult {
++    let entry = garbage::table
++        .find(file_id)
++        .filter(garbage::collect_after.le(now))
++        .select(garbage::cipher_uuid)
++        .first::<CipherId>(db)
++        .optional()?;
++    let Some(cipher_id) = entry else {
++        return Ok(());
++    };
++    if attachments::table.find(file_id).select(attachments::id).first::<AttachmentId>(db).optional()?.is_none() {
++        let path = file_path(&cipher_id, file_id);
++        for file in [path.with_extension("claviger-pending"), path.clone()] {
++            match fs::remove_file(file) {
++                Ok(()) => {}
++                Err(error) if error.kind() == ErrorKind::NotFound => {}
++                Err(error) => return Err(error.into()),
++            }
++        }
++        match fs::File::open(path.parent().expect("attachment directory")) {
++            Ok(dir) => dir.sync_all()?,
++            Err(error) if error.kind() == ErrorKind::NotFound => {}
++            Err(error) => return Err(error.into()),
++        }
++    }
++    diesel::delete(garbage::table.find(file_id)).execute(db)?;
++    Ok(())
++}
++
++pub async fn managed(id: &AttachmentId, conn: &DbConn) -> ApiResult<bool> {
++    db_run! { conn:
++        sqlite {
++            let existing = operations::table.filter(operations::file_id.eq(id.to_lowercase()))
++                .filter(operations::result_revision.is_not_null())
++                .select(operations::file_id).first::<AttachmentId>(conn).optional()?;
++            Ok(existing.is_some())
++        }
++        postgresql, mysql { Ok(false) }
++    }
++}
++
++pub async fn collect_due(pool: DbPool) {
++    if !supported() {
++        return;
++    }
++    let Ok(conn) = pool.get().await else {
++        return;
++    };
++    let result: EmptyResult = db_run! { conn:
++        sqlite {
++            let now = Utc::now().timestamp();
++            let batch = garbage::table.filter(garbage::collect_after.le(now))
++                .order(garbage::collect_after.asc()).select(garbage::file_id).limit(64).load::<AttachmentId>(conn)?;
++            for id in batch {
++                if let Err(error) = conn.immediate_transaction(|db| collect(db, &id, now)) {
++                    warn!("Conditional attachment cleanup will be retried: {error}");
++                }
++            }
++            Ok(())
++        }
++        postgresql, mysql { Ok(()) }
++    };
++    if let Err(error) = result {
++        warn!("Conditional attachment cleanup could not read its queue: {error}");
++    }
++}
+diff --git a/src/db/models/mod.rs b/src/db/models/mod.rs
+index bb0acfc..409f05e 100644
+--- a/src/db/models/mod.rs
++++ b/src/db/models/mod.rs
+@@ -1,3 +1,5 @@
++#[cfg(sqlite)]
++pub(crate) mod claviger_attachment;
+ mod archive;
+ mod attachment;
+ mod auth_request;
+diff --git a/src/db/schema.rs b/src/db/schema.rs
+index da84f34..4b2a2e5 100644
+--- a/src/db/schema.rs
++++ b/src/db/schema.rs
+@@ -441,3 +441,23 @@ diesel::table! {
+         result_revision -> Text,
+     }
+ }
++
++#[cfg(sqlite)]
++diesel::table! {
++    claviger_attachment_operations (user_uuid, operation) {
++        user_uuid -> Text,
++        operation -> Text,
++        request_digest -> Text,
++        file_id -> Text,
++        result_revision -> Nullable<Text>,
++    }
++}
++
++#[cfg(sqlite)]
++diesel::table! {
++    claviger_attachment_gc (file_id) {
++        file_id -> Text,
++        cipher_uuid -> Text,
++        collect_after -> BigInt,
++    }
++}
+diff --git a/src/main.rs b/src/main.rs
+index 76c561f..76ee8bb 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -673,6 +673,14 @@ fn schedule_jobs(pool: db::DbPool) {
+             let _runtime_guard = runtime.enter();
+ 
+             let mut sched = JobScheduler::new();
++            #[cfg(sqlite)]
++            {
++                let collect_attachments = || {
++                    runtime.spawn(db::models::claviger_attachment::collect_due(pool.clone()));
++                };
++                collect_attachments();
++                sched.add(Job::new("0 * * * * *".parse().expect("attachment cleanup schedule"), collect_attachments));
++            }
+ 
+             // Purge sends that are past their deletion date.
+             if !CONFIG.send_purge_schedule().is_empty() {

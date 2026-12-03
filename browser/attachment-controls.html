@@ -1,0 +1,25 @@
+  @if (attachmentState; as attachments) {
+    <section aria-label="Attachment changes" class="tw-my-3">
+      <input #attachmentFile type="file" hidden (change)="choosePilotAttachment(attachmentFile)" />
+      @if (attachments.pending) {
+        <button type="button" bitButton buttonType="secondary" [disabled]="attachmentBusy"
+          (click)="changePilotAttachment('retry')">Retry attachment change</button>
+        <button type="button" bitButton buttonType="secondary" [disabled]="attachmentBusy"
+          (click)="changePilotAttachment('discard')">Discard recovery</button>
+      } @else {
+        <button type="button" bitButton buttonType="secondary" [disabled]="attachmentBusy"
+          (click)="attachmentFile.click()">Add attachment</button>
+        @for (file of attachments.files; track file.id) {
+          <div class="tw-mt-2 tw-flex tw-items-center tw-gap-2">
+            <span class="tw-break-all">{{ file.name }}</span>
+            <button type="button" bitButton buttonType="secondary" [disabled]="attachmentBusy"
+              [attr.aria-label]="'Remove ' + file.name"
+              (click)="changePilotAttachment('remove', file.id)">Remove</button>
+          </div>
+        }
+      }
+      @if (attachmentMessage) {
+        <p role="status">{{ attachmentMessage }}</p>
+      }
+    </section>
+  }

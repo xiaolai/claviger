@@ -1,0 +1,234 @@
+diff --git a/src/api/core/ciphers.rs b/src/api/core/ciphers.rs
+--- a/src/api/core/ciphers.rs
++++ b/src/api/core/ciphers.rs
+@@ -103,7 +103,7 @@
+         unarchive_cipher_selected,
+     ];
+     #[cfg(sqlite)]
+-    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher, post_claviger_create]].concat();
++    let routes = [routes, routes![get_claviger_cipher_revision, patch_claviger_cipher, post_claviger_create, get_claviger_lifecycle, patch_claviger_lifecycle]].concat();
+     routes
+ }
+ 
+@@ -310,6 +310,50 @@
+     )
+     .await;
+     claviger_edit_reply(current, &headers, &conn).await
++}
++
++#[cfg(sqlite)]
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct ClavigerLifecycleEdit {
++    revision: String,
++    user_key_id: Option<KeyId>,
++    action: crate::db::models::ClavigerLifecycleAction,
++}
++
++#[cfg(sqlite)]
++fn claviger_lifecycle_reply(current: &crate::db::models::ClavigerCipherRevision) -> Json<Value> {
++    Json(json!({
++        "id": current.cipher.uuid,
++        "revision": current.revision,
++        "userKeyId": current.key_id,
++        "state": current.lifecycle_state(),
++    }))
++}
++
++#[cfg(sqlite)]
++#[get("/ciphers/<cipher_id>/claviger-lifecycle-v1")]
++async fn get_claviger_lifecycle(cipher_id: CipherId, headers: Headers, conn: DbConn) -> JsonResult {
++    let current = Cipher::claviger_read_lifecycle(&cipher_id, &headers.user.uuid, &conn).await?;
++    Ok(claviger_lifecycle_reply(&current))
++}
++
++#[cfg(sqlite)]
++#[patch("/ciphers/<cipher_id>/claviger-lifecycle-v1", data = "<edit>")]
++async fn patch_claviger_lifecycle(
++    cipher_id: CipherId, edit: Json<ClavigerLifecycleEdit>, headers: Headers, conn: DbConn, nt: Notify<'_>,
++) -> JsonResult {
++    enforce_personal_ownership_policy(None, &headers, &conn).await?;
++    let edit = edit.into_inner();
++    if edit.revision.len() != 64 || !edit.revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
++        err!("Expected a Claviger revision token");
++    }
++    let current = Cipher::claviger_change_lifecycle(
++        &cipher_id, &headers.user.uuid, edit.revision, edit.user_key_id, edit.action, &conn,
++    ).await?;
++    nt.send_cipher_update(UpdateType::SyncCipherUpdate, &current.cipher,
++        std::slice::from_ref(&headers.user.uuid), &headers.device, None, &conn).await;
++    Ok(claviger_lifecycle_reply(&current))
+ }
+ 
+ #[cfg(sqlite)]
+diff --git a/src/db/models/cipher.rs b/src/db/models/cipher.rs
+--- a/src/db/models/cipher.rs
++++ b/src/db/models/cipher.rs
+@@ -114,35 +114,49 @@
+ }
+ 
+ #[cfg(sqlite)]
++#[derive(Clone, Copy, Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub(crate) enum ClavigerLifecycleAction {
++    Archive,
++    Unarchive,
++    Trash,
++    Restore,
++}
++
++#[cfg(sqlite)]
+ pub(crate) struct ClavigerCipherRevision {
+     pub cipher: Cipher,
+     pub revision: String,
+     pub folder_id: Option<FolderId>,
+     pub favorite: bool,
+     pub key_id: Option<super::KeyId>,
++    pub archived_at: Option<NaiveDateTime>,
++}
++
++#[cfg(sqlite)]
++impl ClavigerCipherRevision {
++    pub fn lifecycle_state(&self) -> &'static str {
++        if self.cipher.deleted_at.is_some() { "trash" }
++        else if self.archived_at.is_some() { "archived" }
++        else { "active" }
++    }
+ }
+ 
+ #[cfg(sqlite)]
+ impl Cipher {
+     fn claviger_personal_row(db: &mut SqliteConnection, id: &CipherId, owner: &UserId) -> crate::api::ApiResult<Self> {
+-        use crate::db::schema::archives;
+-        use diesel::dsl::{exists, not};
+-
+-        let archived = archives::table.filter(archives::user_uuid.eq(owner)).filter(archives::cipher_uuid.eq(id));
+         let cipher = ciphers::table
+             .find(id)
+             .filter(ciphers::user_uuid.eq(owner))
+             .filter(ciphers::organization_uuid.is_null())
+-            .filter(ciphers::deleted_at.is_null())
+             .filter(ciphers::atype.between(1, 4))
+-            .filter(not(exists(archived)))
+             .first(db)
+             .optional()?;
+         cipher.ok_or_else(|| crate::error::Error::new_msg("Personal item unavailable").with_code(404))
+     }
+ 
+     fn claviger_snapshot(self, db: &mut SqliteConnection, owner: &UserId) -> crate::api::ApiResult<ClavigerCipherRevision> {
+-        use crate::db::schema::{favorites, users};
++        use crate::db::schema::{archives, favorites, users};
+ 
+         // Include metadata that the stock bulk move route changes without touching the cipher row.
+         let folders = folders_ciphers::table.inner_join(folders::table)
+@@ -153,6 +167,8 @@
+             .load::<FolderId>(db)?;
+         let favorite = favorites::table.find((owner, &self.uuid)).first::<Favorite>(db).optional()?.is_some();
+         let key_id = users::table.find(owner).select(users::key_id).first::<Option<super::KeyId>>(db)?;
++        let archived_at = archives::table.find((owner, &self.uuid))
++            .select(archives::archived_at).first::<NaiveDateTime>(db).optional()?;
+ 
+         let encoded = serde_json::to_vec(&(
+             &self.uuid,
+@@ -169,8 +185,7 @@
+             &self.password_history,
+             self.deleted_at,
+             self.reprompt,
+-            &folders,
+-            favorite,
++            (&folders, favorite, archived_at),
+         ))?;
+         Ok(ClavigerCipherRevision {
+             cipher: self,
+@@ -178,13 +193,70 @@
+             folder_id: folders.into_iter().next(),
+             favorite,
+             key_id,
++            archived_at,
+         })
+     }
+ 
+     pub(crate) async fn claviger_read_personal(id: &CipherId, owner: &UserId, conn: &DbConn) -> crate::api::ApiResult<ClavigerCipherRevision> {
++        let current = Self::claviger_read_lifecycle(id, owner, conn).await?;
++        if current.lifecycle_state() != "active" {
++            err_code!("Personal item unavailable", 404);
++        }
++        Ok(current)
++    }
++
++    pub(crate) async fn claviger_read_lifecycle(id: &CipherId, owner: &UserId, conn: &DbConn) -> crate::api::ApiResult<ClavigerCipherRevision> {
+         db_run! { conn:
+             sqlite { conn.transaction(|db| Self::claviger_personal_row(db, id, owner)?.claviger_snapshot(db, owner)) }
+             postgresql, mysql { Err(crate::error::Error::new_msg("Conditional edits require SQLite").with_code(501)) }
++        }
++    }
++
++    pub(crate) async fn claviger_change_lifecycle(
++        id: &CipherId,
++        owner: &UserId,
++        revision: String,
++        key_id: Option<super::KeyId>,
++        action: ClavigerLifecycleAction,
++        conn: &DbConn,
++    ) -> crate::api::ApiResult<ClavigerCipherRevision> {
++        use crate::db::schema::{archives, users};
++
++        db_run! { conn:
++            sqlite {
++                conn.immediate_transaction(|db| {
++                    let current = Self::claviger_personal_row(db, id, owner)?.claviger_snapshot(db, owner)?;
++                    if current.revision != revision || current.key_id != key_id {
++                        err_code!("The saved item or account key changed. Reload before editing.", 409);
++                    }
++                    let state = current.lifecycle_state();
++                    let mut cipher = current.cipher;
++                    let now = Utc::now().naive_utc();
++                    match (action, state) {
++                        (ClavigerLifecycleAction::Archive, "active") => {
++                            diesel::insert_into(archives::table)
++                                .values((archives::user_uuid.eq(owner), archives::cipher_uuid.eq(id), archives::archived_at.eq(now)))
++                                .execute(db)?;
++                        }
++                        (ClavigerLifecycleAction::Unarchive, "archived") => {
++                            diesel::delete(archives::table.find((owner, id))).execute(db)?;
++                        }
++                        (ClavigerLifecycleAction::Trash, "active" | "archived") => cipher.deleted_at = Some(now),
++                        (ClavigerLifecycleAction::Restore, "trash") => cipher.deleted_at = None,
++                        _ => err_code!("This action is unavailable in the current item state.", 409),
++                    }
++                    cipher.updated_at = now.max(cipher.updated_at + TimeDelta::seconds(1));
++                    diesel::update(ciphers::table.find(id))
++                        .set((ciphers::deleted_at.eq(cipher.deleted_at), ciphers::updated_at.eq(cipher.updated_at)))
++                        .execute(db)?;
++                    let previous = users::table.find(owner).select(users::updated_at).first::<NaiveDateTime>(db)?;
++                    diesel::update(users::table.find(owner))
++                        .set(users::updated_at.eq(now.max(previous + TimeDelta::milliseconds(1))))
++                        .execute(db)?;
++                    cipher.claviger_snapshot(db, owner)
++                })
++            }
++            postgresql, mysql { Err(crate::error::Error::new_msg("Conditional item lifecycle requires SQLite").with_code(501)) }
+         }
+     }
+ 
+@@ -257,7 +329,7 @@
+                     if current.key_id != encrypted_by_key_id {
+                         err_code!("The account key has changed. Reload it before editing.", 409);
+                     }
+-                    if current.revision != expected_revision {
++                    if current.revision != expected_revision || current.lifecycle_state() != "active" {
+                         err_code!("The saved item has changed. Reload it before editing.", 409);
+                     }
+                     let mut cipher = current.cipher;
+diff --git a/src/db/models/mod.rs b/src/db/models/mod.rs
+--- a/src/db/models/mod.rs
++++ b/src/db/models/mod.rs
+@@ -24,7 +24,7 @@
+ #[cfg(sqlite)]
+ pub use self::cipher::ClavigerCipherChange;
+ #[cfg(sqlite)]
+-pub(crate) use self::cipher::{ClavigerCipherRevision, validate_claviger_field};
++pub(crate) use self::cipher::{ClavigerCipherRevision, ClavigerLifecycleAction, validate_claviger_field};
+ pub use self::cipher::{Cipher, CipherId, RepromptType};
+ pub use self::collection::{Collection, CollectionCipher, CollectionId, CollectionUser};
+ pub use self::device::{Device, DeviceId, DeviceType, DeviceWithAuthRequest, PushId};

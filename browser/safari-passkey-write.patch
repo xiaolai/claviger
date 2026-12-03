@@ -1,0 +1,203 @@
+diff --git a/apps/browser/src/background/main.background.ts b/apps/browser/src/background/main.background.ts
+index 1aa1576..0ae4512 100644
+--- a/apps/browser/src/background/main.background.ts
++++ b/apps/browser/src/background/main.background.ts
+@@ -2,6 +2,7 @@
+ // @ts-strict-ignore
+ import { clavigerFirefox } from "../pilot/firefox-storage";
+ import { transportReady } from "../pilot/read-only-transport";
++import { saveWebsitePasskey } from "../pilot/passkey-save";
+ 
+ import "core-js/proposals/explicit-resource-management";
+ 
+@@ -1563,6 +1564,14 @@ export default class MainBackground {
+       this.syncService,
+       this.accountService,
+       this.logService,
++      async (window, user, params, ceremony, signal) => {
++        if (!window.requestFrameUrl || !window.confirmPasskeyDocument) {
++          throw new DOMException("The browser document is no longer available.", "NotAllowedError");
++        }
++        return await saveWebsitePasskey(this, user, window.requestFrameUrl, params, ceremony, async () =>
++          !signal?.aborted && await window.confirmPasskeyDocument(),
++        );
++      },
+     );
+     this.fido2ActiveRequestManager = new Fido2ActiveRequestManager();
+     this.fido2ClientService = new Fido2ClientService(
+@@ -1609,6 +1618,8 @@ export default class MainBackground {
+       this.authService,
+       permissionsPolicyBackground,
+       this.domainSettingsService,
++      async () => (await firstValueFrom(this.configService.serverConfig$))
++        ?.featureStates?.["claviger-passkey-write"] === true,
+     );
+ 
+     const logoutService = new DefaultLogoutService(
+diff --git a/apps/browser/src/pilot/read-only-transport.ts b/apps/browser/src/pilot/read-only-transport.ts
+index cf63b90..6349b6d 100644
+--- a/apps/browser/src/pilot/read-only-transport.ts
++++ b/apps/browser/src/pilot/read-only-transport.ts
+@@ -33,6 +33,26 @@ export type PilotEditChange =
+   | { field: "clearNotes" | "removeFolder" }
+   | { field: "moveFolder"; value: string }
+   | { field: "favorite"; value: boolean };
++export type EncryptedPasskey = {
++  credentialId: string;
++  keyType: string;
++  keyAlgorithm: string;
++  keyCurve: string;
++  keyValue: string;
++  rpId: string;
++  userHandle?: string;
++  userName?: string;
++  counter: string;
++  rpName?: string;
++  userDisplayName?: string;
++  discoverable: string;
++  creationDate: string;
++};
++type PilotPasskeyEdit = Omit<PilotEditRequest, "change"> & {
++  operation: string;
++  change: { field: "addPasskey"; value: EncryptedPasskey };
++};
++
+ export type PilotEditRequest = {
+   revision: string;
+   encryptedByKeyId: string | null;
+@@ -44,7 +64,7 @@ export type LifecycleAction = "archive" | "trash" | "restore" | "unarchive";
+ type LifecycleRequest = { revision: string; userKeyId: string | null; action: LifecycleAction };
+ type LifecycleWrite = LifecycleRequest & { operation: string };
+ 
+-export function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest) {
++export function requestPilotEdit(id: string, token: string, edit?: PilotEditRequest | PilotPasskeyEdit) {
+   return requestItem("edit", id, token, edit);
+ }
+ 
+@@ -59,7 +79,7 @@ async function requestItem(
+   kind: "edit" | "lifecycle",
+   id: string,
+   token: string,
+-  write?: PilotEditRequest | LifecycleWrite,
++  write?: PilotEditRequest | LifecycleWrite | PilotPasskeyEdit,
+ ) {
+   if (!pilotItemID.test(id) || !/^[!-~]+$/.test(token)) {
+     throw new TypeError("Invalid conditional edit request");
+@@ -125,8 +145,16 @@ export type PilotCreateRequest = {
+   | { item: { type: TypedCreateKind; fields: TypedCreateFields } }
+ );
+ 
++type PilotPasskeyCreate = Pick<PilotCreateRequest, "operation" | "encryptedFor" | "encryptedByKeyId" | "key" | "name"> & {
++  item: { type: "passkeyLogin"; fields: {
++    username?: string;
++    website: { uri: string; uriChecksum: string };
++    passkey: EncryptedPasskey;
++  } };
++};
++
+ // No generic transport may submit this route. The action-popup worker owns this call.
+-export async function requestPilotCreate(token: string, body: PilotCreateRequest) {
++export async function requestPilotCreate(token: string, body: PilotCreateRequest | PilotPasskeyCreate) {
+   if (!/^[!-~]+$/.test(token)) throw new TypeError("Invalid create authorization");
+   await transportReady;
+   const request = new Request(new URL(createPath, CLAVIGER_PILOT_ORIGIN), {
+diff --git a/apps/browser/src/pilot/passkey-save.ts b/apps/browser/src/pilot/passkey-save.ts
+--- a/apps/browser/src/pilot/passkey-save.ts
++++ b/apps/browser/src/pilot/passkey-save.ts
+@@ -55,6 +55,35 @@
+
+ const pendingSaves = new Set<string>();
+ const unavailable = () => new DOMException("Claviger could not confirm the passkey save.", "NotAllowedError");
++
++type PasskeyRecoveryAction =
++  | { action: "read" }
++  | { action: "retain"; id: string; sealed: string; ciphertext: null };
++type NativePasskeyRecord = { id: unknown; sealed: unknown; ciphertext: unknown };
++
++async function sendPasskeyRecovery(scope: string, action: PasskeyRecoveryAction) {
++  return browser.runtime.sendNativeMessage("dev.claviger.transport", {
++    type: "passkey-recovery-v1",
++    origin: CLAVIGER_PILOT_ORIGIN,
++    scope,
++    ...action,
++  }) as Promise<{ ok?: boolean; record?: NativePasskeyRecord | null }>;
++}
++
++function passkeyOperation(entry: PendingPasskey): string {
++  return "create" in entry ? entry.create.operation : entry.edit.operation;
++}
++
++async function retainPasskey(scope: string, entry: PendingPasskey, sealed: string) {
++  if ((await sendPasskeyRecovery(scope, {
++    action: "retain",
++    id: passkeyOperation(entry),
++    sealed,
++    ciphertext: null,
++  }))?.ok !== true) {
++    throw unavailable();
++  }
++}
+
+ async function registrationScope(user: UserId, origin: string, params: Fido2AuthenticatorMakeCredentialsParams) {
+   const hash = Fido2Utils.bufferSourceToUint8Array(params.hash);
+@@ -130,22 +159,37 @@
+   if (!accountKey) throw unavailable();
+   const scope = await registrationScope(user, url.origin, params);
+   const journal = "clavigerPasskeyRegistration:" + scope;
++  const nativeScope = Array.from(Fido2Utils.stringToArray(scope), (byte) =>
++    byte.toString(16).padStart(2, "0"),
++  ).join("");
+   if (pendingSaves.has(journal)) throw unavailable();
+   pendingSaves.add(journal);
+   try {
+     let entry: PendingPasskey | undefined;
+-    const sealed: unknown = (await chrome.storage.local.get(journal))[journal];
++    const native = (await sendPasskeyRecovery(nativeScope, { action: "read" }))?.record;
++    if (native === undefined) throw unavailable();
++    // Earlier Safari writers kept the sealed record in extension storage.
++    const sealed: unknown = native === null
++      ? (await chrome.storage.local.get(journal))[journal]
++      : native.sealed;
+     if (sealed !== undefined) {
+       if (typeof sealed !== "string" || !sealed.startsWith("2.") || sealed.length > 65_536) throw unavailable();
+       const plain = await main.encryptService.decryptString(new EncString(sealed), accountKey);
+       entry = JSON.parse(plain) as PendingPasskey;
+-      if (entry.scope !== scope || entry.keyID !== keyID) throw unavailable();
++      if (entry.scope !== scope || entry.keyID !== keyID ||
++          (native !== null && (native.ciphertext !== null || native.id !== passkeyOperation(entry)))) {
++        throw unavailable();
++      }
+     }
+     if (!(await current())) throw unavailable();
+     const selection = await ceremony.confirm(entry != null);
+     if (!(await current())) throw unavailable();
+     if (entry) {
+-      if (selection !== "claviger-resume-passkey") throw unavailable();
++      if (selection !== "claviger-resume-passkey" || typeof sealed !== "string") throw unavailable();
++      if (native === null) {
++        await retainPasskey(nativeScope, entry, sealed);
++        await chrome.storage.local.remove(journal);
++      }
+     } else {
+       const { credential, result } = await ceremony.generate();
+       const mutation = selection === "claviger-new-passkey-login"
+@@ -154,7 +198,7 @@
+       entry = { ...mutation, scope, keyID, result: encodeResult(result) };
+       const encrypted = (await main.encryptService.encryptString(JSON.stringify(entry), accountKey)).encryptedString;
+       if (!encrypted?.startsWith("2.") || encrypted.length > 65_536 || !(await current())) throw unavailable();
+-      await chrome.storage.local.set({ [journal]: encrypted });
++      await retainPasskey(nativeScope, entry, encrypted);
+     }
+
+     const result = decodeResult(entry.result);
+diff --git a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+--- a/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
++++ b/libs/common/src/platform/services/fido2/fido2-authenticator.service.ts
+@@ -172,6 +172,6 @@
+         },
+       }, abortController?.signal);
+     } finally {
+-      userInterfaceSession.close();
++      await userInterfaceSession.close();
+     }
+   }

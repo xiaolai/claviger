@@ -1,0 +1,2186 @@
+import initCrypto, { OpenVault, make_passphrase, make_password, server_password_hash } from "./claviger_web_crypto.js";
+import { attachmentDigest, clearAttachmentRecovery, readAttachmentRecovery, retainAttachmentRecovery } from "./attachment-recovery.js";
+
+const login = document.querySelector("#login");
+const loginTitle = document.querySelector("#login-title");
+const originBadge = document.querySelector("#origin-badge");
+const lockedBanner = document.querySelector("#locked-banner");
+const lockedAccountText = document.querySelector("#locked-account-text");
+const switchAccountButton = document.querySelector("#switch-account");
+const toggleLoginPassword = document.querySelector("#toggle-login-password");
+const twoFactorSection = document.querySelector("#two-factor-section");
+const extensionBanner = document.querySelector("#extension-banner");
+const dismissExtensionBanner = document.querySelector("#dismiss-extension-banner");
+const status = document.querySelector("#status");
+const vault = document.querySelector("#vault");
+const securitySettingsButton = document.querySelector("#security-settings");
+const securityDialog = document.querySelector("#security-dialog");
+const autoLockSelect = document.querySelector("#auto-lock-timeout");
+const lockButton = document.querySelector("#lock");
+const syncButton = document.querySelector("#sync");
+const syncStatus = document.querySelector("#sync-status");
+const search = document.querySelector("#search");
+// A page opened during rollout can still have the previous HTML.
+const folderFilter = document.querySelector("#vault-folder") ?? document.createElement("select");
+const kindFilter = document.querySelector("#vault-kind") ?? document.createElement("select");
+const favoritesFilter = document.querySelector("#vault-favorites") ?? document.createElement("input");
+const rows = document.querySelector("#items");
+const detail = document.querySelector("#detail");
+const health = document.querySelector("#health");
+const healthReport = document.querySelector("#health-report");
+const generator = document.querySelector("#generator");
+const generatorForm = document.querySelector("#generator-form");
+const generatorMode = document.querySelector("#generator-mode");
+const generatedValue = document.querySelector("#generated-value");
+const generatedPreview = document.querySelector("#generated-preview");
+const generatorStrength = document.querySelector("#generator-strength");
+const refreshGenerated = document.querySelector("#refresh-generated");
+const generatorStatus = document.querySelector("#generator-status");
+const copyGenerated = document.querySelector("#copy-generated");
+const useGenerated = document.querySelector("#use-generated");
+const generatorHistoryList = document.querySelector("#generator-history");
+const generatorHistoryCount = document.querySelector("#generator-history-count");
+const largeTypeDialog = document.querySelector("#large-type");
+const largeTypeTitle = document.querySelector("#large-type-title");
+const largeTypeGrid = document.querySelector("#large-type-grid");
+const largeTypeCopy = document.querySelector("#large-type-copy");
+const largeTypeClose = document.querySelector("#large-type-close");
+const confirmDialog = document.querySelector("#confirm-dialog");
+const confirmTitle = document.querySelector("#confirm-title");
+const confirmMessage = document.querySelector("#confirm-message");
+const confirmAccept = document.querySelector("#confirm-accept");
+const manageLifecycle = document.querySelector("#manage-lifecycle");
+const verification = document.querySelector("#verification");
+const proof = document.querySelector("#proof");
+const verificationReason = document.querySelector("#verification-reason");
+const recoveryPanel = document.querySelector("#attachment-recovery");
+const recoveryStatus = document.querySelector("#attachment-recovery-status");
+const recoveryRetry = document.querySelector("#attachment-retry");
+const recoveryDiscard = document.querySelector("#attachment-discard");
+const editor = document.querySelector("#editor");
+const editForm = document.querySelector("#edit-form");
+const editField = document.querySelector("#edit-field");
+const editName = document.querySelector("#edit-name");
+const editNotes = document.querySelector("#edit-notes");
+const editPassword = document.querySelector("#edit-password");
+const editPasswordToggle = document.querySelector("#edit-password-toggle");
+const editPasswordGenerate = document.querySelector("#edit-password-generate");
+const editFavorite = document.querySelector("#edit-favorite");
+const editFolder = document.querySelector("#edit-folder");
+const editSave = document.querySelector("#edit-save");
+const editClose = document.querySelector("#edit-close");
+const editStatus = document.querySelector("#edit-status");
+const newItem = document.querySelector("#new-item");
+const creator = document.querySelector("#creator");
+const createForm = document.querySelector("#create-form");
+const createKind = document.querySelector("#create-kind");
+const createInputs = document.querySelector("#create-inputs");
+const createFields = document.querySelector("#create-fields");
+const createSave = document.querySelector("#create-save");
+const createClose = document.querySelector("#create-close");
+const createStatus = document.querySelector("#create-status");
+const copyToast = document.querySelector("#copy-toast");
+const CLIPBOARD_CLEAR_MS = 30_000;
+const COPY_TOAST_MS = 2400;
+const GENERATOR_HISTORY_LIMIT = 10;
+const TOTP_RING_RADIUS = 15;
+const TOTP_RING_CIRCUMFERENCE = 2 * Math.PI * TOTP_RING_RADIUS;
+const cryptoReady = initCrypto().then(() => true, () => false);
+let openVault;
+let vaultSession;
+let editSession;
+let lifecycleSession;
+let attachmentSession;
+let attachmentWriter;
+let attachmentRecovery;
+let editDraft;
+let createSession;
+let createPending;
+let summaries = [];
+let selected;
+let request;
+let idle;
+let autoLockMs = 5 * 60 * 1000;
+let lastAccountEmail = "";
+let clipboardClearTimer;
+let copyToastTimer;
+let lockGeneration = 0;
+let generatorHistory = [];
+let generatorTargetInput;
+let largeTypeValue = "";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ICON_PATHS = {
+  copy: [
+    ["rect", { x: "9", y: "9", width: "13", height: "13", rx: "2" }],
+    ["path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }],
+  ],
+  check: [["path", { d: "M20 6 9 17l-5-5" }]],
+  eye: [
+    ["path", { d: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" }],
+    ["circle", { cx: "12", cy: "12", r: "3" }],
+  ],
+  "eye-off": [
+    ["path", { d: "M9.88 9.88a3 3 0 1 0 4.24 4.24" }],
+    ["path", { d: "M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" }],
+    ["path", { d: "M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" }],
+    ["path", { d: "M2 2 22 22" }],
+  ],
+  "large-type": [
+    ["path", { d: "M4 7V4h16v3" }],
+    ["path", { d: "M9 20h6" }],
+    ["path", { d: "M12 4v16" }],
+  ],
+  more: [
+    ["circle", { cx: "12", cy: "12", r: "1.5" }],
+    ["circle", { cx: "19", cy: "12", r: "1.5" }],
+    ["circle", { cx: "5", cy: "12", r: "1.5" }],
+  ],
+  sparkle: [
+    ["path", { d: "M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1" }],
+  ],
+  refresh: [
+    ["path", { d: "M21 12a9 9 0 1 1-2.64-6.36L21 8" }],
+    ["path", { d: "M21 3v5h-5" }],
+  ],
+};
+
+function createIcon(name) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [tag, attrs] of ICON_PATHS[name] ?? []) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.append(node);
+  }
+  return svg;
+}
+
+function setButtonIcon(control, name) {
+  control.replaceChildren(createIcon(name));
+}
+
+function iconButton(parent, iconName, label, run, tooltip = label) {
+  const control = document.createElement("button");
+  control.type = "button";
+  control.className = "icon-btn";
+  control.setAttribute("aria-label", label);
+  control.title = tooltip;
+  control.append(createIcon(iconName));
+  control.addEventListener("click", run);
+  parent.append(control);
+  return control;
+}
+
+function classifyChar(ch) {
+  if (/[0-9]/.test(ch)) return "char-digit";
+  if (/[^A-Za-z0-9]/.test(ch)) return "char-symbol";
+  return "char-letter";
+}
+
+function renderColoredText(container, value) {
+  container.replaceChildren();
+  for (const ch of [...value]) {
+    const span = document.createElement("span");
+    span.className = classifyChar(ch);
+    span.textContent = ch;
+    container.append(span);
+  }
+}
+
+function evaluateStrength(value) {
+  if (!value) return { level: "weak", label: "Weak" };
+  let pool = 0;
+  if (/[a-z]/.test(value)) pool += 26;
+  if (/[A-Z]/.test(value)) pool += 26;
+  if (/[0-9]/.test(value)) pool += 10;
+  if (/[^A-Za-z0-9]/.test(value)) pool += 32;
+  const entropy = value.length * Math.log2(Math.max(pool, 1));
+  if (entropy >= 80 && value.length >= 14) return { level: "strong", label: "Strong" };
+  if (entropy >= 60 && value.length >= 10) return { level: "good", label: "Good" };
+  if (entropy >= 40 && value.length >= 8) return { level: "fair", label: "Fair" };
+  return { level: "weak", label: "Weak" };
+}
+
+function updateStrengthMeter(meter, value) {
+  if (!meter) return;
+  if (!value) {
+    meter.hidden = true;
+    return;
+  }
+  const { level, label } = evaluateStrength(value);
+  meter.hidden = false;
+  meter.dataset.level = level;
+  const labelEl = meter.querySelector(".strength-label");
+  if (labelEl) labelEl.textContent = label;
+}
+
+function isHttpUrl(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function formatTotpCode(code) {
+  return typeof code === "string" && code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+}
+
+function wirePasswordToggle(input, toggleButton, showLabel, hideLabel) {
+  if (!input || !toggleButton) return;
+  toggleButton.addEventListener("click", () => {
+    const showing = input.type === "text";
+    input.type = showing ? "password" : "text";
+    toggleButton.setAttribute("aria-pressed", String(!showing));
+    const label = showing ? showLabel : hideLabel;
+    toggleButton.setAttribute("aria-label", label);
+    toggleButton.title = label;
+    setButtonIcon(toggleButton, showing ? "eye" : "eye-off");
+  });
+}
+
+function resetPasswordToggle(input, toggleButton, showLabel) {
+  if (!input || !toggleButton) return;
+  input.type = "password";
+  toggleButton.setAttribute("aria-pressed", "false");
+  toggleButton.setAttribute("aria-label", showLabel);
+  toggleButton.title = showLabel;
+  setButtonIcon(toggleButton, "eye");
+}
+
+function closeLargeType() {
+  largeTypeValue = "";
+  if (largeTypeGrid) largeTypeGrid.replaceChildren();
+  if (largeTypeDialog?.open) largeTypeDialog.close();
+}
+
+function openLargeType(label, value) {
+  if (!largeTypeDialog || !largeTypeGrid || !value) return;
+  largeTypeValue = value;
+  largeTypeTitle.textContent = `${label} — Large Type`;
+  largeTypeGrid.replaceChildren();
+  const chars = [...value];
+  chars.forEach((ch, index) => {
+    const tile = document.createElement("div");
+    const row = Math.floor(index / 5);
+    const col = index % 5;
+    tile.className = (row + col) % 2 === 1 ? "large-type-tile tile-alt" : "large-type-tile";
+    const num = document.createElement("span");
+    num.className = "large-type-index";
+    num.textContent = String(index + 1);
+    const glyph = document.createElement("span");
+    glyph.className = `large-type-char ${classifyChar(ch)}`;
+    glyph.textContent = ch === " " ? "␣" : ch;
+    if (ch === " ") glyph.setAttribute("aria-label", "Space");
+    tile.append(num, glyph);
+    largeTypeGrid.append(tile);
+  });
+  largeTypeDialog.showModal();
+}
+
+largeTypeClose?.addEventListener("click", closeLargeType);
+largeTypeDialog?.addEventListener("close", () => {
+  largeTypeValue = "";
+  if (largeTypeGrid) largeTypeGrid.replaceChildren();
+});
+largeTypeCopy?.addEventListener("click", async () => {
+  if (!largeTypeValue) return;
+  const value = largeTypeValue;
+  try {
+    await navigator.clipboard.writeText(value);
+    scheduleClipboardClear(value);
+    showCopyToast();
+  } catch {
+    showCopyToast("Couldn’t copy to clipboard.");
+  }
+});
+
+function confirmAction({ title, message, confirmLabel, danger = false }) {
+  if (!confirmDialog || confirmDialog.open) return Promise.resolve(false);
+  confirmTitle.textContent = title;
+  confirmMessage.textContent = message;
+  confirmAccept.textContent = confirmLabel;
+  confirmAccept.classList.toggle("danger-btn", danger);
+  confirmAccept.classList.toggle("primary-btn", !danger);
+  confirmDialog.returnValue = "cancel";
+  return new Promise((resolve) => {
+    confirmDialog.addEventListener("close", () => {
+      resolve(confirmDialog.returnValue === "confirm");
+    }, { once: true });
+    confirmDialog.showModal();
+  });
+}
+
+if (originBadge && location.host) {
+  originBadge.textContent = location.host;
+  originBadge.hidden = false;
+}
+
+wirePasswordToggle(login.querySelector("#password"), toggleLoginPassword, "Show master password", "Hide master password");
+wirePasswordToggle(editPassword, editPasswordToggle, "Show new password", "Hide new password");
+
+switchAccountButton?.addEventListener("click", () => {
+  lastAccountEmail = "";
+  login.querySelector("#email").value = "";
+  lockedBanner.hidden = true;
+  if (loginTitle) loginTitle.textContent = "Sign in to your vault";
+  login.querySelector("#email").focus();
+});
+
+dismissExtensionBanner?.addEventListener("click", () => {
+  if (extensionBanner) extensionBanner.hidden = true;
+  try { sessionStorage.setItem("claviger-ext-banner-dismissed", "1"); } catch {}
+});
+
+securitySettingsButton?.addEventListener("click", () => {
+  if (!openVault || request || securityDialog?.open) return;
+  if (autoLockSelect) autoLockSelect.value = String(autoLockMs);
+  securityDialog?.showModal();
+});
+
+autoLockSelect?.addEventListener("change", () => {
+  const next = Number(autoLockSelect.value);
+  if (Number.isFinite(next) && next >= 0) {
+    autoLockMs = next;
+    extendIdle();
+  }
+});
+
+function hideCopyToast() {
+  clearTimeout(copyToastTimer);
+  copyToastTimer = undefined;
+  if (!copyToast) return;
+  copyToast.hidden = true;
+  copyToast.textContent = "";
+}
+
+function showCopyToast(message = "Copied — clipboard clears in 30s") {
+  if (!copyToast) return;
+  clearTimeout(copyToastTimer);
+  copyToast.textContent = message;
+  copyToast.hidden = false;
+  copyToastTimer = setTimeout(hideCopyToast, COPY_TOAST_MS);
+}
+
+function scheduleClipboardClear(copiedValue) {
+  clearTimeout(clipboardClearTimer);
+  clipboardClearTimer = setTimeout(async () => {
+    clipboardClearTimer = undefined;
+    try {
+      if (typeof navigator.clipboard?.readText === "function") {
+        const current = await navigator.clipboard.readText();
+        if (current === copiedValue) await navigator.clipboard.writeText("");
+      }
+    } catch {
+      // Clipboard read/write may be restricted when the document is unfocused.
+    }
+  }, CLIPBOARD_CLEAR_MS);
+}
+
+function add(parent, tag, text) {
+  const child = document.createElement(tag);
+  child.textContent = text;
+  parent.append(child);
+  return child;
+}
+
+function button(parent, label, run) {
+  const control = add(parent, "button", label);
+  control.type = "button";
+  control.addEventListener("click", run);
+  return control;
+}
+
+function lock() {
+  ++lockGeneration;
+  request?.abort();
+  request = undefined;
+  clearTimeout(idle);
+  hideCopyToast();
+  if (verification.open) verification.close("cancel");
+  proof.value = "";
+  if (confirmDialog?.open) confirmDialog.close("cancel");
+  if (securityDialog?.open) securityDialog.close();
+  closeLargeType();
+  closeEditor();
+  if (health.open) health.close();
+  healthReport.replaceChildren();
+  if (generator?.open) generator.close();
+  generatorTargetInput = undefined;
+  generatorHistory = [];
+  renderGeneratorHistory();
+  clearGeneratedValue();
+  if (creator.open) creator.close();
+  resetCreator();
+  createSession = undefined;
+  newItem.hidden = true;
+  editSession = undefined;
+  lifecycleSession = undefined;
+  attachmentSession = undefined;
+  attachmentWriter = attachmentRecovery = undefined;
+  renderAttachmentRecovery();
+  manageLifecycle.hidden = true;
+  openVault?.free();
+  openVault = undefined;
+  vaultSession = undefined;
+  summaries = [];
+  rows.replaceChildren();
+  clearItemSelection();
+  resetFilters();
+  folderFilter.replaceChildren();
+  vault.hidden = true;
+  if (extensionBanner) extensionBanner.hidden = true;
+  if (securitySettingsButton) securitySettingsButton.hidden = true;
+  lockButton.hidden = true;
+  syncButton.hidden = true;
+  syncButton.disabled = false;
+  syncStatus.textContent = "";
+  login.hidden = false;
+  login.querySelector('button[type="submit"]').disabled = false;
+  const loginPasswordInput = login.querySelector("#password");
+  loginPasswordInput.value = "";
+  resetPasswordToggle(loginPasswordInput, toggleLoginPassword, "Show master password");
+  login.querySelector("#authenticator").value = "";
+  if (lastAccountEmail && lockedBanner && lockedAccountText) {
+    login.querySelector("#email").value = lastAccountEmail;
+    lockedAccountText.textContent = `Vault locked · ${lastAccountEmail}`;
+    lockedBanner.hidden = false;
+    if (loginTitle) loginTitle.textContent = "Unlock your vault";
+  } else if (lockedBanner) {
+    lockedBanner.hidden = true;
+    if (loginTitle) loginTitle.textContent = "Sign in to your vault";
+  }
+  status.textContent = "";
+}
+
+function extendIdle() {
+  if (!openVault) return;
+  clearTimeout(idle);
+  if (autoLockMs > 0) idle = setTimeout(lock, autoLockMs);
+}
+
+lockButton.addEventListener("click", lock);
+window.addEventListener("pagehide", lock);
+document.addEventListener("visibilitychange", () => { if (document.hidden) lock(); });
+document.addEventListener("pointerdown", extendIdle);
+document.addEventListener("keydown", extendIdle);
+
+const routes = new Map([
+  ["prelogin", ["POST", "/identity/accounts/prelogin"]],
+  ["password-token", ["POST", "/identity/connect/token"]],
+  ["refresh-token", ["POST", "/identity/connect/token"]],
+  ["sync", ["GET", "/api/sync"]],
+  ["capabilities", ["GET", "/claviger-capabilities.json"]],
+  ["server-capabilities", ["GET", "/api/config"]],
+  ["create", ["POST", "/api/ciphers/claviger-create-v1"]],
+]);
+
+const validToken = (value) => typeof value === "string" && /^[!-~]+$/.test(value);
+
+async function call(operation, signal, { body, authorization = vaultSession?.authorization, authEmail, item, attachment } = {}) {
+  const editing = operation === "get-edit" || operation === "save-edit";
+  const lifecycle = operation === "get-lifecycle" || operation === "save-lifecycle";
+  const downloading = operation === "attachment-metadata";
+  const creating = operation === "create";
+  const attachmentWrite = ["attachment-revision", "attachment-upload", "attachment-remove"].includes(operation);
+  const removing = operation === "attachment-remove";
+  const itemRoute = editing || lifecycle || downloading || attachmentWrite;
+  if (itemRoute && (typeof item !== "string" || !uuid.test(item))) throw Error("This item is unavailable.");
+  if ((downloading || removing) && (typeof attachment !== "string" || !attachmentID.test(attachment))) throw Error("This attachment is unavailable.");
+  const saving = operation === "save-edit" || operation === "save-lifecycle";
+  const [method, path] = attachmentWrite
+    ? [removing ? "DELETE" : operation === "attachment-upload" ? "POST" : "GET",
+      "/api/ciphers/" + item.toLowerCase() + "/claviger-attachments-v1" + (removing ? "/" + attachment : "")]
+    : itemRoute
+    ? [saving ? "PATCH" : "GET", "/api/ciphers/" + item.toLowerCase() +
+        (downloading ? "/attachment/" + attachment : editing ? "/claviger-edit-v1" : "/claviger-lifecycle-v1")]
+    : routes.get(operation);
+  if (location.protocol !== "https:") throw Error("Open Claviger over HTTPS.");
+  const headers = new Headers({
+    Accept: "application/json",
+    "Bitwarden-Client-Name": "web",
+    "Bitwarden-Client-Version": "2026.11.1",
+    "Device-Type": "9",
+  });
+  if (operation === "password-token") {
+    if (!(body instanceof URLSearchParams) || body.getAll("grant_type").length !== 1 ||
+        body.get("grant_type") !== "password") throw Error("Unsupported sign-in operation.");
+    headers.set("Auth-Email", authEmail);
+  }
+  if (operation === "prelogin" || saving || creating || removing) headers.set("Content-Type", "application/json");
+  if (operation === "sync" || itemRoute || creating) {
+    if (!validToken(authorization)) throw Error("Invalid session.");
+    headers.set("Authorization", "Bearer " + authorization);
+  }
+  const response = await fetch(new URL(path, location.origin), {
+    method, body, headers, credentials: "omit", cache: "no-store", redirect: "error", signal,
+  });
+  if (response.status !== 200) {
+    if (operation === "sync" || operation === "refresh-token") {
+      throw Object.assign(Error("Vaultwarden did not return a successful response."), { status: response.status });
+    }
+    if (itemRoute || creating) {
+      throw Object.assign(Error("The item request could not be completed."), { status: response.status });
+    }
+    if (response.status === 400 || response.status === 401) {
+      throw Error("Sign-in was rejected. Check your password and authenticator code.");
+    }
+    throw Error("Vaultwarden did not return a successful response.");
+  }
+  const limit = downloading ? 8192 : attachmentWrite ? 8 * 1024 * 1024 : 64 * 1024 * 1024;
+  if (Number(response.headers.get("content-length")) > limit || !response.body) throw Error("The vault response is too large.");
+  const reader = response.body.getReader();
+  const decode = new TextDecoder("utf-8", { fatal: true });
+  let length = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > limit) {
+        await reader.cancel();
+        throw Error("The vault response is too large.");
+      }
+      text += decode.decode(value, { stream: true });
+    }
+    text += decode.decode();
+    return JSON.parse(text);
+  } catch {
+    throw Error("The vault response could not be read.");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function wire(object, key) {
+  if (!object || typeof object !== "object") throw Error("The vault response is invalid.");
+  const capitalized = key[0].toUpperCase() + key.slice(1);
+  if (Object.hasOwn(object, key) && Object.hasOwn(object, capitalized)) throw Error("The vault response is ambiguous.");
+  return object[key] ?? object[capitalized] ?? null;
+}
+
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const attachmentID = /^[a-f0-9]{20}$/;
+const attachmentLimit = 16 * 1024 * 1024;
+
+function normalizeSync(data, email, tokenKey) {
+  const profile = wire(data, "profile");
+  const wrapped = wire(profile, "key");
+  if (typeof wrapped !== "string" || !wrapped || wire(profile, "email")?.toLowerCase() !== email ||
+      typeof wire(profile, "securityStamp") !== "string" || !uuid.test(wire(profile, "id")) ||
+      (tokenKey !== null && tokenKey !== wrapped)) throw Error("The vault account did not match sign-in.");
+  for (const label of ["policies", "policiesNew"]) {
+    const policies = wire(data, label);
+    if (policies !== null && (!Array.isArray(policies) || policies.some((policy) => wire(policy, "enabled") !== false))) {
+      throw Error("This vault uses an unsupported policy.");
+    }
+  }
+  const ciphers = wire(data, "ciphers");
+  const folders = wire(data, "folders") ?? [];
+  if (!Array.isArray(ciphers) || !Array.isArray(folders)) throw Error("The vault response is invalid.");
+  const ids = ciphers.map((cipher) => wire(cipher, "id"));
+  if (ids.some((id) => typeof id !== "string" || !uuid.test(id)) ||
+      new Set(ids.map((id) => id.toLowerCase())).size !== ids.length) throw Error("The vault response is invalid.");
+  const decryption = wire(data, "userDecryption");
+  const keyID = decryption ? wire(decryption, "userKeyId") : null;
+  if (keyID !== null && (typeof keyID !== "string" || !keyID)) throw Error("The vault response is invalid.");
+  return { wrapped, ciphers, folders, keyID, account: wire(profile, "id"), stamp: wire(profile, "securityStamp") };
+}
+
+login.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (request) return;
+  const email = login.querySelector("#email").value.trim().toLowerCase();
+  const field = login.querySelector("#password");
+  const password = field.value;
+  field.value = "";
+  const otpField = login.querySelector("#authenticator");
+  const otp = otpField.value;
+  otpField.value = "";
+  const generation = lockGeneration;
+  const pending = new AbortController();
+  request = pending;
+  const submitButton = login.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  status.textContent = "Opening vault…";
+  try {
+    if (!(await cryptoReady)) throw Error("The vault engine could not start.");
+    const prelogin = await call("prelogin", pending.signal, { body: JSON.stringify({ email }) });
+    const kdf = JSON.stringify({
+      type: wire(prelogin, "kdf"), iterations: wire(prelogin, "kdfIterations"),
+      memory: wire(prelogin, "kdfMemory"), parallelism: wire(prelogin, "kdfParallelism"),
+    });
+    const hash = server_password_hash(email, password, kdf);
+    const form = new URLSearchParams({
+      grant_type: "password", username: email, password: hash, scope: "api offline_access",
+      client_id: "web", deviceType: "9", deviceIdentifier: crypto.randomUUID(), deviceName: "Claviger Web Vault",
+    });
+    if (otp) {
+      for (const [key, value] of Object.entries({ twoFactorProvider: "0", twoFactorToken: otp, twoFactorRemember: "0" })) {
+        form.set(key, value);
+      }
+    }
+    const emailBytes = new TextEncoder().encode(email);
+    const authEmail = btoa(String.fromCharCode(...emailBytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+    const token = await call("password-token", pending.signal, { body: form, authEmail });
+    const data = await call("sync", pending.signal, { authorization: token.access_token });
+    const capabilities = await call("capabilities", pending.signal).catch(() => null);
+    const serverCapabilities = (capabilities?.attachmentWrites === true || capabilities?.conditionalEdits === true)
+      ? await call("server-capabilities", pending.signal).catch(() => null)
+      : null;
+    if (generation !== lockGeneration) return;
+    const envelope = normalizeSync(data, email, wire(token, "key"));
+    openVault = new OpenVault(email, password, kdf, envelope.wrapped, JSON.stringify(envelope));
+    updateVaultProjection();
+    const identity = { email, wrapped: envelope.wrapped, keyID: envelope.keyID, account: envelope.account, stamp: envelope.stamp };
+    vaultSession = { ...identity, authorization: token.access_token,
+      refreshToken: validToken(token.refresh_token) ? token.refresh_token : undefined };
+    editSession = capabilities?.conditionalEdits === true
+      ? { keyID: envelope.keyID, passwordChange: serverCapabilities?.featureStates?.["claviger-password-change"] === true }
+      : undefined;
+    lifecycleSession = capabilities?.lifecycle === true
+      ? identity
+      : undefined;
+    manageLifecycle.hidden = !lifecycleSession;
+    createSession = capabilities?.personalCreates === true
+      ? identity
+      : undefined;
+    newItem.hidden = !createSession;
+    attachmentSession = {
+      sourceOrigin: typeof capabilities?.attachmentOrigin === "string" ? capabilities.attachmentOrigin : location.origin,
+    };
+    if (serverCapabilities?.featureStates?.["claviger-attachment-write"] === true) {
+      const scope = await attachmentDigest(new TextEncoder().encode("claviger-attachments-v1:" + envelope.account));
+      if (generation !== lockGeneration) return;
+      try {
+        const recovery = await readAttachmentRecovery(scope);
+        if (generation !== lockGeneration) return;
+        attachmentRecovery = recovery;
+        attachmentWriter = { scope, ...identity };
+        renderAttachmentRecovery();
+      } catch {
+        if (generation !== lockGeneration) return;
+        renderAttachmentRecovery("Attachment changes need access to this browser’s recovery storage.");
+      }
+    }
+    lastAccountEmail = email;
+    if (lockedBanner) lockedBanner.hidden = true;
+    login.hidden = true;
+    vault.hidden = false;
+    if (securitySettingsButton) securitySettingsButton.hidden = false;
+    lockButton.hidden = false;
+    syncButton.hidden = false;
+    if (extensionBanner) {
+      let dismissed = false;
+      try { dismissed = sessionStorage.getItem("claviger-ext-banner-dismissed") === "1"; } catch {}
+      extensionBanner.hidden = dismissed;
+    }
+    renderRows();
+    extendIdle();
+    search.focus();
+  } catch (error) {
+    if (generation === lockGeneration) {
+      status.textContent = error instanceof Error ? error.message : "Claviger could not open this vault.";
+      if (twoFactorSection && error instanceof Error && /authenticator/i.test(error.message)) {
+        twoFactorSection.open = true;
+      }
+    }
+  } finally {
+    if (request === pending) {
+      request = undefined;
+      submitButton.disabled = false;
+    }
+  }
+});
+
+async function syncWithRenewal(session, signal) {
+  try {
+    return { data: await call("sync", signal) };
+  } catch (error) {
+    if (error.status !== 401 || !session.refreshToken) throw error;
+  }
+  const body = new URLSearchParams({
+    grant_type: "refresh_token", client_id: "web", refresh_token: session.refreshToken,
+  });
+  let token;
+  try {
+    token = await call("refresh-token", signal, { body });
+  } catch (error) {
+    if (error.status === 400 || error.status === 403) error.status = 401;
+    throw error;
+  }
+  if (!validToken(token?.access_token) || (token.refresh_token !== undefined && !validToken(token.refresh_token))) {
+    throw Object.assign(Error("The renewed session was invalid."), { status: 401 });
+  }
+  signal.throwIfAborted();
+  session.refreshToken = token.refresh_token ?? session.refreshToken;
+  const authorization = token.access_token;
+  return { data: await call("sync", signal, { authorization }), authorization };
+}
+
+syncButton.addEventListener("click", async () => {
+  if (!openVault || !vaultSession || request || verification.open || editor.open || creator.open || health.open) return;
+  const session = vaultSession;
+  const pending = new AbortController();
+  request = pending;
+  syncButton.disabled = true;
+  syncStatus.textContent = "Syncing vault…";
+  try {
+    const { data, authorization } = await syncWithRenewal(session, pending.signal);
+    if (request !== pending) return;
+    let snapshot;
+    try {
+      snapshot = normalizeSync(data, session.email, session.wrapped);
+      if (snapshot.keyID !== session.keyID || snapshot.account !== session.account || snapshot.stamp !== session.stamp) {
+        throw Error("Vault identity changed.");
+      }
+    } catch {
+      lock();
+      status.textContent = "The vault or its security settings changed. Sign in again.";
+      return;
+    }
+    openVault.refresh(JSON.stringify(snapshot));
+    if (authorization !== undefined) session.authorization = authorization;
+    updateVaultProjection();
+    const item = renderRows();
+    if (item) renderDetail(item);
+    else clearItemSelection();
+    syncStatus.textContent = "Vault synced.";
+  } catch (error) {
+    if (request !== pending) return;
+    if (error.status === 401) {
+      lock();
+      status.textContent = "Your session expired. Sign in again.";
+    } else syncStatus.textContent = "Couldn’t sync. Try again.";
+  } finally {
+    if (request === pending) {
+      request = undefined;
+      syncButton.disabled = false;
+    }
+  }
+});
+
+const personalFields = {
+  login: [["username", "Username"], ["password", "Password", "secret"], ["website", "HTTPS website"]],
+  secureNote: [["notes", "Notes", "multiline"]],
+  card: [["cardholderName", "Cardholder name"], ["brand", "Brand"], ["number", "Card number", "secret"],
+    ["expMonth", "Expiration month"], ["expYear", "Expiration year"], ["code", "Security code", "secret"]],
+  identity: [["title", "Title"], ["firstName", "First name"], ["middleName", "Middle name"],
+    ["lastName", "Last name"], ["username", "Username"], ["company", "Company"], ["email", "Email"],
+    ["phone", "Phone"], ["address1", "Address"], ["address2", "Address, line 2"],
+    ["address3", "Address, line 3"], ["city", "City"], ["state", "State"],
+    ["postalCode", "Postal code"], ["country", "Country"], ["ssn", "Social security number", "secret"],
+    ["passportNumber", "Passport number", "secret"], ["licenseNumber", "License number", "secret"]],
+};
+
+function showCreateFields() {
+  createFields.replaceChildren();
+  for (const [name, title, style] of personalFields[createKind.value]) {
+    const label = add(createFields, "label", title);
+    const container = style === "secret" ? add(label, "span", "") : label;
+    if (style === "secret") container.className = "input-with-action";
+    const input = add(container, style === "multiline" ? "textarea" : "input", "");
+    if (style === "multiline") input.rows = 6;
+    if (style === "secret") input.type = "password";
+    input.name = name;
+    input.maxLength = ({ username: 256, password: 1024, website: 1024, notes: 4000 })[name] ?? 512;
+    input.required = name === "password";
+    input.autocomplete = style === "secret" ? "new-password" : "off";
+    if (style === "secret") {
+      const toggle = iconButton(container, "eye", `Show ${title}`, () => {}, `Show ${title}`);
+      toggle.setAttribute("aria-pressed", "false");
+      wirePasswordToggle(input, toggle, `Show ${title}`, `Hide ${title}`);
+      if (name === "password") {
+        iconButton(container, "sparkle", "Generate password", () => openGeneratorForTarget(input), "Generate password");
+      }
+    }
+  }
+}
+
+function resetCreator() {
+  createPending = undefined;
+  createForm.reset();
+  createFields.replaceChildren();
+  createInputs.disabled = false;
+  createSave.textContent = "Save item";
+  createSave.disabled = false;
+  createClose.disabled = false;
+  createStatus.textContent = "";
+}
+
+newItem.addEventListener("click", () => {
+  if (!createSession || request || creator.open) return;
+  resetCreator();
+  showCreateFields();
+  creator.showModal();
+});
+createKind.addEventListener("change", showCreateFields);
+createClose.addEventListener("click", () => { if (!request) creator.close(); });
+creator.addEventListener("cancel", (event) => { if (request) event.preventDefault(); });
+creator.addEventListener("close", () => { if (!creator.open) resetCreator(); });
+
+async function encryptCreate(session) {
+  const kind = createKind.value;
+  const name = createForm.querySelector("#create-name").value.trim();
+  if (!name) throw Error("Enter an item name.");
+  const fields = Object.fromEntries([...createFields.querySelectorAll("input, textarea")]
+    .map((field) => [field.name, field.value]).filter(([, value]) => value !== ""));
+  const operation = crypto.randomUUID();
+  const draft = { name, operation, notes: fields.notes ?? "" };
+  if (kind === "login") {
+    let website;
+    let checksum;
+    if (fields.website) {
+      const url = URL.canParse(fields.website) ? new URL(fields.website) : null;
+      if (!url || url.protocol !== "https:" || /[\s\\#]/u.test(fields.website) || url.username || url.password) {
+        throw Error("Enter an HTTPS website address.");
+      }
+      website = url.href;
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(website));
+      checksum = btoa(String.fromCharCode(...new Uint8Array(hash)));
+    }
+    draft.login = { username: fields.username ?? "", password: fields.password, website, checksum };
+  } else if (kind !== "secureNote") {
+    if (!Object.keys(fields).length) throw Error("Enter at least one item field.");
+    draft.personal = { kind, fields };
+  }
+  if (createSession !== session || !openVault) return;
+  const encrypted = JSON.parse(openVault.encrypt_create(JSON.stringify(draft)));
+  const body = { operation, encryptedFor: session.account, encryptedByKeyId: session.keyID, name: encrypted.name };
+  if (kind === "login") {
+    Object.assign(body, { username: encrypted.login.username, password: encrypted.login.password });
+    if (encrypted.login.website) body.website = { uri: encrypted.login.website, uriChecksum: encrypted.login.checksum };
+  } else {
+    body.item = { type: kind, fields: kind === "secureNote" ? { notes: encrypted.notes } : encrypted.personal.fields };
+  }
+  return body;
+}
+
+createForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (request || !createSession || !creator.open) return;
+  const session = createSession;
+  const pending = new AbortController();
+  request = pending;
+  createInputs.disabled = createSave.disabled = createClose.disabled = true;
+  createStatus.textContent = "Saving item…";
+  const read = async () => {
+    const snapshot = normalizeSync(await call("sync", pending.signal), session.email, session.wrapped);
+    if (snapshot.keyID !== session.keyID || snapshot.account !== session.account || snapshot.stamp !== session.stamp) {
+      if (createSession === session) {
+        lock();
+        status.textContent = "Vault security settings changed. Sign in again.";
+      }
+      throw Error("Vault security settings changed.");
+    }
+    return snapshot;
+  };
+  try {
+    const retry = !!createPending;
+    const body = createPending ?? await encryptCreate(session);
+    if (createSession !== session) return;
+    createPending = body;
+    createForm.reset();
+    createFields.replaceChildren();
+    const find = (snapshot) => snapshot.ciphers.filter((cipher) =>
+      !wire(cipher, "organizationId") && wire(cipher, "name") === body.name);
+    let snapshot = await read();
+    let matches = find(snapshot);
+    let receipt;
+    if (!retry || matches.length === 0) {
+      try {
+        const response = await call("create", pending.signal, { ...session, body: JSON.stringify(body) });
+        const id = wire(response, "id");
+        if (typeof id === "string" && uuid.test(id)) receipt = id;
+      } catch (error) {
+        if ([400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 501].includes(error.status)) {
+          createPending = undefined;
+          showCreateFields();
+          throw Error("Vaultwarden rejected the new item.");
+        }
+      }
+      snapshot = await read();
+      matches = find(snapshot);
+    }
+    if (createSession !== session) return;
+    if (matches.length !== 1 || (receipt && wire(matches[0], "id") !== receipt)) {
+      throw Error("Save could not be confirmed. Retry save to check the same item.");
+    }
+    openVault.refresh(JSON.stringify(snapshot));
+    updateVaultProjection();
+    selected = wire(matches[0], "id");
+    resetFilters();
+    const item = renderRows();
+    if (item) renderDetail(item);
+    if (!item) detail.replaceChildren();
+    add(detail, "p", "Item saved.").setAttribute("role", "status");
+    creator.close();
+  } catch (error) {
+    if (createSession === session) createStatus.textContent = createPending
+      ? "Save could not be confirmed. Retry save to check the same item."
+      : error.message;
+  } finally {
+    if (request === pending) {
+      request = undefined;
+      createInputs.disabled = !!createPending;
+      createSave.textContent = createPending ? "Retry save" : "Save item";
+      createSave.disabled = createClose.disabled = false;
+    }
+  }
+});
+
+function updateVaultProjection() {
+  summaries = JSON.parse(openVault.summaries());
+  const folder = folderFilter.value;
+  const options = JSON.parse(openVault.folders()).map(({ id, name }) => new Option(name, id));
+  folderFilter.replaceChildren(new Option("All folders", ""), new Option("No folder", "none"), ...options);
+  folderFilter.value = options.some((option) => option.value === folder) || folder === "none" ? folder : "";
+}
+
+function resetFilters() {
+  search.value = folderFilter.value = kindFilter.value = "";
+  favoritesFilter.checked = false;
+}
+
+function clearItemSelection() {
+  selected = undefined;
+  detail.replaceChildren();
+  add(detail, "p", "Select a vault item.");
+}
+
+const kindLabels = { login: "Login", note: "Secure note", card: "Card", identity: "Identity" };
+
+function renderRows() {
+  rows.replaceChildren();
+  const query = search.value.toLowerCase();
+  const folder = folderFilter.value;
+  const kind = kindFilter.value;
+  const visible = summaries.filter((item) =>
+    item.name.toLowerCase().includes(query) && (!kind || item.kind === kind) &&
+    (!favoritesFilter.checked || item.favorite === true) &&
+    (!folder || (folder === "none" ? !item.folderId : item.folderId === folder)));
+  const current = visible.find(({ id }) => id === selected);
+  if (selected && !current) clearItemSelection();
+  for (const item of visible) {
+    const row = add(rows, "li", "");
+    const control = button(row, "", () => selectItem(item));
+    const title = add(control, "span", "");
+    title.className = "vault-item-title";
+    if (item.favorite) {
+      const star = add(title, "span", "★");
+      star.className = "vault-item-star";
+      star.setAttribute("aria-hidden", "true");
+    }
+    add(title, "span", item.name);
+    const subtitleText = item.subtitle || item.username || kindLabels[item.kind] || "";
+    if (subtitleText) {
+      const subtitle = add(control, "span", subtitleText);
+      subtitle.className = "vault-item-subtitle";
+    }
+    if (selected === item.id) control.setAttribute("aria-current", "true");
+  }
+  if (!rows.children.length) add(rows, "li", "No matching items.");
+  return current;
+}
+
+function selectItem(item) {
+  if (!openVault || request) return;
+  selected = item.id;
+  renderRows();
+  renderDetail(item);
+}
+
+function showHealth() {
+  if (!openVault || request || health.open) return;
+  healthReport.replaceChildren();
+  const { passwordsChecked, shortPasswordThreshold, reused, short } = JSON.parse(openVault.health());
+  add(healthReport, "p", `Passwords checked: ${passwordsChecked}`);
+  const sections = [["Reused passwords", reused], [`Fewer than ${shortPasswordThreshold} characters`, short]];
+  for (const [title, findings] of sections) {
+    const section = add(healthReport, "section", "");
+    section.setAttribute("aria-label", title);
+    add(section, "h3", title);
+    if (!findings.length) {
+      add(section, "p", "None found");
+      continue;
+    }
+    const list = add(section, "ul", "");
+    for (const { id, name } of findings) {
+      button(add(list, "li", ""), name, () => {
+        const item = summaries.find((entry) => entry.id === id);
+        if (!item || !openVault || request) return;
+        health.close();
+        resetFilters();
+        selectItem(item);
+        const heading = detail.querySelector("h2");
+        if (heading) {
+          heading.tabIndex = -1;
+          heading.focus();
+        }
+      });
+    }
+  }
+  health.showModal();
+}
+
+document.querySelector("#vault-health").addEventListener("click", showHealth);
+health.addEventListener("close", () => {
+  if (!health.open) healthReport.replaceChildren();
+});
+
+function renderGeneratorHistory() {
+  if (!generatorHistoryList || !generatorHistoryCount) return;
+  generatorHistoryCount.textContent = String(generatorHistory.length);
+  generatorHistoryList.replaceChildren();
+  if (!generatorHistory.length) {
+    const empty = add(generatorHistoryList, "li", "No previous passwords in this session.");
+    empty.className = "vault-item-subtitle";
+    return;
+  }
+  for (const entry of generatorHistory) {
+    const row = add(generatorHistoryList, "li", "");
+    row.className = "generator-history-item";
+    const valueEl = add(row, "span", "");
+    valueEl.className = "generator-history-value";
+    renderColoredText(valueEl, entry);
+    const actions = add(row, "span", "");
+    actions.className = "detail-row-actions";
+    iconButton(actions, "copy", "Copy previous password", async () => {
+      try {
+        await navigator.clipboard.writeText(entry);
+        scheduleClipboardClear(entry);
+        showCopyToast();
+        if (generatorStatus) generatorStatus.textContent = "Copied from history.";
+      } catch {
+        if (generatorStatus) generatorStatus.textContent = "Couldn’t copy from history.";
+      }
+    }, "Copy");
+  }
+}
+
+function recordGeneratorHistory(value) {
+  if (!value) return;
+  generatorHistory = [value, ...generatorHistory.filter((item) => item !== value)].slice(0, GENERATOR_HISTORY_LIMIT);
+  renderGeneratorHistory();
+}
+
+function clearGeneratedValue() {
+  if (!generatedValue) return;
+  generatedValue.value = "";
+  if (generatedPreview) generatedPreview.replaceChildren();
+  if (generatorStrength) generatorStrength.hidden = true;
+  if (generatorStatus) generatorStatus.textContent = "";
+  if (copyGenerated) copyGenerated.disabled = true;
+  if (useGenerated) useGenerated.disabled = true;
+}
+
+let openGeneratorForTarget = () => {};
+
+if (generator) {
+  const length = document.querySelector("#generator-length");
+  const lengthRange = document.querySelector("#generator-length-range");
+  const words = document.querySelector("#generator-words");
+  const wordsRange = document.querySelector("#generator-words-range");
+  const separator = document.querySelector("#generator-separator");
+  const capitalize = document.querySelector("#generator-capitalize");
+  const avoidAmbiguous = document.querySelector("#generator-ambiguous");
+  const characterTypes = ["uppercase", "lowercase", "digits", "symbols"].map((type) =>
+    document.querySelector("#generator-" + type));
+  const passwordOptions = document.querySelector("#password-options");
+  const passphraseOptions = document.querySelector("#passphrase-options");
+
+  function generateCandidate() {
+    if (generatorMode.value === "passphrase") {
+      const count = Number.isFinite(words.valueAsNumber) ? Math.min(12, Math.max(4, Math.round(words.valueAsNumber))) : 6;
+      let parts = make_passphrase(count).split("-");
+      if (capitalize?.checked) {
+        parts = parts.map((part) => part ? part[0].toUpperCase() + part.slice(1) : part);
+      }
+      return parts.join(separator?.value ?? "-");
+    }
+    const targetLength = Number.isFinite(length.valueAsNumber)
+      ? Math.min(128, Math.max(8, Math.round(length.valueAsNumber)))
+      : 20;
+    const flags = characterTypes.map(({ checked }) => checked);
+    let value = make_password(targetLength, ...flags);
+    if (avoidAmbiguous?.checked) {
+      const ambiguous = /[O0Il1]/g;
+      let filtered = value.replace(ambiguous, "");
+      for (let attempt = 0; attempt < 12 && filtered.length < targetLength; attempt += 1) {
+        filtered += make_password(targetLength, ...flags).replace(ambiguous, "");
+      }
+      if (filtered.length >= targetLength) value = filtered.slice(0, targetLength);
+    }
+    return value;
+  }
+
+  function runGenerator({ recordPrevious = true } = {}) {
+    if (!openVault || !generator.open) return;
+    const previous = generatedValue.value;
+    try {
+      const next = generateCandidate();
+      if (recordPrevious && previous && previous !== next) recordGeneratorHistory(previous);
+      generatedValue.value = next;
+      if (generatedPreview) renderColoredText(generatedPreview, next);
+      updateStrengthMeter(generatorStrength, next);
+      copyGenerated.disabled = false;
+      if (useGenerated) useGenerated.disabled = false;
+      generatorStatus.textContent = "Generated.";
+    } catch (error) {
+      generatorStatus.textContent = error.message;
+    }
+  }
+
+  function updateGeneratorMode({ regenerate = true } = {}) {
+    const passphrase = generatorMode.value === "passphrase";
+    passwordOptions.hidden = length.disabled = passphrase;
+    if (lengthRange) lengthRange.disabled = passphrase;
+    passphraseOptions.hidden = words.disabled = !passphrase;
+    if (wordsRange) wordsRange.disabled = !passphrase;
+    if (separator) separator.disabled = !passphrase;
+    if (capitalize) capitalize.disabled = !passphrase;
+    if (regenerate && generator.open) runGenerator({ recordPrevious: true });
+  }
+
+  function openGeneratorModal(targetInput) {
+    if (!openVault || request || generator.open) return;
+    generatorTargetInput = targetInput;
+    if (useGenerated) useGenerated.hidden = !targetInput;
+    updateGeneratorMode({ regenerate: false });
+    renderGeneratorHistory();
+    generator.showModal();
+    runGenerator({ recordPrevious: false });
+  }
+
+  openGeneratorForTarget = (targetInput) => openGeneratorModal(targetInput);
+
+  document.querySelector("#open-generator").addEventListener("click", () => openGeneratorModal(undefined));
+  editPasswordGenerate?.addEventListener("click", () => openGeneratorModal(editPassword));
+  document.querySelector("#close-generator").addEventListener("click", () => generator.close());
+  generator.addEventListener("close", () => {
+    generatorTargetInput = undefined;
+    if (useGenerated) useGenerated.hidden = true;
+    clearGeneratedValue();
+  });
+  generatorMode.addEventListener("change", () => updateGeneratorMode({ regenerate: true }));
+  lengthRange?.addEventListener("input", () => {
+    length.value = lengthRange.value;
+    runGenerator({ recordPrevious: true });
+  });
+  length?.addEventListener("input", () => {
+    if (lengthRange && length.value) lengthRange.value = length.value;
+    runGenerator({ recordPrevious: true });
+  });
+  wordsRange?.addEventListener("input", () => {
+    words.value = wordsRange.value;
+    runGenerator({ recordPrevious: true });
+  });
+  words?.addEventListener("input", () => {
+    if (wordsRange && words.value) wordsRange.value = words.value;
+    runGenerator({ recordPrevious: true });
+  });
+  for (const control of [...characterTypes, avoidAmbiguous, separator, capitalize]) {
+    control?.addEventListener("change", () => runGenerator({ recordPrevious: true }));
+  }
+  refreshGenerated?.addEventListener("click", () => runGenerator({ recordPrevious: true }));
+  generatorForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    runGenerator({ recordPrevious: true });
+  });
+
+  useGenerated?.addEventListener("click", () => {
+    if (!openVault || !generator.open || !generatedValue.value || !generatorTargetInput) return;
+    const target = generatorTargetInput;
+    target.value = generatedValue.value;
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    generator.close();
+    target.focus();
+  });
+
+  copyGenerated.addEventListener("click", async () => {
+    if (!openVault || !generator.open || !generatedValue.value) return;
+    const generation = lockGeneration;
+    const value = generatedValue.value;
+    let message = "Copied.";
+    try {
+      await navigator.clipboard.writeText(value);
+      scheduleClipboardClear(value);
+      showCopyToast();
+    } catch { message = "Couldn’t copy. Select the generated value to copy it."; }
+    if (generation === lockGeneration && generator.open && generatedValue.value === value) {
+      generatorStatus.textContent = message;
+    }
+  });
+}
+
+function createStrengthMeter() {
+  const meter = document.createElement("div");
+  meter.className = "strength-meter";
+  meter.dataset.level = "weak";
+  meter.hidden = true;
+  const track = add(meter, "div", "");
+  track.className = "strength-track";
+  const fill = add(track, "div", "");
+  fill.className = "strength-fill";
+  const label = add(meter, "span", "");
+  label.className = "strength-label";
+  return meter;
+}
+
+async function confirmAndChangeLifecycle(item, expected, action) {
+  const isTrash = action === "trash";
+  const confirmed = await confirmAction({
+    title: isTrash ? "Move to Trash?" : "Archive item?",
+    message: isTrash
+      ? `Move “${item.name}” to Trash? You can restore it later from Archive & Trash.`
+      : `Archive “${item.name}”? It will move out of your active vault list into Archive & Trash.`,
+    confirmLabel: isTrash ? "Move to Trash" : "Archive",
+    danger: isTrash,
+  });
+  if (!confirmed) return;
+  await changeLifecycle(item, expected, action);
+}
+
+function renderDetail(item) {
+  if (!openVault) return;
+  detail.replaceChildren();
+  const information = JSON.parse(openVault.fields(item.id));
+  const detailGeneration = lockGeneration;
+
+  const header = add(detail, "div", "");
+  header.className = "detail-header";
+  add(header, "h2", item.name);
+
+  if (editSession || lifecycleSession) {
+    const headerActions = add(header, "div", "");
+    headerActions.className = "detail-header-actions";
+    if (editSession) {
+      const editBtn = button(headerActions, "Edit item", () => beginEdit(item.id));
+      editBtn.className = "primary-btn";
+    }
+    if (lifecycleSession) {
+      const overflow = add(headerActions, "details", "");
+      overflow.className = "detail-overflow";
+      const summary = add(overflow, "summary", "");
+      summary.setAttribute("aria-label", "More item actions");
+      summary.title = "More item actions";
+      summary.append(createIcon("more"));
+      const menu = add(overflow, "div", "");
+      menu.className = "detail-overflow-menu";
+      menu.setAttribute("role", "menu");
+      const archiveBtn = button(menu, "Archive", () => {
+        overflow.open = false;
+        void confirmAndChangeLifecycle(item, "active", "archive");
+      });
+      archiveBtn.setAttribute("role", "menuitem");
+      const trashBtn = button(menu, "Move to Trash", () => {
+        overflow.open = false;
+        void confirmAndChangeLifecycle(item, "active", "trash");
+      });
+      trashBtn.className = "menu-danger";
+      trashBtn.setAttribute("role", "menuitem");
+    }
+  }
+
+  const meta = add(detail, "div", "");
+  meta.className = "detail-meta";
+  const folder = item.folderId && JSON.parse(openVault.folders()).find(({ id }) => id === item.folderId);
+  const folderPill = add(meta, "span", folder?.name ?? (item.folderId ? "Unavailable folder" : "No folder"));
+  folderPill.className = "meta-pill";
+  if (item.favorite) {
+    const favPill = add(meta, "span", "★ Favorite");
+    favPill.className = "meta-pill meta-pill-favorite";
+  }
+
+  if (information.fields.length) {
+    const card = add(detail, "div", "");
+    card.className = "detail-card";
+    for (const field of information.fields) {
+      const row = add(card, "div", "");
+      row.className = "detail-row";
+      const body = add(row, "div", "");
+      body.className = "detail-row-body";
+      const labelEl = add(body, "span", field.label);
+      labelEl.className = "detail-row-label";
+
+      const isPasswordField = /password/i.test(field.label);
+      let text;
+      let strengthMeter;
+      if (!field.hidden && isHttpUrl(field.value)) {
+        text = add(body, "a", field.value);
+        text.className = "field-link";
+        text.href = field.value.trim();
+        text.target = "_blank";
+        text.rel = "noopener noreferrer";
+      } else {
+        text = add(body, "span", field.hidden ? "••••••••••••" : field.value);
+        text.className = field.hidden
+          ? "detail-row-value mono masked"
+          : (isPasswordField ? "detail-row-value mono" : "detail-row-value");
+      }
+      if (field.hidden && isPasswordField) {
+        strengthMeter = createStrengthMeter();
+        body.append(strengthMeter);
+      }
+
+      const actions = add(row, "div", "");
+      actions.className = "detail-row-actions";
+
+      if (field.hidden) {
+        let hideTimer;
+        let revealed = false;
+        const hideValue = () => {
+          clearTimeout(hideTimer);
+          hideTimer = undefined;
+          revealed = false;
+          text.textContent = "••••••••••••";
+          text.classList.add("masked");
+          if (strengthMeter) strengthMeter.hidden = true;
+          toggleBtn.setAttribute("aria-pressed", "false");
+          toggleBtn.setAttribute("aria-label", "Show " + field.label);
+          toggleBtn.title = "Show " + field.label;
+          setButtonIcon(toggleBtn, "eye");
+        };
+        const toggleBtn = iconButton(actions, "eye", "Show " + field.label, async () => {
+          if (revealed) {
+            hideValue();
+            return;
+          }
+          await disclose(item.id, information.protected, (password) => {
+            const secret = openVault.reveal(item.id, field.id, password);
+            revealed = true;
+            text.classList.remove("masked");
+            if (isPasswordField) {
+              renderColoredText(text, secret);
+              updateStrengthMeter(strengthMeter, secret);
+            } else {
+              text.textContent = secret;
+            }
+            toggleBtn.setAttribute("aria-pressed", "true");
+            toggleBtn.setAttribute("aria-label", "Hide " + field.label);
+            toggleBtn.title = "Hide " + field.label;
+            setButtonIcon(toggleBtn, "eye-off");
+            clearTimeout(hideTimer);
+            hideTimer = setTimeout(() => {
+              if (text.isConnected) hideValue();
+            }, 15_000);
+          });
+        }, "Show " + field.label);
+        toggleBtn.setAttribute("aria-pressed", "false");
+      }
+
+      iconButton(actions, "copy", "Copy " + field.label, () => copyItemValue(item.id, information.protected, row,
+        (password) => openVault.reveal(item.id, field.id, password)), "Copy " + field.label);
+
+      iconButton(actions, "large-type", `Show ${field.label} in Large Type`, async () => {
+        if (!field.hidden) {
+          openLargeType(field.label, field.value);
+          return;
+        }
+        await disclose(item.id, information.protected, (password) => {
+          const secret = openVault.reveal(item.id, field.id, password);
+          openLargeType(field.label, secret);
+        });
+      }, "Show in Large Type");
+    }
+  }
+
+  if (information.hasTOTP) {
+    const totpRow = add(detail, "div", "");
+    totpRow.className = "totp-row";
+    const totpMain = add(totpRow, "div", "");
+    totpMain.className = "totp-main";
+
+    const ringWrap = add(totpMain, "div", "");
+    ringWrap.className = "totp-ring-wrap";
+    const ringSvg = document.createElementNS(SVG_NS, "svg");
+    ringSvg.setAttribute("class", "totp-ring");
+    ringSvg.setAttribute("viewBox", "0 0 36 36");
+    ringSvg.setAttribute("aria-hidden", "true");
+    const track = document.createElementNS(SVG_NS, "circle");
+    track.setAttribute("class", "totp-ring-track");
+    track.setAttribute("cx", "18");
+    track.setAttribute("cy", "18");
+    track.setAttribute("r", String(TOTP_RING_RADIUS));
+    const progress = document.createElementNS(SVG_NS, "circle");
+    progress.setAttribute("class", "totp-ring-progress");
+    progress.setAttribute("cx", "18");
+    progress.setAttribute("cy", "18");
+    progress.setAttribute("r", String(TOTP_RING_RADIUS));
+    progress.setAttribute("stroke-dasharray", TOTP_RING_CIRCUMFERENCE.toFixed(2));
+    progress.setAttribute("stroke-dashoffset", TOTP_RING_CIRCUMFERENCE.toFixed(2));
+    ringSvg.append(track, progress);
+    ringWrap.append(ringSvg);
+
+    const countdown = add(ringWrap, "span", "");
+    countdown.className = "totp-countdown";
+
+    const codeGroup = add(totpMain, "div", "");
+    codeGroup.className = "totp-code-group";
+    const totpLabel = add(codeGroup, "span", "Verification code");
+    totpLabel.className = "detail-row-label";
+    const code = add(codeGroup, "output", information.protected ? "••• •••" : "");
+    code.className = "verification-code";
+
+    const totpActions = add(totpRow, "div", "");
+    totpActions.className = "detail-row-actions";
+
+    let totpTimer;
+    const startTotpLoop = (password) => {
+      clearInterval(totpTimer);
+      let currentWindow = -1;
+      let period = 30;
+      const tick = () => {
+        if (!openVault || !code.isConnected || detailGeneration !== lockGeneration) {
+          clearInterval(totpTimer);
+          return;
+        }
+        const now = Math.floor(Date.now() / 1000);
+        const nextWindow = Math.floor(now / period);
+        if (nextWindow !== currentWindow) {
+          try {
+            const result = JSON.parse(openVault.code(item.id, BigInt(now), password));
+            period = Number(result.period) > 0 ? Number(result.period) : 30;
+            currentWindow = Math.floor(now / period);
+            code.textContent = formatTotpCode(result.code);
+          } catch {
+            clearInterval(totpTimer);
+            return;
+          }
+        }
+        const remaining = period - (now % period);
+        const offset = TOTP_RING_CIRCUMFERENCE * (1 - remaining / period);
+        progress.setAttribute("stroke-dashoffset", offset.toFixed(2));
+        countdown.textContent = `${remaining}s`;
+        totpRow.classList.toggle("totp-urgent", remaining <= 5);
+      };
+      tick();
+      totpTimer = setInterval(tick, 1000);
+    };
+
+    if (information.protected) {
+      iconButton(totpActions, "eye", "Show verification code", async () => {
+        await disclose(item.id, information.protected, (password) => {
+          startTotpLoop(password);
+        });
+      }, "Show verification code");
+    } else {
+      startTotpLoop("");
+    }
+
+    iconButton(totpActions, "copy", "Copy verification code", () => copyItemValue(item.id, information.protected, code,
+      (password) => JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password)).code), "Copy verification code");
+
+    iconButton(totpActions, "large-type", "Show verification code in Large Type", async () => {
+      await disclose(item.id, information.protected, (password) => {
+        const result = JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password));
+        openLargeType("Verification code", result.code);
+      });
+    }, "Show in Large Type");
+  }
+
+  const canWriteAttachments = attachmentWriter && openVault.attachment_writable(item.id);
+  if (information.attachments.length || canWriteAttachments) {
+    const panel = add(detail, "section", "");
+    panel.className = "attachments";
+    panel.setAttribute("aria-label", "Attachments");
+    add(panel, "h3", "Attachments");
+    for (const [index, attachment] of information.attachments.entries()) {
+      const group = add(panel, "div", "");
+      group.className = "attachment-row";
+      group.dataset.attachmentId = attachment.id;
+      const label = information.protected
+        ? "protected attachment" + (information.attachments.length > 1 ? " " + (index + 1) : "")
+        : attachmentFilename(attachment.name);
+      button(group, "Download " + label, () => downloadAttachment(item.id, attachment, information.protected));
+      if (canWriteAttachments) {
+        button(group, "Remove " + label, () => changeAttachment({ item: item.id, remove: attachment.id }));
+      }
+    }
+    if (canWriteAttachments) {
+      const picker = add(panel, "input", "");
+      picker.type = "file";
+      picker.hidden = true;
+      picker.setAttribute("aria-label", "Attachment file");
+      button(panel, "Add attachment", () => { if (!request && !attachmentRecovery) picker.click(); else showAttachmentRecovery(); });
+      picker.addEventListener("change", () => {
+        const file = picker.files?.[0];
+        picker.value = "";
+        if (file) void changeAttachment({ item: item.id, file });
+      });
+    }
+  }
+  const error = add(detail, "p", "");
+  error.setAttribute("role", "status");
+}
+
+function renderAttachmentRecovery(message = "", busy = false) {
+  recoveryPanel.hidden = !attachmentRecovery && !message;
+  recoveryRetry.hidden = recoveryDiscard.hidden = !attachmentRecovery;
+  recoveryRetry.disabled = recoveryDiscard.disabled = busy;
+  recoveryDiscard.textContent = "Discard recovery";
+  recoveryStatus.textContent = message || (attachmentRecovery ? "An attachment change is ready to retry." : "");
+}
+
+function showAttachmentRecovery() {
+  if (!attachmentRecovery || request) return;
+  renderAttachmentRecovery("Retry or discard the pending attachment change first.");
+  recoveryRetry.focus();
+}
+
+function checkedAttachmentRevision(value, id, session) {
+  const cipher = wire(value, "cipher");
+  const revision = wire(value, "revision");
+  if (wire(cipher, "id") !== id || wire(value, "userKeyId") !== session.keyID ||
+      typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)) {
+    throw Error("The item's attachment revision could not be verified.");
+  }
+  const attachments = wire(cipher, "attachments");
+  if (!Array.isArray(attachments)) throw Error("The attachment list could not be verified.");
+  const ids = attachments.map((entry) => wire(entry, "id"));
+  if (ids.some((key) => typeof key !== "string" || !attachmentID.test(key)) || new Set(ids).size !== ids.length) {
+    throw Error("The attachment list could not be verified.");
+  }
+  return { revision, cipher, attachments };
+}
+
+async function prepareAttachmentChange(draft, session, confirmation, pending, alive) {
+  const { item, file, remove } = draft;
+  const base = checkedAttachmentRevision(await call("attachment-revision", pending.signal, { ...session, item }), item, session);
+  if (!alive()) return;
+  const cipher = JSON.stringify(base.cipher);
+  openVault.check_attachment_revision(item, cipher, remove);
+  const operation = crypto.randomUUID();
+  const request = { revision: base.revision, encryptedByKeyId: session.keyID, operation };
+  const plan = { format: 1, origin: location.origin, account: session.account, item, request };
+  let data = null;
+  if (file) {
+    const plaintext = new Uint8Array(await file.arrayBuffer());
+    let sealed;
+    try {
+      if (!alive()) return;
+      if (plaintext.length !== file.size) throw Error("The selected file size changed.");
+      sealed = confirmation.seal_file(cipher, file.name, plaintext);
+    } finally {
+      plaintext.fill(0);
+    }
+    try {
+      const encrypted = sealed.bytes();
+      data = new Blob([encrypted], { type: "application/octet-stream" });
+      plan.upload = { ...JSON.parse(sealed.metadata()), sha256: await attachmentDigest(encrypted) };
+    } finally {
+      sealed.free();
+    }
+  } else {
+    plan.remove = remove;
+  }
+  if (!alive()) return;
+  const record = { id: operation, sealed: confirmation.seal_plan(JSON.stringify(plan)), data };
+  await retainAttachmentRecovery(session.scope, record);
+  return record;
+}
+
+async function submitAttachmentChange(record, session, confirmation, pending, alive) {
+  const plan = JSON.parse(confirmation.open_plan(record.sealed));
+  if (plan.format !== 1 || plan.origin !== location.origin || plan.account !== session.account ||
+      typeof plan.item !== "string" || !uuid.test(plan.item) || plan.request?.operation !== record.id ||
+      typeof record.id !== "string" || !uuid.test(record.id) || plan.request.encryptedByKeyId !== session.keyID ||
+      typeof plan.request.revision !== "string" || !/^[a-f0-9]{64}$/.test(plan.request.revision) ||
+      Boolean(plan.upload) === Boolean(plan.remove)) {
+    throw Error("This recovery record belongs to a different vault or account key.");
+  }
+  const options = { ...session, item: plan.item };
+  let response;
+  if (plan.upload) {
+    if (!(record.data instanceof Blob) || record.data.size < 65 || record.data.size > attachmentLimit ||
+        await attachmentDigest(await record.data.arrayBuffer()) !== plan.upload.sha256) {
+      throw Error("The encrypted recovery file could not be verified.");
+    }
+    if (!alive()) return;
+    const body = new FormData();
+    body.append("metadata", JSON.stringify({
+      request: plan.request, fileName: plan.upload.fileName, key: plan.upload.key, sha256: plan.upload.sha256,
+    }));
+    body.append("data", record.data, "sealed.bin");
+    response = await call("attachment-upload", pending.signal, { ...options, body });
+  } else {
+    if (record.data !== null || typeof plan.remove !== "string" || !attachmentID.test(plan.remove)) {
+      throw Error("The recovery record could not be verified.");
+    }
+    response = await call("attachment-remove", pending.signal, {
+      ...options, attachment: plan.remove, body: JSON.stringify(plan.request),
+    });
+  }
+  if (!alive()) return;
+  const result = checkedAttachmentRevision(response, plan.item, session);
+  const changedID = wire(response, "attachmentId");
+  const changed = result.attachments.find((entry) => wire(entry, "id") === changedID);
+  if (result.revision === plan.request.revision || typeof changedID !== "string" || !attachmentID.test(changedID) ||
+      (plan.upload ? !changed || wire(changed, "fileName") !== plan.upload.fileName ||
+        wire(changed, "key") !== plan.upload.key || wire(changed, "size") !== String(record.data.size)
+        : changedID !== plan.remove || changed)) throw Error("The server’s attachment receipt could not be verified.");
+  const snapshot = normalizeSync(await call("sync", pending.signal), session.email, session.wrapped);
+  if (!alive()) return;
+  if (snapshot.keyID !== session.keyID || snapshot.account !== session.account || snapshot.stamp !== session.stamp) {
+    lock();
+    status.textContent = "Vault security settings changed. Sign in again.";
+    return;
+  }
+  openVault.refresh(JSON.stringify(snapshot));
+  updateVaultProjection();
+  await clearAttachmentRecovery(session.scope, record.id);
+  if (!alive()) return;
+  const remaining = await readAttachmentRecovery(session.scope);
+  if (!alive()) return;
+  attachmentRecovery = remaining;
+  renderAttachmentRecovery();
+  selected = plan.item;
+  const updated = renderRows();
+  if (updated) renderDetail(updated);
+  else {
+    detail.replaceChildren();
+    add(detail, "p", "Select a vault item.");
+  }
+  add(detail, "p", plan.upload ? "Attachment uploaded." : "Attachment removed.").setAttribute("role", "status");
+}
+
+async function changeAttachment(draft) {
+  const session = attachmentWriter;
+  if (!session || !openVault || request) return;
+  if (draft && attachmentRecovery) { showAttachmentRecovery(); return; }
+  if (!draft && !attachmentRecovery) return;
+  if (draft?.file && draft.file.size > attachmentLimit - 64) {
+    renderAttachmentRecovery("Choose a file that fits the 16 MiB encrypted attachment limit.");
+    return;
+  }
+  const password = await promptForPassword(draft?.file ? "Upload the selected file to this item." :
+    draft ? "Remove this attachment from the item." : "Confirm the pending attachment change.");
+  if (password === undefined || attachmentWriter !== session || request || (draft && selected !== draft.item)) return;
+  const pending = new AbortController();
+  request = pending;
+  const alive = () => request === pending && attachmentWriter === session && openVault;
+  let confirmation;
+  let submitted = false;
+  try {
+    confirmation = openVault.confirm_attachment_write(password);
+    renderAttachmentRecovery("Saving attachment change…", true);
+    const record = draft ? await prepareAttachmentChange(draft, session, confirmation, pending, alive) : attachmentRecovery;
+    if (!alive() || !record) return;
+    attachmentRecovery = record;
+    submitted = true;
+    await submitAttachmentChange(record, session, confirmation, pending, alive);
+  } catch (error) {
+    if (!alive()) return;
+    if (draft && !submitted) {
+      // Another tab may have retained a plan while this one was preparing its file.
+      try {
+        const recovery = await readAttachmentRecovery(session.scope);
+        if (!alive()) return;
+        attachmentRecovery = recovery;
+      } catch {}
+    }
+    if (!alive()) return;
+    const message = submitted
+      ? error.status === 409
+        ? "The attachment state changed. Sign in again to check the vault before discarding recovery."
+        : "The attachment change could not be confirmed. Retry the encrypted operation."
+      : attachmentRecovery && draft ? "Retry or discard the pending attachment change first."
+      : error instanceof Error && (error.name !== "ConstraintError") ? error.message : "The attachment change could not be prepared.";
+    renderAttachmentRecovery(message);
+  } finally {
+    confirmation?.free();
+    if (request === pending) {
+      request = undefined;
+      recoveryRetry.disabled = recoveryDiscard.disabled = false;
+    }
+  }
+}
+
+recoveryRetry.addEventListener("click", () => void changeAttachment());
+recoveryDiscard.addEventListener("click", async () => {
+  if (request || !attachmentWriter || !attachmentRecovery) return;
+  if (recoveryDiscard.textContent !== "Confirm discard") {
+    recoveryStatus.textContent = "Discard this browser’s recovery data? A change already saved to the vault will remain.";
+    recoveryDiscard.textContent = "Confirm discard";
+    return;
+  }
+  const session = attachmentWriter;
+  const pending = new AbortController();
+  request = pending;
+  try {
+    await clearAttachmentRecovery(session.scope, attachmentRecovery.id);
+    const remaining = await readAttachmentRecovery(session.scope);
+    if (attachmentWriter !== session) return;
+    attachmentRecovery = remaining;
+    renderAttachmentRecovery();
+  } catch {
+    if (attachmentWriter === session) renderAttachmentRecovery("The recovery record could not be discarded.");
+  } finally {
+    if (request === pending) request = undefined;
+  }
+});
+
+const lifecycleStates = new Set(["active", "archived", "trash"]);
+
+function attachmentFilename(name) {
+  return typeof name === "string" && name.trim() && !name.startsWith(".") &&
+    new TextEncoder().encode(name).length <= 255 && !/[\/\\:\p{Cc}\p{Cf}]/u.test(name) ? name : "Attachment";
+}
+
+async function encryptedAttachment(raw, id, attachment, sourceOrigin, signal) {
+  const path = "/attachments/" + id.toLowerCase() + "/" + attachment.id + "?token=";
+  const prefix = sourceOrigin + path;
+  if (typeof raw !== "string" || raw.length > 4096 || !raw.startsWith(prefix) ||
+      !/^[A-Za-z0-9._-]+$/.test(raw.slice(prefix.length))) throw Error("The attachment download address could not be verified.");
+  const size = attachment.encryptedSize;
+  const response = await fetch(location.origin + path + raw.slice(prefix.length),
+    { credentials: "omit", cache: "no-store", redirect: "error", signal });
+  if (response.status !== 200 || !response.body || Number(response.headers.get("content-length")) > size) {
+    throw Error("The attachment could not be read.");
+  }
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.length > size - offset) {
+        await reader.cancel();
+        throw Error("The attachment size changed.");
+      }
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+    if (offset !== size) throw Error("The attachment size changed.");
+    return bytes;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function downloadAttachment(id, attachment, protectedItem) {
+  if (request || !openVault || !attachmentSession) return;
+  const generation = lockGeneration;
+  const password = protectedItem ? await promptForPassword() : "";
+  if (password === undefined || generation !== lockGeneration || selected !== id ||
+      !openVault || !attachmentSession || request) return;
+  const feedback = detail.querySelector('[role="status"]');
+  const pending = new AbortController();
+  request = pending;
+  const stillOpen = () => generation === lockGeneration && selected === id && openVault && request === pending;
+  let prepared;
+  let plaintext;
+  try {
+    const size = attachment.encryptedSize;
+    if (!Number.isInteger(size) || size < 1 || size > attachmentLimit) throw Error("This attachment is unavailable.");
+    prepared = openVault.prepare_attachment(id, attachment.id, password);
+    const record = JSON.parse(prepared.expected_record());
+    feedback.textContent = "Downloading attachment…";
+    const fresh = await call("attachment-metadata", pending.signal, {
+      item: id, attachment: attachment.id,
+    });
+    if (!stillOpen()) return;
+    if (["id", "key", "size", "fileName"].some((field) => wire(record, field) !== wire(fresh, field))) {
+      throw Error("The attachment changed. Sign in again to refresh the vault.");
+    }
+    const encrypted = await encryptedAttachment(wire(fresh, "url"), id, attachment, attachmentSession.sourceOrigin,
+      pending.signal);
+    if (!stillOpen()) return;
+    plaintext = prepared.open(encrypted);
+    const url = URL.createObjectURL(new Blob([plaintext], { type: "application/octet-stream" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = attachmentFilename(prepared.filename());
+    try { link.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
+    feedback.textContent = "Attachment downloaded.";
+  } catch (error) {
+    if (stillOpen()) feedback.textContent = error.message === "The master password did not match." ? error.message :
+      "The attachment could not be downloaded.";
+  } finally {
+    plaintext?.fill(0);
+    prepared?.free();
+    if (request === pending) request = undefined;
+  }
+}
+
+function renderLifecycle() {
+  if (!openVault || !lifecycleSession) return;
+  selected = undefined;
+  renderRows();
+  detail.replaceChildren();
+  add(detail, "h2", "Archive & Trash");
+  const items = JSON.parse(openVault.inactive_summaries());
+  for (const [state, title] of [["archived", "Archive"], ["trash", "Trash"]]) {
+    add(detail, "h3", title);
+    const group = add(detail, "ul", "");
+    group.className = "lifecycle-list";
+    for (const item of items.filter((entry) => entry.state === state)) {
+      const row = add(group, "li", "");
+      row.className = "lifecycle-row";
+      add(row, "span", item.name);
+      const actions = add(row, "span", "");
+      actions.className = "detail-row-actions";
+      if (state === "archived") {
+        button(actions, "Unarchive", () => changeLifecycle(item, state, "unarchive"));
+        button(actions, "Move to Trash", () => void confirmAndChangeLifecycle(item, state, "trash"));
+      } else {
+        button(actions, "Restore", () => changeLifecycle(item, state, "restore"));
+      }
+    }
+    if (!group.children.length) add(group, "li", "Empty");
+  }
+  add(detail, "p", "").setAttribute("role", "status");
+}
+
+manageLifecycle.addEventListener("click", () => { if (!request) renderLifecycle(); });
+
+function validateLifecycle(data, id, keyID) {
+  if (wire(data, "id") !== id || wire(data, "userKeyId") !== keyID ||
+      typeof data.revision !== "string" || !/^[a-f0-9]{64}$/.test(data.revision) ||
+      !lifecycleStates.has(data.state)) throw Error("The server returned an invalid item revision.");
+  return data;
+}
+
+async function changeLifecycle(item, expected, action) {
+  if (request || !lifecycleSession || editor.open || verification.open) return;
+  const generation = lockGeneration;
+  const session = lifecycleSession;
+  const target = selected;
+  const password = await promptForPassword();
+  if (password === undefined || generation !== lockGeneration || target !== selected || request) return;
+  const pending = new AbortController();
+  const stillOpen = () => generation === lockGeneration;
+  const options = { item: item.id };
+  const feedback = detail.querySelector('[role="status"]');
+  request = pending;
+  feedback.textContent = "Updating item…";
+  let prepared;
+  let committed = false;
+  try {
+    const read = async () => validateLifecycle(await call("get-lifecycle", pending.signal, options), item.id, session.keyID);
+    const baseline = await read();
+    if (!stillOpen()) return;
+    if (baseline.state !== expected) throw Error("The item changed. Sign in again to update it.");
+    prepared = openVault.prepare_lifecycle(item.id, expected, password);
+    const accepts = (row) => row && row.revision !== baseline.revision &&
+      (action === "restore" ? row.state !== "trash" : row.state === ({archive: "archived", unarchive: "active", trash: "trash"})[action]);
+    let result;
+    try {
+      result = validateLifecycle(await call("save-lifecycle", pending.signal, {
+        ...options, body: JSON.stringify({revision: baseline.revision, userKeyId: session.keyID, action}),
+      }), item.id, session.keyID);
+    } catch (error) {
+      if (error.status === 409 || error.status === 401 || [404, 405, 501].includes(error.status)) throw error;
+    }
+    if (!stillOpen()) return;
+    if (!accepts(result)) {
+      try { result = await read(); } catch { /* The original mutation is never replayed. */ }
+      if (!stillOpen()) return;
+      if (!accepts(result)) throw Error("The change could not be confirmed. Sign in again to check the item.");
+    }
+    committed = true;
+    const data = normalizeSync(await call("sync", pending.signal), session.email, session.wrapped);
+    if (!stillOpen()) return;
+    if (data.keyID !== session.keyID || data.account !== session.account || data.stamp !== session.stamp) {
+      throw Error("Vault security settings changed.");
+    }
+    openVault.apply_lifecycle(prepared, JSON.stringify(data));
+    updateVaultProjection();
+    renderLifecycle();
+    detail.querySelector('[role="status"]').textContent = "Item updated.";
+  } catch (error) {
+    if (!stillOpen()) return;
+    if (committed || error.status === 401) {
+      lock();
+      status.textContent = committed ? "The item was updated. Sign in again to refresh the vault." : "Sign in again to change this item.";
+    } else {
+      feedback.textContent = error.status === 409 ? "The item changed. Sign in again to update it."
+        : [404, 405, 501].includes(error.status) ? "This server does not offer Archive and Trash for the item." : error.message;
+    }
+  } finally {
+    prepared?.free();
+    if (request === pending) request = undefined;
+  }
+}
+
+function validateEdit(data, id) {
+  if (!data || typeof data.revision !== "string" || !/^[a-f0-9]{64}$/.test(data.revision) ||
+      wire(data, "userKeyId") !== editSession?.keyID || wire(data.cipher, "id") !== id) {
+    throw Error("The server returned an invalid item revision.");
+  }
+  return data;
+}
+
+async function beginEdit(id) {
+  if (request || !editSession || editor.open || verification.open) return;
+  const generation = lockGeneration;
+  const password = await promptForPassword();
+  if (password === undefined || !openVault || !editSession || generation !== lockGeneration || selected !== id || request) return;
+  const proofTime = performance.now();
+  const pending = new AbortController();
+  request = pending;
+  const error = detail.querySelector('[role="status"]');
+  error.textContent = "Opening editor…";
+  try {
+    const base = validateEdit(await call("get-edit", pending.signal, { ...editSession, item: id }), id);
+    if (generation !== lockGeneration || selected !== id) return;
+    const metadata = wire(base, "metadataEdit") === true;
+    const login = wire(base.cipher, "login");
+    const encryptedPassword = login ? wire(login, "password") : null;
+    const passwordChange = editSession.passwordChange && wire(base, "editReceipt") === true &&
+      wire(base.cipher, "type") === 1 && typeof encryptedPassword === "string" && encryptedPassword.startsWith("2.");
+    const prepared = openVault.prepare_edit(id, JSON.stringify(base.cipher), password);
+    const original = JSON.parse(prepared.draft());
+    editDraft = { prepared, id, revision: base.revision, original, metadata, passwordChange, proofTime, consumed: false };
+    if (passwordChange) editField.add(new Option("Password", "password"));
+    if (metadata) {
+      editField.add(new Option("Favorite", "favorite"));
+      editField.add(new Option("Folder", "folderId"));
+      editFolder.add(new Option("No folder", ""));
+      for (const folder of JSON.parse(openVault.folders())) {
+        if (typeof folder.name === "string" && typeof folder.id === "string" && uuid.test(folder.id)) {
+          editFolder.add(new Option(folder.name, folder.id));
+        }
+      }
+      editFavorite.value = String(original.favorite === true);
+      if (original.folderId && !Array.from(editFolder.options).some(({ value }) => value === original.folderId)) {
+        const unavailable = new Option("Unavailable folder", original.folderId);
+        unavailable.disabled = true;
+        editFolder.add(unavailable);
+      }
+      editFolder.value = original.folderId ?? "";
+    }
+    editField.value = "name";
+    editName.value = original.name;
+    editNotes.value = original.notes ?? "";
+    editStatus.textContent = "";
+    editor.showModal();
+    error.textContent = "";
+  } catch (failure) {
+    if (generation !== lockGeneration || selected !== id) return;
+    error.textContent = failure.status === 404 || failure.status === 405 || failure.status === 501
+      ? "This server does not offer conditional editing for the item."
+      : failure.status === 401 ? "Sign in again to edit this item." : failure.message;
+  } finally {
+    if (request === pending) request = undefined;
+    updateEditorControls();
+  }
+}
+
+function closeEditor() {
+  const draft = editDraft;
+  editDraft = undefined;
+  draft?.prepared.free();
+  editForm.reset();
+  resetPasswordToggle(editPassword, editPasswordToggle, "Show new password");
+  editField.querySelector('[value="password"]')?.remove();
+  editField.querySelector('[value="favorite"]')?.remove();
+  editField.querySelector('[value="folderId"]')?.remove();
+  editFolder.replaceChildren();
+  editStatus.textContent = "";
+  if (editor.open) editor.close();
+}
+
+function editedValue(draft) {
+  const field = editField.value;
+  if (field === "password" && draft.passwordChange) {
+    const value = editPassword.value;
+    return value && new TextEncoder().encode(value).length <= 4096 ? { field: "changePassword", value } : undefined;
+  }
+  if (field === "favorite" && draft.metadata) {
+    const value = editFavorite.value === "true";
+    return value !== draft.original.favorite ? { field, value } : undefined;
+  }
+  if (field === "folderId" && draft.metadata) {
+    const target = editFolder.selectedOptions[0];
+    if (!target || target.disabled || target.value === (draft.original.folderId ?? "")) return undefined;
+    return target.value ? { field: "moveFolder", value: target.value } : { field: "removeFolder" };
+  }
+  if (field !== "name" && field !== "notes") return undefined;
+  const value = field === "name" ? editName.value.trim() : editNotes.value;
+  const length = new TextEncoder().encode(value).length;
+  if (value === (draft.original[field] ?? "") || length > (field === "name" ? 256 : 8192) ||
+      (field === "name" && !value)) return undefined;
+  return field === "notes" && !value ? { field: "clearNotes" } : { field, value };
+}
+
+function updateEditorControls() {
+  document.querySelector("#edit-name-label").hidden = editField.value !== "name";
+  document.querySelector("#edit-notes-label").hidden = editField.value !== "notes";
+  document.querySelector("#edit-password-label").hidden = editField.value !== "password";
+  document.querySelector("#edit-favorite-label").hidden = editField.value !== "favorite";
+  document.querySelector("#edit-folder-label").hidden = editField.value !== "folderId";
+  editSave.disabled = request !== undefined || !editDraft || editDraft.consumed || !editedValue(editDraft);
+  editClose.disabled = request !== undefined;
+}
+
+editClose.addEventListener("click", closeEditor);
+editor.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  if (!request) closeEditor();
+});
+editForm.addEventListener("input", () => {
+  if (editField.value !== "password") editPassword.value = "";
+  updateEditorControls();
+});
+editForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const draft = editDraft;
+  if (!draft || draft.consumed || !editSession || request) return;
+  const change = editedValue(draft);
+  if (!change) return;
+  const passwordChange = change.field === "changePassword";
+  if (passwordChange) {
+    editPassword.value = "";
+    if (performance.now() - draft.proofTime >= 120_000) {
+      editStatus.textContent = "Reopen the editor and verify your master password again.";
+      updateEditorControls();
+      return;
+    }
+  }
+  const generation = lockGeneration;
+  const pending = new AbortController();
+  const session = editSession;
+  request = pending;
+  draft.consumed = true;
+  updateEditorControls();
+  editStatus.textContent = "Saving…";
+  const options = { ...session, item: draft.id };
+  const stillOpen = () => generation === lockGeneration && editDraft === draft;
+  try {
+    let encrypted;
+    try {
+      encrypted = JSON.parse(draft.prepared.encrypt(JSON.stringify(change)));
+    } finally {
+      if (passwordChange) change.value = "";
+    }
+    const confirms = (data) => {
+      const saved = validateEdit(data, draft.id);
+      if (passwordChange) {
+        return saved.revision !== draft.revision && wire(wire(saved.cipher, "login"), "password") === encrypted.value;
+      }
+      const field = { clearNotes: "notes", moveFolder: "folderId", removeFolder: "folderId" }[encrypted.field] ?? encrypted.field;
+      return saved.revision !== draft.revision && wire(saved.cipher, field) === (encrypted.value ?? null);
+    };
+    const body = { revision: draft.revision, encryptedByKeyId: session.keyID, change: encrypted };
+    if (passwordChange) body.operation = crypto.randomUUID();
+    const serialized = JSON.stringify(body);
+    const save = () => call("save-edit", pending.signal, { ...options, body: serialized });
+    let saved;
+    try {
+      try {
+        saved = await save();
+      } catch (error) {
+        if (!passwordChange || !stillOpen() || pending.signal.aborted ||
+            !(error instanceof TypeError || [502, 503, 504].includes(error.status))) throw error;
+        saved = await save();
+      }
+    } catch (error) {
+      if (error.status === 409) throw Error("The item changed. Close this editor and reopen the item before saving.");
+      if (error.status === 401) throw Error("Sign in again to edit this item.");
+      if ([404, 405, 501].includes(error.status)) throw Error("This server does not offer conditional editing for the item.");
+    }
+    if (!stillOpen()) return;
+    let confirmed = false;
+    try { confirmed = confirms(saved); } catch { /* Read once to reconcile an uncertain response. */ }
+    if (!confirmed) {
+      try {
+        saved = await call("get-edit", pending.signal, options);
+        if (stillOpen()) confirmed = confirms(saved);
+      } catch { /* Leave the original draft visible for inspection. */ }
+    }
+    if (!stillOpen()) return;
+    if (!confirmed) throw Error("The save could not be confirmed. Check the item before trying again.");
+    try {
+      openVault.apply_edit(draft.prepared, JSON.stringify(saved.cipher));
+    } catch {
+      throw Error("The edit was saved. Sign in again to display the item.");
+    }
+    updateVaultProjection();
+    closeEditor();
+    const updated = renderRows();
+    if (updated) renderDetail(updated);
+  } catch (error) {
+    if (stillOpen()) editStatus.textContent = error.message;
+  } finally {
+    if (request === pending) request = undefined;
+    updateEditorControls();
+  }
+});
+
+async function disclose(id, protectedItem, run) {
+  const generation = lockGeneration;
+  const password = protectedItem ? await promptForPassword() : "";
+  if (password === undefined || !openVault || generation !== lockGeneration || selected !== id) return;
+  try {
+    run(password);
+  } catch {
+    detail.querySelector('[role="status"]').textContent = "The value could not be disclosed.";
+  }
+}
+
+function copyItemValue(id, protectedItem, scope, readValue) {
+  if (!openVault || request || selected !== id || !scope.isConnected) return;
+  const generation = lockGeneration;
+  const isCurrent = () => openVault && !request && generation === lockGeneration && selected === id && scope.isConnected;
+  const copy = async (password) => {
+    if (!isCurrent()) return;
+    const feedback = detail.querySelector('[role="status"]');
+    let value;
+    try {
+      value = readValue(password);
+    } catch {
+      feedback.textContent = "The value could not be disclosed.";
+      return;
+    }
+    let message = "Copied.";
+    try {
+      await navigator.clipboard.writeText(value);
+      scheduleClipboardClear(value);
+      showCopyToast();
+    } catch { message = "Couldn’t copy. Try again or use Show to select the value."; }
+    if (isCurrent()) feedback.textContent = message;
+  };
+  if (protectedItem) void promptForPassword("Copy this value to the clipboard.", copy);
+  else void copy("");
+}
+
+function promptForPassword(reason = "", onConfirm) {
+  if (verification.open) return Promise.resolve(undefined);
+  proof.value = "";
+  verification.returnValue = "cancel";
+  verificationReason.textContent = reason;
+  verificationReason.hidden = !reason;
+  const form = proof.form;
+  const submit = (event) => {
+    if (verification.open && event.submitter?.value === "verify" && proof.value) onConfirm(proof.value);
+  };
+  const hidLogin = !login.hidden;
+  if (hidLogin) login.hidden = true;
+  return new Promise((resolve) => {
+    // Clipboard access stays in the confirmation gesture, including in WebKit.
+    if (onConfirm) form.addEventListener("submit", submit);
+    verification.addEventListener("close", () => {
+      if (onConfirm) form.removeEventListener("submit", submit);
+      const password = !onConfirm && verification.returnValue === "verify" ? proof.value : undefined;
+      proof.value = "";
+      verificationReason.hidden = true;
+      verificationReason.textContent = "";
+      if (hidLogin && !openVault) login.hidden = false;
+      resolve(password);
+    }, { once: true });
+    verification.showModal();
+  });
+}
+
+search.addEventListener("input", renderRows);
+for (const filter of [folderFilter, kindFilter, favoritesFilter]) filter.addEventListener("change", renderRows);

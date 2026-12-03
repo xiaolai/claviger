@@ -1,0 +1,14 @@
+[package]
+name = "claviger-ohos-napi"
+version = "0.3.0"
+edition = "2021"
+publish = false
+description = "HarmonyOS NEXT (API 12) NAPI bridge skeleton for Claviger Rust core"
+
+[lib]
+name = "claviger_ohos_napi"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# When cross-compiling with ohos-rs (aarch64-unknown-linux-ohos / x86_64-unknown-linux-ohos),
+# enable napi-ohos / napi-derive-ohos and link against claviger-native-sdk.
