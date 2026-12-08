@@ -23,21 +23,51 @@ fi
 source=$(mktemp -d "$build/sdk-source.XXXXXX")
 trap 'rm -rf -- "$source"' EXIT
 tar -xf "$archive" -C "$source" --strip-components 1
+search_crate="$source/crates/claviger-search"
+mkdir -p "$search_crate/src"
+cp "$root/core/claviger-search/Cargo.toml" "$search_crate/Cargo.toml"
+for file in frecency.rs fuzzy.rs index.rs lib.rs model.rs normalize.rs pinyin_data.rs query.rs redaction.rs url_alias.rs; do
+    cp "$root/core/claviger-search/src/$file" "$search_crate/src/$file"
+done
+policy_crate="$source/crates/claviger-policy"
+mkdir -p "$policy_crate/src"
+cp "$root/core/claviger-policy/Cargo.toml" "$policy_crate/Cargo.toml"
+for file in cipher_put.rs detail_layout.rs lib.rs origin.rs quick_actions.rs; do
+    cp "$root/core/claviger-policy/src/$file" "$policy_crate/src/$file"
+done
 adapter="$source/crates/claviger-native-sdk"
 mkdir -p "$adapter/src"
-for file in Cargo.toml src/lib.rs src/passkeys.rs src/tests.rs; do
+for file in Cargo.toml src/lib.rs src/passkeys.rs src/policy_ffi.rs src/search_ffi.rs src/tests.rs; do
     if ! cmp -s "$root/core/native-sdk/$file" "$adapter/$file"; then
         cp "$root/core/native-sdk/$file" "$adapter/$file"
     fi
 done
-# The only additional package is the local adapter, using versions from the pinned lockfile.
+# The only additional packages are the local adapters, using versions from the pinned lockfile.
 lock="$source/Cargo.lock"
 tar -xOf "$archive" "sdk-internal-$revision/Cargo.lock" > "$lock"
 cat >> "$lock" <<'LOCK'
 
 [[package]]
+name = "claviger-policy"
+version = "0.4.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "claviger-search"
+version = "0.4.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "claviger-native-sdk"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "bitwarden-crypto",
@@ -45,9 +75,12 @@ dependencies = [
  "bitwarden-vault",
  "chrono",
  "ciborium",
+ "claviger-policy",
+ "claviger-search",
  "coset",
  "p256 0.13.2",
  "rand 0.10.2",
+ "serde",
  "serde_json",
  "sha2 0.11.0",
  "url",
@@ -66,7 +99,7 @@ case "${1:-build}" in
 
 [[package]]
 name = "claviger-web-crypto"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "claviger-native-sdk",
  "serde_json",
@@ -85,7 +118,7 @@ LOCK
 
 [[package]]
 name = "claviger-portable-cli"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "claviger-native-sdk",

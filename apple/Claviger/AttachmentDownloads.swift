@@ -64,20 +64,22 @@ struct AttachmentDownloads: View {
                             .truncationMode(.middle)
                             .help(attachmentLabel(index, attachment))
                         Spacer()
-                        Button("Download \(attachmentLabel(index, attachment))", systemImage: "arrow.down.circle") {
+                        ClavigerIconButton(
+                            title: "Download \(attachmentLabel(index, attachment))",
+                            systemName: "arrow.down.circle",
+                            helpText: "Download \(attachmentLabel(index, attachment))"
+                        ) {
                             chooseDestination(for: attachment)
                         }
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .help("Download \(attachmentLabel(index, attachment))")
                         .disabled(model.pending)
 
-                        Button("Remove \(attachmentLabel(index, attachment))", systemImage: "trash", role: .destructive) {
+                        ClavigerIconButton(
+                            title: "Remove \(attachmentLabel(index, attachment))",
+                            systemName: "trash",
+                            helpText: "Remove \(attachmentLabel(index, attachment))"
+                        ) {
                             verifyChange(.remove(attachment.id), label: "Remove Attachment")
                         }
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .help("Remove \(attachmentLabel(index, attachment))")
                         .disabled(model.pending)
                     }
                 }
@@ -242,7 +244,12 @@ private struct AttachmentProof: View {
                 }
             }
         }
-        .frame(minWidth: ClavigerMetrics.Sheet.compactMinWidth, idealWidth: ClavigerMetrics.Sheet.compactIdealWidth)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.compactMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.compactIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.attachmentProofMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.attachmentProofIdealHeight
+        )
         .onAppear { focused = true }
     }
 

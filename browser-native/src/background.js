@@ -20,9 +20,30 @@ let vaultState = {
   phase: "locked",
   touchIDEnrolled: true,
   pinEnrolled: false,
+  pinLength: null,
   vaultLabel: "",
   error: null,
 };
+
+export function normalizePinLength(value) {
+  const n = Number(value);
+  return n === 4 || n === 6 ? n : null;
+}
+
+export function validatePinSecret(secret, pinLength = null) {
+  const str = String(secret ?? "");
+  const expected = normalizePinLength(pinLength);
+  if (expected !== null) {
+    if (!new RegExp(`^\\d{${expected}}$`).test(str)) {
+      return { ok: false, error: `Enter a ${expected}-digit numeric PIN.` };
+    }
+    return { ok: true, pin: str };
+  }
+  if (!/^\d{4}$|^\d{6}$/.test(str)) {
+    return { ok: false, error: "Enter a 4- or 6-digit numeric PIN." };
+  }
+  return { ok: true, pin: str };
+}
 
 const badgeAdapter = {
   setBadgeText: (details) => (typeof chrome !== "undefined" ? chrome.action?.setBadgeText?.(details) : undefined),
@@ -104,23 +125,24 @@ async function saveClipboardState(nextState) {
 
 async function getTopFrameBinding(tabId) {
   if (tabId === undefined || tabId === null) {
-    return { origin: null, documentId: null };
+    return { origin: null, url: null, documentId: null };
   }
   if (typeof chrome !== "undefined" && typeof chrome.webNavigation?.getFrame === "function") {
     try {
       const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
-      const origin = normalizeAllowedOrigin(frame?.url || "");
+      const url = typeof frame?.url === "string" && frame.url ? frame.url : null;
+      const origin = normalizeAllowedOrigin(url || "");
       const documentId =
         typeof frame?.documentId === "string" && frame.documentId ? frame.documentId : null;
       if (documentId) {
         tabTopDocumentIds.set(tabId, documentId);
       }
-      return { origin, documentId };
+      return { origin, url, documentId };
     } catch {
       // Ignore webNavigation errors (e.g. restricted or closed tab)
     }
   }
-  return { origin: null, documentId: null };
+  return { origin: null, url: null, documentId: null };
 }
 
 async function _clearClipboardViaOffscreen({ allowRetry = true } = {}) {
@@ -341,18 +363,6 @@ function listAllKnownItems() {
   );
 }
 
-function deriveOriginFromSearchQuery(rawQuery) {
-  const q = String(rawQuery ?? "").trim();
-  if (!q || /\s/.test(q)) return null;
-  if (/^https?:\/\//i.test(q)) {
-    return normalizeAllowedOrigin(q);
-  }
-  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/i.test(q)) {
-    return normalizeAllowedOrigin(`https://${q}`);
-  }
-  return null;
-}
-
 function updateGlobalBadge() {
   if (typeof chrome === "undefined" || !chrome.action?.setBadgeText) return;
   if (!vaultState.connected || vaultState.phase !== "open") {
@@ -387,12 +397,20 @@ export function handleNativeMessage(msg) {
     (!msg.type && msg.event === "status_changed");
 
   if (isStateEvent) {
+    const nextPinEnrolled = Boolean(msg.pinEnrolled ?? vaultState.pinEnrolled);
+    const nextPinLength =
+      msg.pinLength !== undefined
+        ? normalizePinLength(msg.pinLength)
+        : nextPinEnrolled
+          ? vaultState.pinLength
+          : null;
     vaultState = {
       ...vaultState,
       connected: true,
       phase: msg.phase || (msg.unlocked ? "open" : "locked"),
       touchIDEnrolled: Boolean(msg.touchIDEnrolled ?? vaultState.touchIDEnrolled),
-      pinEnrolled: Boolean(msg.pinEnrolled ?? vaultState.pinEnrolled),
+      pinEnrolled: nextPinEnrolled,
+      pinLength: nextPinLength,
       vaultLabel: msg.vaultLabel ?? vaultState.vaultLabel ?? "",
       error: null,
     };
@@ -403,7 +421,14 @@ export function handleNativeMessage(msg) {
     }
     updateGlobalBadge();
   } else if (msg.type === "event" && msg.event === "host.unavailable") {
-    vaultState = { ...vaultState, connected: false, phase: "locked", error: msg.error || "Desktop app unavailable" };
+    vaultState = {
+      ...vaultState,
+      connected: false,
+      phase: "locked",
+      pinEnrolled: false,
+      pinLength: null,
+      error: msg.error || "Desktop app unavailable",
+    };
     knownVaultItems.clear();
     void clearAndCancelBackgroundClipboardClear();
     updateGlobalBadge();
@@ -420,7 +445,14 @@ function connectNativeHost() {
     nativePort.onDisconnect.addListener(() => {
       const errMsg = chrome.runtime.lastError?.message || "Native host disconnected";
       nativePort = null;
-      vaultState = { ...vaultState, connected: false, phase: "locked", error: errMsg };
+      vaultState = {
+        ...vaultState,
+        connected: false,
+        phase: "locked",
+        pinEnrolled: false,
+        pinLength: null,
+        error: errMsg,
+      };
       for (const [, entry] of pendingRequests) {
         clearTimeout(entry.timer);
         entry.reject(new Error(errMsg));
@@ -433,7 +465,12 @@ function connectNativeHost() {
     });
     void sendNativeRpc("vault.status", {}).then((res) => {
       if (res && typeof res === "object") {
-        vaultState = { ...vaultState, ...res, connected: true, error: null };
+        const nextPinEnrolled = Boolean(res.pinEnrolled);
+        const nextPinLength =
+          nextPinEnrolled && res.pinLength !== undefined
+            ? normalizePinLength(res.pinLength)
+            : null;
+        vaultState = { ...vaultState, ...res, pinEnrolled: nextPinEnrolled, pinLength: nextPinLength, connected: true, error: null };
         updateGlobalBadge();
       }
     }).catch(() => {});
@@ -525,7 +562,11 @@ export async function handleRuntimeMessage(msg, sender = {}) {
         return { ok: true, secret: res };
       }
       case "claviger:getTotp": {
-        const res = await sendNativeRpc("vault.totp", { itemId: msg.itemId, origin: check.origin });
+        const res = await sendNativeRpc("vault.totp", {
+          itemId: msg.itemId,
+          origin: check.origin,
+          url: sender.url || check.origin,
+        });
         return { ok: true, totp: res };
       }
       case "claviger:generatePassword": {
@@ -554,10 +595,17 @@ export async function handleRuntimeMessage(msg, sender = {}) {
         return { ok: true, offer };
       }
       case "claviger:commitSaveOffer": {
-        const saved = await saveOffers.commit(tabId, {
-          createLogin: (p) => sendNativeRpc("vault.saveLogin", p),
-          updateLoginPassword: (p) => sendNativeRpc("vault.updatePassword", p),
-        });
+        const saved = await saveOffers.commit(
+          tabId,
+          {
+            createLogin: (p) => sendNativeRpc("vault.saveLogin", p),
+            updateLoginPassword: (p) => sendNativeRpc("vault.updatePassword", p),
+          },
+          msg.offerId ?? null,
+        );
+        if (!saved) {
+          return { ok: false, error: "Save offer expired or superseded" };
+        }
         return { ok: true, saved };
       }
       case "claviger:dismissSaveOffer": {
@@ -580,14 +628,34 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       const initialOrigin = initialBinding.origin;
       const initialDocumentId = initialBinding.documentId;
       let items = [];
+      let searchItems = null;
       try {
         const st = await sendNativeRpc("vault.status", {});
-        vaultState = { ...vaultState, ...st, connected: true, error: null };
-        if (vaultState.phase === "open" && initialOrigin) {
-          const q = await sendNativeRpc("vault.queryOrigin", { origin: initialOrigin, url: activeTab.url });
-          items = q?.items || q?.matches || [];
-          rememberVaultItems(items, initialOrigin);
-        } else if (vaultState.phase !== "open") {
+        const nextPinEnrolled = Boolean(st?.pinEnrolled);
+        const nextPinLength =
+          nextPinEnrolled && st?.pinLength !== undefined
+            ? normalizePinLength(st.pinLength)
+            : null;
+        vaultState = { ...vaultState, ...st, pinEnrolled: nextPinEnrolled, pinLength: nextPinLength, connected: true, error: null };
+        if (vaultState.phase === "open") {
+          if (initialOrigin) {
+            const q = await sendNativeRpc("vault.queryOrigin", { origin: initialOrigin, url: activeTab.url });
+            items = q?.items || q?.matches || [];
+            rememberVaultItems(items, initialOrigin);
+          }
+          try {
+            const s = await sendNativeRpc("vault.search", {
+              query: "",
+              origin: initialOrigin || undefined,
+              tabTitle: activeTab?.title || undefined,
+              limit: 50,
+            });
+            searchItems = s?.items || s?.matches || [];
+            rememberVaultItems(searchItems);
+          } catch {
+            // Older desktop host without vault.search falls back to remembered items
+          }
+        } else {
           knownVaultItems.clear();
         }
       } catch (err) {
@@ -615,23 +683,33 @@ export async function handleRuntimeMessage(msg, sender = {}) {
         state: vaultState,
         origin,
         tabId: activeTab?.id ?? null,
+        tabTitle: activeTab?.title ?? "",
         documentId,
         items,
-        allItems: vaultState.phase === "open" ? listAllKnownItems() : [],
+        allItems: vaultState.phase === "open" ? (searchItems ?? listAllKnownItems()) : [],
         pendingOffer,
       };
     }
     case "popup:searchVault": {
-      const queryOrigin = deriveOriginFromSearchQuery(msg.query);
-      if (vaultState.phase === "open" && queryOrigin) {
-        try {
-          const q = await sendNativeRpc("vault.queryOrigin", { origin: queryOrigin, url: queryOrigin });
-          rememberVaultItems(q?.items || q?.matches || [], queryOrigin);
-        } catch {
-          // Keep existing known items if domain lookup fails
-        }
+      if (vaultState.phase !== "open") {
+        return { ok: true, items: [], allItems: [] };
       }
-      return { ok: true, allItems: vaultState.phase === "open" ? listAllKnownItems() : [] };
+      const rawQuery = String(msg.query ?? "").trim();
+      const limit = Math.min(Math.max(Number(msg.limit) || 50, 1), 200);
+      try {
+        const q = await sendNativeRpc("vault.search", {
+          query: rawQuery,
+          origin: msg.origin || undefined,
+          tabTitle: msg.tabTitle || undefined,
+          limit,
+        });
+        const results = q?.items || q?.matches || [];
+        rememberVaultItems(results);
+        return { ok: true, items: results, allItems: results };
+      } catch {
+        const fallback = listAllKnownItems();
+        return { ok: true, items: fallback, allItems: fallback };
+      }
     }
     case "popup:unlockTouchID": {
       const res = await sendNativeRpc("vault.unlock", { method: "touchID" });
@@ -642,12 +720,32 @@ export async function handleRuntimeMessage(msg, sender = {}) {
     case "popup:unlockFallback": {
       const method = msg.method === "pin" ? "pin" : "password";
       const secret = String(msg.secret ?? "");
-      if (!secret) {
-        return { ok: false, error: method === "pin" ? "Enter your PIN." : "Enter your master password." };
+      if (method === "pin") {
+        const pinCheck = validatePinSecret(secret, vaultState.pinLength);
+        if (!pinCheck.ok) {
+          return { ok: false, error: pinCheck.error, state: vaultState };
+        }
+      } else if (!secret) {
+        return { ok: false, error: "Enter your master password." };
       }
       try {
         const res = await sendNativeRpc("vault.unlock", { method, password: secret });
-        vaultState = { ...vaultState, phase: res?.phase || "open", connected: true, error: null };
+        const nextPinEnrolled =
+          res?.pinEnrolled !== undefined ? Boolean(res.pinEnrolled) : vaultState.pinEnrolled;
+        const nextPinLength =
+          res?.pinLength !== undefined
+            ? normalizePinLength(res.pinLength)
+            : nextPinEnrolled
+              ? vaultState.pinLength
+              : null;
+        vaultState = {
+          ...vaultState,
+          phase: res?.phase || "open",
+          pinEnrolled: nextPinEnrolled,
+          pinLength: nextPinLength,
+          connected: true,
+          error: null,
+        };
         updateGlobalBadge();
         return { ok: true, state: vaultState };
       } catch (err) {
@@ -736,12 +834,16 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       const secret = await sendNativeRpc("vault.resolveFill", {
         itemId: msg.itemId,
         origin: preBinding.origin,
+        url: preBinding.url || preBinding.origin,
         userAction: "fill",
       });
-      // Re-verify top-frame origin & documentId atomically post-RPC to prevent navigation race
+      // Re-verify top-frame origin, URL & documentId atomically post-RPC to prevent navigation race
       const postBinding = await getTopFrameBinding(msg.tabId);
       if (!postBinding.origin || postBinding.origin !== expectedOrigin) {
         return { ok: false, error: "Blocked: tab navigated during autofill" };
+      }
+      if (preBinding.url && postBinding.url && postBinding.url !== preBinding.url) {
+        return { ok: false, error: "Blocked: tab URL changed during autofill" };
       }
       if (!postBinding.documentId || postBinding.documentId !== popupDocumentId) {
         return { ok: false, error: "Blocked: document changed during autofill" };
@@ -749,7 +851,7 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       const targetOpts = { frameId: 0, documentId: popupDocumentId };
       const ack = await chrome.tabs.sendMessage(
         msg.tabId,
-        { type: "claviger:applyFill", expectedOrigin, secret },
+        { type: "claviger:applyFill", expectedOrigin, expectedUrl: preBinding.url || null, secret },
         targetOpts,
       );
       if (ack?.ok !== true) {
@@ -780,10 +882,17 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       return { ok: true, value: res?.value || res?.password || res?.totp || "" };
     }
     case "popup:commitSaveOffer": {
-      const saved = await saveOffers.commit(msg.tabId, {
-        createLogin: (p) => sendNativeRpc("vault.saveLogin", p),
-        updateLoginPassword: (p) => sendNativeRpc("vault.updatePassword", p),
-      });
+      const saved = await saveOffers.commit(
+        msg.tabId,
+        {
+          createLogin: (p) => sendNativeRpc("vault.saveLogin", p),
+          updateLoginPassword: (p) => sendNativeRpc("vault.updatePassword", p),
+        },
+        msg.offerId ?? null,
+      );
+      if (!saved) {
+        return { ok: false, error: "Save offer expired or superseded" };
+      }
       return { ok: true, saved };
     }
     case "popup:dismissSaveOffer": {

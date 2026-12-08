@@ -9,7 +9,7 @@ targets:
   ClavigerCredentialHost:
     type: application
     platform: macOS
-    sources: [Host.swift]
+    sources: [Host.swift, CredentialProviderMetrics.swift]
     dependencies:
       - target: ClavigerPasswordProvider
         embed: true
@@ -26,6 +26,7 @@ targets:
     sources:
       - ProviderViewController.swift
       - CredentialIdentityStoreSync.swift
+      - CredentialProviderMetrics.swift
       - ../ClavigerCore
     dependencies:
       - sdk: AuthenticationServices.framework

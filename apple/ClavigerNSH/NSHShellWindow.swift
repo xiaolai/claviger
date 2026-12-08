@@ -16,7 +16,7 @@ struct NSHShellWindow: View {
     @State private var collection: UUID?
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: ClavigerMetrics.Spacing.none) {
             if model.phase == .open {
                 createStatus
                 #if CLAVIGER_WRITE_BUILD
@@ -26,8 +26,8 @@ struct NSHShellWindow: View {
                         .accessibilityIdentifier("vault-lifecycle")
                         .disabled(model.pending)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
+                .padding(.horizontal, ClavigerMetrics.NSH.barPaddingH)
+                .padding(.vertical, ClavigerMetrics.NSH.barPaddingV)
                 #endif
                 if let collections = model.vault?.collections, !collections.isEmpty {
                     Picker("Collection", selection: $collection) {
@@ -35,8 +35,8 @@ struct NSHShellWindow: View {
                         ForEach(collections) { Text($0.name).tag(Optional($0.id)) }
                     }
                     .accessibilityIdentifier("vault-collections")
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, ClavigerMetrics.NSH.barPaddingH)
+                    .padding(.vertical, ClavigerMetrics.NSH.barPaddingV)
                 }
             }
             NSHSurface(snapshot: snapshot, focusRequest: model.searchFocusRequest, handle: handle)
@@ -44,7 +44,7 @@ struct NSHShellWindow: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if model.phase == .open, let detail = model.detail {
                 AttachmentDownloads(detail: detail, model: model)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, ClavigerMetrics.NSH.sectionPaddingH)
                 disclosure(for: detail)
             }
         }
@@ -116,7 +116,7 @@ struct NSHShellWindow: View {
                 Spacer()
                 Button("Start New History") { confirmResetHistory = true }.disabled(model.pending)
             }
-            .padding(10)
+            .padding(ClavigerMetrics.NSH.statusPadding)
         case .uncertain:
             HStack {
                 Text("Save unconfirmed. Sync to check for the item.")
@@ -124,14 +124,14 @@ struct NSHShellWindow: View {
                 Button("Check Now", action: model.sync).disabled(model.pending)
                 Button("Close Check") { confirmCloseCheck = true }.disabled(model.pending)
             }
-            .padding(10)
+            .padding(ClavigerMetrics.NSH.statusPadding)
         case .saved:
             HStack {
                 Text("Item saved")
                 Spacer()
                 Button("Done") { Task { await model.acknowledgeCreate() } }.disabled(model.pending)
             }
-            .padding(10)
+            .padding(ClavigerMetrics.NSH.statusPadding)
         default: EmptyView()
         }
     }
@@ -145,9 +145,9 @@ struct NSHShellWindow: View {
         if !fields.isEmpty || model.code != nil {
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.NSH.disclosureStackSpacing) {
                     ForEach(fields, id: \.0.id) { field, value in
-                        HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        HStack(alignment: .firstTextBaseline, spacing: ClavigerMetrics.NSH.disclosureSpacing) {
                             Text(field.label).font(.caption).foregroundStyle(.secondary)
                             Text(value).monospaced().textSelection(.disabled)
                                 .accessibilityIdentifier("field-\(field.id)")
@@ -159,7 +159,7 @@ struct NSHShellWindow: View {
                         }
                     }
                     if let code = model.code {
-                        HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        HStack(alignment: .firstTextBaseline, spacing: ClavigerMetrics.NSH.disclosureSpacing) {
                             Text("One-time code").font(.caption).foregroundStyle(.secondary)
                             Text(code.code).monospacedDigit().textSelection(.disabled)
                                 .accessibilityIdentifier("item-totp")
@@ -168,12 +168,12 @@ struct NSHShellWindow: View {
                         }
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
+                .padding(.horizontal, ClavigerMetrics.NSH.sectionPaddingH)
+                .padding(.vertical, ClavigerMetrics.NSH.statusPadding)
             }
             .scrollBounceBehavior(.basedOnSize)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxHeight: 140)
+            .frame(maxHeight: ClavigerMetrics.NSH.disclosureMaxHeight)
         }
     }
 
@@ -316,7 +316,7 @@ private struct LifecycleManagementSheet: View {
     @State private var message: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.NSH.sheetSpacing) {
             Text("Archive & Trash").font(.headline)
             if let selection {
                 Text(selection.name)
@@ -343,7 +343,7 @@ private struct LifecycleManagementSheet: View {
                     group("Archive", state: .archived)
                     group("Trash", state: .trash)
                 }
-                .frame(minHeight: 140, maxHeight: 300)
+                .frame(minHeight: ClavigerMetrics.NSH.lifecycleMinHeight, maxHeight: ClavigerMetrics.NSH.lifecycleMaxHeight)
                 HStack {
                     Spacer()
                     Button("Done") { dismiss() }
@@ -351,8 +351,8 @@ private struct LifecycleManagementSheet: View {
             }
             if let message { Text(message).foregroundStyle(.secondary) }
         }
-        .padding(22)
-        .frame(width: 510)
+        .padding(ClavigerMetrics.NSH.sheetPadding)
+        .frame(width: ClavigerMetrics.NSH.lifecycleWidth)
     }
 
     private func group(_ title: String, state: ItemLifecycleState) -> some View {
@@ -469,7 +469,7 @@ private struct ItemEditSheet: View {
     @State private var saveConsumed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.lg) {
             Text("Edit Item").font(.headline)
             if let draft {
                 Picker("Field", selection: $field) {
@@ -491,7 +491,7 @@ private struct ItemEditSheet: View {
                     TextField("Name", text: $name).accessibilityIdentifier("item-edit-name")
                 case .notes:
                     TextEditor(text: $notes)
-                        .frame(minHeight: 120)
+                        .frame(minHeight: ClavigerMetrics.NSH.editNotesMinHeight)
                         .accessibilityLabel("Notes")
                         .accessibilityIdentifier("item-edit-notes")
                 case .password:
@@ -535,8 +535,8 @@ private struct ItemEditSheet: View {
                 }
             }
         }
-        .padding(22)
-        .frame(width: 440)
+        .padding(ClavigerMetrics.NSH.sheetPadding)
+        .frame(width: ClavigerMetrics.NSH.editWidth)
         .task {
             needsProof = selection.protected
             if !needsProof { await load(proof: nil) }
@@ -632,7 +632,7 @@ private struct NewItemSheet: View {
     @FocusState private var titleFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.md) {
             Text("New Item").font(.headline)
             HStack {
                 typeButton("Secure Note", .note)
@@ -642,7 +642,7 @@ private struct NewItemSheet: View {
             }
             .buttonStyle(.bordered)
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.NSH.formStackSpacing) {
                     TextField("Title", text: $name)
                         .focused($titleFocused)
                         .accessibilityIdentifier("new-note-title")
@@ -661,12 +661,16 @@ private struct NewItemSheet: View {
                     }
                     Text("Note")
                     TextEditor(text: $notes)
-                        .frame(minHeight: 110)
+                        .frame(minHeight: ClavigerMetrics.NSH.newNoteMinHeight)
                         .accessibilityLabel("Note")
                         .accessibilityIdentifier("new-note-body")
                 }
             }
-            .frame(minHeight: 190, idealHeight: kind == .identity ? 430 : 260, maxHeight: 480)
+            .frame(
+                minHeight: ClavigerMetrics.NSH.newScrollMinHeight,
+                idealHeight: kind == .identity ? ClavigerMetrics.NSH.newScrollIdentityHeight : ClavigerMetrics.NSH.newScrollIdealHeight,
+                maxHeight: ClavigerMetrics.NSH.newScrollMaxHeight
+            )
             if let alert = model.alert {
                 Text(alert).foregroundStyle(.red)
             }
@@ -684,8 +688,8 @@ private struct NewItemSheet: View {
                 .accessibilityIdentifier("new-note-save")
             }
         }
-        .padding(20)
-        .frame(minWidth: 480)
+        .padding(ClavigerMetrics.NSH.sheetPaddingCompact)
+        .frame(minWidth: ClavigerMetrics.NSH.newMinWidth)
         .disabled(model.pending)
         .interactiveDismissDisabled(model.pending)
         .onAppear { titleFocused = true }
@@ -708,7 +712,7 @@ private struct NewItemSheet: View {
         switch kind {
         case .card: .card
         case .identity: .identity
-        case .login, .note: nil
+        case .login, .note, .sshKey: nil
         }
     }
 
@@ -717,7 +721,7 @@ private struct NewItemSheet: View {
         case .login: .login(NewLogin(username: username, password: password, website: website))
         case .card: .personal(NewPersonalDetails(kind: .card, fields: personal))
         case .identity: .personal(NewPersonalDetails(kind: .identity, fields: personal))
-        case .note: nil
+        case .note, .sshKey: nil
         }
     }
 }
@@ -800,7 +804,7 @@ private struct NSHCredentials: View {
 
     var body: some View {
         let online = model.phase == .signedOut || model.showOnlineSignIn
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.NSH.sheetSpacing) {
             Text(online ? "Sign in to your vault" : "Unlock your vault").font(.title2.bold())
             if online && model.phase == .signedOut {
                 TextField("Server address", text: $model.server, prompt: Text(verbatim: "https://claviger.pro"))
@@ -848,8 +852,8 @@ private struct NSHCredentials: View {
                     .disabled(model.pending || password.isEmpty)
             }
         }
-        .padding(22)
-        .frame(width: 490)
+        .padding(ClavigerMetrics.NSH.sheetPadding)
+        .frame(width: ClavigerMetrics.NSH.credentialsWidth)
         .onAppear { passwordFocused = model.phase == .locked }
     }
 

@@ -17,6 +17,7 @@
 #include <wchar.h>
 #include "ClavigerDesktop.h"
 #include "ClavigerDesktopCache.h"
+#include "ClavigerMetadata.h"
 #include "resource.h"
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
 #include <dlgs.h>
@@ -26,7 +27,7 @@
 enum { SIGN_IN = 101, LOCK, SEARCH, ITEMS, REVEAL, CODE, COPY_PASSWORD, COPY_CODE, UNLOCK_OFFLINE, FORGET, SAVE_ATTACHMENT, SYNC,
        VAULT_STATE, CHANGE_STATE, TRASH_ITEM, OPEN_EDIT, EDIT_KIND, SAVE_EDIT, CANCEL_EDIT, VAULT_FILTER, VAULT_TYPE,
        OPEN_CREATE, CREATE_KIND, OPEN_HEALTH, ADD_ATTACHMENT, REMOVE_ATTACHMENT, RETRY_ATTACHMENT, DISCARD_RECOVERY,
-       SERVER_FIELD, EMAIL_FIELD,
+       SERVER_FIELD, EMAIL_FIELD, ABOUT_APP,
        WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED };
 enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3 };
 extern int desktop_cache_exists(const char *server, const char *email);
@@ -46,7 +47,7 @@ typedef struct {
     HWND window;
     HWND heading, server_label, server, email_label, email, password_label, password, otp_label, otp, submit, status;
     HWND remember, unlock, forget;
-    HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync;
+    HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync, about;
     HWND health, health_dialog;
     HWND attachment_label, attachment_names, attachment_save;
     wchar_t *clipboard_secret;
@@ -171,13 +172,14 @@ static void layout(App *app) {
     int height = client.bottom;
     int form_width = width < 460 ? width : 460;
     int left = (client.right - form_width) / 2;
-    move(app->heading, 22, 16, width - 222, 34);
+    move(app->heading, 22, 16, width - 300, 34);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    move(app->heading, 22, 16, width - 334, 34);
-    move(app->create_button, client.right - 348, 18, 102, 31);
+    move(app->heading, 22, 16, width - 412, 34);
+    move(app->create_button, client.right - 426, 18, 102, 31);
 #endif
-    move(app->sync, client.right - 236, 18, 102, 31);
-    move(app->lock, client.right - 124, 18, 102, 31);
+    move(app->sync, client.right - 314, 18, 102, 31);
+    move(app->lock, client.right - 202, 18, 102, 31);
+    move(app->about, client.right - 92, 18, 70, 31);
     move(app->server_label, left, 72, form_width, 20);
     move(app->server, left, 94, form_width, 30);
     move(app->email_label, left, 134, form_width, 20);
@@ -342,6 +344,7 @@ static void visibility(App *app) {
     for (size_t i = 0; i < sizeof(signed_in) / sizeof(signed_in[0]); ++i)
         ShowWindow(signed_in[i], active ? SW_SHOW : SW_HIDE);
     ShowWindow(app->sync, active && !app->offline ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->about, SW_SHOW);
     EnableWindow(app->sync, !app->pending);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     ShowWindow(app->states, active ? SW_SHOW : SW_HIDE);
@@ -444,13 +447,23 @@ static void update_attachments(App *app, size_t item) {
     layout(app);
 }
 
+static void show_about(App *app) {
+    if (app->smoke) return;
+    const wchar_t *body =
+        L"Claviger v" CLAVIGER_VERSION_WIDE L"\r\n\r\n"
+        L"Author: " CLAVIGER_AUTHOR_HANDLE_WIDE L" (" CLAVIGER_AUTHOR_URL_WIDE L")\r\n"
+        L"GitHub: " CLAVIGER_REPO_URL_WIDE L"\r\n"
+        L"License: " CLAVIGER_LICENSE_WIDE;
+    MessageBoxW(app->window, body, L"About Claviger", MB_OK | MB_ICONINFORMATION);
+}
+
 static void details(App *app) {
     if (!app->vault) return;
     size_t row = selected(app);
     update_attachments(app, row);
     SetWindowTextW(app->proof, L"");
     SetWindowTextW(app->detail, L"Select a vault item.");
-    if (row != SIZE_MAX) set_utf8(app->detail, claviger_desktop_describe(app->vault, row, NULL));
+    if (row != SIZE_MAX) set_utf8(app->detail, claviger_desktop_detail_layout(app->vault, row, NULL));
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     int state = claviger_desktop_lifecycle_state(app->vault, row);
     BOOL editable = state && claviger_desktop_lifecycle_editable(app->vault, row);
@@ -493,23 +506,59 @@ static void populate(App *app) {
     EnableWindow(app->filter, state == VAULT_ACTIVE);
     if (state != VAULT_ACTIVE) filter = VAULT_FILTER_ALL;
 #endif
-    for (size_t i = 0; i < count; ++i) {
-        if (!claviger_desktop_matches_filter(app->vault, i, filter, folder) ||
-            !claviger_desktop_matches_type(app->vault, i, type)) continue;
+    BOOL used_omni_search = FALSE;
+    if (query[0] != 0
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-        if (claviger_desktop_lifecycle_state(app->vault, i) != state) continue;
-        char *title = claviger_desktop_lifecycle_title(app->vault, i);
-#else
-        char *title = claviger_desktop_title(app->vault, i);
+        && state == VAULT_ACTIVE
 #endif
-        wchar_t *name = wide(title);
-        claviger_desktop_free(title);
-        if (name && (!query[0] || FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,
-               FIND_FROMSTART | NORM_IGNORECASE, name, -1, query, -1, NULL, NULL, NULL, 0) >= 0)) {
-            LRESULT row = SendMessageW(app->list, LB_ADDSTRING, 0, (LPARAM)name);
-            if (row >= 0) SendMessageW(app->list, LB_SETITEMDATA, (WPARAM)row, (LPARAM)i);
+    ) {
+        char *query_utf8 = utf8_of(query);
+        ClavigerDesktopSearch *hits = query_utf8 ? claviger_desktop_search(app->vault, query_utf8) : NULL;
+        shred(query_utf8);
+        if (hits) {
+            used_omni_search = TRUE;
+            size_t hit_count = claviger_desktop_search_count(hits);
+            for (size_t h = 0; h < hit_count; ++h) {
+                size_t i = claviger_desktop_search_item(hits, h);
+                if (i >= count) continue;
+                if (!claviger_desktop_matches_filter(app->vault, i, filter, folder) ||
+                    !claviger_desktop_matches_type(app->vault, i, type)) continue;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+                if (claviger_desktop_lifecycle_state(app->vault, i) != state) continue;
+                char *title = claviger_desktop_lifecycle_title(app->vault, i);
+#else
+                char *title = claviger_desktop_title(app->vault, i);
+#endif
+                wchar_t *name = wide(title);
+                claviger_desktop_free(title);
+                if (name) {
+                    LRESULT row = SendMessageW(app->list, LB_ADDSTRING, 0, (LPARAM)name);
+                    if (row >= 0) SendMessageW(app->list, LB_SETITEMDATA, (WPARAM)row, (LPARAM)i);
+                }
+                free(name);
+            }
+            claviger_desktop_search_free(hits);
         }
-        free(name);
+    }
+    if (!used_omni_search) {
+        for (size_t i = 0; i < count; ++i) {
+            if (!claviger_desktop_matches_filter(app->vault, i, filter, folder) ||
+                !claviger_desktop_matches_type(app->vault, i, type)) continue;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+            if (claviger_desktop_lifecycle_state(app->vault, i) != state) continue;
+            char *title = claviger_desktop_lifecycle_title(app->vault, i);
+#else
+            char *title = claviger_desktop_title(app->vault, i);
+#endif
+            wchar_t *name = wide(title);
+            claviger_desktop_free(title);
+            if (name && (!query[0] || FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,
+                   FIND_FROMSTART | NORM_IGNORECASE, name, -1, query, -1, NULL, NULL, NULL, 0) >= 0)) {
+                LRESULT row = SendMessageW(app->list, LB_ADDSTRING, 0, (LPARAM)name);
+                if (row >= 0) SendMessageW(app->list, LB_SETITEMDATA, (WPARAM)row, (LPARAM)i);
+            }
+            free(name);
+        }
     }
     details(app);
 }
@@ -1119,7 +1168,7 @@ static void copy_secret(App *app, BOOL verification_code) {
     char *password = utf8_from(app->proof);
     char *value = password ? (verification_code ?
         claviger_desktop_code(app->vault, row, password) :
-        claviger_desktop_describe(app->vault, row, password)) : NULL;
+        claviger_desktop_detail_layout(app->vault, row, password)) : NULL;
     shred(password);
     SetWindowTextW(app->proof, L"");
     if (!value) {
@@ -1149,7 +1198,7 @@ static void disclose(App *app, BOOL verification_code) {
     char *password = utf8_from(app->proof);
     char *value = password ? (verification_code ?
         claviger_desktop_code(app->vault, row, password) :
-        claviger_desktop_describe(app->vault, row, password)) : NULL;
+        claviger_desktop_detail_layout(app->vault, row, password)) : NULL;
     shred(password);
     SetWindowTextW(app->proof, L"");
     if (value) {
@@ -1961,6 +2010,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 #endif
             app->sync = control(app, L"BUTTON", L"Sync now", WS_TABSTOP, SYNC);
             app->lock = control(app, L"BUTTON", L"Lock vault", WS_TABSTOP, LOCK);
+            app->about = control(app, L"BUTTON", L"About", WS_TABSTOP, ABOUT_APP);
             app->health = control(app, L"BUTTON", L"Vault Health", WS_TABSTOP, OPEN_HEALTH);
             cue(app->server, L"https://vault.example.com");
             cue(app->email, L"you@example.com");
@@ -2003,6 +2053,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                     if (HIWORD(wparam) == EN_CHANGE && !app->vault) update_offline_controls(app);
                     return 0;
                 case LOCK: lock(app); return 0;
+                case ABOUT_APP: show_about(app); return 0;
                 case OPEN_HEALTH: show_health(app); return 0;
                 case SYNC: begin_sync(app); return 0;
                 case SEARCH: if (HIWORD(wparam) == EN_CHANGE) populate(app); return 0;
@@ -2085,7 +2136,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             if (wparam == TIMER_IDLE && app->vault && GetTickCount64() - app->activity >= 300000) lock(app);
             if (wparam == TIMER_HIDE_VALUES) {
                 KillTimer(window, TIMER_HIDE_VALUES);
-                char *masked = claviger_desktop_describe(app->vault, selected(app), NULL);
+                char *masked = claviger_desktop_detail_layout(app->vault, selected(app), NULL);
                 if (masked) set_utf8(app->detail, masked);
                 else SetWindowTextW(app->detail, L"Select a vault item.");
             }

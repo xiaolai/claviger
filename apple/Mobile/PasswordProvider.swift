@@ -7,13 +7,16 @@ final class PasswordProvider: ASCredentialProviderViewController {
     private let email = UITextField()
     private let password = UITextField()
     private let code = UITextField()
+    private let pinField = UITextField()
     private let proof = UITextField()
     private let searchField = UITextField()
     private let origin = UILabel()
     private let accountBadge = UILabel()
     private let status = UILabel()
     private let formCard = UIView()
+    private let pinCard = UIView()
     private let biometricButton = UIButton(type: .system)
+    private let pinUnlockButton = UIButton(type: .system)
     private let manualToggleButton = UIButton(type: .system)
     private let signInButton = UIButton(type: .system)
     private let choices = UIStackView()
@@ -33,6 +36,8 @@ final class PasswordProvider: ASCredentialProviderViewController {
     private var didAutoPromptBiometrics = false
 
     private var cachedAccount: LockedVault?
+    private var pinEnrolled = false
+    private var pinLength: PINLength = .six
     private var showManualSignIn = false
     private var searchingAll = false
     private var itemSummaries: [UUID: ItemSummary] = [:]
@@ -47,8 +52,8 @@ final class PasswordProvider: ASCredentialProviderViewController {
         iconView.contentMode = .scaleAspectFit
         iconView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            iconView.widthAnchor.constraint(equalToConstant: 28),
-            iconView.heightAnchor.constraint(equalToConstant: 28),
+            iconView.widthAnchor.constraint(equalToConstant: MobileMetrics.Control.providerIconSize),
+            iconView.heightAnchor.constraint(equalToConstant: MobileMetrics.Control.providerIconSize),
         ])
 
         let heading = UILabel()
@@ -57,7 +62,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
         let headerRow = UIStackView(arrangedSubviews: [iconView, heading])
         headerRow.axis = .horizontal
-        headerRow.spacing = 10
+        headerRow.spacing = MobileMetrics.Spacing.item
         headerRow.alignment = .center
 
         origin.font = .preferredFont(forTextStyle: .subheadline)
@@ -75,12 +80,15 @@ final class PasswordProvider: ASCredentialProviderViewController {
         status.numberOfLines = 0
 
         choices.axis = .vertical
-        choices.spacing = 10
+        choices.spacing = MobileMetrics.Spacing.item
 
         configure(server, prompt: "HTTPS Vaultwarden server", keyboard: .URL)
         configure(email, prompt: "Email", keyboard: .emailAddress)
         configure(password, prompt: "Master password", secret: true)
         configure(code, prompt: "Authenticator code (if required)", keyboard: .numberPad)
+        configure(pinField, prompt: "Enter \(pinLength.rawValue)-digit PIN", keyboard: .numberPad, secret: true)
+        pinField.textContentType = .oneTimeCode
+        pinField.addTarget(self, action: #selector(pinFieldChanged), for: .editingChanged)
         configure(proof, prompt: "Master password for this protected item", secret: true)
         configure(searchField, prompt: "Search all vault logins")
         searchField.clearButtonMode = .whileEditing
@@ -88,36 +96,65 @@ final class PasswordProvider: ASCredentialProviderViewController {
         let searchIcon = UIImageView(image: UIImage(systemName: "magnifyingglass"))
         searchIcon.tintColor = .secondaryLabel
         searchIcon.contentMode = .center
-        searchIcon.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+        searchIcon.frame = CGRect(
+            x: MobileMetrics.Control.zero,
+            y: MobileMetrics.Control.zero,
+            width: MobileMetrics.Control.providerSearchIconSize,
+            height: MobileMetrics.Control.providerSearchIconSize
+        )
         searchField.leftView = searchIcon
         searchField.leftViewMode = .always
         searchField.addTarget(self, action: #selector(searchQueryChanged), for: .editingChanged)
         searchField.isHidden = true
 
         formCard.backgroundColor = .secondarySystemGroupedBackground
-        formCard.layer.cornerRadius = 14
+        formCard.layer.cornerRadius = MobileMetrics.Radius.card
         formCard.layer.cornerCurve = .continuous
 
         let fieldStack = UIStackView(arrangedSubviews: [server, email, password, code])
         fieldStack.axis = .vertical
-        fieldStack.spacing = 10
+        fieldStack.spacing = MobileMetrics.Spacing.item
         fieldStack.translatesAutoresizingMaskIntoConstraints = false
         formCard.addSubview(fieldStack)
         NSLayoutConstraint.activate([
-            fieldStack.topAnchor.constraint(equalTo: formCard.topAnchor, constant: 14),
-            fieldStack.leadingAnchor.constraint(equalTo: formCard.leadingAnchor, constant: 14),
-            fieldStack.trailingAnchor.constraint(equalTo: formCard.trailingAnchor, constant: -14),
-            fieldStack.bottomAnchor.constraint(equalTo: formCard.bottomAnchor, constant: -14),
+            fieldStack.topAnchor.constraint(equalTo: formCard.topAnchor, constant: MobileMetrics.Spacing.section),
+            fieldStack.leadingAnchor.constraint(equalTo: formCard.leadingAnchor, constant: MobileMetrics.Spacing.section),
+            fieldStack.trailingAnchor.constraint(equalTo: formCard.trailingAnchor, constant: -MobileMetrics.Spacing.section),
+            fieldStack.bottomAnchor.constraint(equalTo: formCard.bottomAnchor, constant: -MobileMetrics.Spacing.section),
         ])
 
         var bioConfig = UIButton.Configuration.filled()
         bioConfig.title = "Unlock with \(biometricLabel())"
         bioConfig.image = UIImage(systemName: biometricSymbol())
-        bioConfig.imagePadding = 8
+        bioConfig.imagePadding = MobileMetrics.Spacing.sm
         bioConfig.cornerStyle = .large
         bioConfig.buttonSize = .large
         biometricButton.configuration = bioConfig
         biometricButton.addTarget(self, action: #selector(unlockWithBiometrics), for: .touchUpInside)
+
+        var pinConfig = UIButton.Configuration.filled()
+        pinConfig.title = "Unlock with PIN"
+        pinConfig.image = UIImage(systemName: "lock.open.fill")
+        pinConfig.imagePadding = MobileMetrics.Spacing.sm
+        pinConfig.cornerStyle = .large
+        pinConfig.buttonSize = .large
+        pinUnlockButton.configuration = pinConfig
+        pinUnlockButton.addTarget(self, action: #selector(unlockWithPIN), for: .touchUpInside)
+
+        pinCard.backgroundColor = .secondarySystemGroupedBackground
+        pinCard.layer.cornerRadius = MobileMetrics.Radius.card
+        pinCard.layer.cornerCurve = .continuous
+        let pinStack = UIStackView(arrangedSubviews: [pinField, pinUnlockButton])
+        pinStack.axis = .vertical
+        pinStack.spacing = MobileMetrics.Spacing.item
+        pinStack.translatesAutoresizingMaskIntoConstraints = false
+        pinCard.addSubview(pinStack)
+        NSLayoutConstraint.activate([
+            pinStack.topAnchor.constraint(equalTo: pinCard.topAnchor, constant: MobileMetrics.Spacing.section),
+            pinStack.leadingAnchor.constraint(equalTo: pinCard.leadingAnchor, constant: MobileMetrics.Spacing.section),
+            pinStack.trailingAnchor.constraint(equalTo: pinCard.trailingAnchor, constant: -MobileMetrics.Spacing.section),
+            pinStack.bottomAnchor.constraint(equalTo: pinCard.bottomAnchor, constant: -MobileMetrics.Spacing.section),
+        ])
 
         var manualConfig = UIButton.Configuration.plain()
         manualConfig.title = "Enter Master Password"
@@ -144,6 +181,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             accountBadge,
             status,
             biometricButton,
+            pinCard,
             manualToggleButton,
             formCard,
             signInButton,
@@ -153,7 +191,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             cancel,
         ])
         stack.axis = .vertical
-        stack.spacing = 14
+        stack.spacing = MobileMetrics.Spacing.section
 
         let scroll = UIScrollView()
         scroll.keyboardDismissMode = .interactive
@@ -166,11 +204,11 @@ final class PasswordProvider: ASCredentialProviderViewController {
             scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
-            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: MobileMetrics.Spacing.screen),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: MobileMetrics.Spacing.screen),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -MobileMetrics.Spacing.screen),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -MobileMetrics.Spacing.screen),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -MobileMetrics.Spacing.screenDouble),
         ])
         updateControls()
     }
@@ -300,12 +338,12 @@ final class PasswordProvider: ASCredentialProviderViewController {
             guard let location = try? request.sessionDirectory() else { return }
             let probe = VaultSession(stateDirectory: location.url)
             var probeError: Error?
+            var result: VaultSession.OfflineAccountProbe?
             do {
-                _ = try await probe.restore()
+                result = try await probe.probeOfflineMetadata()
             } catch {
                 probeError = error
             }
-            let cached = await probe.offlineAccount()
             await probe.lock()
             if location.removeOnClose {
                 try? FileManager.default.removeItem(at: location.url)
@@ -314,7 +352,12 @@ final class PasswordProvider: ASCredentialProviderViewController {
             if let pilotError = probeError as? PilotError, pilotError == .storeInUse {
                 self.status.text = pilotError.localizedDescription
             }
+            let cached = result?.account
             self.cachedAccount = cached
+            self.pinEnrolled = result?.pinEnrolled ?? false
+            if let length = result?.pinLength {
+                self.pinLength = length
+            }
             if let cached {
                 let host = URL(string: cached.server)?.host ?? cached.server
                 self.accountBadge.text = cached.server.hasPrefix("local://")
@@ -354,6 +397,59 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
     @objc private func fieldsChanged() {
         updateControls()
+    }
+
+    @objc private func pinFieldChanged() {
+        let digits = PINUnlockCrypto.filterDigits(pinField.text ?? "", length: pinLength)
+        if digits != pinField.text {
+            pinField.text = digits
+        }
+        updateControls()
+        if PINUnlockCrypto.isValidPIN(digits, length: pinLength), !busy, session == nil, pinEnrolled {
+            unlockWithPIN()
+        }
+    }
+
+    @objc private func unlockWithPIN() {
+        guard !busy, session == nil, let request, pinEnrolled else { return }
+        let entered = PINUnlockCrypto.filterDigits(pinField.text ?? "", length: pinLength)
+        guard PINUnlockCrypto.isValidPIN(entered, length: pinLength) else {
+            status.text = "Enter a \(pinLength.rawValue)-digit numeric PIN."
+            updateControls()
+            return
+        }
+        pinField.text = ""
+        guard let location = try? request.sessionDirectory() else { stop(.failed); return }
+        let work = location.url
+        let current = VaultSession(stateDirectory: work)
+        session = current
+        directory = location.removeOnClose ? work : nil
+        busy = true
+        status.text = "Unlocking with PIN…"
+        updateControls()
+        let generation = requestGeneration
+        Task {
+            do {
+                _ = try await current.restore()
+                let presentation = try await current.unlockWithPIN(entered)
+                let matches = try await request.choices(in: current)
+                guard generation == requestGeneration else { return }
+                handleUnlocked(presentation: presentation, matches: matches)
+            } catch {
+                let updatedPIN = await current.pinState()
+                guard generation == requestGeneration else { return }
+                pinEnrolled = updatedPIN.enrolled
+                if let length = updatedPIN.length {
+                    pinLength = length
+                }
+                invalidate(keepRequest: true)
+                if !pinEnrolled {
+                    showManualSignIn = true
+                }
+                status.text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                updateControls()
+            }
+        }
     }
 
     @objc private func searchQueryChanged() {
@@ -400,7 +496,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             } catch {
                 guard generation == requestGeneration else { return }
                 invalidate(keepRequest: true)
-                showManualSignIn = true
+                showManualSignIn = !pinEnrolled
                 status.text = error.localizedDescription
                 updateControls()
             }
@@ -460,7 +556,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             } catch {
                 guard generation == requestGeneration else { return }
                 invalidate(keepRequest: true)
-                showManualSignIn = true
+                showManualSignIn = !pinEnrolled
                 status.text = error.localizedDescription
                 updateControls()
             }
@@ -468,7 +564,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
     }
 
     private func handleUnlocked(presentation: VaultPresentation, matches: [CredentialProviderChoice]) {
-        itemSummaries = Dictionary(uniqueKeysWithValues: presentation.items.map { ($0.id, $0) })
+        itemSummaries = Dictionary(presentation.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         allLoginItems = presentation.items
             .filter { $0.kind == .login }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -544,12 +640,17 @@ final class PasswordProvider: ASCredentialProviderViewController {
             }
         }
         config.image = UIImage(systemName: requiresPassword ? "lock.shield.fill" : "key.fill")
-        config.imagePadding = 10
+        config.imagePadding = MobileMetrics.Spacing.item
         config.cornerStyle = .large
-        config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
+        config.contentInsets = NSDirectionalEdgeInsets(
+            top: MobileMetrics.Spacing.md,
+            leading: MobileMetrics.Spacing.lg,
+            bottom: MobileMetrics.Spacing.md,
+            trailing: MobileMetrics.Spacing.lg
+        )
         let button = UIButton(configuration: config)
         button.contentHorizontalAlignment = .leading
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: MobileMetrics.Control.providerButtonMinHeight).isActive = true
         button.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return button
     }
@@ -571,7 +672,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             var searchAllConfig = UIButton.Configuration.plain()
             searchAllConfig.title = "Search all items"
             searchAllConfig.image = UIImage(systemName: "magnifyingglass")
-            searchAllConfig.imagePadding = 6
+            searchAllConfig.imagePadding = MobileMetrics.Spacing.tight
             searchAllConfig.buttonSize = .medium
             let searchAllButton = UIButton(configuration: searchAllConfig)
             searchAllButton.addAction(UIAction { [weak self] _ in
@@ -591,16 +692,23 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
     private func renderFallbackSearchResults() {
         clearChoices()
-        let query = (searchField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rawQuery = (searchField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered: [ItemSummary]
-        if query.isEmpty {
+        if let session {
+            let response = session.omniSearch(
+                OmniSearchRequest(
+                    query: rawQuery,
+                    scope: OmniSearchScope(kind: "login"),
+                    limit: 25
+                )
+            )
+            let byID = Dictionary(allLoginItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let ranked = response.hits.compactMap { $0.uuid.flatMap { byID[$0] } }
+            filtered = ranked.isEmpty && rawQuery.isEmpty ? Array(allLoginItems.prefix(25)) : ranked
+        } else if rawQuery.isEmpty {
             filtered = Array(allLoginItems.prefix(25))
         } else {
-            filtered = allLoginItems.filter { item in
-                item.name.lowercased().contains(query)
-                    || (item.subtitle?.lowercased().contains(query) ?? false)
-                    || (item.host?.lowercased().contains(query) ?? false)
-            }
+            filtered = Array(ItemSummary.matching(rawQuery, in: allLoginItems).prefix(25))
         }
 
         if filtered.isEmpty {
@@ -763,16 +871,24 @@ final class PasswordProvider: ASCredentialProviderViewController {
         let choosing = unlocked || !choices.arrangedSubviews.isEmpty
         let biometricsAvailable = canEvaluateBiometrics()
         let hasCachedAccount = cachedAccount != nil
-        let hideFormBehindBiometrics = !choosing && hasCachedAccount && biometricsAvailable && !showManualSignIn
+        let showPINUnlock = !choosing && hasCachedAccount && pinEnrolled && !showManualSignIn
+        let hideFormBehindQuickUnlock = !choosing && hasCachedAccount && (biometricsAvailable || pinEnrolled) && !showManualSignIn
 
         accountBadge.isHidden = !hasCachedAccount || (accountBadge.text?.isEmpty ?? true)
         biometricButton.isHidden = choosing || !biometricsAvailable || !hasCachedAccount
         biometricButton.isEnabled = !busy && request != nil && session == nil
 
-        manualToggleButton.isHidden = !hideFormBehindBiometrics
+        pinCard.isHidden = !showPINUnlock
+        pinField.placeholder = "Enter \(pinLength.rawValue)-digit PIN"
+        pinField.accessibilityLabel = "Enter \(pinLength.rawValue)-digit PIN"
+        pinField.isEnabled = !busy
+        let hasValidPIN = PINUnlockCrypto.isValidPIN(pinField.text ?? "", length: pinLength)
+        pinUnlockButton.isEnabled = !busy && request != nil && session == nil && pinEnrolled && hasValidPIN
+
+        manualToggleButton.isHidden = !hideFormBehindQuickUnlock
         manualToggleButton.isEnabled = !busy && request != nil && session == nil
 
-        formCard.isHidden = choosing || hideFormBehindBiometrics
+        formCard.isHidden = choosing || hideFormBehindQuickUnlock
         server.isHidden = hasCachedAccount
         email.isHidden = hasCachedAccount
         code.isHidden = hasCachedAccount
@@ -780,7 +896,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             field.isEnabled = !busy
         }
 
-        signInButton.isHidden = choosing || hideFormBehindBiometrics
+        signInButton.isHidden = choosing || hideFormBehindQuickUnlock
         if var config = signInButton.configuration {
             config.title = hasCachedAccount ? "Unlock with Master Password" : "Sign In with Master Password"
             signInButton.configuration = config
@@ -896,6 +1012,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             origin.text = nil
             accountBadge.text = nil
             cachedAccount = nil
+            pinEnrolled = false
             showManualSignIn = false
             isDirectCredentialSelection = false
             didAutoPromptBiometrics = false
@@ -911,7 +1028,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         allLoginItems = []
         biometricVerified = false
         busy = false
-        for field in [password, code, proof, searchField] { field.text = "" }
+        for field in [password, code, pinField, proof, searchField] { field.text = "" }
         clearChoices()
         if previous == nil && work == nil {
             return cleanupTask

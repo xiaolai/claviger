@@ -2,8 +2,8 @@
   app: {
     bundleName: "pro.claviger.harmonyos",
     vendor: "claviger",
-    versionCode: 1000000,
-    versionName: "1.0.0",
+    versionCode: 1000002,
+    versionName: "0.4.1",
     icon: "$media:app_icon",
     label: "$string:app_name"
   }

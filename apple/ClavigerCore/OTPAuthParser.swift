@@ -6,6 +6,7 @@ import Vision
 
 public struct OTPAuthPayload: Equatable, Sendable {
     public let rawValue: String
+    public let type: String
     public let secret: String
     public let issuer: String?
     public let account: String?
@@ -17,10 +18,27 @@ public struct OTPAuthPayload: Equatable, Sendable {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        if trimmed.lowercased().hasPrefix("otpauth://") {
+        let lowered = trimmed.lowercased()
+        if lowered.hasPrefix("steam://") {
+            let secretPart = String(trimmed.dropFirst("steam://".count))
+            guard let normalizedSecret = normalizeBase32(secretPart) else { return nil }
+            return OTPAuthPayload(
+                rawValue: trimmed,
+                type: "steam",
+                secret: normalizedSecret,
+                issuer: "Steam",
+                account: nil,
+                digits: 5,
+                period: 30,
+                algorithm: "SHA1"
+            )
+        }
+
+        if lowered.hasPrefix("otpauth://") {
             guard let components = URLComponents(string: trimmed),
                   components.scheme?.lowercased() == "otpauth",
-                  components.host?.lowercased() == "totp" else {
+                  let otpType = components.host?.lowercased(),
+                  otpType == "totp" || otpType == "hotp" else {
                 return nil
             }
             let queryItems = components.queryItems ?? []
@@ -40,10 +58,18 @@ public struct OTPAuthPayload: Equatable, Sendable {
             let issuer = query("issuer").flatMap { $0.isEmpty ? nil : $0 } ?? labelIssuer
             let digits = query("digits").flatMap(Int.init) ?? 6
             let period = query("period").flatMap(UInt32.init) ?? 30
-            let algorithm = (query("algorithm") ?? "SHA1").uppercased()
-            guard (6...8).contains(digits), period > 0 else { return nil }
+            let rawAlg = (query("algorithm") ?? "SHA1").uppercased()
+            let algorithm: String
+            switch rawAlg {
+            case "SHA1", "SHA-1": algorithm = "SHA1"
+            case "SHA256", "SHA-256": algorithm = "SHA256"
+            case "SHA512", "SHA-512": algorithm = "SHA512"
+            default: return nil
+            }
+            guard (5...8).contains(digits), period > 0 else { return nil }
             return OTPAuthPayload(
                 rawValue: trimmed,
+                type: otpType,
                 secret: normalizedSecret,
                 issuer: issuer,
                 account: account,
@@ -56,6 +82,7 @@ public struct OTPAuthPayload: Equatable, Sendable {
         guard let normalizedSecret = normalizeBase32(trimmed) else { return nil }
         return OTPAuthPayload(
             rawValue: normalizedSecret,
+            type: "totp",
             secret: normalizedSecret,
             issuer: nil,
             account: nil,
@@ -66,7 +93,7 @@ public struct OTPAuthPayload: Equatable, Sendable {
     }
 
     public static func previewCode(for input: String, at time: Date = .now) -> ItemCode? {
-        guard let parsed = parse(input) else { return nil }
+        guard let parsed = parse(input), parsed.type != "hotp" else { return nil }
         return try? NativeSDK.totp(seed: parsed.rawValue, at: time)
     }
 
@@ -75,7 +102,7 @@ public struct OTPAuthPayload: Equatable, Sendable {
             .uppercased()
             .filter { !$0.isWhitespace && $0 != "-" }
         let unpadded = stripped.trimmingCharacters(in: CharacterSet(charactersIn: "="))
-        guard unpadded.count >= 16,
+        guard unpadded.count >= 8,
               unpadded.utf8.allSatisfy({ (65...90).contains($0) || (50...55).contains($0) }) else {
             return nil
         }

@@ -10,6 +10,12 @@ struct StoredVault: Codable, Sendable {
     var touchIDEnrollment: UUID? = nil
 }
 
+struct StoredVaultMetadata: Codable, Equatable, Sendable {
+    let account: Account
+    let wrappedKey: String
+    let touchIDEnrollment: UUID?
+}
+
 #if os(macOS) || os(iOS)
 final class VaultTouchIDPrompt: @unchecked Sendable {
     // LAContext also supports invalidating an evaluation from another thread.
@@ -42,6 +48,79 @@ final class VaultStoreOwner: Sendable {
 }
 
 struct VaultStorage: Sendable {
+    private struct KeyCacheKey: Hashable, Sendable {
+        let service: String
+        let account: String
+        let accessGroup: String
+
+        init?(query: [String: Any]) {
+            guard let service = query[kSecAttrService as String] as? String,
+                  let account = query[kSecAttrAccount as String] as? String else {
+                return nil
+            }
+            self.service = service
+            self.account = account
+            self.accessGroup = (query[kSecAttrAccessGroup as String] as? String) ?? ""
+        }
+    }
+
+    private final class KeyCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var keys: [KeyCacheKey: SymmetricKey] = [:]
+        private var lookupCount: Int = 0
+
+        func get(_ key: KeyCacheKey) -> SymmetricKey? {
+            lock.lock()
+            defer { lock.unlock() }
+            return keys[key]
+        }
+
+        func set(_ key: KeyCacheKey, value: SymmetricKey) {
+            lock.lock()
+            keys[key] = value
+            lock.unlock()
+        }
+
+        func remove(_ key: KeyCacheKey) {
+            lock.lock()
+            keys.removeValue(forKey: key)
+            lock.unlock()
+        }
+
+        func clear() {
+            lock.lock()
+            keys.removeAll()
+            lock.unlock()
+        }
+
+        func recordKeychainLookup() {
+            lock.lock()
+            lookupCount += 1
+            lock.unlock()
+        }
+
+        func currentLookupCount() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return lookupCount
+        }
+    }
+
+    private static let keyCache = KeyCache()
+
+    static func clearKeyCache() {
+        keyCache.clear()
+    }
+
+    static var keychainLookupCountForTesting: Int {
+        keyCache.currentLookupCount()
+    }
+
+    var hasCachedKey: Bool {
+        guard let key = KeyCacheKey(query: keychainQuery) else { return false }
+        return Self.keyCache.get(key) != nil
+    }
+
     let directory: URL
     private let keychainAccount: String
     private let legacyKeychainAccount: String?
@@ -143,7 +222,7 @@ struct VaultStorage: Sendable {
             let isRevoked = fm.fileExists(atPath: sharedRevocation.path) || legacyIsRevoked
             for entry in entries {
                 let name = entry.lastPathComponent
-                if name == "owner.lock" || name == "snapshot.v1.sealed" || name == "snapshot.revoked" || name == "migrated.v1" {
+                if name == "owner.lock" || name == "snapshot.v1.sealed" || name == "snapshot.meta.v1.sealed" || name == "snapshot.revoked" || name == "migrated.v1" {
                     continue
                 }
                 if name == "local-vault.bookmark" && isRevoked {
@@ -210,6 +289,9 @@ struct VaultStorage: Sendable {
         if try destinationJournal.needsKeyValidation() {
             try destinationJournal.validateKey(verifiedKey)
         }
+        if let legacyCacheKey = KeyCacheKey(query: legacyQuery) {
+            Self.keyCache.remove(legacyCacheKey)
+        }
         let deleteStatus = SecItemDelete(legacyQuery as CFDictionary)
         guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else { throw PilotError.storage }
     }
@@ -225,6 +307,7 @@ struct VaultStorage: Sendable {
     }
 
     private var file: URL { directory.appendingPathComponent("snapshot.v1.sealed") }
+    private var metadataFile: URL { directory.appendingPathComponent("snapshot.meta.v1.sealed") }
     private var revocation: URL { directory.appendingPathComponent("snapshot.revoked") }
     private var keychainQuery: [String: Any] { keychainQuery(for: keychainAccount) }
 
@@ -294,15 +377,23 @@ struct VaultStorage: Sendable {
         #endif
     }
 
-    static func supportsTouchID() -> Bool {
+    static func hasBiometricHardware() -> Bool {
         let context = LAContext()
-        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
-            #if os(macOS)
-            return context.biometryType == .touchID
-            #else
-            return context.biometryType == .faceID || context.biometryType == .touchID
-            #endif
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+            return false
         }
+        #if os(macOS)
+        return context.biometryType == .touchID
+        #else
+        return context.biometryType == .faceID || context.biometryType == .touchID
+        #endif
+    }
+
+    static func supportsTouchID() -> Bool {
+        if hasBiometricHardware() {
+            return true
+        }
+        let context = LAContext()
         return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
     }
 
@@ -500,12 +591,92 @@ struct VaultStorage: Sendable {
     }
     #endif
 
+    func readMetadata() throws -> StoredVaultMetadata? {
+        guard !FileManager.default.fileExists(atPath: revocation.path),
+              FileManager.default.fileExists(atPath: file.path) else { return nil }
+        if FileManager.default.fileExists(atPath: metadataFile.path) {
+            let metaData = try? Data(contentsOf: metadataFile)
+            for binding in snapshotBindings {
+                let query = keychainQuery(for: binding)
+                guard let key = try readKey(query), let metaData else { continue }
+                do {
+                    let sealed = try AES.GCM.SealedBox(combined: metaData)
+                    let plain = try AES.GCM.open(sealed, using: key, authenticating: Data((binding + ".meta").utf8))
+                    return try JSONDecoder().decode(StoredVaultMetadata.self, from: plain)
+                } catch {
+                    invalidateCachedKey(for: query)
+                    if let refreshedKey = try readKey(query) {
+                        if let sealed = try? AES.GCM.SealedBox(combined: metaData),
+                           let plain = try? AES.GCM.open(sealed, using: refreshedKey, authenticating: Data((binding + ".meta").utf8)),
+                           let decoded = try? JSONDecoder().decode(StoredVaultMetadata.self, from: plain) {
+                            return decoded
+                        }
+                    }
+                    continue
+                }
+            }
+        }
+        struct MetadataProjection: Decodable {
+            struct SnapshotMeta: Decodable {
+                let account: Account
+                let wrappedKey: String
+            }
+            let snapshot: SnapshotMeta
+            let touchIDEnrollment: UUID?
+        }
+        var foundKey = false
+        for binding in snapshotBindings {
+            guard let key = try readKey(keychainQuery(for: binding)) else { continue }
+            foundKey = true
+            do {
+                let sealed = try AES.GCM.SealedBox(combined: Data(contentsOf: file))
+                let plain = try AES.GCM.open(sealed, using: key, authenticating: Data(binding.utf8))
+                let projected = try JSONDecoder().decode(MetadataProjection.self, from: plain)
+                let meta = StoredVaultMetadata(
+                    account: projected.snapshot.account,
+                    wrappedKey: projected.snapshot.wrappedKey,
+                    touchIDEnrollment: projected.touchIDEnrollment
+                )
+                try? writeMetadata(meta, binding: binding, key: key)
+                return meta
+            } catch {
+                continue
+            }
+        }
+        guard !foundKey else { throw PilotError.invalidSnapshot }
+        #if !os(iOS)
+        try FileManager.default.removeItem(at: file)
+        if FileManager.default.fileExists(atPath: metadataFile.path) {
+            try? FileManager.default.removeItem(at: metadataFile)
+        }
+        #endif
+        return nil
+    }
+
+    private func writeMetadata(_ meta: StoredVaultMetadata, binding: String, key: SymmetricKey) throws {
+        let plain = try JSONEncoder().encode(meta)
+        let sealed = try AES.GCM.seal(plain, using: key, authenticating: Data((binding + ".meta").utf8))
+        guard let encoded = sealed.combined else { throw PilotError.storage }
+        var staged = directory.appendingPathComponent("snapshot-meta-staging-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: staged) }
+        #if os(iOS)
+        try encoded.write(to: staged, options: [.atomic, .completeFileProtection])
+        #else
+        try encoded.write(to: staged, options: .atomic)
+        #endif
+        var resources = URLResourceValues()
+        resources.isExcludedFromBackup = true
+        try staged.setResourceValues(resources)
+        guard rename(staged.path, metadataFile.path) == 0 else { throw PilotError.storage }
+    }
+
     func read() throws -> StoredVault? {
         guard !FileManager.default.fileExists(atPath: revocation.path),
               FileManager.default.fileExists(atPath: file.path) else { return nil }
         var foundKey = false
         for binding in snapshotBindings {
-            guard let key = try readKey(keychainQuery(for: binding)) else { continue }
+            let query = keychainQuery(for: binding)
+            guard let key = try readKey(query) else { continue }
             foundKey = true
             do {
                 let sealed = try AES.GCM.SealedBox(combined: Data(contentsOf: file))
@@ -514,6 +685,15 @@ struct VaultStorage: Sendable {
                 try stored.snapshot.validate()
                 return stored
             } catch {
+                invalidateCachedKey(for: query)
+                if let refreshedKey = try readKey(query),
+                   let raw = try? Data(contentsOf: file),
+                   let sealed = try? AES.GCM.SealedBox(combined: raw),
+                   let plain = try? AES.GCM.open(sealed, using: refreshedKey, authenticating: Data(binding.utf8)),
+                   let stored = try? JSONDecoder().decode(StoredVault.self, from: plain),
+                   (try? stored.snapshot.validate()) != nil {
+                    return stored
+                }
                 continue
             }
         }
@@ -539,22 +719,33 @@ struct VaultStorage: Sendable {
         try prepareDirectory()
         let query = keychainQuery(for: binding)
         let key = try readKey(query) ?? createKey(query)
-        let plain = try JSONEncoder().encode(vault)
-        let sealed = try AES.GCM.seal(plain, using: key, authenticating: Data(binding.utf8))
-        guard let encoded = sealed.combined else { throw PilotError.storage }
-        var staged = directory.appendingPathComponent("snapshot-staging-" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: staged) }
-        #if os(iOS)
-        try encoded.write(to: staged, options: [.atomic, .completeFileProtection])
-        #else
-        try encoded.write(to: staged, options: .atomic)
-        #endif
-        var resources = URLResourceValues()
-        resources.isExcludedFromBackup = true
-        try staged.setResourceValues(resources)
-        guard rename(staged.path, file.path) == 0 else { throw PilotError.storage }
-        if FileManager.default.fileExists(atPath: revocation.path) {
-            try FileManager.default.removeItem(at: revocation)
+        do {
+            let plain = try JSONEncoder().encode(vault)
+            let sealed = try AES.GCM.seal(plain, using: key, authenticating: Data(binding.utf8))
+            guard let encoded = sealed.combined else { throw PilotError.storage }
+            var staged = directory.appendingPathComponent("snapshot-staging-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: staged) }
+            #if os(iOS)
+            try encoded.write(to: staged, options: [.atomic, .completeFileProtection])
+            #else
+            try encoded.write(to: staged, options: .atomic)
+            #endif
+            var resources = URLResourceValues()
+            resources.isExcludedFromBackup = true
+            try staged.setResourceValues(resources)
+            guard rename(staged.path, file.path) == 0 else { throw PilotError.storage }
+            let meta = StoredVaultMetadata(
+                account: vault.snapshot.account,
+                wrappedKey: vault.snapshot.wrappedKey,
+                touchIDEnrollment: vault.touchIDEnrollment
+            )
+            try? writeMetadata(meta, binding: binding, key: key)
+            if FileManager.default.fileExists(atPath: revocation.path) {
+                try FileManager.default.removeItem(at: revocation)
+            }
+        } catch {
+            invalidateCachedKey(for: query)
+            throw error
         }
     }
 
@@ -563,10 +754,18 @@ struct VaultStorage: Sendable {
         try prepareDirectory()
         try Data().write(to: revocation, options: .atomic)
         // Delete the key before the ciphertext so interrupted cleanup cannot leave an unlockable cache.
-        let statuses = snapshotBindings.map { SecItemDelete(keychainQuery(for: $0) as CFDictionary) }
+        let statuses = snapshotBindings.map { binding -> OSStatus in
+            let query = keychainQuery(for: binding)
+            invalidateCachedKey(for: query)
+            return SecItemDelete(query as CFDictionary)
+        }
         if FileManager.default.fileExists(atPath: file.path) {
             try FileManager.default.removeItem(at: file)
         }
+        if FileManager.default.fileExists(atPath: metadataFile.path) {
+            try FileManager.default.removeItem(at: metadataFile)
+        }
+        removeEncryptedFrecency()
         guard statuses.allSatisfy({ $0 == errSecSuccess || $0 == errSecItemNotFound }) else {
             throw PilotError.storage
         }
@@ -618,6 +817,35 @@ struct VaultStorage: Sendable {
         try? FileManager.default.removeItem(at: localBookmarkFile)
     }
 
+    private var encryptedFrecencyFile: URL {
+        directory.appendingPathComponent("search-frecency.enc")
+    }
+
+    /// Persists an `EncString`-encrypted frecency ciphertext blob inside the protected VaultStorage directory.
+    /// Zero plaintext queries or item IDs ever touch disk.
+    func saveEncryptedFrecency(_ sealedCiphertext: String) {
+        guard !sealedCiphertext.isEmpty else { return }
+        do {
+            try prepareDirectory()
+            try Data(sealedCiphertext.utf8).write(to: encryptedFrecencyFile, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: encryptedFrecencyFile.path)
+        } catch {
+            // Non-fatal: RAM frecency remains active for this session.
+        }
+    }
+
+    /// Loads the `EncString`-encrypted frecency ciphertext blob if present.
+    func loadEncryptedFrecency() -> String? {
+        guard !FileManager.default.fileExists(atPath: revocation.path) else { return nil }
+        guard let data = try? Data(contentsOf: encryptedFrecencyFile), !data.isEmpty else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Deletes the sealed frecency file on logout.
+    func removeEncryptedFrecency() {
+        try? FileManager.default.removeItem(at: encryptedFrecencyFile)
+    }
+
     private func prepareDirectory() throws {
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -647,8 +875,20 @@ struct VaultStorage: Sendable {
         return try createKey(query)
     }
 
+    private func invalidateCachedKey(for baseQuery: [String: Any]? = nil) {
+        let query = baseQuery ?? keychainQuery
+        if let cacheKey = KeyCacheKey(query: query) {
+            Self.keyCache.remove(cacheKey)
+        }
+    }
+
     private func readKey(_ baseQuery: [String: Any]? = nil) throws -> SymmetricKey? {
         var query = baseQuery ?? keychainQuery
+        let cacheKey = KeyCacheKey(query: query)
+        if let cacheKey, let cached = Self.keyCache.get(cacheKey) {
+            return cached
+        }
+        Self.keyCache.recordKeychainLookup()
         let context = LAContext()
         context.interactionNotAllowed = true
         query[kSecUseAuthenticationContext as String] = context
@@ -658,17 +898,28 @@ struct VaultStorage: Sendable {
         let status = SecItemCopyMatching(query as CFDictionary, &raw)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = raw as? Data, data.count == 32 else { throw PilotError.storage }
-        return SymmetricKey(data: data)
+        let key = SymmetricKey(data: data)
+        if let cacheKey {
+            Self.keyCache.set(cacheKey, value: key)
+        }
+        return key
     }
 
     private func createKey(_ baseQuery: [String: Any]? = nil) throws -> SymmetricKey {
         let key = SymmetricKey(size: .bits256)
         var query = baseQuery ?? keychainQuery
+        let cacheKey = KeyCacheKey(query: query)
         query[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
         query[kSecAttrSynchronizable as String] = false
         let status = SecItemAdd(query as CFDictionary, nil)
-        if status == errSecDuplicateItem, let existing = try readKey(baseQuery) { return existing }
+        if status == errSecDuplicateItem {
+            if let cacheKey { Self.keyCache.remove(cacheKey) }
+            if let existing = try readKey(baseQuery) { return existing }
+        }
         guard status == errSecSuccess else { throw PilotError.storage }
+        if let cacheKey {
+            Self.keyCache.set(cacheKey, value: key)
+        }
         return key
     }
 }

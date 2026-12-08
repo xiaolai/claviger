@@ -1,4 +1,12 @@
-use claviger_native_sdk::{VaultKey, generate_passphrase, generate_password, hash_for_server, password_health, totp_at};
+use claviger_native_sdk::{
+    claviger_policy::{
+        build_standard_cipher_put_payload, detail_layout, origin_match, quick_actions,
+        DetailItemInput, QuickActionContext, QuickActionItemInput, StandardCipherPutOptions,
+    },
+    claviger_search::{LifecycleState, RawVaultItem, SearchIndex, SearchRequest},
+    search_ffi::raw_vault_item_from_decrypted_json,
+    VaultKey, generate_passphrase, generate_password, hash_for_server, password_health, totp_at,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
@@ -31,6 +39,78 @@ pub fn server_password_hash(
         .map_err(|_| JsError::new("Claviger could not derive the vault key."))
 }
 
+/// Computes canonical cross-platform [`claviger_policy::DetailLayout`] JSON.
+#[wasm_bindgen]
+pub fn policy_detail_layout(item_json: &str) -> Result<String, JsError> {
+    let input: DetailItemInput = serde_json::from_str(item_json)
+        .map_err(|_| JsError::new("Invalid detail layout input."))?;
+    let layout = detail_layout(&input);
+    serde_json::to_string(&layout).map_err(|_| JsError::new("Failed to encode detail layout."))
+}
+
+/// Computes canonical cross-platform [`claviger_policy::QuickActionsPlan`] JSON.
+#[wasm_bindgen]
+pub fn policy_quick_actions(item_json: &str, context_json: &str) -> Result<String, JsError> {
+    let item: Option<QuickActionItemInput> = if item_json.trim().is_empty() || item_json.trim() == "null" {
+        None
+    } else {
+        Some(
+            serde_json::from_str(item_json)
+                .map_err(|_| JsError::new("Invalid quick actions item."))?,
+        )
+    };
+    let ctx: QuickActionContext = if context_json.trim().is_empty() {
+        QuickActionContext::default()
+    } else {
+        serde_json::from_str(context_json)
+            .map_err(|_| JsError::new("Invalid quick actions context."))?
+    };
+    let plan = quick_actions(item.as_ref(), &ctx);
+    serde_json::to_string(&plan).map_err(|_| JsError::new("Failed to encode quick actions."))
+}
+
+/// Evaluates anti-phishing curated-PSL origin matching against `saved_uris_json`.
+#[wasm_bindgen]
+pub fn policy_origin_match(
+    saved_uris_json: &str,
+    target_url: &str,
+    match_mode: u8,
+) -> Result<String, JsError> {
+    let saved_uris: Vec<String> = serde_json::from_str(saved_uris_json)
+        .map_err(|_| JsError::new("Invalid saved URIs JSON array."))?;
+    let verdict = origin_match(&saved_uris, target_url, match_mode);
+    serde_json::to_string(&verdict).map_err(|_| JsError::new("Failed to encode origin match."))
+}
+
+/// Builds a canonical Vaultwarden `PUT /api/ciphers/{id}` payload preserving
+/// `encryptedFor` and `encryptedByKeyId`.
+#[wasm_bindgen]
+pub fn policy_build_cipher_put(
+    base_json: &str,
+    updates_json: &str,
+    options_json: &str,
+) -> Result<String, JsError> {
+    let base: Value = serde_json::from_str(base_json)
+        .map_err(|_| JsError::new("Invalid base cipher JSON."))?;
+    let updates: Option<Value> = if updates_json.trim().is_empty() || updates_json.trim() == "null" {
+        None
+    } else {
+        Some(
+            serde_json::from_str(updates_json)
+                .map_err(|_| JsError::new("Invalid cipher updates JSON."))?,
+        )
+    };
+    let options: StandardCipherPutOptions = if options_json.trim().is_empty() {
+        StandardCipherPutOptions::default()
+    } else {
+        serde_json::from_str(options_json)
+            .map_err(|_| JsError::new("Invalid cipher PUT options JSON."))?
+    };
+    let payload = build_standard_cipher_put_payload(&base, updates.as_ref(), &options)
+        .map_err(|err| JsError::new(err.as_code()))?;
+    serde_json::to_string(&payload).map_err(|_| JsError::new("Failed to encode cipher PUT payload."))
+}
+
 #[wasm_bindgen]
 pub struct OpenVault {
     items: Value,
@@ -39,6 +119,7 @@ pub struct OpenVault {
     key_settings: Value,
     key: VaultKey,
     attachment_sources: HashMap<String, AttachmentSource>,
+    search_index: SearchIndex,
 }
 
 #[wasm_bindgen]
@@ -58,6 +139,7 @@ impl OpenVault {
         let key = unlock(&key_settings, password.as_str())?;
         let attachment_sources = attachment_sources(&response["ciphers"])?;
         let (items, inactive, folders) = project_vault(&key, response)?;
+        let search_index = build_web_search_index(&items, &inactive, &folders);
         Ok(Self {
             items,
             inactive,
@@ -65,13 +147,45 @@ impl OpenVault {
             key_settings,
             key,
             attachment_sources,
+            search_index,
         })
     }
 
     pub fn summaries(&self) -> String {
-        Value::Array(self.items.as_array().expect("validated").iter().map(|item| json!({
-            "id":item["id"],"name":item["name"],"kind":item["kind"],"favorite":item["favorite"],"folderId":item["folderId"],
-        })).collect()).to_string()
+        let folder_map = build_folder_map(&self.folders);
+        Value::Array(self.items.as_array().expect("validated").iter().map(|item| {
+            let raw = raw_vault_item_from_decrypted_json(item, &folder_map, LifecycleState::Active);
+            let doc = claviger_native_sdk::claviger_search::build_search_doc(&raw);
+            let host = doc.uris.first().map(|u| u.as_str().to_owned()).unwrap_or_default();
+            json!({
+                "id": item["id"],
+                "name": item["name"],
+                "kind": item["kind"],
+                "favorite": item["favorite"],
+                "folderId": item["folderId"],
+                "reprompt": doc.reprompt,
+                "subtitle": doc.subtitle.as_str(),
+                "host": host,
+            })
+        }).collect()).to_string()
+    }
+
+    /// Runs unified OmniSearch v2 over the unlocked RAM index (returns JSON `SearchResponse`).
+    pub fn search(&mut self, request_json: &str) -> Result<String, JsError> {
+        let req: SearchRequest = serde_json::from_str(request_json)
+            .map_err(|_| JsError::new("Search request is invalid."))?;
+        let resp = self.search_index.search(&req);
+        serde_json::to_string(&resp).map_err(|_| JsError::new("Search response encoding failed."))
+    }
+
+    /// Records a search selection in the RAM-only session frecency store.
+    pub fn record_search_use(&mut self, item_id: &str, query: &str, now_epoch_secs: f64) {
+        let secs = if now_epoch_secs.is_finite() && now_epoch_secs >= 0.0 {
+            now_epoch_secs as u64
+        } else {
+            0
+        };
+        self.search_index.record_selection(item_id, query, secs);
     }
 
     pub fn health(&self) -> String {
@@ -149,6 +263,7 @@ impl OpenVault {
         clear_plaintext(&mut self.folders);
         self.folders = folders;
         self.attachment_sources = sources;
+        self.search_index = build_web_search_index(&self.items, &self.inactive, &self.folders);
     }
 
     pub fn fields(&self, id: &str) -> Result<String, JsError> {
@@ -312,6 +427,7 @@ impl OpenVault {
         } else {
             self.attachment_sources.remove(&edit.id);
         }
+        self.search_index = build_web_search_index(&self.items, &self.inactive, &self.folders);
         Ok(())
     }
 
@@ -537,11 +653,57 @@ fn project_edit(key: &VaultKey, cipher: &Value, id: &str) -> Result<Value, JsErr
 
 impl Drop for OpenVault {
     fn drop(&mut self) {
+        self.search_index.clear_and_zeroize();
         clear_plaintext(&mut self.folders);
         for item in self.items.as_array_mut().into_iter().flatten() {
             clear_item(item);
         }
     }
+}
+
+fn build_folder_map(folders: &Value) -> HashMap<&str, &str> {
+    let mut map = HashMap::new();
+    if let Some(arr) = folders.as_array() {
+        for f in arr {
+            if let (Some(id), Some(name)) = (f["id"].as_str(), f["name"].as_str()) {
+                map.insert(id, name);
+            }
+        }
+    }
+    map
+}
+
+fn build_web_search_index(items: &Value, inactive: &Value, folders: &Value) -> SearchIndex {
+    let folder_map = build_folder_map(folders);
+    let mut raw_items: Vec<RawVaultItem> = Vec::new();
+    if let Some(active) = items.as_array() {
+        for item in active {
+            raw_items.push(raw_vault_item_from_decrypted_json(
+                item,
+                &folder_map,
+                LifecycleState::Active,
+            ));
+        }
+    }
+    if let Some(inact) = inactive.as_array() {
+        for entry in inact {
+            let state = match entry["state"].as_str() {
+                Some("archived") => LifecycleState::Archived,
+                Some("trashed") | Some("deleted") => LifecycleState::Trashed,
+                _ => continue,
+            };
+            let mut raw = raw_vault_item_from_decrypted_json(entry, &folder_map, state);
+            if raw.id.is_empty() {
+                continue;
+            }
+            // Inactive summaries are safe metadata only
+            raw.reprompt = false;
+            raw_items.push(raw);
+        }
+    }
+    let mut index = SearchIndex::new();
+    index.rebuild_raw(&raw_items);
+    index
 }
 
 fn clear_item(item: &mut Value) {

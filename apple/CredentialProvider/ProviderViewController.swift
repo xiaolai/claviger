@@ -3,58 +3,94 @@ import AuthenticationServices
 import Foundation
 import LocalAuthentication
 
-final class ProviderViewController: ASCredentialProviderViewController {
+final class ProviderViewController: ASCredentialProviderViewController, NSSearchFieldDelegate {
     private let server = NSTextField(string: "")
     private let email = NSTextField(string: "")
     private let password = NSSecureTextField(string: "")
     private let otp = NSTextField(string: "")
+    private let pinField = NSSecureTextField(string: "")
     private let proof = NSSecureTextField(string: "")
+    private let searchField = NSSearchField(string: "")
     private let status = NSTextField(wrappingLabelWithString: "")
     private let origin = NSTextField(wrappingLabelWithString: "")
     private let choices = NSPopUpButton()
     private let touchIDButton = NSButton(title: "Unlock with Touch ID", target: nil, action: nil)
+    private let pinUnlockButton = NSButton(title: "Unlock with PIN", target: nil, action: nil)
     private let signInButton = NSButton(title: "Sign in", target: nil, action: nil)
+    private let searchAllButton = NSButton(title: "Search all items", target: nil, action: nil)
     private let fillButton = NSButton(title: "Fill password", target: nil, action: nil)
+    private let secondaryUnlockRow = NSStackView()
     private var request: CredentialProviderRequest?
     private var matches: [CredentialProviderChoice] = []
+    private var allLoginItems: [ItemSummary] = []
+    private var filteredFallbackItems: [ItemSummary] = []
+    private var searchingAll = false
+    private var cachedAccount: LockedVault?
+    private var pinEnrolled = false
+    private var pinLength: PINLength = .six
     private var session: VaultSession?
     private var directory: URL?
     private var generation: UInt64 = 0
     private var biometricVerified = false
 
     override func loadView() {
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 370))
+        let container = NSView(frame: NSRect(
+            x: CredentialProviderMetrics.zero,
+            y: CredentialProviderMetrics.zero,
+            width: CredentialProviderMetrics.containerWidth,
+            height: CredentialProviderMetrics.containerHeight
+        ))
         let heading = NSTextField(labelWithString: "Claviger")
-        heading.font = .systemFont(ofSize: 23, weight: .semibold)
+        heading.font = .systemFont(ofSize: CredentialProviderMetrics.headingFontSize, weight: .semibold)
         server.placeholderString = "HTTPS Vaultwarden server"
         email.placeholderString = "Email"
         password.placeholderString = "Master password"
         otp.placeholderString = "Authenticator code (if required)"
+        pinField.placeholderString = "Enter \(pinLength.rawValue)-digit PIN"
+        pinField.delegate = self
         proof.placeholderString = "Master password for this protected item"
+        searchField.placeholderString = "Search all vault logins"
+        searchField.target = self
+        searchField.action = #selector(searchQueryChanged)
+        searchField.delegate = self
         touchIDButton.target = self
         touchIDButton.action = #selector(unlockWithBiometrics)
+        pinUnlockButton.target = self
+        pinUnlockButton.action = #selector(unlockWithPIN)
         signInButton.target = self
         signInButton.action = #selector(signIn)
         signInButton.keyEquivalent = "\r"
+        searchAllButton.target = self
+        searchAllButton.action = #selector(enterSearchAll)
         fillButton.target = self
         fillButton.action = #selector(fill)
         choices.target = self
         choices.action = #selector(updateProof)
         let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancel))
-        let buttons = NSStackView(views: [cancelButton, touchIDButton, signInButton, fillButton])
-        buttons.orientation = .horizontal
-        let stack = NSStackView(views: [heading, origin, server, email, password, otp, choices, proof, status, buttons])
+        secondaryUnlockRow.setViews([touchIDButton, pinUnlockButton], in: .leading)
+        secondaryUnlockRow.orientation = .horizontal
+        secondaryUnlockRow.spacing = CredentialProviderMetrics.buttonRowSpacing
+        secondaryUnlockRow.alignment = .centerY
+        let primaryActionRow = NSStackView(views: [cancelButton, searchAllButton, signInButton, fillButton])
+        primaryActionRow.orientation = .horizontal
+        primaryActionRow.spacing = CredentialProviderMetrics.buttonRowSpacing
+        primaryActionRow.alignment = .centerY
+        let buttonGroup = NSStackView(views: [secondaryUnlockRow, primaryActionRow])
+        buttonGroup.orientation = .vertical
+        buttonGroup.alignment = .leading
+        buttonGroup.spacing = CredentialProviderMetrics.buttonRowSpacing
+        let stack = NSStackView(views: [heading, origin, pinField, server, email, password, otp, searchField, choices, proof, status, buttonGroup])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 9
+        stack.spacing = CredentialProviderMetrics.stackSpacing
         stack.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 24),
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -20),
-        ] + [server, email, password, otp, choices, proof, status, origin].map {
+            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: CredentialProviderMetrics.contentInsetTop),
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: CredentialProviderMetrics.contentInsetHorizontal),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -CredentialProviderMetrics.contentInsetHorizontal),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -CredentialProviderMetrics.contentInsetBottom),
+        ] + [server, email, password, otp, pinField, searchField, choices, proof, status, origin, buttonGroup].map {
             $0.widthAnchor.constraint(equalTo: stack.widthAnchor)
         })
         view = container
@@ -107,18 +143,124 @@ final class ProviderViewController: ASCredentialProviderViewController {
         }
         self.request = request
         if isViewLoaded { refreshControls() }
+        probeOfflineAccount(for: request)
+    }
+
+    private func probeOfflineAccount(for request: CredentialProviderRequest) {
+        let revision = generation
+        Task {
+            guard let location = try? request.sessionDirectory() else { return }
+            let probe = VaultSession(stateDirectory: location.url)
+            let result = try? await probe.probeOfflineMetadata()
+            await probe.lock()
+            if location.removeOnClose {
+                try? FileManager.default.removeItem(at: location.url)
+            }
+            guard revision == generation else { return }
+            cachedAccount = result?.account
+            pinEnrolled = result?.pinEnrolled ?? false
+            if let length = result?.pinLength { pinLength = length }
+            if isViewLoaded { refreshControls() }
+        }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField else { return }
+        if field === pinField {
+            let digits = PINUnlockCrypto.filterDigits(pinField.stringValue, length: pinLength)
+            if digits != pinField.stringValue {
+                pinField.stringValue = digits
+            }
+            refreshControls()
+        } else if field === searchField, searchingAll {
+            renderFallbackSearchResults()
+        }
+    }
+
+    @objc private func searchQueryChanged() {
+        guard searchingAll else { return }
+        renderFallbackSearchResults()
+    }
+
+    @objc private func enterSearchAll() {
+        guard session != nil, canUseSearchAllFallback, !allLoginItems.isEmpty else { return }
+        searchingAll = true
+        searchField.stringValue = ""
+        status.stringValue = "Search all vault logins."
+        renderFallbackSearchResults()
+        refreshControls()
+        view.window?.makeFirstResponder(searchField)
     }
 
     @objc private func signIn() {
         guard session == nil, let request, !password.stringValue.isEmpty else { return }
-        let endpoint = server.stringValue
-        let login = email.stringValue
+        let endpoint = server.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let login = email.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let secret = password.stringValue
         let code = otp.stringValue
+        let useCachedOffline = cachedAccount != nil && endpoint.isEmpty && login.isEmpty
         password.stringValue = ""
         otp.stringValue = ""
         signInButton.isEnabled = false
+        pinUnlockButton.isEnabled = false
+        touchIDButton.isEnabled = false
         status.stringValue = "Opening vault…"
+        let revision = generation
+        let isRegisterPasskey: Bool
+        if case .registerPasskey = request {
+            isRegisterPasskey = true
+        } else {
+            isRegisterPasskey = false
+        }
+        let location: (url: URL, removeOnClose: Bool)
+        if useCachedOffline || isRegisterPasskey {
+            guard let shared = try? request.sessionDirectory() else { stop(.failed); return }
+            location = shared
+        } else {
+            // Online sign-in with offline:false MUST run in an isolated ephemeral directory
+            // so it never collides with the desktop app's lock or deletes its offline cache.
+            let ephemeral = FileManager.default.temporaryDirectory
+                .appendingPathComponent("claviger-provider-online-\(UUID())", isDirectory: true)
+            location = (ephemeral, true)
+        }
+        let work = location.url
+        let current = VaultSession(stateDirectory: work)
+        directory = location.removeOnClose ? work : nil
+        session = current
+        Task {
+            do {
+                if useCachedOffline {
+                    _ = try await current.restore()
+                    _ = try await current.unlock(password: secret)
+                } else {
+                    _ = try await current.signIn(server: endpoint, email: login, password: secret, code: code, offline: false)
+                }
+                let results = try await request.choices(in: current)
+                let eligibleLogins = (try? await current.providerEligibleLogins()) ?? []
+                guard revision == generation else { return }
+                handleUnlocked(eligibleLogins: eligibleLogins, matches: results)
+            } catch {
+                guard revision == generation else { return }
+                invalidate(keepRequest: true)
+                status.stringValue = error.localizedDescription
+                refreshControls()
+            }
+        }
+    }
+
+    @objc private func unlockWithPIN() {
+        guard session == nil, let request, pinEnrolled else { return }
+        let entered = PINUnlockCrypto.filterDigits(pinField.stringValue, length: pinLength)
+        guard PINUnlockCrypto.isValidPIN(entered, length: pinLength) else {
+            status.stringValue = "Enter a \(pinLength.rawValue)-digit numeric PIN."
+            refreshControls()
+            return
+        }
+        pinField.stringValue = ""
+        pinUnlockButton.isEnabled = false
+        touchIDButton.isEnabled = false
+        signInButton.isEnabled = false
+        status.stringValue = "Unlocking with PIN…"
         let revision = generation
         guard let location = try? request.sessionDirectory() else { stop(.failed); return }
         let work = location.url
@@ -127,30 +269,19 @@ final class ProviderViewController: ASCredentialProviderViewController {
         session = current
         Task {
             do {
-                _ = try await current.signIn(server: endpoint, email: login, password: secret, code: code, offline: false)
+                _ = try await current.restore()
+                _ = try await current.unlockWithPIN(entered)
                 let results = try await request.choices(in: current)
+                let eligibleLogins = (try? await current.providerEligibleLogins()) ?? []
                 guard revision == generation else { return }
-                matches = results
-                if matches.isEmpty {
-                    invalidate(keepRequest: true)
-                    status.stringValue = "No vault credentials match this request."
-                } else {
-                    let menu = NSMenu()
-                    menu.autoenablesItems = false
-                    for (index, choice) in matches.enumerated() {
-                        let item = NSMenuItem(title: choice.label, action: nil, keyEquivalent: "")
-                        item.representedObject = index
-                        menu.addItem(item)
-                    }
-                    choices.menu = menu
-                    choices.selectItem(at: 0)
-                    status.stringValue = ""
-                }
-                refreshControls()
+                handleUnlocked(eligibleLogins: eligibleLogins, matches: results)
             } catch {
+                let updatedPIN = await current.pinState()
                 guard revision == generation else { return }
+                pinEnrolled = updatedPIN.enrolled
+                if let length = updatedPIN.length { pinLength = length }
                 invalidate(keepRequest: true)
-                status.stringValue = error.localizedDescription
+                status.stringValue = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 refreshControls()
             }
         }
@@ -166,6 +297,7 @@ final class ProviderViewController: ASCredentialProviderViewController {
             return
         }
         touchIDButton.isEnabled = false
+        pinUnlockButton.isEnabled = false
         signInButton.isEnabled = false
         status.stringValue = "Verifying with \(biometricLabel(for: context))…"
         let revision = generation
@@ -184,27 +316,13 @@ final class ProviderViewController: ASCredentialProviderViewController {
                 let current = VaultSession(stateDirectory: work)
                 directory = location.removeOnClose ? work : nil
                 session = current
+                _ = try await current.restore()
                 _ = try await current.unlockWithTouchID()
                 let results = try await request.choices(in: current)
+                let eligibleLogins = (try? await current.providerEligibleLogins()) ?? []
                 guard revision == generation else { return }
                 biometricVerified = true
-                matches = results
-                if matches.isEmpty {
-                    invalidate(keepRequest: true)
-                    status.stringValue = "No vault credentials match this request."
-                } else {
-                    let menu = NSMenu()
-                    menu.autoenablesItems = false
-                    for (index, choice) in matches.enumerated() {
-                        let item = NSMenuItem(title: choice.label, action: nil, keyEquivalent: "")
-                        item.representedObject = index
-                        menu.addItem(item)
-                    }
-                    choices.menu = menu
-                    choices.selectItem(at: 0)
-                    status.stringValue = ""
-                }
-                refreshControls()
+                handleUnlocked(eligibleLogins: eligibleLogins, matches: results)
             } catch {
                 guard revision == generation else { return }
                 invalidate(keepRequest: true)
@@ -212,6 +330,87 @@ final class ProviderViewController: ASCredentialProviderViewController {
                 refreshControls()
             }
         }
+    }
+
+    private var canUseSearchAllFallback: Bool {
+        guard let request else { return false }
+        if case .password = request { return true }
+        return false
+    }
+
+    private func handleUnlocked(eligibleLogins: [ItemSummary], matches results: [CredentialProviderChoice]) {
+        matches = results
+        allLoginItems = eligibleLogins
+        if matches.isEmpty {
+            if canUseSearchAllFallback && !allLoginItems.isEmpty {
+                searchingAll = true
+                searchField.stringValue = ""
+                status.stringValue = "No exact match for this site. Search all logins below."
+                renderFallbackSearchResults()
+            } else {
+                invalidate(keepRequest: true)
+                status.stringValue = "No vault credentials match this request."
+            }
+        } else {
+            searchingAll = false
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            for (index, choice) in matches.enumerated() {
+                let item = NSMenuItem(title: choice.label, action: nil, keyEquivalent: "")
+                item.representedObject = index
+                menu.addItem(item)
+            }
+            choices.menu = menu
+            choices.selectItem(at: 0)
+            status.stringValue = ""
+        }
+        refreshControls()
+    }
+
+    private func renderFallbackSearchResults() {
+        let rawQuery = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let session {
+            let response = session.omniSearch(
+                OmniSearchRequest(
+                    query: rawQuery,
+                    scope: OmniSearchScope(kind: "login"),
+                    limit: 50
+                )
+            )
+            let byID = Dictionary(allLoginItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let ranked = response.hits.compactMap { $0.uuid.flatMap { byID[$0] } }
+            filteredFallbackItems = ranked.isEmpty && rawQuery.isEmpty ? Array(allLoginItems.prefix(50)) : ranked
+        } else if rawQuery.isEmpty {
+            filteredFallbackItems = Array(allLoginItems.prefix(50))
+        } else {
+            filteredFallbackItems = ItemSummary.matching(rawQuery, in: allLoginItems)
+        }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        if filteredFallbackItems.isEmpty {
+            let empty = NSMenuItem(title: "No logins match \"\(searchField.stringValue)\"", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+        } else {
+            for (index, item) in filteredFallbackItems.enumerated() {
+                let secondary = [item.subtitle, item.host]
+                    .compactMap { value -> String? in
+                        guard let value, !value.isEmpty else { return nil }
+                        return value
+                    }
+                    .joined(separator: " · ")
+                let title = secondary.isEmpty ? item.name : "\(item.name) (\(secondary))"
+                let menuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                menuItem.representedObject = index
+                menu.addItem(menuItem)
+            }
+        }
+        choices.menu = menu
+        if !filteredFallbackItems.isEmpty {
+            choices.selectItem(at: 0)
+        }
+        fillButton.isEnabled = !filteredFallbackItems.isEmpty
+        updateProof()
     }
 
     private func biometricLabel(for context: LAContext = LAContext()) -> String {
@@ -228,11 +427,35 @@ final class ProviderViewController: ASCredentialProviderViewController {
     }
 
     @objc private func fill() {
-        guard fillButton.isEnabled, let current = session, let request, let choice = selectedCandidate else { return }
+        guard fillButton.isEnabled, let current = session, let request else { return }
         let entered = proof.stringValue
         proof.stringValue = ""
         let revision = generation
         let verifiedBiometrically = biometricVerified
+        if searchingAll {
+            guard let fallbackItem = selectedFallbackItem else { return }
+            fillButton.isEnabled = false
+            Task {
+                do {
+                    let disclosed = try await current.revealProviderFallbackPassword(
+                        item: fallbackItem.id,
+                        passwordProof: entered.isEmpty ? nil : entered
+                    )
+                    guard revision == generation else { return }
+                    invalidate()
+                    extensionContext.completeRequest(
+                        withSelectedCredential: ASPasswordCredential(user: disclosed.username, password: disclosed.password),
+                        completionHandler: nil
+                    )
+                } catch {
+                    guard revision == generation else { return }
+                    status.stringValue = error.localizedDescription
+                    refreshControls()
+                }
+            }
+            return
+        }
+        guard let choice = selectedCandidate else { return }
         fillButton.isEnabled = false
         Task {
             do {
@@ -252,12 +475,25 @@ final class ProviderViewController: ASCredentialProviderViewController {
 
     @objc private func updateProof() {
         proof.stringValue = ""
-        proof.isHidden = biometricVerified || selectedCandidate?.requiresPassword != true
+        if searchingAll {
+            proof.isHidden = selectedFallbackItem?.reprompt != true
+        } else {
+            proof.isHidden = biometricVerified || selectedCandidate?.requiresPassword != true
+        }
     }
 
     private var selectedCandidate: CredentialProviderChoice? {
-        guard let index = choices.selectedItem?.representedObject as? Int, matches.indices.contains(index) else { return nil }
+        guard !searchingAll,
+              let index = choices.selectedItem?.representedObject as? Int,
+              matches.indices.contains(index) else { return nil }
         return matches[index]
+    }
+
+    private var selectedFallbackItem: ItemSummary? {
+        guard searchingAll,
+              let index = choices.selectedItem?.representedObject as? Int,
+              filteredFallbackItems.indices.contains(index) else { return nil }
+        return filteredFallbackItems[index]
     }
 
     @objc private func cancel() {
@@ -271,17 +507,26 @@ final class ProviderViewController: ASCredentialProviderViewController {
 
     private func refreshControls() {
         origin.stringValue = request?.label.map { "Requested for \($0)" } ?? ""
-        let selecting = !matches.isEmpty
+        let unlocked = session != nil
+        let selecting = unlocked && (!matches.isEmpty || searchingAll)
         let biometricsAvailable = canEvaluateBiometrics()
         for field in [server, email, password, otp] { field.isHidden = selecting }
+        pinField.placeholderString = "Enter \(pinLength.rawValue)-digit PIN"
+        pinField.isHidden = selecting || !pinEnrolled
+        pinUnlockButton.isHidden = selecting || !pinEnrolled
+        pinUnlockButton.isEnabled = session == nil && request != nil && pinEnrolled && PINUnlockCrypto.isValidPIN(pinField.stringValue, length: pinLength)
         touchIDButton.title = "Unlock with \(biometricLabel())"
         touchIDButton.isHidden = selecting || !biometricsAvailable
         touchIDButton.isEnabled = session == nil && request != nil && biometricsAvailable
+        secondaryUnlockRow.isHidden = touchIDButton.isHidden && pinUnlockButton.isHidden
         signInButton.isHidden = selecting
         signInButton.isEnabled = session == nil && request != nil
+        searchField.isHidden = !searchingAll || !unlocked
+        searchAllButton.isHidden = !selecting || searchingAll || !canUseSearchAllFallback || allLoginItems.isEmpty
+        searchAllButton.isEnabled = unlocked
         choices.isHidden = !selecting
         fillButton.isHidden = !selecting
-        fillButton.isEnabled = selecting
+        fillButton.isEnabled = selecting && (searchingAll ? !filteredFallbackItems.isEmpty : !matches.isEmpty)
         fillButton.title = request?.actionTitle ?? "Fill password"
         updateProof()
     }
@@ -291,16 +536,23 @@ final class ProviderViewController: ASCredentialProviderViewController {
         biometricVerified = false
         if !keepRequest {
             request = nil
+            cachedAccount = nil
+            pinEnrolled = false
         }
         let oldSession = session
         let oldDirectory = directory
         session = nil
         directory = nil
         matches = []
+        allLoginItems = []
+        filteredFallbackItems = []
+        searchingAll = false
         if isViewLoaded {
             password.stringValue = ""
+            pinField.stringValue = ""
             proof.stringValue = ""
             otp.stringValue = ""
+            searchField.stringValue = ""
             choices.removeAllItems()
         }
         if let oldSession {

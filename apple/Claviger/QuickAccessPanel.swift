@@ -3,6 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import ClavigerCore
 import Observation
+import os
 import SwiftUI
 
 @Observable @MainActor
@@ -12,6 +13,7 @@ final class QuickAccessContext {
     var activeTabURL: URL?
     var activeTabTitle: String?
     var urlSource: AutofillURLSource = .none
+    var isPresented: Bool = false
     var openToken: Int = 0
     @ObservationIgnored var keyActionHandler: ((QuickAccessKeyAction) -> Bool)?
 
@@ -51,11 +53,11 @@ private final class FloatingQuickAccessPanel: NSPanel {
                 modifiers: modifiers,
                 hasTextSelection: hasTextSelection
             ) {
-                if action == .dismiss {
-                    onEscape?()
+                if onKeyAction?(action) == true {
                     return
                 }
-                if onKeyAction?(action) == true {
+                if action == .dismiss {
+                    onEscape?()
                     return
                 }
             }
@@ -67,15 +69,21 @@ private final class FloatingQuickAccessPanel: NSPanel {
 @MainActor
 final class QuickAccessController: NSObject, NSWindowDelegate {
     static let shared = QuickAccessController()
+    private static let logger = Logger(subsystem: "pro.claviger.macos", category: "QuickAccess")
 
     private var panel: FloatingQuickAccessPanel?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
     private var previousApp: NSRunningApplication?
+    private var lastExternalApp: NSRunningApplication?
+    private var lastExternalAppActivatedAt: Date?
+    private var initialNonBrowserWebOrigin: URL?
     private var extensionActiveTab: NativeMessagingActiveTab?
     private let context = QuickAccessContext()
     private var model: VaultModel?
     private var openMainWindowAction: (() -> Void)?
+    private var workspaceActivationObserver: NSObjectProtocol?
+    private var activeFillHandoffTask: Task<Void, Never>?
 
     #if CLAVIGER_FIXTURE_BUILD
     var activePanelForFixture: NSPanel? { panel }
@@ -84,7 +92,63 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     func configure(model: VaultModel, openMainWindow: @escaping () -> Void) {
         self.model = model
         self.openMainWindowAction = openMainWindow
+        installWorkspaceActivationObserverIfNeeded()
+        seedLastExternalAppFromFrontmost()
         syncHotkeyRegistration()
+    }
+
+    private func installWorkspaceActivationObserverIfNeeded() {
+        guard workspaceActivationObserver == nil else { return }
+        workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+                return
+            }
+            let activatedAt = Date()
+            Task { @MainActor [weak self] in
+                self?.recordActivatedApplication(app, at: activatedAt)
+            }
+        }
+    }
+
+    private func seedLastExternalAppFromFrontmost() {
+        if let front = NSWorkspace.shared.frontmostApplication {
+            recordActivatedApplication(front)
+        }
+    }
+
+    private func recordActivatedApplication(_ app: NSRunningApplication, at activatedAt: Date = Date()) {
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let selfBundleID = Bundle.main.bundleIdentifier
+        guard QuickAccessPresentationPolicy.shouldCaptureFrontmost(
+            candidateBundleID: app.bundleIdentifier,
+            selfBundleID: selfBundleID,
+            candidatePID: app.processIdentifier,
+            selfPID: selfPID
+        ) else {
+            return
+        }
+        lastExternalApp = app
+        lastExternalAppActivatedAt = activatedAt
+        sessionState.recordActivatedApp(
+            pid: app.processIdentifier,
+            bundleID: app.bundleIdentifier,
+            selfPID: selfPID,
+            selfBundleID: selfBundleID,
+            at: activatedAt
+        )
+    }
+
+    private func freshFallbackExternalApp(now: Date = Date()) -> NSRunningApplication? {
+        guard let lastExternalApp, !lastExternalApp.isTerminated, let lastExternalAppActivatedAt else {
+            return nil
+        }
+        let age = now.timeIntervalSince(lastExternalAppActivatedAt)
+        guard age >= .zero, age <= ClavigerMetrics.QuickAccess.externalAppFallbackMaxAge else { return nil }
+        return lastExternalApp
     }
 
     func syncHotkeyRegistration() {
@@ -104,6 +168,23 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
 
     private var choosingKeyfile = false
     private var isPresenting = false
+    private var sessionState = QuickAccessSessionState()
+    private var didBecomeActiveObserver: NSObjectProtocol?
+
+    private func installDidBecomeActiveObserverIfNeeded() {
+        guard didBecomeActiveObserver == nil else { return }
+        didBecomeActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: NSApp,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionState.isPresented, let panel = self.panel else { return }
+                panel.makeKeyAndOrderFront(nil)
+                self.focusPrimaryField(in: panel, selectAll: false)
+            }
+        }
+    }
 
     func updateActiveBrowserTab(_ tab: NativeMessagingActiveTab) {
         extensionActiveTab = tab
@@ -117,17 +198,51 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
 
     func show() {
         guard let model else { return }
+        activeFillHandoffTask?.cancel()
+        activeFillHandoffTask = nil
+        QuickAccessHUDController.shared.dismiss()
+        installWorkspaceActivationObserverIfNeeded()
+
         let front = NSWorkspace.shared.frontmostApplication
-        if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let selfBundleID = Bundle.main.bundleIdentifier
+        let now = Date()
+        if let front,
+           QuickAccessPresentationPolicy.shouldCaptureFrontmost(
+               candidateBundleID: front.bundleIdentifier,
+               selfBundleID: selfBundleID,
+               candidatePID: front.processIdentifier,
+               selfPID: selfPID
+           ) {
             previousApp = front
+            lastExternalApp = front
+            lastExternalAppActivatedAt = now
+        } else if previousApp == nil || previousApp?.isTerminated == true {
+            previousApp = freshFallbackExternalApp(now: now)
         }
 
+        let generation = sessionState.beginShow(
+            frontmostPID: front?.processIdentifier,
+            frontmostBundleID: front?.bundleIdentifier,
+            selfPID: selfPID,
+            selfBundleID: selfBundleID,
+            now: now,
+            maxFallbackAge: ClavigerMetrics.QuickAccess.externalAppFallbackMaxAge
+        )
+        Self.logger.notice("show targetBundle=\(self.previousApp?.bundleIdentifier ?? "none", privacy: .public) frontWasSelf=\(front?.processIdentifier == selfPID, privacy: .public)")
+
         let freshExtensionTab: NativeMessagingActiveTab? = {
-            guard let tab = extensionActiveTab, Date().timeIntervalSince(tab.updatedAt) < 600 else {
+            guard let tab = extensionActiveTab,
+                  now.timeIntervalSince(tab.updatedAt) < ClavigerMetrics.QuickAccess.extensionActiveTabMaxAge else {
                 return nil
             }
             return tab
         }()
+
+        initialNonBrowserWebOrigin = nil
+        if let previousApp, !UniversalAutofillEngine.isKnownBrowser(bundleID: previousApp.bundleIdentifier) {
+            initialNonBrowserWebOrigin = UniversalAutofillEngine.readFocusedWebAreaURL(for: previousApp.processIdentifier)
+        }
 
         let resolved = UniversalAutofillEngine.resolveContext(
             appName: previousApp?.localizedName,
@@ -143,105 +258,388 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         context.urlSource = resolved.urlSource
 
         let panel = ensurePanel(model: model)
+        installDidBecomeActiveObserverIfNeeded()
+        updatePanelSize(for: panel, model: model)
         positionOnActiveScreen(panel)
 
         isPresenting = true
-        NSApp.unhide(nil)
-        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
-        NSApp.activate(ignoringOtherApps: true)
-        panel.orderFrontRegardless()
-        panel.makeKeyAndOrderFront(nil)
-        context.openToken &+= 1
-        focusFirstTextField(in: panel)
+        context.isPresented = true
+        context.openToken = sessionState.openToken
+
+        activateAndFocus(panel)
 
         DispatchQueue.main.async { [weak self, weak panel] in
-            guard let self, let panel, self.panel === panel, panel.isVisible else {
-                self?.isPresenting = false
-                return
+            guard let self, let panel,
+                  self.sessionState.isPresented,
+                  self.sessionState.presentationGeneration == generation,
+                  self.panel === panel else { return }
+            self.activateAndFocus(panel, selectAll: false)
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + ClavigerMetrics.QuickAccess.focusReinforceDelay) { [weak self, weak panel] in
+            guard let self, let panel,
+                  self.sessionState.isPresented,
+                  self.sessionState.presentationGeneration == generation,
+                  self.panel === panel else { return }
+            if !NSApp.isActive || !panel.isKeyWindow || !QuickAccessPanelFocus.hasEditableTextFieldFirstResponder(in: panel) {
+                self.activateAndFocus(panel, selectAll: false)
             }
-            NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
-            NSApp.activate(ignoringOtherApps: true)
-            panel.makeKeyAndOrderFront(nil)
-            self.focusFirstTextField(in: panel)
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + ClavigerMetrics.QuickAccess.focusSettleDelay) { [weak self, weak panel] in
+            guard let self, let panel,
+                  self.sessionState.isPresented,
+                  self.sessionState.presentationGeneration == generation,
+                  self.panel === panel else { return }
+            if !NSApp.isActive || !panel.isKeyWindow || !QuickAccessPanelFocus.hasEditableTextFieldFirstResponder(in: panel) {
+                self.activateAndFocus(panel, selectAll: false)
+            }
             self.isPresenting = false
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak panel] in
-            guard let self, let panel, self.panel === panel, panel.isVisible else { return }
-            if !panel.isKeyWindow {
-                NSApp.activate(ignoringOtherApps: true)
-                panel.makeKeyAndOrderFront(nil)
+        // Fail-closed security guard: never leave an unfocused password prompt floating over another app.
+        DispatchQueue.main.asyncAfter(deadline: .now() + ClavigerMetrics.QuickAccess.focusFailClosedDelay) { [weak self, weak panel] in
+            guard let self, let panel,
+                  self.sessionState.presentationGeneration == generation,
+                  self.panel === panel else { return }
+            if QuickAccessPresentationPolicy.shouldFailClosedDismiss(
+                isPresented: self.sessionState.isPresented,
+                panelVisible: panel.isVisible,
+                appIsActive: NSApp.isActive,
+                panelIsKeyWindow: panel.isKeyWindow
+            ) {
+                self.dismiss(reactivatePrevious: false)
             }
-            self.focusFirstTextField(in: panel)
+        }
+    }
+
+    private func activateAndFocus(_ panel: NSPanel, selectAll: Bool = true) {
+        NSApp.unhide(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        if NSApp.isActive {
+            panel.makeKeyAndOrderFront(nil)
+            focusPrimaryField(in: panel, selectAll: selectAll)
         }
     }
 
     func dismiss(reactivatePrevious: Bool) {
+        activeFillHandoffTask?.cancel()
+        activeFillHandoffTask = nil
+        _ = sessionState.endDismiss()
         isPresenting = false
+        context.isPresented = false
         model?.cancelPrompt()
         let target = previousApp
         previousApp = nil
-        panel?.makeFirstResponder(nil)
-        panel?.orderOut(nil)
+        initialNonBrowserWebOrigin = nil
         if reactivatePrevious, let app = target, !app.isTerminated {
+            // Yield activation to the target app BEFORE ordering out the panel so AppKit does not
+            // synchronously promote an open VaultWindow to key window and compete for focus.
+            NSApp.yieldActivation(to: app)
+            panel?.makeFirstResponder(nil)
+            panel?.orderOut(nil)
             app.activate()
+        } else {
+            panel?.makeFirstResponder(nil)
+            panel?.orderOut(nil)
         }
     }
 
-    func dismissAndPaste() {
-        let shouldPaste = ClavigerPreferences.shared.quickAccessAutoPaste && AXIsProcessTrusted()
-        let targetApp = previousApp
-        dismiss(reactivatePrevious: true)
-        guard shouldPaste, targetApp != nil else { return }
-        postCommandVAfterDelay()
+    private func waitForTargetFocus(_ targetApp: NSRunningApplication) async -> Bool {
+        let targetPID = targetApp.processIdentifier
+        return await QuickAccessFocusHandoff.waitForFrontmost(
+            timeout: .milliseconds(ClavigerMetrics.QuickAccess.focusHandoffTimeoutMs),
+            pollInterval: .milliseconds(ClavigerMetrics.QuickAccess.focusHandoffPollIntervalMs),
+            retryActivateAfter: .milliseconds(ClavigerMetrics.QuickAccess.focusHandoffRetryDelayMs),
+            settleDelay: .milliseconds(ClavigerMetrics.QuickAccess.focusHandoffSettleDelayMs),
+            isTargetFrontmost: {
+                !targetApp.isTerminated &&
+                    NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID
+            },
+            onRetryActivate: {
+                guard !targetApp.isTerminated else { return }
+                NSApp.yieldActivation(to: targetApp)
+                targetApp.activate()
+            }
+        )
     }
 
-    func dismissAndUniversalAutofill(username: String?, password: String?) {
-        let targetApp = previousApp
-        let fallbackSecret = (password?.isEmpty == false ? password : nil) ?? username
+    private func verifiedNonBrowserWebOrigin(
+        pid: pid_t,
+        expectedInitialOrigin: URL?,
+        authorizedURIRules: [SavedURIRule]
+    ) -> URL? {
+        QuickAccessPresentationPolicy.authorizeNonBrowserWebAreaOrigin(
+            liveFocusedWebOrigin: UniversalAutofillEngine.readFocusedWebAreaURL(for: pid),
+            expectedInitialOrigin: expectedInitialOrigin,
+            authorizedURIRules: authorizedURIRules
+        )
+    }
+
+    func dismissWithCopyFeedback(_ label: String) {
         dismiss(reactivatePrevious: true)
-        guard let targetApp else {
-            if let fallbackSecret { model?.copySecret(fallbackSecret) }
+        let seconds = ClavigerPreferences.shared.clipboardClearSeconds
+        let message = seconds > 0 ? "\(label) copied · clears in \(seconds)s" : "\(label) copied"
+        QuickAccessHUDController.shared.showMessage(message)
+    }
+
+    private func browserOriginMatches(
+        pid: pid_t,
+        bundleID: String?,
+        expectedOrigin: URL?,
+        authorizedURIRules: [SavedURIRule] = []
+    ) -> Bool {
+        guard let bundleID, UniversalAutofillEngine.isKnownBrowser(bundleID: bundleID) else {
+            return true
+        }
+        // For known browsers, fail closed to clipboard-only if the initial tab origin could not be
+        // captured, if the live active tab switched to a different origin, or if the live full URL
+        // no longer satisfies the item's saved URI rules.
+        guard let expectedOrigin else {
+            return false
+        }
+        guard let liveURL = UniversalAutofillEngine.readActiveBrowserURL(for: pid, bundleID: bundleID) else {
+            return false
+        }
+        guard UniversalAutofillEngine.originsMatch(liveURL, expectedOrigin) else {
+            return false
+        }
+        if !authorizedURIRules.isEmpty {
+            return UniversalAutofillEngine.strictOriginMatchScore(for: authorizedURIRules, originURL: liveURL) > 0
+        }
+        return true
+    }
+
+    func dismissAndPaste(copiedLabel: String? = nil) {
+        let trusted = UniversalAutofillEngine.isAccessibilityTrusted()
+        let shouldPaste = ClavigerPreferences.shared.quickAccessAutoPaste && trusted
+        let targetApp = previousApp
+        let targetBundleID = targetApp?.bundleIdentifier
+        let initialBrowserURL = context.activeTabURL
+        let initialRevision = model?.revision
+        let initialVaultGeneration = model?.vaultGeneration
+        let expectedLeaseChangeCount = model?.clipboard.activeCopiedChangeCount
+        dismiss(reactivatePrevious: true)
+        if shouldPaste, let targetApp, let expectedLeaseChangeCount {
+            let targetPID = targetApp.processIdentifier
+            activeFillHandoffTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let focused = await self.waitForTargetFocus(targetApp)
+                guard focused, !Task.isCancelled, let model = self.model,
+                      model.phase == .open,
+                      model.revision == initialRevision,
+                      model.vaultGeneration == initialVaultGeneration,
+                      model.clipboard.activeCopiedChangeCount == expectedLeaseChangeCount,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
+                    Self.logger.notice("paste skipped focused=\(focused, privacy: .public) targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                    if let copiedLabel {
+                        QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    }
+                    return
+                }
+                guard self.browserOriginMatches(pid: targetPID, bundleID: targetBundleID, expectedOrigin: initialBrowserURL) else {
+                    Self.logger.notice("paste fallback=browserOriginMismatch targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                    if let copiedLabel {
+                        QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    }
+                    return
+                }
+                if let bundleID = targetBundleID,
+                   UniversalAutofillEngine.isKnownBrowser(bundleID: bundleID) {
+                    guard let expectedOrigin = initialBrowserURL,
+                          UniversalAutofillEngine.focusedElementMatchesBrowserOrigin(pid: targetPID, expectedOrigin: expectedOrigin) else {
+                        Self.logger.notice("paste fallback=browserFocusedOriginMismatch targetBundle=\(bundleID, privacy: .public)")
+                        if let copiedLabel {
+                            QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                        }
+                        return
+                    }
+                } else if UniversalAutofillEngine.focusedElementIsInWebArea(pid: targetPID) {
+                    Self.logger.notice("paste fallback=unverifiedWebArea targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                    if let copiedLabel {
+                        QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    }
+                    return
+                }
+                Self.logger.notice("paste ok targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                TransientClipboardPaste.postCommandV(to: targetPID)
+            }
             return
         }
-        let pid = targetApp.processIdentifier
-        let shouldAutoPaste = ClavigerPreferences.shared.quickAccessAutoPaste && AXIsProcessTrusted()
-        DispatchQueue.main.asyncAfter(deadline: .now() + ClavigerMetrics.QuickAccess.autoPasteDelay) { [weak self] in
-            let result = UniversalAutofillEngine.fillCredentials(
-                pid: pid,
-                username: username,
-                password: password
-            )
-            switch result {
-            case .filledViaAccessibility:
-                break
-            case .fallbackToClipboard:
-                if let fallbackSecret {
-                    self?.model?.copySecret(fallbackSecret)
-                    if shouldAutoPaste {
-                        self?.postCommandV()
-                    }
-                }
+        if let copiedLabel {
+            if !trusted {
+                QuickAccessHUDController.shared.showAccessibilityFallback(copiedLabel: copiedLabel)
+            } else {
+                QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
             }
         }
     }
 
-    private func postCommandVAfterDelay() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + ClavigerMetrics.QuickAccess.autoPasteDelay) { [weak self] in
-            self?.postCommandV()
-        }
-    }
+    func dismissAndUniversalAutofill(
+        username: String?,
+        password: String?,
+        authorizedItem: ItemSummary? = nil,
+        authorizedURL: URL? = nil
+    ) {
+        let targetApp = previousApp
+        let capturedNonBrowserWebOrigin = initialNonBrowserWebOrigin
+        let trusted = UniversalAutofillEngine.isAccessibilityTrusted()
+        let allowAutoPaste = ClavigerPreferences.shared.quickAccessAutoPaste
+        let cleanUser = username?.isEmpty == false ? username : nil
+        let cleanPass = password?.isEmpty == false ? password : nil
+        let copiedLabel = cleanPass != nil ? "Password" : "Username"
+        let initialRevision = model?.revision
+        let initialVaultGeneration = model?.vaultGeneration
+        dismiss(reactivatePrevious: true)
 
-    private func postCommandV() {
-        guard let source = CGEventSource(stateID: .hidSystemState),
-              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else {
+        let preflight = UniversalAutofillEngine.planDirectFill(
+            accessibilityTrusted: trusted,
+            hasTargetApp: targetApp != nil,
+            axResult: nil,
+            username: cleanUser,
+            password: cleanPass,
+            allowSyntheticPaste: allowAutoPaste
+        )
+
+        switch preflight {
+        case .noCredentials:
             return
+        case .clipboardFallbackNoTargetApp(let text):
+            Self.logger.notice("autofill preflight=noTargetApp")
+            model?.copySecret(text, label: copiedLabel)
+            QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+            return
+        case .clipboardFallbackNeedsAccessibility(let text):
+            Self.logger.notice("autofill preflight=needsAccessibility")
+            model?.copySecret(text, label: copiedLabel)
+            QuickAccessHUDController.shared.showAccessibilityFallback(copiedLabel: copiedLabel)
+            return
+        case .accessibilityDirect, .pasteWithClipboardRestore, .clipboardFallbackAutoPasteDisabled:
+            break
         }
-        keyDown.flags = .maskCommand
-        keyUp.flags = .maskCommand
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+
+        guard let targetApp else { return }
+        let pid = targetApp.processIdentifier
+        let targetBundleID = targetApp.bundleIdentifier
+        let targetName = targetApp.localizedName ?? "app"
+        let initialBrowserURL = authorizedURL ?? context.activeTabURL
+        let authorizedURIRules = authorizedItem?.uriRules ?? []
+
+        activeFillHandoffTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let focused = await self.waitForTargetFocus(targetApp)
+            guard !Task.isCancelled, let model = self.model else { return }
+            guard model.phase == .open,
+                  model.revision == initialRevision,
+                  model.vaultGeneration == initialVaultGeneration else {
+                return
+            }
+            guard focused, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                Self.logger.notice("autofill fallback=focusHandoffTimeout targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                if let fallback = cleanPass ?? cleanUser {
+                    model.copySecret(fallback, label: copiedLabel)
+                    QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                }
+                return
+            }
+            // For known browsers, require a verified matching tab origin and saved URI rule authorization.
+            if !self.browserOriginMatches(
+                pid: pid,
+                bundleID: targetBundleID,
+                expectedOrigin: initialBrowserURL,
+                authorizedURIRules: authorizedURIRules
+            ) {
+                Self.logger.notice("autofill fallback=browserOriginMismatch targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                if let fallback = cleanPass ?? cleanUser {
+                    model.copySecret(fallback, label: copiedLabel)
+                    QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                }
+                return
+            }
+
+            let isKnownBrowser = targetBundleID.map { UniversalAutofillEngine.isKnownBrowser(bundleID: $0) } ?? false
+            let expectedBrowserOrigin: URL?
+            if isKnownBrowser {
+                expectedBrowserOrigin = initialBrowserURL
+            } else {
+                expectedBrowserOrigin = self.verifiedNonBrowserWebOrigin(
+                    pid: pid,
+                    expectedInitialOrigin: capturedNonBrowserWebOrigin,
+                    authorizedURIRules: authorizedURIRules
+                )
+            }
+            let axResult = UniversalAutofillEngine.fillCredentials(
+                pid: pid,
+                username: cleanUser,
+                password: cleanPass,
+                expectedBrowserOrigin: expectedBrowserOrigin,
+                authorizedURIRules: authorizedURIRules
+            )
+            let strategy = UniversalAutofillEngine.planDirectFill(
+                accessibilityTrusted: true,
+                hasTargetApp: true,
+                axResult: axResult,
+                username: cleanUser,
+                password: cleanPass,
+                allowSyntheticPaste: allowAutoPaste
+            )
+            switch strategy {
+            case .accessibilityDirect(let filledUsername, let filledPassword):
+                Self.logger.notice("autofill ok=axDirect user=\(filledUsername, privacy: .public) pass=\(filledPassword, privacy: .public) targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                let wantedUser = cleanUser != nil
+                let wantedPass = cleanPass != nil
+                if wantedPass && !filledPassword, let pass = cleanPass {
+                    model.copySecret(pass, label: "Password")
+                    QuickAccessHUDController.shared.showMessage("Username filled · Password copied")
+                } else if wantedUser && !filledUsername && filledPassword {
+                    QuickAccessHUDController.shared.showMessage("Password filled into \(targetName)")
+                } else {
+                    QuickAccessHUDController.shared.showMessage("Filled into \(targetName)")
+                }
+            case .pasteWithClipboardRestore(let text):
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                    Self.logger.notice("autofill fallback=lostFocusBeforePaste targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                    model.copySecret(text, label: copiedLabel)
+                    QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    return
+                }
+                if let expectedBrowserOrigin {
+                    if !UniversalAutofillEngine.focusedElementMatchesBrowserOrigin(
+                        pid: pid,
+                        expectedOrigin: expectedBrowserOrigin,
+                        authorizedURIRules: authorizedURIRules
+                    ) {
+                        Self.logger.notice("autofill fallback=focusedOriginMismatch targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                        model.copySecret(text, label: copiedLabel)
+                        QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                        return
+                    }
+                } else if UniversalAutofillEngine.focusedElementIsInWebArea(pid: pid) {
+                    Self.logger.notice("autofill fallback=unverifiedWebArea targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                    model.copySecret(text, label: copiedLabel)
+                    QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    return
+                }
+                Self.logger.notice("autofill ok=pasteAndRestore targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                model.clipboard.pasteAndRestore(text, targetPID: pid)
+                QuickAccessHUDController.shared.showMessage("Filled into \(targetName)")
+            case .clipboardFallbackAutoPasteDisabled(let text):
+                Self.logger.notice("autofill fallback=autoPasteDisabled targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                model.copySecret(text, label: copiedLabel)
+                QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+            case .clipboardFallbackNeedsAccessibility(let text):
+                Self.logger.notice("autofill fallback=needsAccessibility targetBundle=\(targetBundleID ?? "none", privacy: .public)")
+                model.copySecret(text, label: copiedLabel)
+                QuickAccessHUDController.shared.showAccessibilityFallback(copiedLabel: copiedLabel)
+            case .clipboardFallbackNoTargetApp(let text):
+                Self.logger.notice("autofill fallback=noTargetApp")
+                model.copySecret(text, label: copiedLabel)
+                QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+            case .noCredentials:
+                break
+            }
+        }
     }
 
     func openItemInMainWindow(_ itemID: UUID) {
@@ -252,10 +650,12 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         guard let panel, notification.object as? NSPanel === panel, panel.isVisible else { return }
-        focusFirstTextField(in: panel)
+        if NSApp.isActive {
+            focusPrimaryField(in: panel, selectAll: false)
+        }
         DispatchQueue.main.async { [weak self, weak panel] in
-            guard let self, let panel, self.panel === panel, panel.isVisible else { return }
-            self.focusFirstTextField(in: panel)
+            guard let self, let panel, self.panel === panel, panel.isVisible, NSApp.isActive else { return }
+            self.focusPrimaryField(in: panel, selectAll: false)
         }
     }
 
@@ -264,8 +664,21 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         dismiss(reactivatePrevious: false)
     }
 
-    private func focusFirstTextField(in panel: NSPanel) {
-        QuickAccessPanelFocus.focusFirstTextField(in: panel)
+    func requestPrimaryFocus(preferredRole: QuickAccessFocusRole? = nil, selectAll: Bool = false) {
+        guard sessionState.isPresented, let panel, panel.isVisible, NSApp.isActive else { return }
+        focusPrimaryField(in: panel, preferredRole: preferredRole, selectAll: selectAll)
+        DispatchQueue.main.async { [weak self, weak panel] in
+            guard let self, let panel, self.sessionState.isPresented, panel.isVisible, NSApp.isActive else { return }
+            self.focusPrimaryField(in: panel, preferredRole: preferredRole, selectAll: selectAll)
+        }
+    }
+
+    private func focusPrimaryField(
+        in panel: NSPanel,
+        preferredRole: QuickAccessFocusRole? = nil,
+        selectAll: Bool = true
+    ) {
+        QuickAccessPanelFocus.focusPrimaryField(in: panel, preferredRole: preferredRole, selectAll: selectAll)
     }
 
     private func chooseKeyfile(completion: @escaping (URL) -> Void) {
@@ -312,23 +725,56 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             onDismiss: { [weak self] reactivate in
                 self?.dismiss(reactivatePrevious: reactivate)
             },
-            onChooseKeyfile: chooseKeyfile,
-            onDismissAndPaste: { [weak self] in
-                self?.dismissAndPaste()
+            onDismissWithCopyFeedback: { [weak self] label in
+                self?.dismissWithCopyFeedback(label)
             },
-            onDismissAndAutofill: { [weak self] username, password in
-                self?.dismissAndUniversalAutofill(username: username, password: password)
+            onChooseKeyfile: chooseKeyfile,
+            onDismissAndPaste: { [weak self] label in
+                self?.dismissAndPaste(copiedLabel: label)
+            },
+            onDismissAndAutofill: { [weak self] username, password, authorizedItem, authorizedURL in
+                self?.dismissAndUniversalAutofill(
+                    username: username,
+                    password: password,
+                    authorizedItem: authorizedItem,
+                    authorizedURL: authorizedURL
+                )
             },
             onOpenInMainWindow: { [weak self] itemID in
                 self?.openItemInMainWindow(itemID)
             }
         )
         let hosting = NSHostingView(rootView: rootView)
+        hosting.sizingOptions = []
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
+        hosting.layer?.cornerRadius = ClavigerMetrics.Radius.panel
+        hosting.layer?.cornerCurve = .continuous
+        hosting.layer?.masksToBounds = true
         created.contentView = hosting
+        updatePanelSize(for: created, model: model)
         panel = created
         return created
+    }
+
+    func syncPanelSize() {
+        guard let panel, let model else { return }
+        updatePanelSize(for: panel, model: model)
+    }
+
+    private func updatePanelSize(for panel: NSPanel, model: VaultModel) {
+        let height: CGFloat
+        if model.phase == .open {
+            height = ClavigerMetrics.QuickAccess.openHeight
+        } else if model.phase == .locked && model.pinEnrolled {
+            height = ClavigerMetrics.QuickAccess.lockedHeightWithPIN
+        } else {
+            height = ClavigerMetrics.QuickAccess.lockedHeight
+        }
+        let target = NSSize(width: ClavigerMetrics.QuickAccess.width, height: height)
+        if panel.contentLayoutRect.size != target {
+            panel.setContentSize(target)
+        }
     }
 
     private func positionOnActiveScreen(_ panel: NSPanel) {

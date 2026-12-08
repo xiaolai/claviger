@@ -1,5 +1,13 @@
+import common from '@ohos.app.ability.common';
 import { clavigerCore, syncVault } from '../bridge/ClavigerCoreBridge';
-import { SymbolIconButton } from '../components/ClavigerComponents';
+import { copySecretWithFeedback, SymbolIconButton } from '../components/ClavigerComponents';
+import {
+  APP_AUTHOR_DISPLAY,
+  APP_AUTHOR_URL,
+  APP_REPOSITORY_DISPLAY,
+  APP_REPOSITORY_URL,
+  APP_VERSION
+} from '../model/AppMetadata';
 import {
   STORAGE_KEY_AUTO_LOCK_MIN,
   STORAGE_KEY_CLIPBOARD_CLEAR_SEC,
@@ -146,6 +154,32 @@ export struct SettingsPage {
     this.statusMessage = `Synced at ${this.session.lastSyncedAt || 'now'}`;
   }
 
+  private cycleClipboardClearSeconds(): void {
+    const idx = CLIPBOARD_CLEAR_STEPS.indexOf(this.clipboardClearSeconds);
+    this.clipboardClearSeconds = CLIPBOARD_CLEAR_STEPS[(idx + 1) % CLIPBOARD_CLEAR_STEPS.length];
+  }
+
+  private cycleAutoLockMinutes(): void {
+    const steps: number[] = [1, 5, 15, 30];
+    const idx = steps.indexOf(this.autoLockMinutes);
+    this.autoLockMinutes = steps[(idx + 1) % steps.length];
+  }
+
+  private openExternalUrl(label: string, targetUrl: string): void {
+    try {
+      const uiContext = getContext(this) as common.UIAbilityContext;
+      uiContext.startAbility({
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: targetUrl
+      }).catch(() => {
+        copySecretWithFeedback(label, targetUrl, 0);
+      });
+    } catch {
+      copySecretWithFeedback(label, targetUrl, 0);
+    }
+  }
+
   build() {
     Scroll() {
       Column({ space: ClavigerSpacing.lg }) {
@@ -239,6 +273,12 @@ export struct SettingsPage {
                   : getClavigerColors(this.darkMode).textPrimary
               )
               .onClick(() => {
+                if (this.pinLength !== 4) {
+                  this.enrollPinValue = '';
+                }
+                if (this.pinUnlockEnabled && this.pinLength !== 4) {
+                  this.pendingPinEnroll = true;
+                }
                 this.pinLength = 4;
                 pinUnlockService.setPreferredPinLength(4);
               })
@@ -257,6 +297,12 @@ export struct SettingsPage {
                   : getClavigerColors(this.darkMode).textPrimary
               )
               .onClick(() => {
+                if (this.pinLength !== 6) {
+                  this.enrollPinValue = '';
+                }
+                if (this.pinUnlockEnabled && this.pinLength !== 6) {
+                  this.pendingPinEnroll = true;
+                }
                 this.pinLength = 6;
                 pinUnlockService.setPreferredPinLength(6);
               })
@@ -333,10 +379,7 @@ export struct SettingsPage {
               .backgroundColor(getClavigerColors(this.darkMode).bgChip)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .borderRadius(ClavigerRadius.control)
-              .onClick(() => {
-                const idx = CLIPBOARD_CLEAR_STEPS.indexOf(this.clipboardClearSeconds);
-                this.clipboardClearSeconds = CLIPBOARD_CLEAR_STEPS[(idx + 1) % CLIPBOARD_CLEAR_STEPS.length];
-              })
+              .onClick(() => this.cycleClipboardClearSeconds())
           }
           .width('100%')
 
@@ -350,11 +393,7 @@ export struct SettingsPage {
               .backgroundColor(getClavigerColors(this.darkMode).bgChip)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .borderRadius(ClavigerRadius.control)
-              .onClick(() => {
-                const steps = [1, 5, 15, 30];
-                const idx = steps.indexOf(this.autoLockMinutes);
-                this.autoLockMinutes = steps[(idx + 1) % steps.length];
-              })
+              .onClick(() => this.cycleAutoLockMinutes())
           }
           .width('100%')
         }
@@ -403,6 +442,51 @@ export struct SettingsPage {
               .fontSize(ClavigerTypography.rowSubtitle)
               .fontColor(getClavigerColors(this.darkMode).statusSuccess)
           }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .padding(ClavigerSpacing.md)
+        .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+        .borderRadius(ClavigerRadius.row)
+
+        Column({ space: ClavigerSpacing.sm }) {
+          Text('About Claviger')
+            .fontSize(ClavigerTypography.rowTitle)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(getClavigerColors(this.darkMode).textPrimary)
+          Text(`Version ${APP_VERSION}`)
+            .fontSize(ClavigerTypography.rowSubtitle)
+            .fontColor(getClavigerColors(this.darkMode).textSecondary)
+
+          Row({ space: ClavigerSpacing.sm }) {
+            Text('Author')
+              .fontSize(ClavigerTypography.body)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+            Blank()
+            Text(APP_AUTHOR_DISPLAY)
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).accentPrimary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .constraintSize({ minHeight: ClavigerLayout.minTouchTarget })
+          .onClick(() => this.openExternalUrl('Author URL', APP_AUTHOR_URL))
+
+          Row({ space: ClavigerSpacing.sm }) {
+            Text('GitHub')
+              .fontSize(ClavigerTypography.body)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+            Blank()
+            Text(APP_REPOSITORY_DISPLAY)
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).accentPrimary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .constraintSize({ minHeight: ClavigerLayout.minTouchTarget })
+          .onClick(() => this.openExternalUrl('GitHub URL', APP_REPOSITORY_URL))
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)

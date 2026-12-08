@@ -3,6 +3,190 @@
     {
       "name": "start_window_background",
       "value": "#FFFFFF"
+    },
+    {
+      "name": "claviger_bg_sidebar",
+      "value": "#EEF0F4"
+    },
+    {
+      "name": "claviger_bg_input",
+      "value": "#F0F2F5"
+    },
+    {
+      "name": "claviger_bg_chip",
+      "value": "#EBEEF2"
+    },
+    {
+      "name": "claviger_bg_chip_selected",
+      "value": "#175DDC"
+    },
+    {
+      "name": "claviger_accent_secondary",
+      "value": "#0F49B8"
+    },
+    {
+      "name": "claviger_border_control",
+      "value": "#D1D5DB"
+    },
+    {
+      "name": "claviger_totp_ring_track",
+      "value": "#E5E7EB"
+    },
+    {
+      "name": "claviger_badge_blue",
+      "value": "#2563EB"
+    },
+    {
+      "name": "claviger_badge_teal",
+      "value": "#0D9488"
+    },
+    {
+      "name": "claviger_badge_purple",
+      "value": "#7C3AED"
+    },
+    {
+      "name": "claviger_badge_orange",
+      "value": "#EA580C"
+    },
+    {
+      "name": "claviger_badge_pink",
+      "value": "#DB2777"
+    },
+    {
+      "name": "claviger_badge_indigo",
+      "value": "#4F46E5"
+    },
+    {
+      "name": "claviger_secret_letter",
+      "value": "#111827"
+    },
+    {
+      "name": "claviger_secret_digit",
+      "value": "#2563EB"
+    },
+    {
+      "name": "claviger_secret_symbol",
+      "value": "#EA580C"
+    },
+    {
+      "name": "claviger_dark_bg_canvas",
+      "value": "#0E1116"
+    },
+    {
+      "name": "claviger_dark_bg_surface",
+      "value": "#161B22"
+    },
+    {
+      "name": "claviger_dark_bg_surface_elevated",
+      "value": "#1C2128"
+    },
+    {
+      "name": "claviger_dark_bg_sidebar",
+      "value": "#12161C"
+    },
+    {
+      "name": "claviger_dark_bg_input",
+      "value": "#21262D"
+    },
+    {
+      "name": "claviger_dark_bg_chip",
+      "value": "#21262D"
+    },
+    {
+      "name": "claviger_dark_bg_chip_selected",
+      "value": "#3B82F6"
+    },
+    {
+      "name": "claviger_dark_text_primary",
+      "value": "#F3F4F6"
+    },
+    {
+      "name": "claviger_dark_text_secondary",
+      "value": "#9CA3AF"
+    },
+    {
+      "name": "claviger_dark_text_tertiary",
+      "value": "#6B7280"
+    },
+    {
+      "name": "claviger_dark_text_on_accent",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "claviger_dark_accent_primary",
+      "value": "#3B82F6"
+    },
+    {
+      "name": "claviger_dark_accent_secondary",
+      "value": "#60A5FA"
+    },
+    {
+      "name": "claviger_dark_border_hairline",
+      "value": "#2D333B"
+    },
+    {
+      "name": "claviger_dark_border_control",
+      "value": "#373E47"
+    },
+    {
+      "name": "claviger_dark_status_success",
+      "value": "#22C55E"
+    },
+    {
+      "name": "claviger_dark_status_warning",
+      "value": "#F59E0B"
+    },
+    {
+      "name": "claviger_dark_status_danger",
+      "value": "#EF4444"
+    },
+    {
+      "name": "claviger_dark_totp_ring_track",
+      "value": "#2D333B"
+    },
+    {
+      "name": "claviger_dark_totp_ring_active",
+      "value": "#3B82F6"
+    },
+    {
+      "name": "claviger_dark_totp_ring_expiring",
+      "value": "#EF4444"
+    },
+    {
+      "name": "claviger_dark_badge_blue",
+      "value": "#3B82F6"
+    },
+    {
+      "name": "claviger_dark_badge_teal",
+      "value": "#14B8A6"
+    },
+    {
+      "name": "claviger_dark_badge_purple",
+      "value": "#8B5CF6"
+    },
+    {
+      "name": "claviger_dark_badge_orange",
+      "value": "#F97316"
+    },
+    {
+      "name": "claviger_dark_badge_pink",
+      "value": "#EC4899"
+    },
+    {
+      "name": "claviger_dark_badge_indigo",
+      "value": "#6366F1"
+    },
+    {
+      "name": "claviger_dark_secret_letter",
+      "value": "#F3F4F6"
+    },
+    {
+      "name": "claviger_dark_secret_digit",
+      "value": "#60A5FA"
+    },
+    {
+      "name": "claviger_dark_secret_symbol",
+      "value": "#FB923C"
     }
   ]
 }

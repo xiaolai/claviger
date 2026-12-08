@@ -42,7 +42,14 @@ final class OtpAuthParser {
         String trimmed = input.trim();
         if (trimmed.isEmpty()) return null;
 
-        if (trimmed.toLowerCase(Locale.ROOT).startsWith("otpauth://")) {
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("steam://")) {
+            String normalizedSecret = normalizeBase32(trimmed.substring("steam://".length()));
+            if (normalizedSecret == null) return null;
+            return new Payload(trimmed, "steam", normalizedSecret, "Steam", null, 5, 30, "SHA1");
+        }
+
+        if (lower.startsWith("otpauth://")) {
             URI uri;
             try {
                 uri = URI.create(trimmed);
@@ -78,7 +85,7 @@ final class OtpAuthParser {
 
             int digits = parsePositiveInt(query.get("digits"), 6);
             int period = parsePositiveInt(query.get("period"), 30);
-            if (digits < 6 || digits > 8 || period <= 0) return null;
+            if (digits < 5 || digits > 8 || period <= 0) return null;
             String algorithm = query.get("algorithm") != null
                     ? query.get("algorithm").toUpperCase(Locale.ROOT)
                     : "SHA1";
@@ -102,7 +109,7 @@ final class OtpAuthParser {
         int end = sb.length();
         while (end > 0 && sb.charAt(end - 1) == '=') end--;
         String unpadded = sb.substring(0, end);
-        if (unpadded.length() < 16) return null;
+        if (unpadded.length() < 8) return null;
         for (int i = 0; i < unpadded.length(); i++) {
             char c = unpadded.charAt(i);
             boolean valid = (c >= 'A' && c <= 'Z') || (c >= '2' && c <= '7');

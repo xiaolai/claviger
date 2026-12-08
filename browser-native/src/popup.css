@@ -111,6 +111,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   width: 360px;
@@ -375,7 +379,7 @@ select:focus-visible {
 .list {
   list-style: none;
   margin: 0;
-  padding: 0 8px 4px;
+  padding: 0 8px 10px;
   max-height: 280px;
   overflow-y: auto;
 }
@@ -389,8 +393,30 @@ select:focus-visible {
   border-radius: 8px;
 }
 
-.item:hover {
+.item:hover,
+.item.active {
   background: var(--surface-hover);
+}
+
+.match-hl {
+  background: var(--accent-soft);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+  font-weight: 700;
+}
+
+.reason {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.reason.redacted {
+  font-style: italic;
 }
 
 .item-select {
@@ -422,11 +448,30 @@ select:focus-visible {
   flex-shrink: 0;
 }
 
+.monogram.xs {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 10px;
+}
+
 .monogram.lg {
   width: 36px;
   height: 36px;
   border-radius: 9px;
   font-size: 15px;
+}
+
+.monogram.has-brand-icon {
+  background: var(--brand-bg, var(--badge-bg));
+  color: var(--brand-fg, var(--badge-fg));
+  border: 1px solid var(--brand-border, transparent);
+}
+
+.monogram .brand-svg {
+  width: 58%;
+  height: 58%;
+  display: block;
 }
 
 .meta {
@@ -756,6 +801,7 @@ select:focus-visible {
   padding: 7px 10px;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -868,6 +914,78 @@ select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.quick-action-bar {
+  position: sticky;
+  bottom: 0;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-action-bar[hidden] {
+  display: none;
+}
+
+.qa-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.qa-target-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qa-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.qa-btn {
+  flex: 0 0 auto;
+}
+
+.qa-otp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qa-otp-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.qa-otp-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.qa-otp-secs {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.qa-otp-btn.warn .qa-otp-code,
+.qa-otp-btn.warn .qa-otp-secs {
+  color: var(--ring-warn);
+}
+
 .footer-toast {
   padding: 7px 12px;
   text-align: center;
@@ -876,6 +994,77 @@ select:focus-visible {
   background: var(--toast-bg);
   color: var(--toast-fg);
   border-top: 1px solid var(--toast-border);
+}
+
+.popup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface-subtle);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.footer-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.footer-sep {
+  color: var(--muted);
+}
+
+.footer-link {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.footer-link:hover {
+  text-decoration: underline;
+}
+
+.footer-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.popup-version {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.version-copy-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--fg);
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.version-copy-btn:hover {
+  background: var(--surface-hover);
+}
+
+.version-copy-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

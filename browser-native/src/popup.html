@@ -90,6 +90,22 @@
           <ul id="allItemsList" class="list"></ul>
         </div>
         <p id="emptyMsg" class="empty" hidden>No matching logins found.</p>
+        <div id="quickActionBar" class="quick-action-bar" role="toolbar" aria-label="Quick actions for selected login" hidden>
+          <div class="qa-head">
+            <span id="qaTargetBadge" class="monogram xs" aria-hidden="true"></span>
+            <span id="qaTargetName" class="qa-target-name"></span>
+          </div>
+          <div class="qa-actions">
+            <button id="qaUserBtn" class="btn sm ghost qa-btn" type="button" title="Copy username">User</button>
+            <button id="qaPassBtn" class="btn sm ghost qa-btn" type="button" title="Copy password">Pass</button>
+            <button id="qaOtpBtn" class="btn sm ghost qa-btn qa-otp-btn" type="button" title="Copy one-time code" hidden>
+              <span class="qa-otp-tag">OTP</span>
+              <span id="qaOtpCode" class="qa-otp-code">••• •••</span>
+              <span id="qaOtpSecs" class="qa-otp-secs">30s</span>
+            </button>
+            <button id="qaOpenBtn" class="btn sm primary qa-btn" type="button" title="Open item details">Open</button>
+          </div>
+        </div>
       </div>
 
       <article id="detailView" class="detail-card" hidden>
@@ -218,6 +234,16 @@
   </dialog>
 
   <footer id="toast" class="footer-toast" role="status" aria-live="polite" hidden></footer>
+  <footer id="popupFooter" class="popup-footer" aria-label="Extension version and links">
+    <div class="footer-meta">
+      <span id="extVersion" class="popup-version"></span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <a id="footerAuthorLink" class="footer-link" href="https://lixiaolai.com" target="_blank" rel="noopener noreferrer">@xiaolai</a>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <a id="footerRepoLink" class="footer-link" href="https://github.com/xiaolai/claviger" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+    <button id="copyVersionBtn" class="version-copy-btn" type="button" hidden>Copy</button>
+  </footer>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

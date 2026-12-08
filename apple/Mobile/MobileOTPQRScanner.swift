@@ -12,13 +12,13 @@ struct MobileOTPFieldEditor: View {
     @State private var scanError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: MobileMetrics.Spacing.sm) {
             TextField("Authenticator Key (TOTP)", text: $totp, prompt: Text("otpauth://… or Base32 secret"))
                 .font(.body.monospaced())
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
-            HStack(spacing: 14) {
+            HStack(spacing: MobileMetrics.Spacing.section) {
                 Button("Scan QR", systemImage: "qrcode.viewfinder") {
                     startCameraScan()
                 }
@@ -47,7 +47,7 @@ struct MobileOTPFieldEditor: View {
                     if let code = OTPAuthPayload.previewCode(for: totp, at: context.date) {
                         let period = max(Int(code.period), 1)
                         let remaining = period - (Int(context.date.timeIntervalSince1970) % period)
-                        HStack(spacing: 8) {
+                        HStack(spacing: MobileMetrics.Spacing.sm) {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                                 .font(.caption)

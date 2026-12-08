@@ -21,7 +21,12 @@ struct VaultHealthView: View {
                             }
                         }
                 }
-                .frame(minWidth: ClavigerMetrics.Sheet.healthMinWidth, minHeight: ClavigerMetrics.Sheet.healthMinHeight)
+                .frame(
+                    minWidth: ClavigerMetrics.Sheet.healthMinWidth,
+                    idealWidth: ClavigerMetrics.Sheet.healthIdealWidth,
+                    minHeight: ClavigerMetrics.Sheet.healthMinHeight,
+                    idealHeight: ClavigerMetrics.Sheet.healthIdealHeight
+                )
             }
         }
         .onAppear {

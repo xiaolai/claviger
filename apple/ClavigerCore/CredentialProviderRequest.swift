@@ -86,6 +86,23 @@ enum CredentialProviderRequest: Sendable {
         if let container = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
             return container.appendingPathComponent("Claviger", isDirectory: true)
         }
+        #elseif os(macOS)
+        if let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            #if CLAVIGER_WRITE_BUILD
+            let preferred = appSupport.appendingPathComponent("Claviger Vault", isDirectory: true)
+            let fallback = appSupport.appendingPathComponent("Claviger", isDirectory: true)
+            #else
+            let preferred = appSupport.appendingPathComponent("Claviger", isDirectory: true)
+            let fallback = appSupport.appendingPathComponent("Claviger Vault", isDirectory: true)
+            #endif
+            if fileManager.fileExists(atPath: preferred.path) {
+                return preferred
+            }
+            if fileManager.fileExists(atPath: fallback.path) {
+                return fallback
+            }
+            return preferred
+        }
         #endif
         return nil
     }

@@ -19,6 +19,25 @@ public struct PasskeySummary: Identifiable, Hashable, Codable, Sendable {
         self.creationDate = creationDate
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case credentialId, rpId, userName, userDisplayName, creationDate
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        credentialId = try container.decode(String.self, forKey: .credentialId)
+        rpId = try container.decode(String.self, forKey: .rpId)
+        userName = try container.decodeIfPresent(String.self, forKey: .userName)
+        userDisplayName = try container.decodeIfPresent(String.self, forKey: .userDisplayName)
+        if let dateStr = try? container.decodeIfPresent(String.self, forKey: .creationDate) {
+            creationDate = Self.parseDate(dateStr)
+        } else if let epoch = try? container.decodeIfPresent(Double.self, forKey: .creationDate) {
+            creationDate = Date(timeIntervalSince1970: epoch)
+        } else {
+            creationDate = nil
+        }
+    }
+
     public static func parse(fromJSONData data: Data) -> [PasskeySummary] {
         guard let raw = try? JSONSerialization.jsonObject(with: data) else { return [] }
         return parse(from: raw)

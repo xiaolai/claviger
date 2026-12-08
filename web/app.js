@@ -1,5 +1,6 @@
 import initCrypto, { OpenVault, make_passphrase, make_password, server_password_hash } from "./claviger_web_crypto.js";
 import { attachmentDigest, clearAttachmentRecovery, readAttachmentRecovery, retainAttachmentRecovery } from "./attachment-recovery.js";
+import { renderBrandBadge } from "./brand-icons.js";
 
 const login = document.querySelector("#login");
 const loginTitle = document.querySelector("#login-title");
@@ -16,6 +17,15 @@ const vault = document.querySelector("#vault");
 const securitySettingsButton = document.querySelector("#security-settings");
 const securityDialog = document.querySelector("#security-dialog");
 const autoLockSelect = document.querySelector("#auto-lock-timeout");
+const appVersionLabel = document.querySelector("#app-version");
+const APP_VERSION = "0.4.1";
+const APP_METADATA = Object.freeze({
+  version: APP_VERSION,
+  author: "@xiaolai",
+  authorUrl: "https://lixiaolai.com",
+  repoUrl: "https://github.com/xiaolai/claviger",
+  license: "ISC",
+});
 const lockButton = document.querySelector("#lock");
 const syncButton = document.querySelector("#sync");
 const syncStatus = document.querySelector("#sync-status");
@@ -101,6 +111,8 @@ let selected;
 let request;
 let idle;
 let autoLockMs = 5 * 60 * 1000;
+let idleDeadlineAt = 0;
+let hiddenAt = 0;
 let lastAccountEmail = "";
 let clipboardClearTimer;
 let copyToastTimer;
@@ -342,6 +354,7 @@ dismissExtensionBanner?.addEventListener("click", () => {
 securitySettingsButton?.addEventListener("click", () => {
   if (!openVault || request || securityDialog?.open) return;
   if (autoLockSelect) autoLockSelect.value = String(autoLockMs);
+  if (appVersionLabel) appVersionLabel.textContent = `Claviger Web Vault · Version ${APP_VERSION}`;
   securityDialog?.showModal();
 });
 
@@ -403,6 +416,8 @@ function lock() {
   request?.abort();
   request = undefined;
   clearTimeout(idle);
+  idleDeadlineAt = 0;
+  hiddenAt = 0;
   hideCopyToast();
   if (verification.open) verification.close("cancel");
   proof.value = "";
@@ -460,17 +475,52 @@ function lock() {
   status.textContent = "";
 }
 
-function extendIdle() {
+function extendIdle(nowMs) {
   if (!openVault) return;
+  const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+  if (autoLockMs > 0 && idleDeadlineAt > 0 && now >= idleDeadlineAt) {
+    lock();
+    return;
+  }
   clearTimeout(idle);
-  if (autoLockMs > 0) idle = setTimeout(lock, autoLockMs);
+  if (autoLockMs > 0) {
+    idleDeadlineAt = now + autoLockMs;
+    idle = setTimeout(lock, autoLockMs);
+  } else {
+    idleDeadlineAt = 0;
+  }
+}
+
+function handleVisibilityChange(isHidden, nowMs = Date.now()) {
+  if (!openVault) {
+    hiddenAt = 0;
+    idleDeadlineAt = 0;
+    return;
+  }
+  if (isHidden) {
+    if (autoLockMs <= 0) {
+      hiddenAt = 0;
+      return;
+    }
+    hiddenAt = nowMs;
+  } else {
+    const prevHiddenAt = hiddenAt;
+    hiddenAt = 0;
+    const idleExpired = autoLockMs > 0 && idleDeadlineAt > 0 && nowMs >= idleDeadlineAt;
+    const hiddenExpired = prevHiddenAt > 0 && autoLockMs > 0 && (nowMs - prevHiddenAt) >= autoLockMs;
+    if (idleExpired || hiddenExpired) {
+      lock();
+    } else if (prevHiddenAt > 0) {
+      extendIdle(nowMs);
+    }
+  }
 }
 
 lockButton.addEventListener("click", lock);
 window.addEventListener("pagehide", lock);
-document.addEventListener("visibilitychange", () => { if (document.hidden) lock(); });
-document.addEventListener("pointerdown", extendIdle);
-document.addEventListener("keydown", extendIdle);
+document.addEventListener("visibilitychange", () => handleVisibilityChange(document.hidden));
+document.addEventListener("pointerdown", () => extendIdle());
+document.addEventListener("keydown", () => extendIdle());
 
 const routes = new Map([
   ["prelogin", ["POST", "/identity/accounts/prelogin"]],
@@ -958,42 +1008,174 @@ function clearItemSelection() {
 
 const kindLabels = { login: "Login", note: "Secure note", card: "Card", identity: "Identity" };
 
+function appendWebHighlighted(parent, text, ranges) {
+  const str = String(text || "");
+  if (!str || !Array.isArray(ranges) || !ranges.length) {
+    parent.append(document.createTextNode(str));
+    return;
+  }
+  const sorted = ranges
+    .map((r) => ({
+      start: Math.max(0, Math.min(str.length, Number(r.utf16_start ?? 0))),
+      end: Math.max(0, Math.min(str.length, Number(r.utf16_end ?? 0))),
+    }))
+    .filter((r) => r.end > r.start)
+    .sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  for (const r of sorted) {
+    if (r.start > cursor) parent.append(document.createTextNode(str.slice(cursor, r.start)));
+    const segStart = Math.max(cursor, r.start);
+    if (r.end > segStart) {
+      const mark = document.createElement("mark");
+      mark.className = "vault-match-hl";
+      mark.textContent = str.slice(segStart, r.end);
+      parent.append(mark);
+      cursor = r.end;
+    }
+  }
+  if (cursor < str.length) parent.append(document.createTextNode(str.slice(cursor)));
+}
+
+function webMonogramFor(item) {
+  const src = String(item?.name || item?.subtitle || item?.username || item?.host || "C").trim();
+  const match = src.match(/[A-Za-z0-9]/);
+  return (match ? match[0] : "C").toUpperCase();
+}
+
+function partitionDetailFields(fields = []) {
+  const usernameFields = [];
+  const passwordFields = [];
+  const secondaryFields = [];
+  for (const field of fields) {
+    const id = String(field?.id || "").toLowerCase();
+    const label = String(field?.label || "").trim().toLowerCase();
+    if (usernameFields.length === 0 && (id === "username" || label === "username")) {
+      usernameFields.push(field);
+    } else if (passwordFields.length === 0 && (id === "password" || label === "password")) {
+      passwordFields.push(field);
+    } else {
+      secondaryFields.push(field);
+    }
+  }
+  return {
+    primaryFields: [...usernameFields, ...passwordFields],
+    secondaryFields,
+  };
+}
+
 function renderRows() {
   rows.replaceChildren();
-  const query = search.value.toLowerCase();
+  const rawQuery = search.value.trim();
   const folder = folderFilter.value;
   const kind = kindFilter.value;
-  const visible = summaries.filter((item) =>
-    item.name.toLowerCase().includes(query) && (!kind || item.kind === kind) &&
-    (!favoritesFilter.checked || item.favorite === true) &&
-    (!folder || (folder === "none" ? !item.folderId : item.folderId === folder)));
+  const byID = new Map(summaries.map((item) => [item.id, item]));
+  const hitMeta = new Map();
+  let visible = [];
+  let didYouMean = null;
+
+  if (openVault && typeof openVault.search === "function") {
+    try {
+      const kindMap = { login: "login", note: "secure_note", card: "card", identity: "identity" };
+      const req = {
+        query: rawQuery,
+        scope: {
+          kind: kind ? (kindMap[kind] || null) : null,
+          favorites_only: Boolean(favoritesFilter.checked),
+        },
+        limit: Math.max(summaries.length, 200),
+        now_epoch_secs: Math.floor(Date.now() / 1000),
+      };
+      const resp = JSON.parse(openVault.search(JSON.stringify(req)));
+      didYouMean = resp.did_you_mean || null;
+      for (const hit of resp.hits || []) {
+        const item = byID.get(hit.id);
+        if (!item) continue;
+        if (folder && (folder === "none" ? Boolean(item.folderId) : item.folderId !== folder)) continue;
+        hitMeta.set(item.id, hit);
+        visible.push(item);
+      }
+    } catch {
+      visible = [];
+    }
+  }
+
+  if (!visible.length && !hitMeta.size && (!openVault || typeof openVault.search !== "function")) {
+    const query = rawQuery.toLowerCase();
+    const tokens = query ? query.split(/\s+/).filter(Boolean) : [];
+    visible = summaries.filter((item) => {
+      const hay = item.reprompt
+        ? item.name.toLowerCase()
+        : `${item.name} ${item.subtitle || ""} ${item.host || ""}`.toLowerCase();
+      return tokens.every((tok) => hay.includes(tok))
+        && (!kind || item.kind === kind)
+        && (!favoritesFilter.checked || item.favorite === true)
+        && (!folder || (folder === "none" ? !item.folderId : item.folderId === folder));
+    });
+  }
+
   const current = visible.find(({ id }) => id === selected);
-  if (selected && !current) clearItemSelection();
+  if (selected && !current && !rawQuery) clearItemSelection();
   for (const item of visible) {
+    const hit = hitMeta.get(item.id);
     const row = add(rows, "li", "");
     const control = button(row, "", () => selectItem(item));
-    const title = add(control, "span", "");
+    const itemRow = add(control, "span", "");
+    itemRow.className = "vault-item-row";
+    const badge = add(itemRow, "span", "");
+    badge.className = "vault-item-badge";
+    badge.setAttribute("aria-hidden", "true");
+    renderBrandBadge(
+      badge,
+      {
+        name: item.name || "",
+        host: item.reprompt ? "" : (item.host || ""),
+        uris: item.reprompt ? [] : (Array.isArray(item.uris) ? item.uris : []),
+      },
+      webMonogramFor(item),
+    );
+    const textWrap = add(itemRow, "span", "");
+    textWrap.className = "vault-item-text";
+    const title = add(textWrap, "span", "");
     title.className = "vault-item-title";
     if (item.favorite) {
       const star = add(title, "span", "★");
       star.className = "vault-item-star";
       star.setAttribute("aria-hidden", "true");
     }
-    add(title, "span", item.name);
-    const subtitleText = item.subtitle || item.username || kindLabels[item.kind] || "";
+    const titleText = add(title, "span", "");
+    appendWebHighlighted(titleText, item.name, hit?.title_ranges);
+    const subtitleText = item.reprompt ? (kindLabels[item.kind] || "") : (item.subtitle || item.username || item.host || kindLabels[item.kind] || "");
     if (subtitleText) {
-      const subtitle = add(control, "span", subtitleText);
+      const subtitle = add(textWrap, "span", "");
       subtitle.className = "vault-item-subtitle";
+      appendWebHighlighted(subtitle, subtitleText, item.reprompt ? [] : hit?.subtitle_ranges);
+    }
+    if (!item.reprompt && hit?.match_reason && hit.match_reason.field !== "title" && hit.match_reason.snippet) {
+      const reason = add(textWrap, "span", hit.match_reason.snippet);
+      reason.className = hit.match_reason.redacted ? "vault-item-reason redacted" : "vault-item-reason";
     }
     if (selected === item.id) control.setAttribute("aria-current", "true");
   }
-  if (!rows.children.length) add(rows, "li", "No matching items.");
+  if (!rows.children.length) {
+    const empty = add(rows, "li", didYouMean ? `No matching items. Did you mean "${didYouMean}"?` : "No matching items.");
+    if (didYouMean) {
+      button(empty, `Search ${didYouMean}`, () => {
+        search.value = didYouMean;
+        renderRows();
+      });
+    }
+  }
   return current;
 }
 
 function selectItem(item) {
   if (!openVault || request) return;
   selected = item.id;
+  if (typeof openVault.record_search_use === "function") {
+    try {
+      openVault.record_search_use(item.id, search.value.trim(), Math.floor(Date.now() / 1000));
+    } catch {}
+  }
   renderRows();
   renderDetail(item);
 }
@@ -1257,7 +1439,26 @@ function renderDetail(item) {
 
   const header = add(detail, "div", "");
   header.className = "detail-header";
-  add(header, "h2", item.name);
+  const headerLead = add(header, "div", "");
+  headerLead.className = "detail-header-lead";
+  const detailBadge = add(headerLead, "span", "");
+  detailBadge.className = "vault-item-badge lg";
+  detailBadge.setAttribute("aria-hidden", "true");
+  const fieldUris = information.protected
+    ? []
+    : (information.fields || [])
+        .filter((f) => !f.hidden && isHttpUrl(f.value))
+        .map((f) => f.value.trim());
+  renderBrandBadge(
+    detailBadge,
+    {
+      name: item.name || "",
+      host: information.protected ? "" : (item.host || ""),
+      uris: [...(information.protected ? [] : (Array.isArray(item.uris) ? item.uris : [])), ...fieldUris],
+    },
+    webMonogramFor(item),
+  );
+  add(headerLead, "h2", item.name);
 
   if (editSession || lifecycleSession) {
     const headerActions = add(header, "div", "");
@@ -1300,191 +1501,250 @@ function renderDetail(item) {
     favPill.className = "meta-pill meta-pill-favorite";
   }
 
-  if (information.fields.length) {
-    const card = add(detail, "div", "");
-    card.className = "detail-card";
-    for (const field of information.fields) {
-      const row = add(card, "div", "");
-      row.className = "detail-row";
-      const body = add(row, "div", "");
-      body.className = "detail-row-body";
-      const labelEl = add(body, "span", field.label);
-      labelEl.className = "detail-row-label";
+  const appendDetailFieldRow = (card, field) => {
+    const row = add(card, "div", "");
+    row.className = "detail-row";
+    const body = add(row, "div", "");
+    body.className = "detail-row-body";
+    const labelEl = add(body, "span", field.label);
+    labelEl.className = "detail-row-label";
 
-      const isPasswordField = /password/i.test(field.label);
-      let text;
-      let strengthMeter;
-      if (!field.hidden && isHttpUrl(field.value)) {
-        text = add(body, "a", field.value);
-        text.className = "field-link";
-        text.href = field.value.trim();
-        text.target = "_blank";
-        text.rel = "noopener noreferrer";
-      } else {
-        text = add(body, "span", field.hidden ? "••••••••••••" : field.value);
-        text.className = field.hidden
-          ? "detail-row-value mono masked"
-          : (isPasswordField ? "detail-row-value mono" : "detail-row-value");
-      }
-      if (field.hidden && isPasswordField) {
-        strengthMeter = createStrengthMeter();
-        body.append(strengthMeter);
-      }
+    const isPasswordField = /password/i.test(field.label);
+    let text;
+    let strengthMeter;
+    if (!field.hidden && isHttpUrl(field.value)) {
+      text = add(body, "a", field.value);
+      text.className = "field-link";
+      text.href = field.value.trim();
+      text.target = "_blank";
+      text.rel = "noopener noreferrer";
+    } else {
+      text = add(body, "span", field.hidden ? "••••••••••••" : field.value);
+      text.className = field.hidden
+        ? "detail-row-value mono masked"
+        : (isPasswordField ? "detail-row-value mono" : "detail-row-value");
+    }
+    if (field.hidden && isPasswordField) {
+      strengthMeter = createStrengthMeter();
+      body.append(strengthMeter);
+    }
 
-      const actions = add(row, "div", "");
-      actions.className = "detail-row-actions";
+    const actions = add(row, "div", "");
+    actions.className = "detail-row-actions";
 
-      if (field.hidden) {
-        let hideTimer;
-        let revealed = false;
-        const hideValue = () => {
-          clearTimeout(hideTimer);
-          hideTimer = undefined;
-          revealed = false;
-          text.textContent = "••••••••••••";
-          text.classList.add("masked");
-          if (strengthMeter) strengthMeter.hidden = true;
-          toggleBtn.setAttribute("aria-pressed", "false");
-          toggleBtn.setAttribute("aria-label", "Show " + field.label);
-          toggleBtn.title = "Show " + field.label;
-          setButtonIcon(toggleBtn, "eye");
-        };
-        const toggleBtn = iconButton(actions, "eye", "Show " + field.label, async () => {
-          if (revealed) {
-            hideValue();
-            return;
-          }
-          await disclose(item.id, information.protected, (password) => {
-            const secret = openVault.reveal(item.id, field.id, password);
-            revealed = true;
-            text.classList.remove("masked");
-            if (isPasswordField) {
-              renderColoredText(text, secret);
-              updateStrengthMeter(strengthMeter, secret);
-            } else {
-              text.textContent = secret;
-            }
-            toggleBtn.setAttribute("aria-pressed", "true");
-            toggleBtn.setAttribute("aria-label", "Hide " + field.label);
-            toggleBtn.title = "Hide " + field.label;
-            setButtonIcon(toggleBtn, "eye-off");
-            clearTimeout(hideTimer);
-            hideTimer = setTimeout(() => {
-              if (text.isConnected) hideValue();
-            }, 15_000);
-          });
-        }, "Show " + field.label);
+    if (field.hidden) {
+      let hideTimer;
+      let revealed = false;
+      const hideValue = () => {
+        clearTimeout(hideTimer);
+        hideTimer = undefined;
+        revealed = false;
+        text.textContent = "••••••••••••";
+        text.classList.add("masked");
+        if (strengthMeter) strengthMeter.hidden = true;
         toggleBtn.setAttribute("aria-pressed", "false");
-      }
-
-      iconButton(actions, "copy", "Copy " + field.label, () => copyItemValue(item.id, information.protected, row,
-        (password) => openVault.reveal(item.id, field.id, password)), "Copy " + field.label);
-
-      iconButton(actions, "large-type", `Show ${field.label} in Large Type`, async () => {
-        if (!field.hidden) {
-          openLargeType(field.label, field.value);
+        toggleBtn.setAttribute("aria-label", "Show " + field.label);
+        toggleBtn.title = "Show " + field.label;
+        setButtonIcon(toggleBtn, "eye");
+      };
+      const toggleBtn = iconButton(actions, "eye", "Show " + field.label, async () => {
+        if (revealed) {
+          hideValue();
           return;
         }
         await disclose(item.id, information.protected, (password) => {
           const secret = openVault.reveal(item.id, field.id, password);
-          openLargeType(field.label, secret);
+          revealed = true;
+          text.classList.remove("masked");
+          if (isPasswordField) {
+            renderColoredText(text, secret);
+            updateStrengthMeter(strengthMeter, secret);
+          } else {
+            text.textContent = secret;
+          }
+          toggleBtn.setAttribute("aria-pressed", "true");
+          toggleBtn.setAttribute("aria-label", "Hide " + field.label);
+          toggleBtn.title = "Hide " + field.label;
+          setButtonIcon(toggleBtn, "eye-off");
+          clearTimeout(hideTimer);
+          hideTimer = setTimeout(() => {
+            if (text.isConnected) hideValue();
+          }, 15_000);
+        });
+      }, "Show " + field.label);
+      toggleBtn.setAttribute("aria-pressed", "false");
+    }
+
+    iconButton(actions, "copy", "Copy " + field.label, () => copyItemValue(item.id, information.protected, row,
+      (password) => openVault.reveal(item.id, field.id, password)), "Copy " + field.label);
+
+    iconButton(actions, "large-type", `Show ${field.label} in Large Type`, async () => {
+      if (!field.hidden) {
+        openLargeType(field.label, field.value);
+        return;
+      }
+      await disclose(item.id, information.protected, (password) => {
+        const secret = openVault.reveal(item.id, field.id, password);
+        openLargeType(field.label, secret);
+      });
+    }, "Show in Large Type");
+  };
+
+  const { primaryFields, secondaryFields } = partitionDetailFields(information.fields);
+
+  // Pin Top-3 Credentials Card: 1. Username -> 2. Password -> 3. One-Time Code (live OTP)
+  if (primaryFields.length || information.hasTOTP) {
+    const primaryCard = add(detail, "div", "");
+    primaryCard.className = "detail-card detail-card-primary";
+    for (const field of primaryFields) {
+      appendDetailFieldRow(primaryCard, field);
+    }
+
+    if (information.hasTOTP) {
+      const totpRow = add(primaryCard, "div", "");
+      totpRow.className = "totp-row";
+      const totpMain = add(totpRow, "div", "");
+      totpMain.className = "totp-main";
+
+      const ringWrap = add(totpMain, "div", "");
+      ringWrap.className = "totp-ring-wrap";
+      const ringSvg = document.createElementNS(SVG_NS, "svg");
+      ringSvg.setAttribute("class", "totp-ring");
+      ringSvg.setAttribute("viewBox", "0 0 36 36");
+      ringSvg.setAttribute("aria-hidden", "true");
+      const track = document.createElementNS(SVG_NS, "circle");
+      track.setAttribute("class", "totp-ring-track");
+      track.setAttribute("cx", "18");
+      track.setAttribute("cy", "18");
+      track.setAttribute("r", String(TOTP_RING_RADIUS));
+      const progress = document.createElementNS(SVG_NS, "circle");
+      progress.setAttribute("class", "totp-ring-progress");
+      progress.setAttribute("cx", "18");
+      progress.setAttribute("cy", "18");
+      progress.setAttribute("r", String(TOTP_RING_RADIUS));
+      progress.setAttribute("stroke-dasharray", TOTP_RING_CIRCUMFERENCE.toFixed(2));
+      progress.setAttribute("stroke-dashoffset", TOTP_RING_CIRCUMFERENCE.toFixed(2));
+      ringSvg.append(track, progress);
+      ringWrap.append(ringSvg);
+
+      const countdown = add(ringWrap, "span", "");
+      countdown.className = "totp-countdown";
+
+      const codeGroup = add(totpMain, "div", "");
+      codeGroup.className = "totp-code-group";
+      const totpLabel = add(codeGroup, "span", "One-Time Code");
+      totpLabel.className = "detail-row-label";
+      const code = add(codeGroup, "output", information.protected ? "••• •••" : "");
+      code.className = "verification-code";
+
+      const totpActions = add(totpRow, "div", "");
+      totpActions.className = "detail-row-actions";
+
+      let totpTimer;
+      const startTotpLoop = (password) => {
+        clearInterval(totpTimer);
+        let currentWindow = -1;
+        let period = 30;
+        const tick = () => {
+          if (!openVault || !code.isConnected || detailGeneration !== lockGeneration) {
+            clearInterval(totpTimer);
+            return;
+          }
+          const now = Math.floor(Date.now() / 1000);
+          const nextWindow = Math.floor(now / period);
+          if (nextWindow !== currentWindow) {
+            try {
+              const result = JSON.parse(openVault.code(item.id, BigInt(now), password));
+              period = Number(result.period) > 0 ? Number(result.period) : 30;
+              currentWindow = Math.floor(now / period);
+              code.textContent = formatTotpCode(result.code);
+            } catch {
+              clearInterval(totpTimer);
+              return;
+            }
+          }
+          const remaining = period - (now % period);
+          const offset = TOTP_RING_CIRCUMFERENCE * (1 - remaining / period);
+          progress.setAttribute("stroke-dashoffset", offset.toFixed(2));
+          countdown.textContent = `${remaining}s`;
+          totpRow.classList.toggle("totp-urgent", remaining <= 5);
+        };
+        tick();
+        totpTimer = setInterval(tick, 1000);
+      };
+
+      if (information.protected) {
+        iconButton(totpActions, "eye", "Show one-time code", async () => {
+          await disclose(item.id, information.protected, (password) => {
+            startTotpLoop(password);
+          });
+        }, "Show one-time code");
+      } else {
+        startTotpLoop("");
+      }
+
+      iconButton(totpActions, "copy", "Copy one-time code", () => copyItemValue(item.id, information.protected, code,
+        (password) => JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password)).code), "Copy one-time code");
+
+      iconButton(totpActions, "large-type", "Show one-time code in Large Type", async () => {
+        await disclose(item.id, information.protected, (password) => {
+          const result = JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password));
+          openLargeType("One-Time Code", result.code);
         });
       }, "Show in Large Type");
     }
   }
 
-  if (information.hasTOTP) {
-    const totpRow = add(detail, "div", "");
-    totpRow.className = "totp-row";
-    const totpMain = add(totpRow, "div", "");
-    totpMain.className = "totp-main";
-
-    const ringWrap = add(totpMain, "div", "");
-    ringWrap.className = "totp-ring-wrap";
-    const ringSvg = document.createElementNS(SVG_NS, "svg");
-    ringSvg.setAttribute("class", "totp-ring");
-    ringSvg.setAttribute("viewBox", "0 0 36 36");
-    ringSvg.setAttribute("aria-hidden", "true");
-    const track = document.createElementNS(SVG_NS, "circle");
-    track.setAttribute("class", "totp-ring-track");
-    track.setAttribute("cx", "18");
-    track.setAttribute("cy", "18");
-    track.setAttribute("r", String(TOTP_RING_RADIUS));
-    const progress = document.createElementNS(SVG_NS, "circle");
-    progress.setAttribute("class", "totp-ring-progress");
-    progress.setAttribute("cx", "18");
-    progress.setAttribute("cy", "18");
-    progress.setAttribute("r", String(TOTP_RING_RADIUS));
-    progress.setAttribute("stroke-dasharray", TOTP_RING_CIRCUMFERENCE.toFixed(2));
-    progress.setAttribute("stroke-dashoffset", TOTP_RING_CIRCUMFERENCE.toFixed(2));
-    ringSvg.append(track, progress);
-    ringWrap.append(ringSvg);
-
-    const countdown = add(ringWrap, "span", "");
-    countdown.className = "totp-countdown";
-
-    const codeGroup = add(totpMain, "div", "");
-    codeGroup.className = "totp-code-group";
-    const totpLabel = add(codeGroup, "span", "Verification code");
-    totpLabel.className = "detail-row-label";
-    const code = add(codeGroup, "output", information.protected ? "••• •••" : "");
-    code.className = "verification-code";
-
-    const totpActions = add(totpRow, "div", "");
-    totpActions.className = "detail-row-actions";
-
-    let totpTimer;
-    const startTotpLoop = (password) => {
-      clearInterval(totpTimer);
-      let currentWindow = -1;
-      let period = 30;
-      const tick = () => {
-        if (!openVault || !code.isConnected || detailGeneration !== lockGeneration) {
-          clearInterval(totpTimer);
-          return;
-        }
-        const now = Math.floor(Date.now() / 1000);
-        const nextWindow = Math.floor(now / period);
-        if (nextWindow !== currentWindow) {
-          try {
-            const result = JSON.parse(openVault.code(item.id, BigInt(now), password));
-            period = Number(result.period) > 0 ? Number(result.period) : 30;
-            currentWindow = Math.floor(now / period);
-            code.textContent = formatTotpCode(result.code);
-          } catch {
-            clearInterval(totpTimer);
-            return;
-          }
-        }
-        const remaining = period - (now % period);
-        const offset = TOTP_RING_CIRCUMFERENCE * (1 - remaining / period);
-        progress.setAttribute("stroke-dashoffset", offset.toFixed(2));
-        countdown.textContent = `${remaining}s`;
-        totpRow.classList.toggle("totp-urgent", remaining <= 5);
-      };
-      tick();
-      totpTimer = setInterval(tick, 1000);
-    };
-
-    if (information.protected) {
-      iconButton(totpActions, "eye", "Show verification code", async () => {
-        await disclose(item.id, information.protected, (password) => {
-          startTotpLoop(password);
-        });
-      }, "Show verification code");
-    } else {
-      startTotpLoop("");
+  // Secondary details (Website, Notes, Custom fields, Card/Identity fields) below Top-3
+  if (secondaryFields.length) {
+    const secondaryCard = add(detail, "div", "");
+    secondaryCard.className = "detail-card";
+    for (const field of secondaryFields) {
+      appendDetailFieldRow(secondaryCard, field);
     }
+  }
 
-    iconButton(totpActions, "copy", "Copy verification code", () => copyItemValue(item.id, information.protected, code,
-      (password) => JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password)).code), "Copy verification code");
-
-    iconButton(totpActions, "large-type", "Show verification code in Large Type", async () => {
-      await disclose(item.id, information.protected, (password) => {
-        const result = JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password));
-        openLargeType("Verification code", result.code);
-      });
-    }, "Show in Large Type");
+  const passkeys = Array.isArray(information.passkeys)
+    ? information.passkeys
+    : (Array.isArray(information.fido2Credentials)
+      ? information.fido2Credentials
+      : (Array.isArray(item.passkeys)
+        ? item.passkeys
+        : (Array.isArray(item.fido2Credentials) ? item.fido2Credentials : [])));
+  if (passkeys.length) {
+    const passkeySection = add(detail, "section", "");
+    passkeySection.className = "detail-passkeys";
+    passkeySection.setAttribute("aria-label", "Passkeys");
+    add(passkeySection, "h3", "Passkeys");
+    const passkeyCard = add(passkeySection, "div", "");
+    passkeyCard.className = "detail-card";
+    for (const [index, passkey] of passkeys.entries()) {
+      const row = add(passkeyCard, "div", "");
+      row.className = "detail-row";
+      const body = add(row, "div", "");
+      body.className = "detail-row-body";
+      if (information.protected) {
+        const labelEl = add(body, "span", "Protected passkey" + (passkeys.length > 1 ? " " + (index + 1) : ""));
+        labelEl.className = "detail-row-label";
+        const valueEl = add(body, "span", "••••••••••••");
+        valueEl.className = "detail-row-value mono masked";
+      } else {
+        const rpId = String(passkey?.rpId ?? passkey?.RpId ?? passkey?.rpName ?? passkey?.RpName ?? "").trim();
+        const userName = String(passkey?.userName ?? passkey?.UserName ?? "").trim();
+        const userDisplayName = String(passkey?.userDisplayName ?? passkey?.UserDisplayName ?? "").trim();
+        const accountText = userDisplayName && userName && userDisplayName !== userName
+          ? `${userDisplayName} (${userName})`
+          : (userDisplayName || userName || "Passkey credential");
+        const labelEl = add(body, "span", rpId || "Passkey");
+        labelEl.className = "detail-row-label";
+        const valueEl = add(body, "span", accountText);
+        valueEl.className = "detail-row-value";
+      }
+      const actions = add(row, "div", "");
+      actions.className = "detail-row-actions";
+      const badge = add(actions, "span", "Read-only");
+      badge.className = "meta-pill";
+    }
   }
 
   const canWriteAttachments = attachmentWriter && openVault.attachment_writable(item.id);

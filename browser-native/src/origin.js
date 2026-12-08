@@ -21,10 +21,21 @@ const MULTI_PART_PUBLIC_SUFFIXES = new Set([
   "com.co", "com.pe", "com.cl", "com.ve", "com.pk", "com.bd",
   "github.io", "gitlab.io", "pages.dev", "vercel.app", "netlify.app",
   "herokuapp.com", "appspot.com", "web.app", "firebaseapp.com",
-  "cloudfront.net", "amazonaws.com", "azurewebsites.net",
+  "cloudfront.net", "amazonaws.com", "azurewebsites.net", "azurestaticapps.net",
+  "azureedge.net",
   "workers.dev", "fly.dev", "onrender.com", "railway.app", "supabase.co",
   "blogspot.com", "eu.org", "glitch.me", "replit.dev", "replit.app",
   "ngrok.io", "ngrok-free.app", "trycloudflare.com",
+  "duckdns.org", "wixsite.com", "notion.site", "webflow.io",
+  "ddns.net", "no-ip.org", "hopto.org", "zapto.org", "sytes.net",
+  "bounceme.net", "myftp.org", "servehttp.com", "dynu.net", "000webhostapp.com",
+  "surge.sh", "now.sh", "deno.dev", "val.run", "koyeb.app", "pythonanywhere.com",
+  "bitbucket.io", "sourceforge.io", "readthedocs.io", "gitbook.io",
+]);
+
+const THREE_PART_PUBLIC_SUFFIXES = new Set([
+  "s3.amazonaws.com",
+  "cloudapp.azure.com",
 ]);
 
 const GENERIC_CC_SLDS = new Set([
@@ -98,6 +109,38 @@ export function getBaseDomain(hostname) {
     return labels.length >= 4 ? labels.slice(-4).join(".") : null;
   }
   const lastTwo = labels.slice(-2).join(".");
+  // Cloud multi-tenant hosting suffixes: require exact host match (return null) so distinct
+  // regional or numbered-tier tenants never share a base domain.
+  const DUAL_USE_TENANT_DOMAINS = new Set([
+    "auth0.com", "wordpress.com", "sharepoint.com", "tumblr.com",
+    "substack.com", "medium.com", "squarespace.com", "zendesk.com",
+    "force.com", "okta.com", "onelogin.com",
+  ]);
+  if (
+    lastTwo === "amazonaws.com" ||
+    lastTwo === "azurestaticapps.net" ||
+    lastTwo === "azurewebsites.net" ||
+    lastTwo === "azureedge.net" ||
+    lastTwo === "azurecontainerapps.io" ||
+    lastTwo === "azurefd.net" ||
+    lastTwo === "trafficmanager.net" ||
+    lastTwo === "windows.net" ||
+    lastTwo === "run.app" ||
+    lastTwo === "googleapis.com" ||
+    lastTwo === "googleusercontent.com" ||
+    lastTwo === "cloudflarestorage.com" ||
+    lastTwo === "myshopify.com" ||
+    (DUAL_USE_TENANT_DOMAINS.has(lastTwo) && labels.length >= 3) ||
+    (labels.length >= 3 && labels.slice(-3).join(".") === "cloudapp.azure.com")
+  ) {
+    return null;
+  }
+  if (labels.length >= 3) {
+    const lastThree = labels.slice(-3).join(".");
+    if (THREE_PART_PUBLIC_SUFFIXES.has(lastThree)) {
+      return labels.length >= 4 ? labels.slice(-4).join(".") : null;
+    }
+  }
   const isMultiPartPublicSuffix =
     MULTI_PART_PUBLIC_SUFFIXES.has(lastTwo) ||
     (tld.length === 2 && GENERIC_CC_SLDS.has(sld));

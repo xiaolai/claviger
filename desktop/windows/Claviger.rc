@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <winver.h>
+#include "ClavigerMetadata.h"
 #include "resource.h"
 
 IDI_CLAVIGER ICON "Claviger.ico"
@@ -40,6 +41,15 @@ BEGIN
     PUSHBUTTON "Done", IDCANCEL, 212, 229, 66, 16
 END
 
+#ifndef CLAVIGER_MAJOR
+#define CLAVIGER_MAJOR CLAVIGER_VERSION_MAJOR
+#endif
+#ifndef CLAVIGER_MINOR
+#define CLAVIGER_MINOR CLAVIGER_VERSION_MINOR
+#endif
+#ifndef CLAVIGER_PATCH
+#define CLAVIGER_PATCH CLAVIGER_VERSION_PATCH
+#endif
 #define CLAVIGER_STRINGIFY_PARTS(x) #x
 #define CLAVIGER_STRINGIFY(x) CLAVIGER_STRINGIFY_PARTS(x)
 #define CLAVIGER_VERSION_TEXT CLAVIGER_STRINGIFY(CLAVIGER_MAJOR.CLAVIGER_MINOR.CLAVIGER_PATCH)
@@ -55,11 +65,14 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "Claviger"
+            VALUE "CompanyName", CLAVIGER_AUTHOR_HANDLE
+            VALUE "FileDescription", "Claviger Password Manager"
             VALUE "FileVersion", CLAVIGER_VERSION_TEXT
+            VALUE "LegalCopyright", CLAVIGER_AUTHOR_HANDLE " (" CLAVIGER_LICENSE ")"
             VALUE "OriginalFilename", "Claviger.exe"
             VALUE "ProductName", "Claviger"
             VALUE "ProductVersion", CLAVIGER_VERSION_TEXT
+            VALUE "Comments", CLAVIGER_REPO_URL
         END
     END
     BLOCK "VarFileInfo"

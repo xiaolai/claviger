@@ -20,11 +20,23 @@ private struct LifecycleTarget: Identifiable {
     let action: ItemLifecycleAction
 }
 
+private struct EditItemTarget: Identifiable {
+    let id: UUID
+}
+
+private struct LargeTypePayload: Identifiable {
+    let id = UUID()
+    let title: String
+    let value: String
+}
+
 struct VaultWindow: View {
     @Bindable var model: VaultModel
     @State private var sidebar: SidebarDestination = .all
+    @State private var sidebarSelection: SidebarDestination? = .all
     @State private var settingsCategory: SettingsCategory = .general
     @State private var search = ""
+    @State private var searchPresented = false
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var localMode = false
@@ -35,6 +47,12 @@ struct VaultWindow: View {
     @State private var authenticator = ""
     @State private var pinEntry = ""
     @State private var selectedInactive: UUID?
+    @State private var editItemTarget: EditItemTarget?
+    @State private var largeTypePayload: LargeTypePayload?
+    @State private var pendingLargeTypeItemID: UUID?
+    @State private var filteredItems: [ItemSummary] = []
+    @State private var omniResponse: OmniSearchResponse = .empty
+    @State private var omniHitsByID: [UUID: OmniSearchHit] = [:]
     @State private var lifecycleTarget: LifecycleTarget?
     @State private var permanentDeleteTarget: InactiveVaultItem?
     @State private var confirmEmptyTrash = false
@@ -63,15 +81,25 @@ struct VaultWindow: View {
                 password = ""
                 authenticator = ""
                 didAutoTriggerTouchID = false
+                recomputeFilteredItems()
             } else {
                 sidebar = .all
+                sidebarSelection = .all
                 search = ""
+                if searchPresented { searchPresented = false }
                 selectedInactive = nil
+                editItemTarget = nil
+                largeTypePayload = nil
+                pendingLargeTypeItemID = nil
+                filteredItems = []
+                omniResponse = .empty
+                omniHitsByID = [:]
                 lifecycleTarget = nil
-                model.generatorOpen = false
-                model.newItemOpen = false
-                model.editItemOpen = false
-                model.archiveItemTarget = nil
+                if model.generatorOpen { model.generatorOpen = false }
+                if model.newItemOpen { model.newItemOpen = false }
+                if model.editItemTarget != nil { model.editItemTarget = nil }
+                if model.archiveItemTarget != nil { model.archiveItemTarget = nil }
+                if model.largeTypeItemTarget != nil { model.largeTypeItemTarget = nil }
                 if model.phase == .signedOut {
                     localMode = false
                     localCreating = false
@@ -84,12 +112,55 @@ struct VaultWindow: View {
                 }
             }
         }
+        .onChange(of: model.editItemTarget) {
+            if let id = model.editItemTarget {
+                editItemTarget = EditItemTarget(id: id)
+                model.editItemTarget = nil
+            }
+        }
         .onChange(of: model.archiveItemTarget) {
             if let id = model.archiveItemTarget {
                 lifecycleTarget = LifecycleTarget(id: id, action: .archive)
                 model.archiveItemTarget = nil
             }
         }
+        .onChange(of: model.largeTypeItemTarget) {
+            if let id = model.largeTypeItemTarget {
+                model.largeTypeItemTarget = nil
+                if model.detail?.summary.id == id, let shown = model.revealed["password"] {
+                    pendingLargeTypeItemID = nil
+                    largeTypePayload = LargeTypePayload(title: "Password", value: shown)
+                } else {
+                    pendingLargeTypeItemID = id
+                    model.request(.reveal(field: "password"), item: id)
+                }
+            }
+        }
+        .onChange(of: model.revealed["password"]) {
+            guard let target = pendingLargeTypeItemID,
+                  model.selection == target || model.detail?.summary.id == target,
+                  let value = model.revealed["password"] else { return }
+            pendingLargeTypeItemID = nil
+            largeTypePayload = LargeTypePayload(title: "Password", value: value)
+        }
+        #if CLAVIGER_FIXTURE_BUILD
+        .onReceive(NotificationCenter.default.publisher(for: FixtureSoakNotification.setUIState)) { note in
+            if let category = note.userInfo?["sidebar"] as? String {
+                switch category {
+                case "all": sidebar = .all; sidebarSelection = .all
+                case "favorites": sidebar = .favorites; sidebarSelection = .favorites
+                case "logins": sidebar = .kind(.login); sidebarSelection = .kind(.login)
+                case "notes": sidebar = .kind(.note); sidebarSelection = .kind(.note)
+                case "archive": sidebar = .archive; sidebarSelection = .archive
+                case "trash": sidebar = .trash; sidebarSelection = .trash
+                default: break
+                }
+            }
+            if let query = note.userInfo?["search"] as? String {
+                search = query
+            }
+        }
+        #endif
         .sheet(item: $model.verification, onDismiss: model.cancelPrompt) { verification in
             VerificationView(verification: verification) { password in
                 model.authorize(password, verification: verification)
@@ -103,13 +174,14 @@ struct VaultWindow: View {
         .sheet(isPresented: $model.newItemOpen) {
             NewItemSheet(model: model)
         }
-        .sheet(isPresented: $model.editItemOpen) {
-            if let selection = model.selection {
-                EditItemSheet(model: model, itemID: selection)
-            }
+        .sheet(item: $editItemTarget) { target in
+            EditItemSheet(model: model, itemID: target.id)
         }
         .sheet(item: $lifecycleTarget) { target in
             LifecycleItemSheet(model: model, itemID: target.id, action: target.action)
+        }
+        .sheet(item: $largeTypePayload) { payload in
+            LargeTypeSheet(title: payload.title, value: payload.value, onCopy: model.copySecret)
         }
         .confirmationDialog(
             "Delete \"\(permanentDeleteTarget?.name ?? "")\" Permanently?",
@@ -130,14 +202,14 @@ struct VaultWindow: View {
             Text("This item will be permanently deleted from your vault and cannot be recovered.")
         }
         .confirmationDialog("Empty Trash?", isPresented: $confirmEmptyTrash) {
-            let totalTrashCount = (model.vault?.inactive ?? []).filter { $0.state == .trash }.count
+            let totalTrashCount = trashCount
             Button("Empty Trash (\(totalTrashCount))", role: .destructive) {
                 model.emptyTrash()
                 selectedInactive = nil
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("All \( (model.vault?.inactive ?? []).filter { $0.state == .trash }.count ) items in the Trash will be permanently deleted and cannot be recovered.")
+            Text("All \(trashCount) items in the Trash will be permanently deleted and cannot be recovered.")
         }
     }
 
@@ -193,19 +265,28 @@ struct VaultWindow: View {
                         Button("Use Keyfile…", systemImage: "key.horizontal") {
                             chooseKeyfileToOpen()
                         }
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         if isLocalFlow && localCreating {
                             Button("Generate Keyfile…", systemImage: "key.badge.plus") {
                                 chooseKeyfileToGenerate()
                             }
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         }
                         if let kf = selectedKeyfileURL {
                             Label(kf.lastPathComponent, systemImage: "checkmark.shield")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Button("Remove Keyfile", systemImage: "xmark.circle.fill") {
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            ClavigerIconButton(
+                                title: "Remove Keyfile",
+                                systemName: "xmark.circle.fill",
+                                helpText: "Remove Keyfile"
+                            ) {
                                 selectedKeyfileURL = nil
                             }
-                            .clavigerIconAction()
                         }
                     }
                 } else if online && model.phase == .signedOut {
@@ -226,15 +307,15 @@ struct VaultWindow: View {
                             .focused($passwordFocused)
                             .onSubmit { submit(online: online) }
                     }
-                    Button(showPassword ? "Hide master password" : "Show master password",
-                           systemImage: showPassword ? "eye.slash" : "eye") {
+                    ClavigerIconButton(
+                        title: showPassword ? "Hide master password" : "Show master password",
+                        systemName: showPassword ? "eye.slash" : "eye",
+                        helpText: showPassword ? "Hide master password" : "Show master password",
+                        isEmphasized: showPassword
+                    ) {
                         showPassword.toggle()
                         passwordFocused = true
                     }
-                    .buttonStyle(.borderless)
-                    .labelStyle(.iconOnly)
-                    .help(showPassword ? "Hide master password" : "Show master password")
-                    .accessibilityLabel(showPassword ? "Hide master password" : "Show master password")
                 }
                 if isLocalFlow && localCreating {
                     SecureField("Confirm master password", text: $confirmPassword)
@@ -319,7 +400,6 @@ struct VaultWindow: View {
         }
         .frame(maxWidth: ClavigerMetrics.Sheet.authFormMaxWidth)
         .padding(ClavigerMetrics.Spacing.xxl)
-        .background(TitlebarChromeConfigurator(transparent: true))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -365,7 +445,7 @@ struct VaultWindow: View {
     }
 
     private func triggerBiometricAutoPromptIfReady(online: Bool) {
-        guard model.phase == .locked, !online, model.touchIDEnrolled, !model.pending, !didAutoTriggerTouchID else { return }
+        guard model.phase == .locked, !online, model.touchIDEnrolled, model.touchIDHardwareAvailable, !model.pending, !didAutoTriggerTouchID else { return }
         #if os(macOS)
         guard NSApp.isActive, NSApp.keyWindow != nil else { return }
         #endif
@@ -374,35 +454,118 @@ struct VaultWindow: View {
     }
 
     private var favoritesCount: Int {
-        (model.vault?.items ?? []).filter(\.favorite).count
+        model.vault?.favoritesCount ?? 0
     }
 
     private var archivedCount: Int {
-        (model.vault?.inactive ?? []).filter { $0.state == .archived }.count
+        model.vault?.archivedCount ?? 0
     }
 
     private var trashCount: Int {
-        (model.vault?.inactive ?? []).filter { $0.state == .trash }.count
+        model.vault?.trashCount ?? 0
     }
 
-    private var filteredItems: [ItemSummary] {
+    private var displayedItems: [ItemSummary] {
+        if filteredItems.isEmpty, sidebar == .all, search.isEmpty, let all = model.vault?.items, !all.isEmpty {
+            return all
+        }
+        return filteredItems
+    }
+
+    private func recomputeFilteredItems() {
         let all = model.vault?.items ?? []
         let scoped: [ItemSummary]
+        var scopeFolder: String?
+        var scopeKind: String?
+        var scopeFavOnly = false
+
         switch sidebar {
         case .all:
             scoped = all
         case .favorites:
             scoped = all.filter(\.favorite)
+            scopeFavOnly = true
         case .kind(let kind):
             scoped = all.filter { $0.kind == kind }
+            scopeKind = OmniSearchRawItem.rustKind(for: kind)
         case .folder(let folderID):
             scoped = all.filter { $0.folderID == folderID }
+            scopeFolder = model.vault?.folders.first(where: { $0.id == folderID })?.name
         case .collection(let collectionID):
             scoped = all.filter { $0.collectionIDs.contains(collectionID) }
         case .vaultHealth, .archive, .trash, .settings:
-            scoped = []
+            filteredItems = []
+            omniResponse = .empty
+            omniHitsByID = [:]
+            return
         }
-        return ItemSummary.matching(search, in: scoped)
+
+        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let response = model.omniSearch(
+            OmniSearchRequest(
+                query: trimmed,
+                context: OmniSearchContext(),
+                scope: OmniSearchScope(
+                    lifecycle: nil,
+                    folder: scopeFolder,
+                    vault: nil,
+                    kind: scopeKind,
+                    favoritesOnly: scopeFavOnly
+                ),
+                limit: max(all.count, 200)
+            )
+        )
+        omniResponse = response
+        var hitsMap = [UUID: OmniSearchHit]()
+        hitsMap.reserveCapacity(response.hits.count)
+        for hit in response.hits {
+            if let uuid = hit.uuid {
+                hitsMap[uuid] = hit
+            }
+        }
+        omniHitsByID = hitsMap
+
+        let scopedByID = Dictionary(scoped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        if response.hits.isEmpty && trimmed.isEmpty && !scoped.isEmpty {
+            filteredItems = scoped
+        } else {
+            filteredItems = response.hits.compactMap { hit in
+                hit.uuid.flatMap { scopedByID[$0] }
+            }
+        }
+    }
+
+    private func toggleSearchOperator(_ token: String) {
+        let parts = search.split(whereSeparator: \.isWhitespace).map(String.init)
+        if let idx = parts.firstIndex(where: { $0.caseInsensitiveCompare(token) == .orderedSame }) {
+            var updated = parts
+            updated.remove(at: idx)
+            search = updated.joined(separator: " ")
+        } else {
+            let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            search = trimmed.isEmpty ? token : "\(trimmed) \(token)"
+        }
+    }
+
+    private func applyAutocomplete(_ suggestion: OmniSearchAutocompleteSuggestion) {
+        let utf8 = Array(search.utf8)
+        let start = min(max(0, suggestion.replaceByteStart), utf8.count)
+        let end = min(max(start, suggestion.replaceByteEnd), utf8.count)
+        let prefix = String(decoding: utf8[0..<start], as: UTF8.self)
+        let suffix = String(decoding: utf8[end..<utf8.count], as: UTF8.self)
+        let spacer = suggestion.insertText.hasSuffix(":") ? "" : " "
+        search = "\(prefix)\(suggestion.insertText)\(spacer)\(suffix)"
+    }
+
+    private func stepSelection(by delta: Int) {
+        let items = displayedItems
+        guard !items.isEmpty else { return }
+        if let current = model.selection, let idx = items.firstIndex(where: { $0.id == current }) {
+            let next = min(max(idx + delta, 0), items.count - 1)
+            model.select(items[next].id)
+        } else {
+            model.select(items[0].id)
+        }
     }
 
     private var inactiveItems: [InactiveVaultItem] {
@@ -413,9 +576,13 @@ struct VaultWindow: View {
         default: return []
         }
         let items = (model.vault?.inactive ?? []).filter { $0.state == state }
-        let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return items }
-        return items.filter { $0.name.localizedStandardContains(needle) || $0.kind.label.localizedStandardContains(needle) }
+        let tokens = ItemSummary.searchTokens(from: search)
+        guard !tokens.isEmpty else { return items }
+        return items.filter { item in
+            tokens.allSatisfy { token in
+                item.name.localizedStandardContains(token) || item.kind.label.localizedStandardContains(token)
+            }
+        }
     }
 
     private var selectedInactiveItem: InactiveVaultItem? {
@@ -445,37 +612,102 @@ struct VaultWindow: View {
                     ideal: ClavigerMetrics.Columns.inspectorIdeal
                 )
         }
-        .searchable(text: $search, isPresented: $model.searchPresented, placement: .toolbar, prompt: "Search vault")
-        .background(TitlebarChromeConfigurator(transparent: false))
+        .searchable(text: $search, isPresented: $searchPresented, placement: .toolbar, prompt: "Search vault (Pinyin, typos, type:, has:totp)")
+        .onKeyPress(.downArrow) {
+            guard sidebar != .settings && sidebar != .vaultHealth && sidebar != .archive && sidebar != .trash else { return .ignored }
+            stepSelection(by: 1)
+            return .handled
+        }
+        .onKeyPress(.upArrow) {
+            guard sidebar != .settings && sidebar != .vaultHealth && sidebar != .archive && sidebar != .trash else { return .ignored }
+            stepSelection(by: -1)
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            if !search.isEmpty {
+                search = ""
+                return .handled
+            }
+            return .ignored
+        }
+        .overlay(alignment: .bottom) {
+            if let toast = model.copyToast {
+                VaultCopyToastView(message: toast)
+                    .padding(.bottom, ClavigerMetrics.Spacing.xl)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onAppear {
+            if filteredItems.isEmpty, !(model.vault?.items.isEmpty ?? true) {
+                recomputeFilteredItems()
+            }
+        }
+        .onChange(of: model.vaultGeneration) {
+            Task { @MainActor in
+                recomputeFilteredItems()
+            }
+        }
+        .onChange(of: model.searchRecencyGeneration) {
+            Task { @MainActor in
+                recomputeFilteredItems()
+            }
+        }
+        .onChange(of: model.searchFocusRequest) {
+            if model.phase == .open, !searchPresented {
+                searchPresented = true
+            }
+        }
         .onChange(of: model.quickAccessOpenItemRequest?.token) {
             guard let request = model.quickAccessOpenItemRequest else { return }
             sidebar = .all
+            sidebarSelection = .all
             search = ""
-            model.select(request.itemID)
+            Task { @MainActor in
+                recomputeFilteredItems()
+                model.select(request.itemID)
+            }
         }
         .onChange(of: search) {
             model.activity()
-            if let selection = model.selection, sidebar != .vaultHealth,
-               !filteredItems.contains(where: { $0.id == selection }) {
-                model.select(nil)
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            tx.animation = nil
+            withTransaction(tx) {
+                recomputeFilteredItems()
             }
         }
         .onChange(of: model.selection) { _, newID in
-            model.syncSelection(newID)
+            if pendingLargeTypeItemID != newID {
+                pendingLargeTypeItemID = nil
+            }
+            Task { @MainActor in
+                model.syncSelection(newID)
+            }
         }
         .onChange(of: model.openSettingsRequest) {
             if model.phase == .open {
                 sidebar = .settings
+                sidebarSelection = .settings
+            }
+        }
+        .onChange(of: sidebarSelection) { _, newValue in
+            let resolved = newValue ?? .all
+            guard resolved != sidebar else { return }
+            Task { @MainActor in
+                sidebar = resolved
             }
         }
         .onChange(of: sidebar) {
             model.activity()
-            selectedInactive = nil
-            if sidebar == .archive || sidebar == .trash || sidebar == .settings {
-                model.select(nil)
-            } else if sidebar != .vaultHealth, let selection = model.selection,
-                      !filteredItems.contains(where: { $0.id == selection }) {
-                model.select(nil)
+            Task { @MainActor in
+                selectedInactive = nil
+                recomputeFilteredItems()
+                if sidebar == .archive || sidebar == .trash || sidebar == .settings {
+                    model.select(nil)
+                } else if sidebar != .vaultHealth, let selection = model.selection,
+                          !filteredItems.contains(where: { $0.id == selection }) {
+                    model.select(nil)
+                }
             }
         }
         .toolbar {
@@ -493,7 +725,7 @@ struct VaultWindow: View {
                     .labelStyle(.iconOnly)
                     .help("Sync Vault (⌘R)")
                     .accessibilityLabel("Sync Vault")
-                    .disabled(model.pending)
+                    .disabled(model.pending || model.syncing)
 
                 Button("Password Generator", systemImage: "dice") {
                     model.activity()
@@ -512,60 +744,61 @@ struct VaultWindow: View {
     }
 
     private var sidebarColumn: some View {
-        List(selection: $sidebar) {
-            Section("Library") {
-                Label("All Items", systemImage: "tray.full")
-                    .tag(SidebarDestination.all)
-                Label("Favorites", systemImage: "star")
-                    .badge(favoritesCount)
-                    .tag(SidebarDestination.favorites)
-                Label("Logins", systemImage: "key")
-                    .tag(SidebarDestination.kind(.login))
-                Label("Notes", systemImage: "note.text")
-                    .tag(SidebarDestination.kind(.note))
-                Label("Cards", systemImage: "creditcard")
-                    .tag(SidebarDestination.kind(.card))
-                Label("Identities", systemImage: "person.crop.rectangle")
-                    .tag(SidebarDestination.kind(.identity))
-            }
+        VStack(spacing: ClavigerMetrics.Spacing.none) {
+            List(selection: $sidebarSelection) {
+                Section("Library") {
+                    Label("All Items", systemImage: "tray.full")
+                        .tag(SidebarDestination.all)
+                    Label("Favorites", systemImage: "star")
+                        .badge(favoritesCount)
+                        .tag(SidebarDestination.favorites)
+                    Label("Logins", systemImage: "key")
+                        .tag(SidebarDestination.kind(.login))
+                    Label("Notes", systemImage: "note.text")
+                        .tag(SidebarDestination.kind(.note))
+                    Label("Cards", systemImage: "creditcard")
+                        .tag(SidebarDestination.kind(.card))
+                    Label("Identities", systemImage: "person.crop.rectangle")
+                        .tag(SidebarDestination.kind(.identity))
+                }
 
-            if let folders = model.vault?.folders, !folders.isEmpty {
-                Section("Folders") {
-                    ForEach(folders) { folder in
-                        Label(folder.name, systemImage: "folder")
-                            .tag(SidebarDestination.folder(folder.id))
+                if let folders = model.vault?.folders, !folders.isEmpty {
+                    Section("Folders") {
+                        ForEach(folders) { folder in
+                            Label(folder.name, systemImage: "folder")
+                                .tag(SidebarDestination.folder(folder.id))
+                        }
                     }
                 }
-            }
 
-            if let collections = model.vault?.collections, !collections.isEmpty {
-                Section("Collections") {
-                    ForEach(collections) { collection in
-                        Label(collection.name, systemImage: "rectangle.stack")
-                            .tag(SidebarDestination.collection(collection.id))
+                if let collections = model.vault?.collections, !collections.isEmpty {
+                    Section("Collections") {
+                        ForEach(collections) { collection in
+                            Label(collection.name, systemImage: "rectangle.stack")
+                                .tag(SidebarDestination.collection(collection.id))
+                        }
                     }
                 }
-            }
 
-            Section("Vault") {
-                Label("Vault Health", systemImage: "checkmark.shield")
-                    .badge(model.healthFindingsCount)
-                    .tag(SidebarDestination.vaultHealth)
-                Label("Archive", systemImage: "archivebox")
-                    .badge(archivedCount)
-                    .tag(SidebarDestination.archive)
-                Label("Trash", systemImage: "trash")
-                    .badge(trashCount)
-                    .tag(SidebarDestination.trash)
-            }
+                Section("Vault") {
+                    Label("Vault Health", systemImage: "checkmark.shield")
+                        .badge(model.healthFindingsCount)
+                        .tag(SidebarDestination.vaultHealth)
+                    Label("Archive", systemImage: "archivebox")
+                        .badge(archivedCount)
+                        .tag(SidebarDestination.archive)
+                    Label("Trash", systemImage: "trash")
+                        .badge(trashCount)
+                        .tag(SidebarDestination.trash)
+                }
 
-            Section {
-                Label("Settings", systemImage: "gearshape")
-                    .tag(SidebarDestination.settings)
+                Section {
+                    Label("Settings", systemImage: "gearshape")
+                        .tag(SidebarDestination.settings)
+                }
             }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: ClavigerMetrics.Spacing.none) {
+            .listStyle(.sidebar)
+
             if let vault = model.vault {
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
@@ -609,7 +842,7 @@ struct VaultWindow: View {
                                     model.sync()
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(model.pending)
+                                .disabled(model.pending || model.syncing)
                             }
                             .padding(ClavigerMetrics.Spacing.md)
                             .frame(width: ClavigerMetrics.Popover.syncStatusWidth,
@@ -617,12 +850,13 @@ struct VaultWindow: View {
                         }
                         Spacer(minLength: ClavigerMetrics.Spacing.xs)
                         if vault.stale {
-                            Button("Sync Now", systemImage: "arrow.clockwise", action: model.sync)
-                                .buttonStyle(.borderless)
-                                .labelStyle(.iconOnly)
-                                .help("Sync Now (⌘R)")
-                                .accessibilityLabel("Sync Now")
-                                .disabled(model.pending)
+                            ClavigerIconButton(
+                                title: "Sync Now",
+                                systemName: "arrow.clockwise",
+                                helpText: "Sync Now (⌘R)",
+                                action: model.sync
+                            )
+                            .disabled(model.pending || model.syncing)
                         }
                     }
                     .font(.caption)
@@ -641,22 +875,22 @@ struct VaultWindow: View {
 
     @ViewBuilder
     private var listColumn: some View {
-        listColumnContent
-            .safeAreaInset(edge: .top, spacing: ClavigerMetrics.Spacing.none) {
-                if let alert = model.alert {
-                    message(alert)
-                        .padding(.horizontal, ClavigerMetrics.Inset.standard)
-                        .padding(.vertical, ClavigerMetrics.Spacing.sm)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else if let status = model.status {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, ClavigerMetrics.Inset.standard)
-                        .padding(.vertical, ClavigerMetrics.Spacing.sm)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+        VStack(spacing: ClavigerMetrics.Spacing.none) {
+            if let alert = model.alert {
+                message(alert)
+                    .padding(.horizontal, ClavigerMetrics.Inset.standard)
+                    .padding(.vertical, ClavigerMetrics.Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let status = model.status {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, ClavigerMetrics.Inset.standard)
+                    .padding(.vertical, ClavigerMetrics.Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            listColumnContent
+        }
     }
 
     @ViewBuilder
@@ -720,28 +954,192 @@ struct VaultWindow: View {
             }
         } else if sidebar == .settings {
             SettingsCategoryList(selection: $settingsCategory)
-        } else if filteredItems.isEmpty {
-            ContentUnavailableView(
-                search.isEmpty ? "No Items" : "No Results",
-                systemImage: search.isEmpty ? "lock.square.stack" : "magnifyingglass"
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List(selection: $model.selection) {
-                ForEach(filteredItems) { item in
-                    ItemListRow(item: item, isSelected: model.selection == item.id)
-                        .padding(.vertical, ClavigerMetrics.Row.itemPaddingV)
-                        .frame(minHeight: ClavigerMetrics.Row.itemMinHeight)
-                        .tag(item.id)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(ClavigerMetrics.Row.listInsets)
-                        .contextMenu {
-                            itemContextMenu(for: item)
+            VStack(spacing: ClavigerMetrics.Spacing.none) {
+                if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searchPresented {
+                    omniSearchFilterBar
+                }
+                List(selection: $model.selection) {
+                    ForEach(displayedItems) { item in
+                        let hit = omniHitsByID[item.id]
+                        let hasReason = !item.reprompt
+                            && hit?.matchReason != nil
+                            && hit?.matchReason?.field != "title"
+                            && !(hit?.matchReason?.snippet.isEmpty ?? true)
+                        ItemListRow(item: item, hit: hit)
+                            .frame(height: hasReason ? ClavigerMetrics.Row.itemWithReasonMinHeight : ClavigerMetrics.Row.itemMinHeight)
+                            .tag(item.id)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(ClavigerMetrics.Row.listInsets)
+                            .contextMenu {
+                                itemContextMenu(for: item)
+                            }
+                    }
+                }
+                .listStyle(.inset)
+                .transaction { tx in
+                    tx.disablesAnimations = true
+                    tx.animation = nil
+                }
+                .accessibilityIdentifier("vault-items")
+                .overlay {
+                    if displayedItems.isEmpty {
+                        if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            ContentUnavailableView("No Items", systemImage: "lock.square.stack")
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            ContentUnavailableView {
+                                Label("No Results", systemImage: "magnifyingglass")
+                            } description: {
+                                VStack(spacing: ClavigerMetrics.Spacing.xs) {
+                                    Text("No items matched “\(search.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                                    if let suggestion = omniResponse.didYouMean {
+                                        Button("Did you mean “\(suggestion)”?") {
+                                            search = suggestion
+                                        }
+                                        .buttonStyle(.link)
+                                    }
+                                }
+                            } actions: {
+                                Button("Clear Filters") {
+                                    search = ""
+                                    sidebar = .all
+                                    sidebarSelection = .all
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                    }
+                }
+                if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    crossScopeRecoveryFooter
                 }
             }
-            .listStyle(.inset)
-            .accessibilityIdentifier("vault-items")
+        }
+    }
+
+    @ViewBuilder
+    private var omniSearchFilterBar: some View {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                    ForEach(["type:login", "has:totp", "is:fav", "is:weak"], id: \.self) { op in
+                        let active = search.localizedCaseInsensitiveContains(op)
+                        Button {
+                            toggleSearchOperator(op)
+                        } label: {
+                            HStack(spacing: ClavigerMetrics.Spacing.xxs) {
+                                Text(op)
+                                if active {
+                                    Image(systemName: "xmark")
+                                }
+                            }
+                            .font(active ? ClavigerMetrics.Typography.captionCompactMedium : ClavigerMetrics.Typography.captionCompactFont)
+                            .foregroundStyle(active ? .primary : .secondary)
+                            .padding(.horizontal, ClavigerMetrics.Spacing.sm)
+                            .padding(.vertical, ClavigerMetrics.Spacing.xxs)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(active ? Color.accentColor.opacity(ClavigerMetrics.Opacity.badgeTint) : Color.primary.opacity(ClavigerMetrics.Opacity.surfaceSubtle))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, ClavigerMetrics.Spacing.md)
+                .padding(.vertical, ClavigerMetrics.Spacing.xs)
+            }
+            if !omniResponse.autocomplete.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                        ForEach(omniResponse.autocomplete.prefix(5)) { suggestion in
+                            Button {
+                                applyAutocomplete(suggestion)
+                            } label: {
+                                Text(suggestion.label)
+                                    .font(ClavigerMetrics.Typography.captionCompactMedium)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, ClavigerMetrics.Spacing.sm)
+                                    .padding(.vertical, ClavigerMetrics.Spacing.xxs)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: ClavigerMetrics.Radius.subtle, style: .continuous)
+                                            .fill(Color.primary.opacity(ClavigerMetrics.Opacity.surfaceSubtle))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, ClavigerMetrics.Spacing.md)
+                    .padding(.bottom, ClavigerMetrics.Spacing.xs)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var crossScopeRecoveryFooter: some View {
+        let buckets = omniResponse.buckets
+        let extraAll = sidebar != .all ? max(0, buckets.allVaultCount - displayedItems.count) : 0
+        if extraAll > 0 || buckets.archiveCount > 0 || buckets.trashCount > 0 {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                    crossScopeRecoveryButtons(
+                        allVaultCount: buckets.allVaultCount,
+                        archiveCount: buckets.archiveCount,
+                        trashCount: buckets.trashCount,
+                        extraAll: extraAll
+                    )
+                    Spacer(minLength: ClavigerMetrics.Spacing.none)
+                }
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
+                    crossScopeRecoveryButtons(
+                        allVaultCount: buckets.allVaultCount,
+                        archiveCount: buckets.archiveCount,
+                        trashCount: buckets.trashCount,
+                        extraAll: extraAll
+                    )
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(ClavigerMetrics.Typography.captionCompactFont)
+            .padding(.horizontal, ClavigerMetrics.Spacing.md)
+            .padding(.vertical, ClavigerMetrics.Spacing.xs)
+        }
+    }
+
+    @ViewBuilder
+    private func crossScopeRecoveryButtons(
+        allVaultCount: Int,
+        archiveCount: Int,
+        trashCount: Int,
+        extraAll: Int
+    ) -> some View {
+        if extraAll > 0 {
+            Button("All Items (\(allVaultCount))") {
+                sidebar = .all
+                sidebarSelection = .all
+            }
+            .buttonStyle(.link)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        if archiveCount > 0 {
+            Button("Archive (\(archiveCount))") {
+                sidebar = .archive
+                sidebarSelection = .archive
+            }
+            .buttonStyle(.link)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        if trashCount > 0 {
+            Button("Trash (\(trashCount))") {
+                sidebar = .trash
+                sidebarSelection = .trash
+            }
+            .buttonStyle(.link)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -777,6 +1175,12 @@ struct VaultWindow: View {
             Button("Copy Password", systemImage: "key") {
                 selectAndRequest(.copy(field: "password"), item: item.id)
             }
+            Button("Show Password in Large Type", systemImage: "textformat.size") {
+                if model.selection != item.id {
+                    model.select(item.id)
+                }
+                model.largeTypeItemTarget = item.id
+            }
             if item.hasTOTP {
                 Button("Copy One-Time Code", systemImage: "clock") {
                     selectAndRequest(.copyTOTP, item: item.id)
@@ -786,7 +1190,7 @@ struct VaultWindow: View {
         }
         Button("Edit…", systemImage: "pencil") {
             model.select(item.id)
-            model.editItemOpen = true
+            model.editItemTarget = item.id
         }
         .disabled(model.pending)
         Button("Archive…", systemImage: "archivebox") {
@@ -961,7 +1365,7 @@ private struct InactiveItemInspectorView: View {
 
 private struct ItemListRow: View {
     let item: ItemSummary
-    let isSelected: Bool
+    var hit: OmniSearchHit? = nil
 
     private var secondaryLine: String {
         if item.reprompt {
@@ -974,20 +1378,29 @@ private struct ItemListRow: View {
         HStack(spacing: ClavigerMetrics.Spacing.md) {
             ItemBadgeView(name: item.name, host: item.host, kind: item.kind, size: ClavigerMetrics.Badge.row)
             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
-                Text(item.name)
+                Text(OmniSearchHighlighter.attributedString(item.name, ranges: hit?.titleRanges ?? []))
                     .font(.body)
                     .lineLimit(1)
-                Text(secondaryLine)
+                Text(OmniSearchHighlighter.attributedString(secondaryLine, ranges: item.reprompt ? [] : (hit?.subtitleRanges ?? [])))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if !item.reprompt,
+                   let reason = hit?.matchReason,
+                   reason.field != "title",
+                   !reason.snippet.isEmpty {
+                    Text(reason.snippet)
+                        .font(ClavigerMetrics.Typography.captionCompactFont)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: ClavigerMetrics.Spacing.xs)
             HStack(spacing: ClavigerMetrics.Spacing.xs) {
                 if item.favorite {
                     Image(systemName: "star.fill")
                         .font(.caption2)
-                        .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.yellow))
+                        .foregroundStyle(.yellow)
                         .accessibilityLabel("Favorite")
                 }
                 if item.reprompt {
@@ -1001,10 +1414,82 @@ private struct ItemListRow: View {
     }
 }
 
+private struct InspectorSectionCard<Content: View>: View {
+    let title: String?
+    @ViewBuilder let content: () -> Content
+
+    init(title: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
+            if let title {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, ClavigerMetrics.Spacing.xs)
+            }
+            HStack(spacing: ClavigerMetrics.Spacing.none) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
+                    content()
+                }
+                Spacer(minLength: ClavigerMetrics.Spacing.none)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: ClavigerMetrics.Radius.card, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: ClavigerMetrics.Radius.card, style: .continuous)
+                    .strokeBorder(
+                        Color(nsColor: .separatorColor).opacity(ClavigerMetrics.Opacity.cardBorder),
+                        lineWidth: ClavigerMetrics.Stroke.hairline
+                    )
+            )
+        }
+    }
+}
+
+private struct ScopedInspectorRow: Identifiable {
+    let id: String
+    let row: InspectorDetailRow
+    let isLast: Bool
+}
+
+private struct ScopedPasswordHistoryEntry: Identifiable {
+    let id: String
+    let entry: PasswordHistoryEntry
+}
+
 private struct ItemInspectorView: View {
     let detail: ItemDetail
     let model: VaultModel
     let onLifecycle: (ItemLifecycleAction) -> Void
+
+    private var scopedDetailRows: [ScopedInspectorRow] {
+        let itemPrefix = detail.summary.id.uuidString
+        let ordered = InspectorDetailLayout.orderedRows(for: detail)
+        let lastIndex = ordered.count - 1
+        return ordered.enumerated().map { index, row in
+            ScopedInspectorRow(
+                id: "\(itemPrefix)-\(row.id)",
+                row: row,
+                isLast: index == lastIndex
+            )
+        }
+    }
+
+    private var scopedPasswordHistory: [ScopedPasswordHistoryEntry] {
+        let itemPrefix = detail.summary.id.uuidString
+        return detail.passwordHistory.map { entry in
+            ScopedPasswordHistoryEntry(
+                id: "\(itemPrefix)-history-\(entry.id)",
+                entry: entry
+            )
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
@@ -1015,6 +1500,7 @@ private struct ItemInspectorView: View {
                         HStack(spacing: ClavigerMetrics.Spacing.sm) {
                             Text(detail.summary.name)
                                 .font(.title2.bold())
+                                .lineLimit(ClavigerMetrics.Row.inspectorTitleLineLimit)
                                 .textSelection(.enabled)
                             if detail.summary.favorite {
                                 Image(systemName: "star.fill")
@@ -1027,33 +1513,39 @@ private struct ItemInspectorView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    HStack(spacing: ClavigerMetrics.Spacing.md) {
-                        Button("Edit", systemImage: "pencil") {
+                    HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                        ClavigerIconButton(
+                            title: "Edit Item",
+                            systemName: "pencil",
+                            spec: ClavigerMetrics.Icon.headerAction,
+                            helpText: "Edit Item (⌘E)",
+                            accessibilityID: "edit-item"
+                        ) {
                             model.activity()
-                            model.editItemOpen = true
+                            model.editItemTarget = detail.summary.id
                         }
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .help("Edit Item (⌘E)")
-                        .accessibilityLabel("Edit Item")
                         .disabled(model.pending)
 
-                        Button("Archive", systemImage: "archivebox") {
+                        ClavigerIconButton(
+                            title: "Archive Item",
+                            systemName: "archivebox",
+                            spec: ClavigerMetrics.Icon.headerAction,
+                            helpText: "Archive Item (⌘⌫)",
+                            accessibilityID: "archive-item"
+                        ) {
                             onLifecycle(.archive)
                         }
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .help("Archive Item (⌘⌫)")
-                        .accessibilityLabel("Archive Item")
                         .disabled(model.pending)
 
-                        Button("Move to Trash", systemImage: "trash", role: .destructive) {
+                        ClavigerIconButton(
+                            title: "Move to Trash",
+                            systemName: "trash",
+                            spec: ClavigerMetrics.Icon.headerAction,
+                            helpText: "Move to Trash",
+                            accessibilityID: "trash-item"
+                        ) {
                             onLifecycle(.trash)
                         }
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .help("Move to Trash")
-                        .accessibilityLabel("Move to Trash")
                         .disabled(model.pending)
                     }
                 }
@@ -1065,48 +1557,76 @@ private struct ItemInspectorView: View {
             }
             .padding(.horizontal, ClavigerMetrics.Spacing.xl)
             .padding(.top, ClavigerMetrics.Spacing.lg)
-            .padding(.bottom, ClavigerMetrics.Spacing.xs)
+            .padding(.bottom, ClavigerMetrics.Spacing.md)
 
-            Form {
-                if !detail.fields.isEmpty {
-                    Section("Details") {
-                        VStack(spacing: ClavigerMetrics.Spacing.md) {
-                            ForEach(detail.fields) { field in
-                                InspectorFieldRow(field: field, itemID: detail.summary.id, model: model)
-                            }
-                        }
-                        .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
-                    }
-                }
+            Divider()
 
-                if detail.hasTOTP {
-                    Section("One-Time Code") {
-                        TOTPRow(itemID: detail.summary.id, reprompt: detail.summary.reprompt, model: model)
-                            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
-                    }
-                }
-
-                Section("Attachments") {
-                    AttachmentDownloads(detail: detail, model: model)
-                        .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
-                }
-
-                if !detail.passwordHistory.isEmpty {
-                    Section {
-                        DisclosureGroup("Password History (\(detail.passwordHistory.count))") {
-                            VStack(spacing: ClavigerMetrics.Spacing.sm) {
-                                ForEach(detail.passwordHistory) { entry in
-                                    PasswordHistoryRow(entry: entry, onCopy: model.copySecret)
+            ScrollView {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.lg) {
+                    if !scopedDetailRows.isEmpty {
+                        InspectorSectionCard(title: "Details") {
+                            ForEach(scopedDetailRows) { entry in
+                                switch entry.row {
+                                case .field(let field):
+                                    InspectorFieldRow(field: field, itemID: detail.summary.id, model: model)
+                                        .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
+                                        .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
+                                case .totp:
+                                    TOTPRow(itemID: detail.summary.id, reprompt: detail.summary.reprompt, model: model)
+                                        .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
+                                        .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
+                                }
+                                if !entry.isLast {
+                                    Divider()
+                                        .padding(.leading, ClavigerMetrics.Row.inspectorPaddingH)
                                 }
                             }
-                            .padding(.top, ClavigerMetrics.Spacing.xs)
                         }
-                        .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
+                    }
+
+                    if !detail.passkeys.isEmpty {
+                        InspectorSectionCard(title: "Passkeys") {
+                            ForEach(Array(detail.passkeys.enumerated()), id: \.element.id) { index, passkey in
+                                InspectorPasskeyRow(passkey: passkey)
+                                    .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
+                                    .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
+                                if index < detail.passkeys.count - 1 {
+                                    Divider()
+                                        .padding(.leading, ClavigerMetrics.Row.inspectorPaddingH)
+                                }
+                            }
+                        }
+                    }
+
+                    InspectorSectionCard(title: "Attachments") {
+                        AttachmentDownloads(detail: detail, model: model)
+                            .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
+                            .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
+                    }
+
+                    if !scopedPasswordHistory.isEmpty {
+                        InspectorSectionCard {
+                            DisclosureGroup("Password History (\(detail.passwordHistory.count))") {
+                                VStack(spacing: ClavigerMetrics.Spacing.sm) {
+                                    ForEach(scopedPasswordHistory) { item in
+                                        PasswordHistoryRow(entry: item.entry, onCopy: model.copySecret)
+                                    }
+                                }
+                                .padding(.top, ClavigerMetrics.Spacing.xs)
+                            }
+                            .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
+                            .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
+                        }
                     }
                 }
+                .padding(.horizontal, ClavigerMetrics.Spacing.xl)
+                .padding(.vertical, ClavigerMetrics.Spacing.lg)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .formStyle(.grouped)
+            .scrollIndicators(.automatic)
+            .accessibilityIdentifier("item-inspector-scroll")
         }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -1114,10 +1634,6 @@ private struct InspectorFieldRow: View {
     let field: ItemField
     let itemID: UUID
     let model: VaultModel
-    @State private var hovered = false
-    @State private var showLargeType = false
-    @State private var pendingLargeType = false
-    @FocusState private var actionsFocused: Bool
 
     private var shown: String? { model.revealed[field.id] }
 
@@ -1135,45 +1651,13 @@ private struct InspectorFieldRow: View {
         HStack(alignment: field.id == "notes" ? .top : .center, spacing: ClavigerMetrics.Spacing.md) {
             Text(field.label)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: true, vertical: false)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: ClavigerMetrics.Row.inspectorLabelMaxWidth, alignment: .leading)
 
             Spacer(minLength: ClavigerMetrics.Spacing.md)
 
-            HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                HStack(spacing: ClavigerMetrics.Spacing.xs) {
-                    if field.secret {
-                        Button(shown == nil ? "Reveal \(field.label)" : "Hide \(field.label)",
-                               systemImage: shown == nil ? "eye" : "eye.slash") {
-                            if shown == nil { model.request(.reveal(field: field.id), item: itemID) }
-                            else { model.hide(field.id) }
-                        }
-                        .clavigerIconAction()
-                        .focused($actionsFocused)
-                        .help(shown == nil ? "Reveal \(field.label)" : "Hide \(field.label)")
-                    }
-                    if field.id == "password" {
-                        Button("Show in Large Type", systemImage: "textformat.size") {
-                            if shown != nil {
-                                showLargeType = true
-                            } else {
-                                pendingLargeType = true
-                                model.request(.reveal(field: field.id), item: itemID)
-                            }
-                        }
-                        .clavigerIconAction()
-                        .focused($actionsFocused)
-                        .help("Show in Large Type (⇧⌘L)")
-                        .keyboardShortcut("l", modifiers: [.command, .shift])
-                    }
-                    Button("Copy \(field.label)", systemImage: "doc.on.doc") {
-                        model.request(.copy(field: field.id), item: itemID)
-                    }
-                    .clavigerIconAction()
-                    .focused($actionsFocused)
-                    .help("Copy \(field.label)")
-                }
-                .opacity(hovered || shown != nil || actionsFocused ? ClavigerMetrics.Opacity.full : ClavigerMetrics.Opacity.actionIdle)
-
+            HStack(alignment: field.id == "notes" ? .top : .center, spacing: ClavigerMetrics.Spacing.sm) {
                 if let url = clickableURL {
                     Button {
                         NSWorkspace.shared.open(url)
@@ -1202,19 +1686,47 @@ private struct InspectorFieldRow: View {
                         .help(field.secret ? "" : (shown ?? field.value ?? ""))
                         .accessibilityIdentifier("field-\(field.id)")
                 }
+
+                HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                    if field.secret {
+                        ClavigerIconButton(
+                            title: shown == nil ? "Reveal \(field.label)" : "Hide \(field.label)",
+                            systemName: shown == nil ? "eye" : "eye.slash",
+                            accessibilityID: "reveal-field-\(field.id)",
+                            isEmphasized: shown != nil
+                        ) {
+                            if shown == nil { model.request(.reveal(field: field.id), item: itemID) }
+                            else { model.hide(field.id) }
+                        }
+                    }
+                    ClavigerIconButton(
+                        title: "Copy \(field.label)",
+                        systemName: "doc.on.doc",
+                        accessibilityID: "copy-field-\(field.id)"
+                    ) {
+                        model.request(.copy(field: field.id), item: itemID)
+                    }
+                }
+                .fixedSize()
             }
         }
-        .contentShape(Rectangle())
-        .onHover { hovered = $0 }
-        .onChange(of: shown) {
-            if pendingLargeType, shown != nil {
-                pendingLargeType = false
-                showLargeType = true
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contextMenu {
+            Button("Copy \(field.label)", systemImage: "doc.on.doc") {
+                model.request(.copy(field: field.id), item: itemID)
             }
-        }
-        .sheet(isPresented: $showLargeType) {
-            if let value = shown ?? field.value {
-                LargeTypeSheet(title: field.label, value: value, onCopy: model.copySecret)
+            if field.secret {
+                Button(shown == nil ? "Reveal \(field.label)" : "Hide \(field.label)",
+                       systemImage: shown == nil ? "eye" : "eye.slash") {
+                    if shown == nil { model.request(.reveal(field: field.id), item: itemID) }
+                    else { model.hide(field.id) }
+                }
+            }
+            if field.id == "password" {
+                Button("Show Password in Large Type", systemImage: "textformat.size") {
+                    model.activity()
+                    model.largeTypeItemTarget = itemID
+                }
             }
         }
     }
@@ -1278,13 +1790,71 @@ private struct LargeTypeSheet: View {
             }
         }
         .padding(ClavigerMetrics.Spacing.xl)
-        .frame(minWidth: ClavigerMetrics.Sheet.largeTypeMinWidth, idealWidth: ClavigerMetrics.Sheet.editorIdealWidth)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.largeTypeMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.largeTypeIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.largeTypeMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.largeTypeIdealHeight
+        )
     }
 
     private func color(for ch: Character) -> Color {
         if ch.isNumber { return .blue }
         if ch.isLetter { return .primary }
         return .orange
+    }
+}
+
+private struct InspectorPasskeyRow: View {
+    let passkey: PasskeySummary
+
+    private var accountLabel: String? {
+        if let name = passkey.userName, !name.isEmpty {
+            if let display = passkey.userDisplayName, !display.isEmpty, display != name {
+                return "\(display) (\(name))"
+            }
+            return name
+        }
+        if let display = passkey.userDisplayName, !display.isEmpty {
+            return display
+        }
+        return nil
+    }
+
+    var body: some View {
+        HStack(spacing: ClavigerMetrics.Spacing.md) {
+            Image(systemName: "person.badge.key.fill")
+                .font(.system(size: ClavigerMetrics.Icon.sm.size, weight: ClavigerMetrics.Icon.sm.weight))
+                .frame(width: ClavigerMetrics.Icon.sm.box, height: ClavigerMetrics.Icon.sm.box)
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
+                Text(passkey.rpId)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                if let accountLabel {
+                    Text(accountLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+            }
+            Spacer(minLength: ClavigerMetrics.Spacing.sm)
+            if let created = passkey.creationDate {
+                Text(created.formatted(date: .abbreviated, time: .omitted))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("passkey-\(passkey.id)")
     }
 }
 
@@ -1304,25 +1874,41 @@ private struct PasswordHistoryRow: View {
     }
 
     var body: some View {
-        LabeledContent(formattedDate) {
-            HStack(spacing: ClavigerMetrics.Spacing.xs) {
-                Button(revealed ? "Hide" : "Reveal", systemImage: revealed ? "eye.slash" : "eye") {
-                    revealed.toggle()
-                }
-                .buttonStyle(.borderless)
-                .labelStyle(.iconOnly)
-                Button("Copy", systemImage: "doc.on.doc") {
-                    onCopy(entry.password)
-                }
-                .buttonStyle(.borderless)
-                .labelStyle(.iconOnly)
+        HStack(spacing: ClavigerMetrics.Spacing.md) {
+            Text(formattedDate)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: ClavigerMetrics.Row.historyTimestampMaxWidth, alignment: .leading)
+
+            Spacer(minLength: ClavigerMetrics.Spacing.md)
+
+            HStack(spacing: ClavigerMetrics.Spacing.sm) {
                 Text(revealed ? entry.password : "••••••••")
                     .font(.body.monospaced())
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
+
+                HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                    ClavigerIconButton(
+                        title: revealed ? "Hide previous password" : "Reveal previous password",
+                        systemName: revealed ? "eye.slash" : "eye",
+                        isEmphasized: revealed
+                    ) {
+                        revealed.toggle()
+                    }
+                    ClavigerIconButton(
+                        title: "Copy previous password",
+                        systemName: "doc.on.doc"
+                    ) {
+                        onCopy(entry.password)
+                    }
+                }
+                .fixedSize()
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1330,7 +1916,6 @@ private struct TOTPRow: View {
     let itemID: UUID
     let reprompt: Bool
     let model: VaultModel
-    @State private var hovered = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -1339,40 +1924,28 @@ private struct TOTPRow: View {
             let remaining = period - elapsed
             let progress = Double(remaining) / Double(period)
 
-            LabeledContent("Verification Code") {
-                HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                    HStack(spacing: ClavigerMetrics.Spacing.xs) {
-                        if reprompt && model.code == nil {
-                            Button("Reveal One-Time Code", systemImage: "eye") {
-                                model.request(.showTOTP, item: itemID)
-                            }
-                            .buttonStyle(.borderless)
-                            .labelStyle(.iconOnly)
-                            .help("Reveal one-time code")
-                            .accessibilityLabel("Reveal one-time code")
-                        }
-                        Button("Copy Code", systemImage: "doc.on.doc") {
-                            model.request(.copyTOTP, item: itemID)
-                        }
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .help("Copy one-time code")
-                        .accessibilityLabel("Copy one-time code")
-                    }
-                    .opacity(hovered ? ClavigerMetrics.Opacity.full : ClavigerMetrics.Opacity.actionIdle)
+            HStack(spacing: ClavigerMetrics.Spacing.md) {
+                Text("One-Time Code")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: ClavigerMetrics.Row.inspectorLabelMaxWidth, alignment: .leading)
 
+                Spacer(minLength: ClavigerMetrics.Spacing.md)
+
+                HStack(spacing: ClavigerMetrics.Spacing.sm) {
                     if model.code != nil {
                         ZStack {
                             Circle()
                                 .stroke(.quaternary, lineWidth: ClavigerMetrics.TOTP.ringStroke)
                             Circle()
                                 .trim(from: 0, to: progress)
-                                .stroke(remaining <= 5 ? Color.orange : Color.accentColor,
+                                .stroke(remaining <= ClavigerMetrics.TOTP.expiringThresholdSec ? Color.orange : Color.accentColor,
                                         style: StrokeStyle(lineWidth: ClavigerMetrics.TOTP.ringStroke, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                             Text("\(remaining)")
                                 .font(ClavigerMetrics.Typography.microSemiboldDigit)
-                                .foregroundStyle(remaining <= 5 ? .orange : .secondary)
+                                .foregroundStyle(remaining <= ClavigerMetrics.TOTP.expiringThresholdSec ? .orange : .secondary)
                         }
                         .frame(width: ClavigerMetrics.TOTP.ringSize, height: ClavigerMetrics.TOTP.ringSize)
                         .accessibilityElement(children: .ignore)
@@ -1384,10 +1957,29 @@ private struct TOTPRow: View {
                         .font(.title3.weight(.medium).monospacedDigit())
                         .textSelection(.enabled)
                         .accessibilityIdentifier("item-totp")
+
+                    HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                        if reprompt && model.code == nil {
+                            ClavigerIconButton(
+                                title: "Reveal one-time code",
+                                systemName: "eye",
+                                accessibilityID: "reveal-totp"
+                            ) {
+                                model.request(.showTOTP, item: itemID)
+                            }
+                        }
+                        ClavigerIconButton(
+                            title: "Copy one-time code",
+                            systemName: "doc.on.doc",
+                            accessibilityID: "copy-totp"
+                        ) {
+                            model.request(.copyTOTP, item: itemID)
+                        }
+                    }
+                    .fixedSize()
                 }
             }
-            .contentShape(Rectangle())
-            .onHover { hovered = $0 }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -1460,7 +2052,12 @@ private struct LifecycleItemSheet: View {
                 }
             }
         }
-        .frame(minWidth: ClavigerMetrics.Sheet.compactMinWidth, idealWidth: ClavigerMetrics.Sheet.compactIdealWidth)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.compactMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.compactIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.lifecycleMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.lifecycleIdealHeight
+        )
         .onAppear { focused = true }
     }
 
@@ -1585,6 +2182,12 @@ private struct NewItemSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let alert = model.alert {
+                    Section {
+                        Label(alert, systemImage: "exclamationmark.circle")
+                            .foregroundStyle(.red)
+                    }
+                }
                 Section("Item") {
                     Picker("Type", selection: $kind) {
                         Text("Login").tag(ItemKind.login)
@@ -1627,19 +2230,20 @@ private struct NewItemSheet: View {
                                 } else {
                                     SecureField("Password", text: $password)
                                 }
-                                Button(showPassword ? "Hide password" : "Show password",
-                                       systemImage: showPassword ? "eye.slash" : "eye") {
+                                ClavigerIconButton(
+                                    title: showPassword ? "Hide password" : "Show password",
+                                    systemName: showPassword ? "eye.slash" : "eye",
+                                    helpText: showPassword ? "Hide password" : "Show password",
+                                    isEmphasized: showPassword
+                                ) {
                                     showPassword.toggle()
                                 }
-                                .buttonStyle(.borderless)
-                                .labelStyle(.iconOnly)
-                                .help(showPassword ? "Hide password" : "Show password")
                                 Button("Generate Password", systemImage: "dice") {
                                     showGenerator.toggle()
                                 }
-                                .buttonStyle(.borderless)
-                                .labelStyle(.iconOnly)
+                                .clavigerIconAction()
                                 .help("Generate Password")
+                                .accessibilityLabel("Generate Password")
                                 .popover(isPresented: $showGenerator) {
                                     InlineGeneratorPopover(password: $password, showPassword: $showPassword)
                                         .frame(width: ClavigerMetrics.Popover.generatorWidth,
@@ -1655,12 +2259,13 @@ private struct NewItemSheet: View {
                             HStack(spacing: ClavigerMetrics.Spacing.tight) {
                                 TextField("Website", text: $entry.uri, prompt: Text("https://example.com"))
                                 URIMatchPicker(match: $entry.match)
-                                Button("Remove Website", systemImage: "minus.circle") {
+                                ClavigerIconButton(
+                                    title: "Remove Website",
+                                    systemName: "minus.circle",
+                                    helpText: "Remove Website"
+                                ) {
                                     uris.removeAll { $0.id == entry.id }
                                 }
-                                .buttonStyle(.borderless)
-                                .labelStyle(.iconOnly)
-                                .help("Remove Website")
                             }
                         }
                         Button("Add Website", systemImage: "plus") {
@@ -1702,7 +2307,7 @@ private struct NewItemSheet: View {
                         TextField("Country", text: binding(for: $identityFields, key: "country"))
                     }
 
-                case .note:
+                case .note, .sshKey:
                     EmptyView()
                 }
 
@@ -1714,19 +2319,28 @@ private struct NewItemSheet: View {
                 Section("Custom Fields") {
                     let linkedOptions = EditableCustomField.linkedFieldOptions(for: kind)
                     ForEach($customFields) { $field in
-                        HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                            TextField("Name", text: $field.name)
-                                .layoutPriority(1)
-                            Picker("Type", selection: $field.type) {
-                                Text("Text").tag(0)
-                                Text("Hidden").tag(1)
-                                Text("Boolean").tag(2)
-                                if !linkedOptions.isEmpty {
-                                    Text("Linked").tag(3)
+                        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
+                            HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                                TextField("Name", text: $field.name)
+                                    .layoutPriority(1)
+                                Picker("Type", selection: $field.type) {
+                                    Text("Text").tag(0)
+                                    Text("Hidden").tag(1)
+                                    Text("Boolean").tag(2)
+                                    if !linkedOptions.isEmpty {
+                                        Text("Linked").tag(3)
+                                    }
+                                }
+                                .labelsHidden()
+                                .fixedSize(horizontal: true, vertical: false)
+                                ClavigerIconButton(
+                                    title: "Delete Custom Field",
+                                    systemName: "trash",
+                                    helpText: "Delete Custom Field"
+                                ) {
+                                    customFields.removeAll { $0.id == field.id }
                                 }
                             }
-                            .labelsHidden()
-                            .fixedSize(horizontal: true, vertical: false)
                             if field.type == 3, !linkedOptions.isEmpty {
                                 Picker("Linked Field", selection: Binding(
                                     get: { field.linkedId ?? linkedOptions[0].id },
@@ -1738,23 +2352,17 @@ private struct NewItemSheet: View {
                                 }
                                 .labelsHidden()
                             } else if field.type == 2 {
-                                Toggle("", isOn: Binding(
+                                Toggle("Enabled", isOn: Binding(
                                     get: { field.value == "true" },
                                     set: { field.value = $0 ? "true" : "false" }
                                 ))
-                                .labelsHidden()
-                                Spacer()
                             } else if field.type == 1 {
                                 SecureField("Value", text: $field.value)
                             } else {
                                 TextField("Value", text: $field.value)
                             }
-                            Button("Delete Field", systemImage: "trash", role: .destructive) {
-                                customFields.removeAll { $0.id == field.id }
-                            }
-                            .buttonStyle(.borderless)
-                            .labelStyle(.iconOnly)
                         }
+                        .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
                     }
                     Button("Add Custom Field", systemImage: "plus") {
                         customFields.append(EditableCustomField(name: "", value: "", type: 0))
@@ -1777,12 +2385,13 @@ private struct NewItemSheet: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Button("Remove \(url.lastPathComponent)", systemImage: "xmark.circle") {
+                                ClavigerIconButton(
+                                    title: "Remove \(url.lastPathComponent)",
+                                    systemName: "xmark.circle",
+                                    helpText: "Remove staged attachment"
+                                ) {
                                     pendingAttachments.removeAll { $0 == url }
                                 }
-                                .buttonStyle(.borderless)
-                                .labelStyle(.iconOnly)
-                                .help("Remove staged attachment")
                             }
                         }
                     }
@@ -1818,9 +2427,12 @@ private struct NewItemSheet: View {
             }
         }
         .interactiveDismissDisabled(hasUnsavedInput)
-        .frame(minWidth: ClavigerMetrics.Sheet.editorMinWidth,
-               idealWidth: ClavigerMetrics.Sheet.editorIdealWidth,
-               minHeight: ClavigerMetrics.Sheet.editorMinHeight)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.editorMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.editorIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.editorMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.editorIdealHeight
+        )
     }
 
     private func save() {
@@ -1835,10 +2447,11 @@ private struct NewItemSheet: View {
             details = .personal(.init(kind: .card, fields: cardFields))
         case .identity:
             details = .personal(.init(kind: .identity, fields: identityFields))
-        case .note:
+        case .note, .sshKey:
             details = nil
         }
         Task {
+            defer { saving = false }
             let ok = await model.createItem(
                 name: name, notes: notes, details: details,
                 totp: kind == .login ? totp : nil,
@@ -1847,7 +2460,6 @@ private struct NewItemSheet: View {
                 folderID: folderID, favorite: favorite, reprompt: reprompt,
                 pendingAttachments: pendingAttachments
             )
-            saving = false
             if ok { dismiss() }
         }
     }
@@ -1912,6 +2524,7 @@ private struct EditItemSheet: View {
     @State private var favorite = false
     @State private var errorMessage: String?
     @State private var saving = false
+    @State private var savedSuccessfully = false
     @State private var confirmDiscard = false
 
     private var pendingChanges: [ItemEdit] {
@@ -1956,7 +2569,7 @@ private struct EditItemSheet: View {
                     changes.append(.identityField(key, current))
                 }
             }
-        case .note:
+        case .note, .sshKey:
             break
         }
         let originalNotes = draft.notes ?? ""
@@ -2032,20 +2645,19 @@ private struct EditItemSheet: View {
                                     } else {
                                         SecureField("Password", text: $password)
                                     }
-                                    Button(showPassword ? "Hide password" : "Show password",
-                                           systemImage: showPassword ? "eye.slash" : "eye") {
+                                    ClavigerIconButton(
+                                        title: showPassword ? "Hide password" : "Show password",
+                                        systemName: showPassword ? "eye.slash" : "eye",
+                                        helpText: showPassword ? "Hide password" : "Show password",
+                                        isEmphasized: showPassword
+                                    ) {
                                         showPassword.toggle()
                                     }
-                                    .buttonStyle(.borderless)
-                                    .labelStyle(.iconOnly)
-                                    .help(showPassword ? "Hide password" : "Show password")
-                                    .accessibilityLabel(showPassword ? "Hide password" : "Show password")
 
                                     Button("Generate Password", systemImage: "dice") {
                                         showGenerator.toggle()
                                     }
-                                    .buttonStyle(.borderless)
-                                    .labelStyle(.iconOnly)
+                                    .clavigerIconAction()
                                     .help("Generate Password")
                                     .accessibilityLabel("Generate Password")
                                     .popover(isPresented: $showGenerator) {
@@ -2063,13 +2675,13 @@ private struct EditItemSheet: View {
                                 HStack(spacing: ClavigerMetrics.Spacing.tight) {
                                     TextField("Website", text: $entry.uri, prompt: Text("https://example.com"))
                                     URIMatchPicker(match: $entry.match)
-                                    Button("Remove Website", systemImage: "minus.circle") {
+                                    ClavigerIconButton(
+                                        title: "Remove Website",
+                                        systemName: "minus.circle",
+                                        helpText: "Remove Website"
+                                    ) {
                                         uris.removeAll { $0.id == entry.id }
                                     }
-                                    .buttonStyle(.borderless)
-                                    .labelStyle(.iconOnly)
-                                    .help("Remove Website")
-                                    .accessibilityLabel("Remove Website")
                                 }
                             }
                             Button("Add Website", systemImage: "plus") {
@@ -2108,7 +2720,7 @@ private struct EditItemSheet: View {
                             }
                         }
 
-                    case .note:
+                    case .note, .sshKey:
                         EmptyView()
                     }
 
@@ -2120,19 +2732,28 @@ private struct EditItemSheet: View {
                     Section("Custom Fields") {
                         let linkedOptions = EditableCustomField.linkedFieldOptions(for: draft.kind)
                         ForEach($customFields) { $field in
-                            HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                                TextField("Name", text: $field.name)
-                                    .layoutPriority(1)
-                                Picker("Type", selection: $field.type) {
-                                    Text("Text").tag(0)
-                                    Text("Hidden").tag(1)
-                                    Text("Boolean").tag(2)
-                                    if !linkedOptions.isEmpty {
-                                        Text("Linked").tag(3)
+                            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
+                                HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                                    TextField("Name", text: $field.name)
+                                        .layoutPriority(1)
+                                    Picker("Type", selection: $field.type) {
+                                        Text("Text").tag(0)
+                                        Text("Hidden").tag(1)
+                                        Text("Boolean").tag(2)
+                                        if !linkedOptions.isEmpty {
+                                            Text("Linked").tag(3)
+                                        }
+                                    }
+                                    .labelsHidden()
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    ClavigerIconButton(
+                                        title: "Delete Custom Field",
+                                        systemName: "trash",
+                                        helpText: "Delete Custom Field"
+                                    ) {
+                                        customFields.removeAll { $0.id == field.id }
                                     }
                                 }
-                                .labelsHidden()
-                                .fixedSize(horizontal: true, vertical: false)
                                 if field.type == 3, !linkedOptions.isEmpty {
                                     Picker("Linked Field", selection: Binding(
                                         get: { field.linkedId ?? linkedOptions[0].id },
@@ -2144,25 +2765,17 @@ private struct EditItemSheet: View {
                                     }
                                     .labelsHidden()
                                 } else if field.type == 2 {
-                                    Toggle("", isOn: Binding(
+                                    Toggle("Enabled", isOn: Binding(
                                         get: { field.value == "true" },
                                         set: { field.value = $0 ? "true" : "false" }
                                     ))
-                                    .labelsHidden()
-                                    Spacer()
                                 } else if field.type == 1 {
                                     SecureField("Value", text: $field.value)
                                 } else {
                                     TextField("Value", text: $field.value)
                                 }
-                                Button("Delete Field", systemImage: "trash", role: .destructive) {
-                                    customFields.removeAll { $0.id == field.id }
-                                }
-                                .buttonStyle(.borderless)
-                                .labelStyle(.iconOnly)
-                                .help("Delete Custom Field")
-                                .accessibilityLabel("Delete Custom Field")
                             }
+                            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
                         }
                         Button("Add Custom Field", systemImage: "plus") {
                             customFields.append(EditableCustomField(name: "", value: "", type: 0))
@@ -2225,11 +2838,19 @@ private struct EditItemSheet: View {
             }
         }
         .interactiveDismissDisabled(!pendingChanges.isEmpty)
-        .frame(minWidth: ClavigerMetrics.Sheet.editorMinWidth,
-               idealWidth: ClavigerMetrics.Sheet.editorIdealWidth,
-               minHeight: ClavigerMetrics.Sheet.editorMinHeight)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.editorMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.editorIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.editorMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.editorIdealHeight
+        )
         .task {
             await loadDraft(proof: nil)
+        }
+        .onDisappear {
+            if let draft, !savedSuccessfully {
+                model.cancelItemEdit(draft.id)
+            }
         }
     }
 
@@ -2272,13 +2893,14 @@ private struct EditItemSheet: View {
             } else {
                 SecureField(label, text: text)
             }
-            Button(shown ? "Hide \(label)" : "Show \(label)", systemImage: shown ? "eye.slash" : "eye") {
+            ClavigerIconButton(
+                title: shown ? "Hide \(label)" : "Show \(label)",
+                systemName: shown ? "eye.slash" : "eye",
+                helpText: shown ? "Hide \(label)" : "Show \(label)",
+                isEmphasized: shown
+            ) {
                 if shown { revealedSecrets.remove(key) } else { revealedSecrets.insert(key) }
             }
-            .buttonStyle(.borderless)
-            .labelStyle(.iconOnly)
-            .help(shown ? "Hide \(label)" : "Show \(label)")
-            .accessibilityLabel(shown ? "Hide \(label)" : "Show \(label)")
         }
     }
 
@@ -2289,8 +2911,10 @@ private struct EditItemSheet: View {
         errorMessage = nil
         let proof = needsPasswordProof ? passwordProof : nil
         Task {
+            defer { saving = false }
             do {
                 try await model.saveItemEdits(draft, changes: changes, passwordProof: proof)
+                savedSuccessfully = true
                 dismiss()
             } catch {
                 if (error as? PilotError) == .wrongPassword {
@@ -2298,7 +2922,6 @@ private struct EditItemSheet: View {
                     passwordProof = ""
                 }
                 errorMessage = (error as? PilotError)?.errorDescription ?? "Could not save changes."
-                saving = false
             }
         }
     }
@@ -2342,7 +2965,12 @@ struct VerificationView: View {
                 }
             }
         }
-        .frame(minWidth: ClavigerMetrics.Sheet.compactMinWidth, idealWidth: ClavigerMetrics.Sheet.compactIdealWidth)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.compactMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.compactIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.verificationMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.verificationIdealHeight
+        )
         .onAppear { focused = true }
         .onChange(of: verification?.id) {
             submitted = false
@@ -2383,11 +3011,12 @@ struct GeneratorView: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("generated-password")
-                        Button("Regenerate", systemImage: "arrow.clockwise", action: generate)
-                            .buttonStyle(.borderless)
-                            .labelStyle(.iconOnly)
-                            .help("Regenerate")
-                            .accessibilityLabel("Regenerate")
+                        ClavigerIconButton(
+                            title: "Regenerate",
+                            systemName: "arrow.clockwise",
+                            helpText: "Regenerate",
+                            action: generate
+                        )
                     }
                 }
                 Section("Options") {
@@ -2419,7 +3048,12 @@ struct GeneratorView: View {
                 }
             }
         }
-        .frame(minWidth: ClavigerMetrics.Sheet.compactMinWidth, idealWidth: ClavigerMetrics.Sheet.compactIdealWidth)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.compactMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.compactIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.generatorMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.generatorIdealHeight
+        )
         .onAppear(perform: generate)
         .onChange(of: kind, generate)
         .onChange(of: passphrase.words, generate)
@@ -2452,29 +3086,6 @@ private extension ToolbarContent {
     }
 }
 
-private struct TitlebarChromeConfigurator: NSViewRepresentable {
-    let transparent: Bool
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { apply(to: view.window) }
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { apply(to: nsView.window) }
-    }
-
-    private func apply(to window: NSWindow?) {
-        guard let window else { return }
-        window.toolbarStyle = .unified
-        window.titleVisibility = .hidden
-        window.titlebarSeparatorStyle = transparent ? .none : .automatic
-        window.titlebarAppearsTransparent = transparent
-        window.toolbar?.showsBaselineSeparator = false
-    }
-}
-
 extension ItemKind {
     var symbol: String {
         switch self {
@@ -2482,6 +3093,44 @@ extension ItemKind {
         case .note: "note.text"
         case .card: "creditcard"
         case .identity: "person.crop.rectangle"
+        case .sshKey: "terminal"
         }
+    }
+}
+
+private struct VaultCopyToastView: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let message: String
+
+    var body: some View {
+        HStack(spacing: ClavigerMetrics.Spacing.sm) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.secondary)
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, ClavigerMetrics.HUD.paddingH)
+        .padding(.vertical, ClavigerMetrics.HUD.paddingV)
+        .background {
+            if reduceTransparency {
+                Capsule(style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            } else {
+                Capsule(style: .continuous)
+                    .fill(.regularMaterial)
+            }
+        }
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Color.primary.opacity(ClavigerMetrics.Opacity.panelBorder), lineWidth: ClavigerMetrics.Stroke.hairline)
+        )
+        .shadow(
+            color: Color.black.opacity(ClavigerMetrics.HUD.shadowOpacity),
+            radius: ClavigerMetrics.HUD.shadowRadius,
+            y: ClavigerMetrics.HUD.shadowOffsetY
+        )
+        .accessibilityLabel(message)
     }
 }

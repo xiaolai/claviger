@@ -41,6 +41,12 @@ private final class MobileSession {
             UserDefaults.standard.set(clipboardClearSeconds, forKey: MobileMetrics.Clipboard.clearSecondsKey)
         }
     }
+    var autoLockSeconds: Int {
+        didSet {
+            UserDefaults.standard.set(autoLockSeconds, forKey: MobileMetrics.AutoLock.secondsKey)
+        }
+    }
+    private var backgroundLockTracker = BackgroundAutoLockTracker()
     private var toastTask: Task<Void, Never>?
     private var credentialIndexTask: Task<Void, Never>?
     private let credentialIndexer = CredentialIdentityIndexer()
@@ -63,11 +69,26 @@ private final class MobileSession {
 
     private let core: VaultSession
 
+    func omniSearch(_ request: OmniSearchRequest) -> OmniSearchResponse {
+        core.omniSearch(request)
+    }
+
+    func recordSearchUse(itemID: UUID, query: String = "") {
+        Task {
+            await core.recordSearchUse(itemID: itemID, query: query)
+        }
+    }
+
     init(core: VaultSession? = nil) {
         if UserDefaults.standard.object(forKey: MobileMetrics.Clipboard.clearSecondsKey) != nil {
             self.clipboardClearSeconds = UserDefaults.standard.integer(forKey: MobileMetrics.Clipboard.clearSecondsKey)
         } else {
             self.clipboardClearSeconds = MobileMetrics.Clipboard.defaultClearSeconds
+        }
+        if UserDefaults.standard.object(forKey: MobileMetrics.AutoLock.secondsKey) != nil {
+            self.autoLockSeconds = UserDefaults.standard.integer(forKey: MobileMetrics.AutoLock.secondsKey)
+        } else {
+            self.autoLockSeconds = MobileMetrics.AutoLock.defaultSeconds
         }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let legacyDirectory = support.appendingPathComponent("Claviger", isDirectory: true)
@@ -177,7 +198,7 @@ private final class MobileSession {
         }
     }
 
-    func openLocalVault(at url: URL, password: String) async {
+    func openLocalVault(at url: URL, password: String, keyfileURL: URL? = nil) async {
         guard !pending, vault == nil, !password.isEmpty else { return }
         pending = true
         alert = nil
@@ -185,8 +206,11 @@ private final class MobileSession {
         defer { if version == generation { pending = false } }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        let keyfileAccessed = keyfileURL?.startAccessingSecurityScopedResource() ?? false
+        defer { if keyfileAccessed { keyfileURL?.stopAccessingSecurityScopedResource() } }
         do {
-            let view = try await core.openLocalVault(at: url, password: password)
+            let keyfileData = try keyfileURL.map { try Data(contentsOf: $0) }
+            let view = try await core.openLocalVault(at: url, password: password, keyfileData: keyfileData)
             await finishLocalVaultOpen(view: view, url: url, version: version)
         } catch {
             guard version == generation else { return }
@@ -194,7 +218,7 @@ private final class MobileSession {
         }
     }
 
-    func createLocalVault(named name: String, password: String) async {
+    func createLocalVault(named name: String, password: String, keyfileURL: URL? = nil) async {
         guard !pending, vault == nil, !password.isEmpty else { return }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let targetURL: URL
@@ -204,17 +228,20 @@ private final class MobileSession {
             alert = error.localizedDescription
             return
         }
-        await createLocalVault(at: targetURL, password: password)
+        await createLocalVault(at: targetURL, password: password, keyfileURL: keyfileURL)
     }
 
-    func createLocalVault(at url: URL, password: String) async {
+    func createLocalVault(at url: URL, password: String, keyfileURL: URL? = nil) async {
         guard !pending, vault == nil, !password.isEmpty else { return }
         pending = true
         alert = nil
         let version = generation
         defer { if version == generation { pending = false } }
+        let keyfileAccessed = keyfileURL?.startAccessingSecurityScopedResource() ?? false
+        defer { if keyfileAccessed { keyfileURL?.stopAccessingSecurityScopedResource() } }
         do {
-            let view = try await core.createLocalVault(at: url, password: password)
+            let keyfileData = try keyfileURL.map { try Data(contentsOf: $0) }
+            let view = try await core.createLocalVault(at: url, password: password, keyfileData: keyfileData)
             await finishLocalVaultOpen(view: view, url: url, version: version)
         } catch let cocoaError as CocoaError where cocoaError.code == .fileWriteFileExists {
             guard version == generation else { return }
@@ -640,12 +667,15 @@ private final class MobileSession {
         }
     }
 
-    func lock() {
+    func lock(clearClipboard: Bool = true) {
+        backgroundLockTracker.reset()
         generation += 1
         lockGeneration &+= 1
         let version = generation
         let currentLockGeneration = lockGeneration
-        MobileClipboardLease.shared.clearIfOwned()
+        if clearClipboard {
+            MobileClipboardLease.shared.clearIfOwned()
+        }
         MobileGeneratorHistory.shared.clear()
         toastTask?.cancel()
         toastMessage = nil
@@ -666,13 +696,10 @@ private final class MobileSession {
         let session = core
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "ClavigerLockRelease") {
             lockTask?.cancel()
-            let semaphore = DispatchSemaphore(value: 0)
             Task.detached(priority: .userInitiated) {
                 await session.lock()
-                semaphore.signal()
             }
-            _ = semaphore.wait(timeout: .now() + 2)
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 if version == self.generation {
                     self.pending = false
                 }
@@ -697,6 +724,39 @@ private final class MobileSession {
                 await restore(force: true)
             }
         }
+    }
+
+    func shouldLockImmediatelyOnBackground(at now: Date = Date()) -> Bool {
+        if vault == nil {
+            guard pending else {
+                backgroundLockTracker.reset()
+                return false
+            }
+            return backgroundLockTracker.didEnterBackground(at: now, timeoutSeconds: autoLockSeconds)
+        }
+        return backgroundLockTracker.didEnterBackground(at: now, timeoutSeconds: autoLockSeconds)
+    }
+
+    func releaseStoreOwnershipForBackground() async {
+        await core.releaseStoreOwnershipForBackground()
+    }
+
+    func cancelBackgroundStoreRelease() async {
+        do {
+            try await core.cancelBackgroundStoreRelease()
+        } catch {
+            // If exclusive store ownership cannot be reacquired (e.g. extension still active),
+            // lock cleanly rather than writing without ownership.
+            lock(clearClipboard: false)
+        }
+    }
+
+    func shouldLockOnForegroundReturn(at now: Date = Date()) -> Bool {
+        if vault == nil && !pending {
+            backgroundLockTracker.reset()
+            return false
+        }
+        return backgroundLockTracker.shouldLockOnForeground(at: now, timeoutSeconds: autoLockSeconds)
     }
 
     func handleSceneActive() async {
@@ -761,6 +821,8 @@ private struct MobileVault: View {
         var id: Self { self }
     }
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var selectedTab: CompactTab = .vault
     @State private var path: [ItemSummary] = []
     @State private var selectedItem: ItemSummary?
@@ -787,7 +849,9 @@ private struct MobileVault: View {
     @State private var localConfirmPassword = ""
     @State private var localVaultName = "Claviger"
     @State private var selectedLocalVaultURL: URL?
+    @State private var selectedKeyfileURL: URL?
     @State private var showsLocalFileImporter = false
+    @State private var showsKeyfileImporter = false
     @State private var showsSetupQRScanner = false
     @State private var setupScanError: String?
     @State private var showsTwoFactorField = false
@@ -935,11 +999,11 @@ private struct MobileVault: View {
         .overlay(alignment: .bottom) {
             if let toast = model.toastMessage {
                 MobileCopiedToast(message: toast)
-                    .padding(.bottom, MobileMetrics.Spacing.xl + 44)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .padding(.bottom, MobileMetrics.Spacing.xl + MobileMetrics.Touch.minTarget)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.spring(duration: 0.25), value: model.toastMessage)
+        .animation(reduceMotion ? nil : .spring(duration: MobileMetrics.Animation.toastDuration), value: model.toastMessage)
         .sensoryFeedback(.success, trigger: model.toastTrigger)
         .privacySensitive()
         .overlay {
@@ -951,8 +1015,24 @@ private struct MobileVault: View {
         .task { await model.restore() }
         .onChange(of: scenePhase) {
             if scenePhase == .background {
-                lock()
+                if model.shouldLockImmediatelyOnBackground() {
+                    // Preserve copied secrets on background switch so UIPasteboard's
+                    // .expirationDate handles timed expiry while the user pastes into another app.
+                    lockVault(clearClipboard: false)
+                } else if model.vault != nil || model.pending {
+                    // Release exclusive App Group store lock during grace period (or defer until in-flight
+                    // unlock completes) so iOS AutoFill can read the shared store without hitting storeInUse.
+                    Task {
+                        await model.releaseStoreOwnershipForBackground()
+                    }
+                }
             } else if scenePhase == .active {
+                Task {
+                    await model.cancelBackgroundStoreRelease()
+                }
+                if model.shouldLockOnForegroundReturn() {
+                    lockVault(clearClipboard: false)
+                }
                 Task {
                     await model.handleSceneActive()
                 }
@@ -1008,7 +1088,20 @@ private struct MobileVault: View {
 
     private var filteredItems: [ItemSummary] {
         guard let vault = model.vault else { return [] }
-        return ItemSummary.matching(query, in: vault.items.filter(matchesFilters))
+        let scoped = vault.items.filter(matchesFilters)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let response = model.omniSearch(
+            OmniSearchRequest(
+                query: trimmed,
+                limit: max(vault.items.count, 200)
+            )
+        )
+        let byID = Dictionary(scoped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ranked = response.hits.compactMap { $0.uuid.flatMap { byID[$0] } }
+        if ranked.isEmpty && trimmed.isEmpty {
+            return scoped
+        }
+        return ranked
     }
 
     private func handlePostureTransition(from previous: FoldPosture?, to current: FoldPosture) {
@@ -1183,6 +1276,7 @@ private struct MobileVault: View {
                                 }
                                 .contextMenu { itemContextMenu(for: item) }
                             } else {
+                                let isSelected = selectedItem?.id == item.id
                                 Button {
                                     selectedItem = item
                                 } label: {
@@ -1191,6 +1285,11 @@ private struct MobileVault: View {
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .listRowBackground(
+                                    isSelected
+                                        ? Color.accentColor.opacity(MobileMetrics.Opacity.selectedRow)
+                                        : Color(uiColor: .secondarySystemGroupedBackground)
+                                )
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     trailingSwipeActions(for: item)
                                 }
@@ -1206,17 +1305,29 @@ private struct MobileVault: View {
             .listStyle(.insetGrouped)
             .refreshable { await model.sync() }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search logins, cards, notes")
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .safeAreaInset(edge: .top, spacing: MobileMetrics.Spacing.none) {
                 filterChipStrip(vault: vault)
             }
             .disabled(model.pending)
             .safeAreaInset(edge: .bottom) {
                 if let alert = model.alert {
                     Text(alert).font(.footnote).padding(MobileMetrics.Spacing.sm).frame(maxWidth: .infinity)
-                        .background(.regularMaterial)
+                        .background {
+                            if reduceTransparency {
+                                Color(uiColor: .secondarySystemBackground)
+                            } else {
+                                Rectangle().fill(.regularMaterial)
+                            }
+                        }
                 } else if vault.stale {
                     Text("Offline snapshot").font(.footnote).padding(MobileMetrics.Spacing.sm).frame(maxWidth: .infinity)
-                        .background(.regularMaterial)
+                        .background {
+                            if reduceTransparency {
+                                Color(uiColor: .secondarySystemBackground)
+                            } else {
+                                Rectangle().fill(.regularMaterial)
+                            }
+                        }
                 }
             }
         }
@@ -1346,7 +1457,7 @@ private struct MobileVault: View {
                     collectionMenuChip(vault.collections)
                 }
 
-                Divider().frame(height: 18)
+                Divider().frame(height: MobileMetrics.Control.dividerHeight)
 
                 quickFilterChip("All", isSelected: itemKind == nil && !favoritesOnly && folderScope == .all && collectionID == nil) {
                     itemKind = nil
@@ -1366,7 +1477,13 @@ private struct MobileVault: View {
             .padding(.horizontal, MobileMetrics.Spacing.lg)
             .padding(.vertical, MobileMetrics.Spacing.sm)
         }
-        .background(.bar)
+        .background {
+            if reduceTransparency {
+                Color(uiColor: .secondarySystemBackground)
+            } else {
+                Rectangle().fill(.bar)
+            }
+        }
     }
 
     private func quickFilterChip(_ title: String, systemImage: String? = nil, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -1378,7 +1495,9 @@ private struct MobileVault: View {
                 }
                 Text(title)
                     .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, MobileMetrics.Spacing.md)
             .frame(height: MobileMetrics.Touch.chipHeight)
             .foregroundStyle(isSelected ? .white : .primary)
@@ -1388,6 +1507,7 @@ private struct MobileVault: View {
             )
         }
         .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var filterMenuChip: some View {
@@ -1410,7 +1530,9 @@ private struct MobileVault: View {
                     .font(.caption)
                 Text(itemKind?.label ?? "Filter")
                     .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, MobileMetrics.Spacing.md)
             .frame(height: MobileMetrics.Touch.chipHeight)
             .foregroundStyle((itemKind != nil || favoritesOnly) ? .white : .primary)
@@ -1419,6 +1541,7 @@ private struct MobileVault: View {
                     .fill((itemKind != nil || favoritesOnly) ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground))
             )
         }
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityLabel("Vault filters")
         .accessibilityValue([itemKind?.label ?? "All types", favoritesOnly ? "Favorites" : nil]
             .compactMap { $0 }.joined(separator: ", "))
@@ -1442,6 +1565,7 @@ private struct MobileVault: View {
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, MobileMetrics.Spacing.md)
             .frame(height: MobileMetrics.Touch.chipHeight)
             .foregroundStyle(folderScope != .all ? .white : .primary)
@@ -1450,6 +1574,7 @@ private struct MobileVault: View {
                     .fill(folderScope != .all ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground))
             )
         }
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityIdentifier("VaultFolders")
     }
 
@@ -1469,6 +1594,7 @@ private struct MobileVault: View {
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, MobileMetrics.Spacing.md)
             .frame(height: MobileMetrics.Touch.chipHeight)
             .foregroundStyle(collectionID != nil ? .white : .primary)
@@ -1477,6 +1603,7 @@ private struct MobileVault: View {
                     .fill(collectionID != nil ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground))
             )
         }
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityIdentifier("VaultCollections")
     }
 
@@ -1558,6 +1685,8 @@ private struct MobileVault: View {
                             dismissedSetupChecklist = true
                         }
                         .font(.caption)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .buttonStyle(.borderless)
                     }
 
@@ -1565,8 +1694,8 @@ private struct MobileVault: View {
                         HStack(spacing: MobileMetrics.Spacing.md) {
                             Image(systemName: model.biometricSymbol)
                                 .foregroundStyle(Color.accentColor)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
+                                .frame(width: MobileMetrics.Control.checklistIconWidth)
+                            VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
                                 Text("Turn on \(model.biometricLabel)")
                                     .font(.subheadline.weight(.medium))
                                 Text("Unlock your vault quickly without typing your master password.")
@@ -1578,6 +1707,8 @@ private struct MobileVault: View {
                                 if isCompact { selectedTab = .settings }
                                 else { showsSettings = true }
                             }
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
@@ -1587,8 +1718,8 @@ private struct MobileVault: View {
                         HStack(spacing: MobileMetrics.Spacing.md) {
                             Image(systemName: "key.viewfinder")
                                 .foregroundStyle(Color.accentColor)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
+                                .frame(width: MobileMetrics.Control.checklistIconWidth)
+                            VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
                                 Text("Enable System AutoFill")
                                     .font(.subheadline.weight(.medium))
                                 Text("Fill passwords and passkeys in Safari and apps.")
@@ -1601,6 +1732,8 @@ private struct MobileVault: View {
                                     openURL(settingsURL)
                                 }
                             }
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
@@ -1620,7 +1753,7 @@ private struct MobileVault: View {
         return Form {
             Section {
                 VStack(spacing: MobileMetrics.Spacing.sm) {
-                    ClavigerBrandMark(size: 64)
+                    ClavigerBrandMark(size: MobileMetrics.Control.brandMarkHero)
                     Text(online ? (showingLocalOnboarding ? "Local Vault" : "Sign In to Claviger") : "Claviger Locked")
                         .font(.title2.bold())
                     if let account = model.account {
@@ -1662,8 +1795,8 @@ private struct MobileVault: View {
                         HStack(spacing: MobileMetrics.Spacing.md) {
                             ForEach(0..<model.pinLength.rawValue, id: \.self) { index in
                                 Circle()
-                                    .fill(index < pinInput.count ? Color.accentColor : Color.secondary.opacity(0.25))
-                                    .frame(width: 14, height: 14)
+                                    .fill(index < pinInput.count ? Color.accentColor : Color.secondary.opacity(MobileMetrics.Opacity.pinDotEmpty))
+                                    .frame(width: MobileMetrics.Control.pinDotSize, height: MobileMetrics.Control.pinDotSize)
                             }
                         }
                         .accessibilityElement(children: .ignore)
@@ -1734,6 +1867,32 @@ private struct MobileVault: View {
                         }
                         .accessibilityIdentifier("ChooseLocalVaultButton")
 
+                        Button {
+                            showsKeyfileImporter = true
+                        } label: {
+                            HStack {
+                                Label(selectedKeyfileURL?.lastPathComponent ?? "Optional Keyfile (.clavigerkey)", systemImage: "key.card")
+                                Spacer()
+                                if selectedKeyfileURL != nil {
+                                    Text("Change")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("ChooseLocalKeyfileButton")
+
+                        if selectedKeyfileURL != nil {
+                            Button("Remove Keyfile", role: .destructive) {
+                                selectedKeyfileURL = nil
+                            }
+                            .font(.caption)
+                        }
+
                         HStack {
                             Group {
                                 if showsSignInPassword { TextField("Master password", text: $password) }
@@ -1755,9 +1914,10 @@ private struct MobileVault: View {
                         Button {
                             guard let url = selectedLocalVaultURL else { return }
                             let secret = password
+                            let keyfile = selectedKeyfileURL
                             password = ""
                             showsSignInPassword = false
-                            Task { await model.openLocalVault(at: url, password: secret) }
+                            Task { await model.openLocalVault(at: url, password: secret, keyfileURL: keyfile) }
                         } label: {
                             Text("Open Local Vault")
                                 .font(.headline)
@@ -1847,7 +2007,7 @@ private struct MobileVault: View {
                             .accessibilityIdentifier("VaultEmail")
                     }
 
-                    HStack(spacing: 0) {
+                    HStack(spacing: MobileMetrics.Spacing.none) {
                         Group {
                             if showsSignInPassword { TextField("Master password", text: $password) }
                             else { SecureField("Master password", text: $password) }
@@ -1968,7 +2128,7 @@ private struct MobileVault: View {
                     .listRowBackground(Color.clear)
             }
         }
-        .frame(maxWidth: 480)
+        .frame(maxWidth: MobileMetrics.Control.authMaxWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .fileImporter(
@@ -1978,6 +2138,15 @@ private struct MobileVault: View {
         ) { result in
             if case .success(let urls) = result, let first = urls.first {
                 selectedLocalVaultURL = first
+            }
+        }
+        .fileImporter(
+            isPresented: $showsKeyfileImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let first = urls.first {
+                selectedKeyfileURL = first
             }
         }
         .sheet(isPresented: $showsSetupQRScanner) {
@@ -2060,6 +2229,10 @@ private struct MobileVault: View {
     }
 
     private func lock() {
+        lockVault(clearClipboard: true)
+    }
+
+    private func lockVault(clearClipboard: Bool) {
         #if CLAVIGER_WRITE_BUILD
         dismissWriterControls()
         #endif
@@ -2079,7 +2252,7 @@ private struct MobileVault: View {
         selectedItem = nil
         selectedTab = .vault
         signInOnline = false
-        model.lock()
+        model.lock(clearClipboard: clearClipboard)
     }
 }
 
@@ -2112,7 +2285,7 @@ private struct MobilePINKeypadView: View {
                         Image(systemName: biometricSymbol)
                             .font(.title2)
                             .foregroundStyle(Color.accentColor)
-                            .frame(width: 56, height: 56)
+                            .frame(width: MobileMetrics.Control.keypadButtonSize, height: MobileMetrics.Control.keypadButtonSize)
                             .background(Circle().fill(Color(uiColor: .secondarySystemGroupedBackground)))
                     }
                     .buttonStyle(.plain)
@@ -2121,7 +2294,7 @@ private struct MobilePINKeypadView: View {
                     .accessibilityIdentifier("UnlockBiometrics")
                 } else {
                     Color.clear
-                        .frame(width: 56, height: 56)
+                        .frame(width: MobileMetrics.Control.keypadButtonSize, height: MobileMetrics.Control.keypadButtonSize)
                         .accessibilityHidden(true)
                 }
 
@@ -2131,7 +2304,7 @@ private struct MobilePINKeypadView: View {
                     Image(systemName: "delete.left")
                         .font(.title3)
                         .foregroundStyle(.primary)
-                        .frame(width: 56, height: 56)
+                        .frame(width: MobileMetrics.Control.keypadButtonSize, height: MobileMetrics.Control.keypadButtonSize)
                         .background(Circle().fill(Color(uiColor: .secondarySystemGroupedBackground)))
                 }
                 .buttonStyle(.plain)
@@ -2148,7 +2321,7 @@ private struct MobilePINKeypadView: View {
             Text(digit)
                 .font(.title2.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
-                .frame(width: 56, height: 56)
+                .frame(width: MobileMetrics.Control.keypadButtonSize, height: MobileMetrics.Control.keypadButtonSize)
                 .background(Circle().fill(Color(uiColor: .secondarySystemGroupedBackground)))
         }
         .buttonStyle(.plain)
@@ -2169,7 +2342,9 @@ private struct MobileSettingsSheet: View {
     @State private var pinLengthChoice: PINLength = .six
     @State private var promptingPIN = false
     @State private var pinDraft = ""
+    @State private var pinConfirmDraft = ""
     @State private var pinError: String?
+    @State private var copiedVersion = false
 
     var body: some View {
         NavigationStack {
@@ -2261,6 +2436,7 @@ private struct MobileSettingsSheet: View {
                     .onChange(of: pinLengthChoice) {
                         if model.pinEnrolled && pinLengthChoice != model.pinLength {
                             pinDraft = ""
+                            pinConfirmDraft = ""
                             promptingPIN = true
                         }
                     }
@@ -2270,6 +2446,7 @@ private struct MobileSettingsSheet: View {
                             pinError = nil
                             if enabled {
                                 pinDraft = ""
+                                pinConfirmDraft = ""
                                 promptingPIN = true
                             } else {
                                 Task { await model.disablePIN() }
@@ -2281,6 +2458,7 @@ private struct MobileSettingsSheet: View {
                     if model.pinEnrolled {
                         Button("Change PIN") {
                             pinDraft = ""
+                            pinConfirmDraft = ""
                             promptingPIN = true
                         }
                         .disabled(model.pending)
@@ -2292,6 +2470,15 @@ private struct MobileSettingsSheet: View {
                     }
                 }
                 Section("Security & Clipboard") {
+                    Picker("Auto-Lock", selection: Binding(
+                        get: { model.autoLockSeconds },
+                        set: { model.autoLockSeconds = $0 }
+                    )) {
+                        ForEach(AutoLockTimeout.allCases) { option in
+                            Text(option.label).tag(option.rawValue)
+                        }
+                    }
+                    .accessibilityIdentifier("AutoLockTimeoutPicker")
                     Picker("Clear Clipboard", selection: Binding(
                         get: { model.clipboardClearSeconds },
                         set: { model.clipboardClearSeconds = $0 }
@@ -2305,7 +2492,47 @@ private struct MobileSettingsSheet: View {
                         .accessibilityIdentifier("LockOnFoldToggle")
                 }
                 Section("About") {
-                    LabeledContent("Version", value: ClavigerBuildInfo.displayString)
+                    LabeledContent("Version") {
+                        Text(ClavigerBuildInfo.version)
+                            .monospacedDigit()
+                    }
+                    .accessibilityIdentifier("SettingsAboutVersion")
+                    LabeledContent("Build") {
+                        Text(ClavigerBuildInfo.buildNumber)
+                            .monospacedDigit()
+                    }
+                    .accessibilityIdentifier("SettingsAboutBuild")
+                    if !ClavigerBuildInfo.gitSHA.isEmpty {
+                        LabeledContent("Commit") {
+                            Text(ClavigerBuildInfo.gitSHA)
+                                .font(.body.monospaced())
+                        }
+                        .accessibilityIdentifier("SettingsAboutCommit")
+                    }
+                    Button(
+                        copiedVersion ? "Copied Version Info" : "Copy Version Info",
+                        systemImage: copiedVersion ? "checkmark" : "doc.on.doc"
+                    ) {
+                        UIPasteboard.general.string = ClavigerBuildInfo.copyableSummary
+                        copiedVersion = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedVersion = false
+                        }
+                    }
+                    .accessibilityIdentifier("SettingsCopyVersionButton")
+                    LabeledContent("Author") {
+                        Link("\(ClavigerBuildInfo.authorHandle) (\(ClavigerBuildInfo.authorURLString))", destination: ClavigerBuildInfo.authorURL)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .accessibilityIdentifier("SettingsAboutAuthor")
+                    LabeledContent("GitHub") {
+                        Link(ClavigerBuildInfo.repositoryDisplayName, destination: ClavigerBuildInfo.repositoryURL)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .accessibilityIdentifier("SettingsAboutGitHub")
                 }
             }
             .navigationTitle("Settings")
@@ -2339,21 +2566,30 @@ private struct MobileSettingsSheet: View {
             .alert("Set \(pinLengthChoice.rawValue)-digit PIN", isPresented: $promptingPIN) {
                 SecureField("\(pinLengthChoice.rawValue)-digit PIN", text: $pinDraft)
                     .keyboardType(.numberPad)
+                SecureField("Confirm \(pinLengthChoice.rawValue)-digit PIN", text: $pinConfirmDraft)
+                    .keyboardType(.numberPad)
                 Button("Cancel", role: .cancel) {
                     pinDraft = ""
+                    pinConfirmDraft = ""
                     if model.pinEnrolled { pinLengthChoice = model.pinLength }
                 }
                 Button("Save PIN") {
-                    let candidate = pinDraft
+                    let candidate = PINUnlockCrypto.filterDigits(pinDraft, length: pinLengthChoice)
+                    let confirmed = PINUnlockCrypto.filterDigits(pinConfirmDraft, length: pinLengthChoice)
                     pinDraft = ""
+                    pinConfirmDraft = ""
+                    guard PINUnlockCrypto.canSavePIN(pin: candidate, confirm: confirmed, length: pinLengthChoice) else {
+                        pinError = "PINs must match and be exactly \(pinLengthChoice.rawValue) digits."
+                        return
+                    }
                     Task {
                         do { try await model.enrollPIN(candidate, length: pinLengthChoice) }
                         catch { pinError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
                     }
                 }
-                .disabled(!PINUnlockCrypto.isValidPIN(pinDraft, length: pinLengthChoice))
+                .disabled(!PINUnlockCrypto.canSavePIN(pin: pinDraft, confirm: pinConfirmDraft, length: pinLengthChoice))
             } message: {
-                Text("Enter a \(pinLengthChoice.rawValue)-digit numeric PIN. After 5 incorrect attempts, PIN unlock is wiped.")
+                Text("Enter and confirm a \(pinLengthChoice.rawValue)-digit numeric PIN. After 5 incorrect attempts, PIN unlock is wiped.")
             }
         }
         .privacySensitive()
@@ -2381,7 +2617,7 @@ private struct MobileTabletopView: View {
             containerHeight: containerHeight,
             horizontalCrease: horizontalCrease
         )
-        VStack(spacing: 0) {
+        VStack(spacing: MobileMetrics.Spacing.none) {
             topStage
                 .frame(maxWidth: .infinity)
                 .frame(height: split.topPaneHeight)
@@ -2450,7 +2686,7 @@ private struct MobileTabletopView: View {
                         let remaining = period - (Int(context.date.timeIntervalSince1970) % period)
                         HStack(spacing: MobileMetrics.Spacing.lg) {
                             Text(formatTOTPCode(code.code))
-                                .font(.system(size: 28, weight: .bold, design: .monospaced))
+                                .font(.system(size: MobileMetrics.Typography.tabletopTOTPSize, weight: .bold, design: .monospaced))
                                 .monospacedDigit()
                             MobileTOTPRingView(
                                 remaining: remaining,
@@ -2971,8 +3207,8 @@ private struct MobileItem: View {
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, MobileMetrics.Spacing.sm)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.orange.opacity(0.14)))
+                                .padding(.vertical, MobileMetrics.Spacing.xxs)
+                                .background(Capsule().fill(Color.orange.opacity(MobileMetrics.Opacity.badgeTint)))
                         }
                     }
                 }
@@ -2983,7 +3219,7 @@ private struct MobileItem: View {
                         Task { await model.toggleFavorite(for: liveSummary) }
                     } label: {
                         Image(systemName: liveSummary.favorite ? "star.fill" : "star")
-                            .font(.system(size: 20, weight: .medium))
+                            .font(.system(size: MobileMetrics.Typography.favoriteIconSize, weight: .medium))
                             .foregroundStyle(liveSummary.favorite ? .yellow : .secondary)
                             .frame(width: MobileMetrics.Touch.minTarget, height: MobileMetrics.Touch.minTarget)
                             .contentShape(Rectangle())
@@ -3018,6 +3254,7 @@ private struct MobileItem: View {
         case .card: "Card Details"
         case .identity: "Identity"
         case .note: "Details"
+        case .sshKey: "SSH Key"
         }
     }
 
@@ -3062,7 +3299,7 @@ private struct MobileItem: View {
                 .contentShape(Rectangle())
                 .onTapGesture { handleCopy(field: field) }
 
-                HStack(spacing: 0) {
+                HStack(spacing: MobileMetrics.Spacing.none) {
                     if field.secret {
                         MobileIconActionButton(
                             label: isRevealed ? "Hide \(field.label)" : "Reveal \(field.label)",
@@ -3207,7 +3444,7 @@ private struct MobileItem: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text(code.map { formatTOTPCode($0.code) } ?? "••• •••")
-                        .font(.system(size: 24, weight: .bold, design: .monospaced))
+                        .font(.system(size: MobileMetrics.Typography.detailTOTPSize, weight: .bold, design: .monospaced))
                         .monospacedDigit()
                         .foregroundStyle(code == nil ? .secondary : .primary)
                         .accessibilityIdentifier("VaultField.totp")
@@ -3220,7 +3457,7 @@ private struct MobileItem: View {
                     MobileTOTPRingView(remaining: remaining, period: period)
                 }
 
-                HStack(spacing: 0) {
+                HStack(spacing: MobileMetrics.Spacing.none) {
                     if item.reprompt && code == nil {
                         MobileIconActionButton(label: "Reveal one-time code", systemImage: "eye", tint: .secondary) {
                             requestProtected(.revealTOTP)
@@ -3435,7 +3672,7 @@ private struct MobilePasswordHistoryRow: View {
             .contentShape(Rectangle())
             .onTapGesture { triggerCopy() }
 
-            HStack(spacing: 0) {
+            HStack(spacing: MobileMetrics.Spacing.none) {
                 MobileIconActionButton(
                     label: revealed ? "Hide previous password" : "Reveal previous password",
                     systemImage: revealed ? "eye.slash" : "eye",
@@ -3909,7 +4146,7 @@ private struct MobileCreateSheet: View {
                             .autocorrectionDisabled()
                             .accessibilityIdentifier("CreateUsername")
                         VStack(alignment: .leading, spacing: MobileMetrics.Spacing.sm) {
-                            HStack(spacing: 0) {
+                            HStack(spacing: MobileMetrics.Spacing.none) {
                                 Group {
                                     if showsPassword { TextField("Password", text: $password) }
                                     else { SecureField("Password", text: $password) }
@@ -3956,7 +4193,7 @@ private struct MobileCreateSheet: View {
                     Section(kind == .card ? "Card Details" : "Identity Details") {
                         ForEach(personalKind.inputs) { field in
                             let input = Binding(get: { personal[field.id] ?? "" }, set: { personal[field.id] = $0 })
-                            HStack(spacing: 0) {
+                            HStack(spacing: MobileMetrics.Spacing.none) {
                                 Group {
                                     if field.secret && !revealedPersonal.contains(field.id) {
                                         SecureField(field.label, text: input)
@@ -3986,7 +4223,7 @@ private struct MobileCreateSheet: View {
 
                 Section("Notes") {
                     TextField("Note", text: $notes, axis: .vertical)
-                        .lineLimit(3...8)
+                        .lineLimit(MobileMetrics.Control.notesMinLines...MobileMetrics.Control.notesMaxLines)
                         .accessibilityIdentifier("CreateNotes")
                 }
 
@@ -4050,7 +4287,7 @@ private struct MobileCreateSheet: View {
         switch kind {
         case .card: .card
         case .identity: .identity
-        case .login, .note: nil
+        case .login, .note, .sshKey: nil
         }
     }
 
@@ -4062,7 +4299,7 @@ private struct MobileCreateSheet: View {
     private var canSave: Bool {
         !model.pending && model.vault?.itemCreation == .available
             && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && name.utf8.count <= 256 && notes.utf8.count <= 8192 && details?.isValid != false
+            && name.utf8.count <= 2048 && notes.utf8.count <= 131_072 && details?.isValid != false
     }
 }
 
@@ -4278,7 +4515,7 @@ private struct MobileEditSheet: View {
 
                             if draft.passwordChangeNeedsProof != nil {
                                 VStack(alignment: .leading, spacing: MobileMetrics.Spacing.sm) {
-                                    HStack(spacing: 0) {
+                                    HStack(spacing: MobileMetrics.Spacing.none) {
                                         Group {
                                             if showsReplacement { TextField("New password", text: $replacement) }
                                             else { SecureField("New password", text: $replacement) }
@@ -4358,7 +4595,7 @@ private struct MobileEditSheet: View {
 
                     Section("Notes") {
                         TextField("Notes", text: $notes, axis: .vertical)
-                            .lineLimit(3...8)
+                            .lineLimit(MobileMetrics.Control.notesMinLines...MobileMetrics.Control.notesMaxLines)
                             .accessibilityIdentifier("EditNotes")
                         if !notes.isEmpty {
                             Button("Clear Notes", role: .destructive) { notes = "" }
@@ -4478,7 +4715,7 @@ private struct MobileEditSheet: View {
                 get: { storage.wrappedValue[field.id] ?? "" },
                 set: { storage.wrappedValue[field.id] = $0 }
             )
-            HStack(spacing: 0) {
+            HStack(spacing: MobileMetrics.Spacing.none) {
                 Group {
                     if field.secret && !revealedPersonal.contains(field.id) {
                         SecureField(field.label, text: binding)

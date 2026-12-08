@@ -23,7 +23,7 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-const USAGE: &str = "Usage: claviger-cli <list|health> --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli get ITEM [--field FIELD] --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli read claviger://ITEM/FIELD --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli run [--env-file FILE] --server HTTPS --email EMAIL [--credentials-stdin] -- COMMAND [ARGS...]\n       claviger-cli totp ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli attachments ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli download ITEM_ID ATTACHMENT_ID --output FILE --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli --version";
+const USAGE: &str = "Usage: claviger-cli <list|health> --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli search QUERY --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli get ITEM [--field FIELD] --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli read claviger://ITEM/FIELD --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli run [--env-file FILE] --server HTTPS --email EMAIL [--credentials-stdin] -- COMMAND [ARGS...]\n       claviger-cli totp ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli attachments ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli download ITEM_ID ATTACHMENT_ID --output FILE --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli --version";
 #[cfg(feature = "lifecycle")]
 const WRITE_USAGE: &str = "\n       claviger-cli <archive|unarchive|trash|restore> ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]";
 #[cfg(feature = "edit")]
@@ -37,6 +37,7 @@ const ATTACHMENT_WRITE_USAGE: &str = "\n       claviger-cli attachment-upload-pl
 
 enum Command {
     List,
+    Search(String),
     Health,
     Get(String, Option<String>),
     Read(String),
@@ -81,6 +82,13 @@ impl Options {
         let mut args = args.into_iter();
         let mut command = match args.next()?.as_str() {
             "list" => Command::List,
+            "search" => {
+                let query = args.next()?;
+                if query.trim().is_empty() {
+                    return None;
+                }
+                Command::Search(query)
+            }
             "health" => Command::Health,
             "get" => {
                 let query = args.next()?;
@@ -581,6 +589,7 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
     };
     let output = match options.command {
         Command::List => vault.list()?.to_string(),
+        Command::Search(query) => vault.search(&query)?.to_string(),
         Command::Health => vault.health()?.to_string(),
         Command::Get(query, field) => {
             let proof = verification_password.as_deref().map(String::as_str);

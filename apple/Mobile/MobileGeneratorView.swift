@@ -106,7 +106,7 @@ struct MobileGeneratorView: View {
                                 } else {
                                     ColorCodedSecretText(
                                         value: generated,
-                                        font: .system(size: 21, weight: .semibold, design: .monospaced)
+                                        font: .system(size: MobileMetrics.Typography.generatorOutputSize, weight: .semibold, design: .monospaced)
                                     )
                                 }
                             }
@@ -114,7 +114,7 @@ struct MobileGeneratorView: View {
                             .contentShape(Rectangle())
                             .onTapGesture { copyGenerated() }
 
-                            HStack(spacing: 0) {
+                            HStack(spacing: MobileMetrics.Spacing.none) {
                                 MobileIconActionButton(label: "Regenerate", systemImage: "arrow.clockwise") {
                                     regenerate(recordPrevious: true)
                                 }

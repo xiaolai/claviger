@@ -1,15 +1,11 @@
 package dev.claviger.android
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PersistableBundle
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
@@ -87,15 +83,36 @@ class VaultActivity : FragmentActivity() {
     private lateinit var biometricUnlock: BiometricVaultUnlock
     private lateinit var pinUnlock: PinVaultUnlock
     private lateinit var vaultStore: VaultStore
+    private lateinit var clipboardAutoClear: ClipboardAutoClearManager
     private lateinit var appPrefs: SharedPreferences
     private val vaultClient = VaultClient(null)
+    private val vaultStoreLock = Any()
     private var pendingAttachmentExport: PendingAttachmentExport? = null
+
+    private fun saveSnapshotIfCurrent(epoch: Long, snapshot: JSONObject): Boolean {
+        return synchronized(vaultStoreLock) {
+            if (viewModel.isSessionEpochCurrent(epoch)) {
+                vaultStore.save(snapshot)
+                true
+            } else {
+                false
+            }
+        }
+    }
 
     private val openLocalVaultLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
             importLocalVaultFile(uri)
+        }
+    }
+
+    private val openKeyfileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            importLocalKeyfile(uri)
         }
     }
 
@@ -109,7 +126,13 @@ class VaultActivity : FragmentActivity() {
         }
     }
 
+    private val vaultMutationLock = Any()
+
     private val processObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            viewModel.onAppForegrounded()
+        }
+
         override fun onStop(owner: LifecycleOwner) {
             viewModel.onAppBackgrounded()
         }
@@ -122,15 +145,21 @@ class VaultActivity : FragmentActivity() {
         biometricUnlock = BiometricVaultUnlock(this)
         pinUnlock = PinVaultUnlock(SharedPreferencesPinStorage(this))
         vaultStore = VaultStore(this)
+        clipboardAutoClear = ClipboardAutoClearManager.getInstance(applicationContext)
 
         val prefs = getSharedPreferences("claviger_prefs", Context.MODE_PRIVATE)
         appPrefs = prefs
         val lockOnFold = prefs.getBoolean(VaultViewModel.PREF_LOCK_ON_FOLD, true)
+        val autoLockTimeoutSec = prefs.getInt(
+            VaultViewModel.PREF_AUTO_LOCK_TIMEOUT_SEC,
+            VaultViewModel.DEFAULT_AUTO_LOCK_TIMEOUT_SEC,
+        )
         val clipboardClearSec = prefs.getInt(
             VaultViewModel.PREF_CLIPBOARD_CLEAR_SEC,
             VaultViewModel.DEFAULT_CLIPBOARD_CLEAR_SEC,
         )
         viewModel.setLockOnFold(lockOnFold)
+        viewModel.setAutoLockTimeoutSeconds(autoLockTimeoutSec)
         viewModel.setClipboardClearSeconds(clipboardClearSec)
         viewModel.setAuthDefaults(
             serverUrl = prefs.getString(PREF_SERVER_URL, "") ?: "",
@@ -150,7 +179,8 @@ class VaultActivity : FragmentActivity() {
             length = pinUnlock.pinLength(),
             failedAttempts = pinUnlock.failedAttempts(),
         )
-        viewModel.setClipboardClearCallback { clearSensitiveClipboard() }
+        val clipboardManager = clipboardAutoClear
+        viewModel.setClipboardClearCallback { clipboardManager.clearIfOwned() }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
 
@@ -263,10 +293,18 @@ class VaultActivity : FragmentActivity() {
                         prefs.edit().putBoolean(VaultViewModel.PREF_LOCK_ON_FOLD, enabled).apply()
                         viewModel.setLockOnFold(enabled)
                     },
+                    onSelectAutoLockTimeoutSeconds = { seconds ->
+                        prefs.edit().putInt(VaultViewModel.PREF_AUTO_LOCK_TIMEOUT_SEC, seconds).apply()
+                        viewModel.setAutoLockTimeoutSeconds(seconds)
+                    },
                     onSelectClipboardClearSeconds = { seconds ->
                         prefs.edit().putInt(VaultViewModel.PREF_CLIPBOARD_CLEAR_SEC, seconds).apply()
                         viewModel.setClipboardClearSeconds(seconds)
                     },
+                    onSignOut = { signOut(prefs) },
+                    onSelectFolder = viewModel::selectFolder,
+                    onSelectCollection = viewModel::selectCollection,
+                    onToggleFavorite = { item -> toggleFavorite(item) },
                     onToggleBiometricUnlock = { enabled ->
                         if (enabled) {
                             val keyMaterial = viewModel.exportUnlockKeyCopy()
@@ -294,14 +332,14 @@ class VaultActivity : FragmentActivity() {
                             viewModel.setBiometricEnabled(false)
                         }
                     },
-                    onTogglePinUnlock = { enabled, pin ->
+                    onTogglePinUnlock = { enabled, pin, selectedPinLength ->
                         if (enabled) {
                             val keyMaterial = viewModel.exportUnlockKeyCopy()
                             if (keyMaterial == null) {
                                 viewModel.setStatusMessage("Unlock vault with master password before enabling Local PIN")
                             } else {
                                 try {
-                                    pinUnlock.enrollPin(pin, uiState.pinLength, keyMaterial)
+                                    pinUnlock.enrollPin(pin, selectedPinLength, keyMaterial)
                                     viewModel.setPinState(true, pinUnlock.pinLength(), 0)
                                 } catch (e: IllegalArgumentException) {
                                     viewModel.setStatusMessage(e.message ?: "Invalid PIN")
@@ -314,10 +352,6 @@ class VaultActivity : FragmentActivity() {
                             viewModel.setPinState(false, pinUnlock.pinLength(), 0)
                         }
                     },
-                    onSelectPinLength = { length ->
-                        pinUnlock.setPreferredPinLength(length)
-                        viewModel.setPinState(pinUnlock.isEnrolled(), length, pinUnlock.failedAttempts())
-                    },
                     onOpenExtraPane = viewModel::openExtraPane,
                     onSyncVault = { syncVault() },
                     onOpenCreateItem = viewModel::openCreateDialog,
@@ -329,6 +363,8 @@ class VaultActivity : FragmentActivity() {
                     onCancelEditItem = { viewModel.updateEditDraft(null) },
                     onDeleteItem = { itemId -> deleteVaultItem(itemId, ItemLifecycleAction.Trash) },
                     onArchiveItem = { itemId -> deleteVaultItem(itemId, ItemLifecycleAction.Archive) },
+                    onRestoreItem = { itemId -> deleteVaultItem(itemId, ItemLifecycleAction.Restore) },
+                    onUnarchiveItem = { itemId -> deleteVaultItem(itemId, ItemLifecycleAction.Unarchive) },
                     onOpenAutofillSettings = { openAutofillSettings() },
                     onDownloadAttachment = { item, attachment -> startAttachmentDownload(item, attachment) },
                     onUpdateGeneratorOptions = { options ->
@@ -344,6 +380,14 @@ class VaultActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         refreshAutofillStatus()
+        clipboardAutoClear.clearPendingOnResume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            clipboardAutoClear.clearPendingOnResume()
+        }
     }
 
     override fun onDestroy() {
@@ -437,14 +481,44 @@ class VaultActivity : FragmentActivity() {
                 }
                 viewModel.stagePendingLocalVault(loaded)
                 viewModel.setAuthenticating(false, error = null)
-                viewModel.setStatusMessage(
-                    "Loaded ${loaded.fileName} (device-local). Enter your master password to unlock.",
-                )
+                if (loaded.requiresKeyfile) {
+                    viewModel.setStatusMessage(
+                        "Loaded ${loaded.fileName}. Select its .clavigerkey file to continue.",
+                    )
+                    openKeyfileLauncher.launch(arrayOf("*/*"))
+                } else {
+                    viewModel.setStatusMessage(
+                        "Loaded ${loaded.fileName} (device-local). Enter your master password to unlock.",
+                    )
+                }
             } catch (e: Exception) {
                 viewModel.setAuthenticating(
                     authenticating = false,
                     error = e.message?.takeIf { it.isNotBlank() }
                         ?: "Unable to load local vault file.",
+                )
+            }
+        }
+    }
+
+    private fun importLocalKeyfile(uri: Uri) {
+        lifecycleScope.launch {
+            try {
+                val (fileName, bytes) = withContext(Dispatchers.IO) {
+                    val name = resolveDocumentName(uri) ?: "vault.clavigerkey"
+                    val raw = contentResolver.openInputStream(uri)?.use { stream ->
+                        LocalVaultImport.readBoundedBytes(stream, 1024 * 1024)
+                    } ?: throw IllegalStateException("Unable to open the selected keyfile.")
+                    if (raw.isEmpty()) {
+                        throw IllegalArgumentException("The selected keyfile is empty.")
+                    }
+                    name to raw
+                }
+                viewModel.attachPendingLocalKeyfile(fileName, bytes)
+            } catch (e: Exception) {
+                viewModel.setAuthenticating(
+                    authenticating = false,
+                    error = e.message?.takeIf { it.isNotBlank() } ?: "Unable to load keyfile.",
                 )
             }
         }
@@ -522,6 +596,12 @@ class VaultActivity : FragmentActivity() {
         }
     }
 
+    private data class ParsedVaultProjection(
+        val items: List<VaultItemSummary>,
+        val folders: List<VaultFolderSummary>,
+        val collections: List<VaultCollectionSummary>,
+    )
+
     private fun unlockWithCachedKey(
         unwrappedKey: ByteArray,
         prefs: SharedPreferences,
@@ -536,6 +616,11 @@ class VaultActivity : FragmentActivity() {
             unwrappedKey.fill(0)
             return
         }
+        val method = if (sourceLabel.equals("Biometric", ignoreCase = true)) {
+            UnlockMethod.Biometric
+        } else {
+            UnlockMethod.Pin
+        }
         viewModel.setAuthenticating(true, error = null)
         lifecycleScope.launch {
             try {
@@ -548,10 +633,10 @@ class VaultActivity : FragmentActivity() {
                     val session = vaultClient.unlock(cached, password)
                     val server = session.snapshot.optString("server", "")
                     val email = session.snapshot.optString("email", "")
-                    val items = parseVaultItems(session.vault)
-                    Triple(session, items, server to email)
+                    val projection = parseVaultProjection(session.vault)
+                    Triple(session, projection, server to email)
                 }
-                val (session, items, account) = result
+                val (session, projection, account) = result
                 prefs.edit()
                     .putString(PREF_SERVER_URL, account.first)
                     .putString(PREF_ACCOUNT_EMAIL, account.second)
@@ -561,7 +646,14 @@ class VaultActivity : FragmentActivity() {
                     email = account.second,
                     hasCachedVault = true,
                 )
-                viewModel.attachSession(session, items, unwrappedKey)
+                viewModel.attachSession(
+                    newSession = session,
+                    initialItems = projection.items,
+                    unlockKey = unwrappedKey,
+                    unlockMethod = method,
+                    folders = projection.folders,
+                    collections = projection.collections,
+                )
             } catch (e: Exception) {
                 viewModel.setAuthenticating(
                     authenticating = false,
@@ -579,6 +671,16 @@ class VaultActivity : FragmentActivity() {
         prefs: SharedPreferences,
     ) {
         if (viewModel.uiState.value.isAuthenticating) return
+        val preflightPending = viewModel.pendingLocalVault()
+        if (shouldUnlockPendingLocalVault(preflightPending, credentials) &&
+            preflightPending != null &&
+            preflightPending.requiresKeyfile &&
+            preflightPending.keyfileBytes == null
+        ) {
+            viewModel.setStatusMessage("Select this vault's .clavigerkey file to unlock.")
+            openKeyfileLauncher.launch(arrayOf("*/*"))
+            return
+        }
         viewModel.setAuthenticating(true, error = null)
         lifecycleScope.launch {
             val unlockKey = credentials.masterPassword.toByteArray(Charsets.UTF_8)
@@ -595,8 +697,34 @@ class VaultActivity : FragmentActivity() {
 
                     val session = when {
                         usePendingLocal -> {
-                            val unlocked = vaultClient.unlock(pending!!.snapshot, credentials.masterPassword)
-                            vaultStore.save(pending.snapshot)
+                            val localPending = requireNotNull(pending)
+                            val resolvedSnapshot = if (localPending.encryptedEnvelope != null) {
+                                if (localPending.requiresKeyfile && localPending.keyfileBytes == null) {
+                                    throw IllegalStateException("Select this vault's .clavigerkey file before unlocking.")
+                                }
+                                val decrypted = LocalVaultImport.decryptEnvelope(
+                                    envelope = localPending.encryptedEnvelope,
+                                    masterPassword = credentials.masterPassword,
+                                    keyfileData = localPending.keyfileBytes,
+                                )
+                                LocalVaultImport.buildSnapshotFromDecryptedEnvelope(
+                                    decrypted = decrypted,
+                                    serverOrigin = localPending.server,
+                                )
+                            } else {
+                                requireNotNull(localPending.snapshot)
+                            }
+                            val unlocked = vaultClient.unlock(resolvedSnapshot, credentials.masterPassword)
+                            // Never persist a keyfile-derived effective-salt snapshot to disk,
+                            // because doing so would allow subsequent password-only unlocks without the keyfile.
+                            // Also clear any prior cached snapshot so stale pre-fix keyfile caches cannot linger.
+                            synchronized(vaultStoreLock) {
+                                if (!localPending.requiresKeyfile) {
+                                    vaultStore.save(resolvedSnapshot)
+                                } else {
+                                    vaultStore.clear()
+                                }
+                            }
                             unlocked
                         }
                         credentials.cachedOnly -> {
@@ -621,21 +749,35 @@ class VaultActivity : FragmentActivity() {
                     }
                     val server = session.snapshot.optString("server", credentials.serverUrl)
                     val email = session.snapshot.optString("email", credentials.email)
-                    val items = parseVaultItems(session.vault)
-                    Triple(session, items, server to email)
+                    val projection = parseVaultProjection(session.vault)
+                    Triple(session, projection, server to email)
                 }
-                val (session, items, account) = result
+                val (session, projection, account) = result
                 val editor = prefs.edit()
                     .putString(PREF_SERVER_URL, account.first)
                     .putString(PREF_ACCOUNT_EMAIL, account.second)
                 if (usePendingLocal) {
                     val committedPending = requireNotNull(pending)
-                    viewModel.clearPendingLocalVault()
+                    if (committedPending.requiresKeyfile) {
+                        // Retain the encrypted envelope in-memory without keyfile bytes so in-process
+                        // re-unlock prompts for the keyfile, and avoid persisting stale local vault prefs
+                        // across process death (where the user cleanly re-opens the vault file).
+                        viewModel.stagePendingLocalVault(
+                            committedPending.copy(keyfileBytes = null, keyfileName = null),
+                        )
+                        editor
+                            .remove(PREF_LOCAL_VAULT_NAME)
+                            .remove(PREF_SERVER_URL)
+                            .remove(PREF_ACCOUNT_EMAIL)
+                            .putBoolean(BiometricVaultUnlock.PREF_BIOMETRIC_ENABLED, false)
+                    } else {
+                        viewModel.clearPendingLocalVault()
+                        editor
+                            .putString(PREF_LOCAL_VAULT_NAME, committedPending.fileName)
+                            .putBoolean(BiometricVaultUnlock.PREF_BIOMETRIC_ENABLED, false)
+                    }
                     biometricUnlock.clearEnrolledKey()
                     pinUnlock.wipePin()
-                    editor
-                        .putString(PREF_LOCAL_VAULT_NAME, committedPending.fileName)
-                        .putBoolean(BiometricVaultUnlock.PREF_BIOMETRIC_ENABLED, false)
                     viewModel.setBiometricEnabled(false)
                     viewModel.setPinState(
                         enabled = false,
@@ -652,9 +794,16 @@ class VaultActivity : FragmentActivity() {
                 viewModel.setAuthDefaults(
                     serverUrl = account.first,
                     email = account.second,
-                    hasCachedVault = true,
+                    hasCachedVault = vaultStore.hasSnapshot(),
                 )
-                viewModel.attachSession(session, items, unlockKey)
+                viewModel.attachSession(
+                    newSession = session,
+                    initialItems = projection.items,
+                    unlockKey = unlockKey,
+                    unlockMethod = UnlockMethod.MasterPassword,
+                    folders = projection.folders,
+                    collections = projection.collections,
+                )
             } catch (e: Exception) {
                 viewModel.setAuthenticating(
                     authenticating = false,
@@ -733,165 +882,249 @@ class VaultActivity : FragmentActivity() {
                 RepromptActionKind.EditItem -> {
                     viewModel.startEdit(item, repromptVerified = true)
                 }
+                RepromptActionKind.SaveEdit -> {
+                    val draft = request.editDraft ?: return@launch
+                    saveEditItem(draft, verifiedProof = enteredPassword)
+                }
+                RepromptActionKind.LifecycleAction -> {
+                    val action = request.lifecycleAction ?: return@launch
+                    deleteVaultItem(item.id, action, verifiedProof = enteredPassword)
+                }
+                RepromptActionKind.ToggleFavorite -> {
+                    toggleFavorite(item, verifiedProof = enteredPassword)
+                }
             }
         }
     }
 
-    private fun parseVaultItems(vault: JSONObject?): List<VaultItemSummary> {
-        val rawItems = vault?.optJSONArray("items") ?: return emptyList()
-        val items = ArrayList<VaultItemSummary>(rawItems.length())
-        for (i in 0 until rawItems.length()) {
-            val obj = rawItems.optJSONObject(i) ?: continue
-            val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
-            val name = obj.optString("name").ifBlank { "Untitled" }
-            val kind = when (obj.optString("kind").lowercase()) {
-                "note", "secure_note" -> VaultCategory.Notes
-                "card" -> VaultCategory.Cards
-                "identity" -> VaultCategory.Identities
-                else -> when (obj.optInt("type", 1)) {
-                    2 -> VaultCategory.Notes
-                    3 -> VaultCategory.Cards
-                    4 -> VaultCategory.Identities
-                    else -> VaultCategory.Logins
-                }
+    private fun parseVaultProjection(vault: JSONObject?): ParsedVaultProjection {
+        val items = ArrayList<VaultItemSummary>()
+        val rawItems = vault?.optJSONArray("items")
+        if (rawItems != null) {
+            for (i in 0 until rawItems.length()) {
+                val obj = rawItems.optJSONObject(i) ?: continue
+                parseActiveItem(obj)?.let { items.add(it) }
             }
-            var username = ""
-            var password = ""
-            var notes = obj.optString("notes", "")
-            var totpSecret: String? = null
-            val uris = mutableListOf<String>()
-            val cardFields = mutableListOf<VaultFieldEntry>()
-            val identityFields = mutableListOf<VaultFieldEntry>()
-            val customFields = mutableListOf<VaultFieldEntry>()
-
-            val fields = obj.optJSONArray("fields")
-            if (fields != null) {
-                for (j in 0 until fields.length()) {
-                    val field = fields.optJSONObject(j) ?: continue
-                    val fieldId = field.optString("id", "").trim()
-                    val fieldIdLower = fieldId.lowercase()
-                    val label = field.optString("label", field.optString("name", fieldId))
-                        .ifBlank { fieldId.replaceFirstChar { it.uppercase() } }
-                    val value = field.optString("value", "")
-                    val isHidden = field.optBoolean("hidden", false) ||
-                        field.optBoolean("sensitive", false) ||
-                        field.optString("type").equals("hidden", ignoreCase = true) ||
-                        fieldIdLower in SENSITIVE_FIELD_IDS
-
-                    when {
-                        fieldIdLower == "username" -> username = value
-                        fieldIdLower == "password" -> password = value
-                        fieldIdLower == "notes" -> if (value.isNotBlank()) notes = value
-                        fieldIdLower == "totp" -> if (value.isNotBlank()) totpSecret = value
-                        fieldIdLower == "uri" || fieldIdLower == "url" ||
-                            fieldIdLower.startsWith("uri-") || fieldIdLower.startsWith("url-") -> {
-                            if (value.isNotBlank() && value !in uris) uris.add(value)
-                        }
-                        fieldIdLower in CARD_FIELD_IDS -> {
-                            if (value.isNotBlank()) {
-                                cardFields.add(VaultFieldEntry(fieldId, label, value, isHidden))
-                            }
-                        }
-                        fieldIdLower in IDENTITY_FIELD_IDS -> {
-                            if (value.isNotBlank()) {
-                                identityFields.add(VaultFieldEntry(fieldId, label, value, isHidden))
-                            }
-                        }
-                        value.isNotBlank() -> {
-                            customFields.add(VaultFieldEntry(fieldId.ifBlank { "field-$j" }, label, value, isHidden))
-                        }
-                    }
-                }
-            }
-
-            val rawUris = obj.optJSONArray("uris")
-            if (rawUris != null) {
-                for (j in 0 until rawUris.length()) {
-                    val u = rawUris.optString(j, "").ifBlank {
-                        rawUris.optJSONObject(j)?.optString("uri", "") ?: ""
-                    }
-                    if (u.isNotBlank() && u !in uris) uris.add(u)
-                }
-            }
-
-            val passwordHistory = mutableListOf<PasswordHistoryEntry>()
-            val rawHistory = obj.optJSONArray("passwordHistory")
-            if (rawHistory != null) {
-                for (j in 0 until rawHistory.length()) {
-                    val entry = rawHistory.optJSONObject(j) ?: continue
-                    val oldPw = entry.optString("password", "")
-                    val date = entry.optString("lastUsedDate", "")
-                    if (oldPw.isNotBlank()) {
-                        passwordHistory.add(PasswordHistoryEntry(oldPw, date))
-                    }
-                }
-            }
-
-            val attachments = mutableListOf<VaultAttachmentSummary>()
-            val rawAttachments = obj.optJSONArray("attachments")
-            if (rawAttachments != null) {
-                for (j in 0 until rawAttachments.length()) {
-                    val att = rawAttachments.optJSONObject(j) ?: continue
-                    val attId = att.optString("id", "att-$j")
-                    val fileName = att.optString("fileName", att.optString("name", "Attachment"))
-                    val sizeName = att.optString("sizeName", att.optString("size", ""))
-                    attachments.add(VaultAttachmentSummary(attId, fileName, sizeName))
-                }
-            }
-
-            val initialTotp = totpSecret?.let { TotpGenerator.generate(it) }
-            val primaryUri = uris.firstOrNull().orEmpty()
-            val subtitle = obj.optString("subtitle").ifBlank {
-                username.ifBlank { primaryUri.ifBlank { kind.label } }
-            }
-
-            items.add(
-                VaultItemSummary(
-                    id = id,
-                    name = name,
-                    subtitle = subtitle,
-                    kind = kind,
-                    favorite = obj.optBoolean("favorite", false),
-                    reprompt = obj.optBoolean("reprompt", false),
-                    hasTotp = initialTotp != null,
-                    totpCode = initialTotp?.formattedCode,
-                    totpRemainingSec = initialTotp?.remainingSec ?: 30,
-                    totpPeriodSec = initialTotp?.periodSec ?: 30,
-                    totpSecret = totpSecret,
-                    username = username,
-                    password = password,
-                    uri = primaryUri,
-                    notes = notes,
-                    uris = uris,
-                    cardFields = cardFields,
-                    identityFields = identityFields,
-                    customFields = customFields,
-                    passwordHistory = passwordHistory,
-                    attachments = attachments,
-                ),
-            )
         }
-        return items
+        val rawInactive = vault?.optJSONArray("inactive")
+        if (rawInactive != null) {
+            for (i in 0 until rawInactive.length()) {
+                val obj = rawInactive.optJSONObject(i) ?: continue
+                val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val name = obj.optString("name").ifBlank { "Untitled" }
+                val state = obj.optString("state", "archived").lowercase().let {
+                    if (it == "trash") "trash" else "archived"
+                }
+                val kind = parseItemKind(obj)
+                items.add(
+                    VaultItemSummary(
+                        id = id,
+                        name = name,
+                        subtitle = if (state == "trash") "In Trash" else "Archived",
+                        kind = kind,
+                        reprompt = obj.optBoolean("reprompt", false),
+                        lifecycleState = state,
+                    ),
+                )
+            }
+        }
+        val folders = mutableListOf<VaultFolderSummary>()
+        val rawFolders = vault?.optJSONArray("folders")
+        if (rawFolders != null) {
+            for (i in 0 until rawFolders.length()) {
+                val f = rawFolders.optJSONObject(i) ?: continue
+                val id = f.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val name = f.optString("name").trim()
+                if (name.isEmpty()) continue
+                folders.add(VaultFolderSummary(id = id, name = name))
+            }
+        }
+        val collections = mutableListOf<VaultCollectionSummary>()
+        val rawCollections = vault?.optJSONArray("collections")
+        if (rawCollections != null) {
+            for (i in 0 until rawCollections.length()) {
+                val c = rawCollections.optJSONObject(i) ?: continue
+                val id = c.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val name = c.optString("name").trim()
+                if (name.isEmpty()) continue
+                collections.add(VaultCollectionSummary(id = id, name = name))
+            }
+        }
+        return ParsedVaultProjection(
+            items = items,
+            folders = folders,
+            collections = collections,
+        )
+    }
+
+    private fun parseItemKind(obj: JSONObject): VaultCategory =
+        when (obj.optString("kind").lowercase()) {
+            "note", "secure_note" -> VaultCategory.Notes
+            "card" -> VaultCategory.Cards
+            "identity" -> VaultCategory.Identities
+            else -> when (obj.optInt("type", 1)) {
+                2 -> VaultCategory.Notes
+                3 -> VaultCategory.Cards
+                4 -> VaultCategory.Identities
+                else -> VaultCategory.Logins
+            }
+        }
+
+    private fun parseActiveItem(obj: JSONObject): VaultItemSummary? {
+        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: return null
+        val name = obj.optString("name").ifBlank { "Untitled" }
+        val kind = parseItemKind(obj)
+        val folderId = obj.optString("folderId", "").takeIf { it.isNotBlank() && !obj.isNull("folderId") }
+        val collectionIds = mutableListOf<String>()
+        val rawCollectionIds = obj.optJSONArray("collectionIds")
+        if (rawCollectionIds != null) {
+            for (j in 0 until rawCollectionIds.length()) {
+                val cid = rawCollectionIds.optString(j, "").trim()
+                if (cid.isNotBlank()) collectionIds.add(cid)
+            }
+        }
+        var username = ""
+        var password = ""
+        var notes = obj.optString("notes", "")
+        var totpSecret: String? = null
+        val uris = mutableListOf<String>()
+        val uriRules = mutableListOf<VaultUriRule>()
+        val cardFields = mutableListOf<VaultFieldEntry>()
+        val identityFields = mutableListOf<VaultFieldEntry>()
+        val customFields = mutableListOf<VaultFieldEntry>()
+
+        val fields = obj.optJSONArray("fields")
+        if (fields != null) {
+            for (j in 0 until fields.length()) {
+                val field = fields.optJSONObject(j) ?: continue
+                val fieldId = field.optString("id", "").trim()
+                val fieldIdLower = fieldId.lowercase()
+                val label = field.optString("label", field.optString("name", fieldId))
+                    .ifBlank { fieldId.replaceFirstChar { it.uppercase() } }
+                val value = field.optString("value", "")
+                val isHidden = field.optBoolean("hidden", false) ||
+                    field.optBoolean("secret", false) ||
+                    field.optBoolean("sensitive", false) ||
+                    field.optInt("type", -1) == 1 ||
+                    field.optString("type").equals("hidden", ignoreCase = true) ||
+                    fieldIdLower in SENSITIVE_FIELD_IDS
+
+                when {
+                    fieldIdLower == "username" -> username = value
+                    fieldIdLower == "password" -> password = value
+                    fieldIdLower == "notes" -> if (value.isNotBlank()) notes = value
+                    fieldIdLower == "totp" -> if (value.isNotBlank()) totpSecret = value
+                    fieldIdLower == "uri" || fieldIdLower == "url" ||
+                        fieldIdLower.startsWith("uri-") || fieldIdLower.startsWith("url-") -> {
+                        if (value.isNotBlank() && value !in uris) uris.add(value)
+                    }
+                    fieldIdLower in CARD_FIELD_IDS -> {
+                        if (value.isNotBlank()) {
+                            cardFields.add(VaultFieldEntry(fieldId, label, value, isHidden))
+                        }
+                    }
+                    fieldIdLower in IDENTITY_FIELD_IDS -> {
+                        if (value.isNotBlank()) {
+                            identityFields.add(VaultFieldEntry(fieldId, label, value, isHidden))
+                        }
+                    }
+                    value.isNotBlank() -> {
+                        customFields.add(VaultFieldEntry(fieldId.ifBlank { "field-$j" }, label, value, isHidden))
+                    }
+                }
+            }
+        }
+
+        for (arrayKey in listOf("credentialURIs", "uris")) {
+            val rawUris = obj.optJSONArray(arrayKey) ?: continue
+            for (j in 0 until rawUris.length()) {
+                val uriObj = rawUris.optJSONObject(j)
+                if (uriObj != null) {
+                    val u = uriObj.optString("uri", "").trim()
+                    val matchType = if (uriObj.has("match") && !uriObj.isNull("match")) {
+                        uriObj.optInt("match", -1).takeIf { it >= 0 }
+                    } else {
+                        null
+                    }
+                    if (u.isNotBlank()) {
+                        if (u !in uris) uris.add(u)
+                        uriRules.add(VaultUriRule(uri = u, matchType = matchType))
+                    }
+                } else {
+                    val u = rawUris.optString(j, "").trim()
+                    if (u.isNotBlank()) {
+                        if (u !in uris) uris.add(u)
+                        uriRules.add(VaultUriRule(uri = u, matchType = null))
+                    }
+                }
+            }
+        }
+
+        val passwordHistory = mutableListOf<PasswordHistoryEntry>()
+        val rawHistory = obj.optJSONArray("passwordHistory")
+        if (rawHistory != null) {
+            for (j in 0 until rawHistory.length()) {
+                val entry = rawHistory.optJSONObject(j) ?: continue
+                val oldPw = entry.optString("password", "")
+                val date = entry.optString("lastUsedDate", "")
+                if (oldPw.isNotBlank()) {
+                    passwordHistory.add(PasswordHistoryEntry(oldPw, date))
+                }
+            }
+        }
+
+        val attachments = mutableListOf<VaultAttachmentSummary>()
+        val rawAttachments = obj.optJSONArray("attachments")
+        if (rawAttachments != null) {
+            for (j in 0 until rawAttachments.length()) {
+                val att = rawAttachments.optJSONObject(j) ?: continue
+                val attId = att.optString("id", "att-$j")
+                val fileName = att.optString("fileName", att.optString("name", "Attachment"))
+                val sizeName = att.optString("sizeName", att.optString("size", ""))
+                attachments.add(VaultAttachmentSummary(attId, fileName, sizeName))
+            }
+        }
+
+        val initialTotp = totpSecret?.let { TotpGenerator.generate(it) }
+        val primaryUri = uris.firstOrNull().orEmpty()
+        val subtitle = obj.optString("subtitle").ifBlank {
+            username.ifBlank { primaryUri.ifBlank { kind.label } }
+        }
+
+        return VaultItemSummary(
+            id = id,
+            name = name,
+            subtitle = subtitle,
+            kind = kind,
+            favorite = obj.optBoolean("favorite", false),
+            reprompt = obj.optBoolean("reprompt", false),
+            hasTotp = initialTotp != null,
+            totpCode = initialTotp?.formattedCode,
+            totpRemainingSec = initialTotp?.remainingSec ?: 30,
+            totpPeriodSec = initialTotp?.periodSec ?: 30,
+            totpSecret = totpSecret,
+            username = username,
+            password = password,
+            uri = primaryUri,
+            notes = notes,
+            uris = uris,
+            uriRules = uriRules,
+            cardFields = cardFields,
+            identityFields = identityFields,
+            customFields = customFields,
+            passwordHistory = passwordHistory,
+            attachments = attachments,
+            lifecycleState = "active",
+            folderId = folderId,
+            collectionIds = collectionIds,
+        )
     }
 
     private fun copySensitive(label: String, value: String) {
         if (value.isEmpty()) return
-        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
-        val normalized = if (label.equals("TOTP", ignoreCase = true)) value.replace(" ", "") else value
-        val clip = ClipData.newPlainText(label, normalized)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            clip.description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            }
-        }
-        clipboard.setPrimaryClip(clip)
-        viewModel.notifyCopied(label)
-    }
-
-    private fun clearSensitiveClipboard() {
-        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            clipboard.clearPrimaryClip()
+        val clearSec = viewModel.uiState.value.clipboardClearSeconds
+        if (clipboardAutoClear.copySensitive(label, value, clearSec)) {
+            viewModel.notifyCopied(label, scheduleTimer = false)
         }
     }
 
@@ -918,18 +1151,45 @@ class VaultActivity : FragmentActivity() {
             return
         }
         if (viewModel.uiState.value.isSyncing) return
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
         viewModel.setSyncing(true)
         lifecycleScope.launch {
             try {
-                val items = withContext(Dispatchers.IO) {
-                    val refreshed = vaultClient.refresh(session)
-                    session.vault = refreshed
-                    vaultStore.save(session.snapshot)
-                    parseVaultItems(refreshed)
+                val result = withContext(Dispatchers.IO) {
+                    synchronized(vaultMutationLock) {
+                        val refreshed = vaultClient.refresh(session)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) {
+                            return@synchronized null
+                        }
+                        session.vault = refreshed
+                        val parsed = parseVaultProjection(refreshed)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) {
+                            return@synchronized null
+                        }
+                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            ?: return@synchronized null
+                        if (saveSnapshotIfCurrent(epoch, session.snapshot)) {
+                            AutofillSessionCache.clearRevokedItems(this@VaultActivity)
+                        }
+                        parsed to contentVer
+                    }
                 }
-                viewModel.replaceItems(items, "Vault synced")
+                if (result != null) {
+                    val (projection, contentVer) = result
+                    viewModel.replaceItems(
+                        newItems = projection.items,
+                        statusMessage = "Vault synced",
+                        folders = projection.folders,
+                        collections = projection.collections,
+                        expectedEpoch = epoch,
+                        expectedContentVersion = contentVer,
+                    )
+                }
             } catch (e: Exception) {
-                viewModel.setSyncing(false)
+                if (viewModel.isSessionEpochCurrent(epoch)) {
+                    viewModel.setSyncing(false)
+                }
                 viewModel.setStatusMessage(
                     e.message?.takeIf { it.isNotBlank() } ?: "Unable to sync vault.",
                 )
@@ -977,14 +1237,32 @@ class VaultActivity : FragmentActivity() {
                         }
                     }
                     val prepared = VaultCreate.prepare(session, kind, request.name, fields)
-                    vaultClient.submitCreate(session, prepared) { viewModel.hasActiveSession() }
-                    val refreshed = vaultClient.refresh(session)
-                    session.vault = refreshed
-                    vaultStore.save(session.snapshot)
-                    parseVaultItems(refreshed)
+                    val epoch = viewModel.currentSessionEpoch()
+                    val lockGen = AutofillSessionCache.currentLockGeneration()
+                    synchronized(vaultMutationLock) {
+                        vaultClient.submitCreate(session, prepared) { viewModel.isSessionEpochCurrent(epoch) }
+                        val refreshed = vaultClient.refresh(session)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        session.vault = refreshed
+                        val parsed = parseVaultProjection(refreshed)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            ?: return@synchronized null
+                        saveSnapshotIfCurrent(epoch, session.snapshot)
+                        Triple(epoch, parsed, contentVer)
+                    }
                 }
-                viewModel.closeCreateDialog()
-                viewModel.replaceItems(items, "Item created")
+                if (items != null) {
+                    viewModel.closeCreateDialog()
+                    viewModel.replaceItems(
+                        newItems = items.second.items,
+                        statusMessage = "Item created",
+                        folders = items.second.folders,
+                        collections = items.second.collections,
+                        expectedEpoch = items.first,
+                        expectedContentVersion = items.third,
+                    )
+                }
             } catch (e: Exception) {
                 viewModel.setMutating(false)
                 viewModel.setStatusMessage(
@@ -994,7 +1272,7 @@ class VaultActivity : FragmentActivity() {
         }
     }
 
-    private fun saveEditItem(draft: ItemEditDraft) {
+    private fun saveEditItem(draft: ItemEditDraft, verifiedProof: String = "") {
         val session = viewModel.activeClientSession()
         if (session == null) {
             viewModel.setStatusMessage("Unlock your vault before editing.")
@@ -1002,90 +1280,336 @@ class VaultActivity : FragmentActivity() {
         }
         val existing = viewModel.uiState.value.items.firstOrNull { it.id == draft.itemId } ?: return
         if (viewModel.uiState.value.isMutating) return
+        val changes = try {
+            buildEditChanges(existing, draft)
+        } catch (e: Exception) {
+            viewModel.setStatusMessage(e.message ?: "Invalid edit fields.")
+            return
+        }
+        if (changes.isEmpty()) {
+            viewModel.setStatusMessage("No changes to save.")
+            return
+        }
+        val needsProof = existing.reprompt || changes.any { it.fieldName() == "changePassword" }
+        val unlockMethod = viewModel.currentUnlockMethod()
+        val sessionPasswordBytes = if (unlockMethod == UnlockMethod.MasterPassword && verifiedProof.isEmpty()) {
+            viewModel.exportUnlockKeyCopy()
+        } else {
+            null
+        }
+        val resolvedProof = try {
+            val sessionPassword = sessionPasswordBytes?.let { String(it, Charsets.UTF_8) }
+            resolveMasterPasswordProof(
+                unlockMethod = unlockMethod,
+                verifiedProof = verifiedProof,
+                sessionMasterPassword = sessionPassword,
+                requiresExplicitPrompt = existing.reprompt,
+            )
+        } finally {
+            sessionPasswordBytes?.fill(0)
+        }
+        if (needsProof && resolvedProof == null) {
+            viewModel.requestReprompt(
+                PendingRepromptRequest(
+                    itemId = existing.id,
+                    itemName = existing.name,
+                    action = RepromptActionKind.SaveEdit,
+                    editDraft = draft,
+                ),
+            )
+            return
+        }
+
+        val supportedServerFields = setOf("name", "notes", "clearNotes", "favorite", "moveFolder", "removeFolder", "changePassword")
+        val unsupportedChange = changes.firstOrNull { it.fieldName() !in supportedServerFields }
+        if (unsupportedChange != null) {
+            viewModel.setStatusMessage("Editing ${unsupportedChange.fieldName()} is not supported by this server yet. No changes were saved.")
+            return
+        }
+
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
         viewModel.setMutating(true)
         lifecycleScope.launch {
-            val unlockKey = viewModel.exportUnlockKeyCopy()
             try {
-                val proof = unlockKey?.let { String(it, Charsets.UTF_8) } ?: ""
-                val items = withContext(Dispatchers.IO) {
-                    val uuid = UUID.fromString(draft.itemId)
-                    val changes = mutableListOf<VaultClient.EditChange>()
-                    if (draft.name.trim() != existing.name && draft.name.isNotBlank()) {
-                        changes.add(VaultClient.EditChange.text(false, draft.name))
+                val proof = resolvedProof.orEmpty()
+                val result = withContext(Dispatchers.IO) {
+                    synchronized(vaultMutationLock) {
+                        // Immediately evict and persist revocation for the edited item BEFORE saving
+                        // so a superseded password/URI cannot be delivered if the post-edit refresh fails.
+                        AutofillSessionCache.recordRevokedItem(this@VaultActivity, draft.itemId)
+                        val uuid = UUID.fromString(draft.itemId)
+                        for (change in changes) {
+                            val prepared = vaultClient.prepareEdit(session, uuid, proof)
+                            vaultClient.saveEdit(session, prepared, change, proof) { viewModel.isSessionEpochCurrent(epoch) }
+                        }
+                        val refreshed = vaultClient.refresh(session)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) {
+                            return@synchronized null
+                        }
+                        session.vault = refreshed
+                        val parsed = parseVaultProjection(refreshed)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) {
+                            return@synchronized null
+                        }
+                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            ?: return@synchronized null
+                        if (saveSnapshotIfCurrent(epoch, session.snapshot)) {
+                            AutofillSessionCache.clearRevokedItems(this@VaultActivity)
+                        }
+                        parsed to contentVer
                     }
-                    if (draft.notes != existing.notes) {
-                        changes.add(VaultClient.EditChange.text(true, draft.notes))
-                    }
-                    if (existing.kind == VaultCategory.Logins &&
-                        draft.password != existing.password &&
-                        draft.password.isNotEmpty()
-                    ) {
-                        changes.add(VaultClient.EditChange.password(draft.password))
-                    }
-                    if (changes.isEmpty()) {
-                        throw IllegalArgumentException("No changes to save.")
-                    }
-                    for (change in changes) {
-                        val prepared = vaultClient.prepareEdit(session, uuid, proof)
-                        vaultClient.saveEdit(session, prepared, change, proof) { viewModel.hasActiveSession() }
-                    }
-                    val refreshed = vaultClient.refresh(session)
-                    session.vault = refreshed
-                    vaultStore.save(session.snapshot)
-                    parseVaultItems(refreshed)
                 }
-                viewModel.updateEditDraft(null)
-                viewModel.replaceItems(items, "Item saved")
+                if (result != null) {
+                    val (projection, contentVer) = result
+                    viewModel.updateEditDraft(null)
+                    viewModel.replaceItems(
+                        newItems = projection.items,
+                        statusMessage = "Item saved",
+                        folders = projection.folders,
+                        collections = projection.collections,
+                        expectedEpoch = epoch,
+                        expectedContentVersion = contentVer,
+                    )
+                }
+            } catch (e: VaultClient.EditProofRequired) {
+                viewModel.setMutating(false)
+                viewModel.requestReprompt(
+                    PendingRepromptRequest(
+                        itemId = existing.id,
+                        itemName = existing.name,
+                        action = RepromptActionKind.SaveEdit,
+                        editDraft = draft,
+                    ),
+                )
             } catch (e: Exception) {
                 viewModel.setMutating(false)
                 viewModel.setStatusMessage(
                     e.message?.takeIf { it.isNotBlank() } ?: "Unable to save changes.",
                 )
-            } finally {
-                unlockKey?.fill(0)
             }
         }
     }
 
-    private fun deleteVaultItem(itemId: String, action: ItemLifecycleAction) {
+    private fun toggleFavorite(item: VaultItemSummary, verifiedProof: String = "") {
+        val session = viewModel.activeClientSession()
+        if (session == null) {
+            viewModel.setStatusMessage("Unlock your vault before updating favorites.")
+            return
+        }
+        if (viewModel.uiState.value.isMutating) return
+        val unlockMethod = viewModel.currentUnlockMethod()
+        val sessionPasswordBytes = if (unlockMethod == UnlockMethod.MasterPassword && verifiedProof.isEmpty()) {
+            viewModel.exportUnlockKeyCopy()
+        } else {
+            null
+        }
+        val resolvedProof = try {
+            val sessionPassword = sessionPasswordBytes?.let { String(it, Charsets.UTF_8) }
+            resolveMasterPasswordProof(
+                unlockMethod = unlockMethod,
+                verifiedProof = verifiedProof,
+                sessionMasterPassword = sessionPassword,
+                requiresExplicitPrompt = item.reprompt,
+            )
+        } finally {
+            sessionPasswordBytes?.fill(0)
+        }
+        if (item.reprompt && resolvedProof == null) {
+            viewModel.requestReprompt(
+                PendingRepromptRequest(
+                    itemId = item.id,
+                    itemName = item.name,
+                    action = RepromptActionKind.ToggleFavorite,
+                ),
+            )
+            return
+        }
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
+        viewModel.setMutating(true)
+        lifecycleScope.launch {
+            try {
+                val proof = resolvedProof.orEmpty()
+                val nextFavorite = !item.favorite
+                val result = withContext(Dispatchers.IO) {
+                    synchronized(vaultMutationLock) {
+                        val uuid = UUID.fromString(item.id)
+                        val prepared = vaultClient.prepareEdit(session, uuid, proof)
+                        vaultClient.saveEdit(
+                            session,
+                            prepared,
+                            VaultClient.EditChange.favorite(nextFavorite),
+                            proof,
+                        ) { viewModel.isSessionEpochCurrent(epoch) }
+                        val refreshed = vaultClient.refresh(session)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        session.vault = refreshed
+                        val parsed = parseVaultProjection(refreshed)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) {
+                            return@synchronized null
+                        }
+                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            ?: return@synchronized null
+                        if (saveSnapshotIfCurrent(epoch, session.snapshot)) {
+                            AutofillSessionCache.clearRevokedItems(this@VaultActivity)
+                        }
+                        parsed to contentVer
+                    }
+                }
+                if (result != null) {
+                    val (projection, contentVer) = result
+                    viewModel.replaceItems(
+                        newItems = projection.items,
+                        statusMessage = if (nextFavorite) "Added to Favorites" else "Removed from Favorites",
+                        folders = projection.folders,
+                        collections = projection.collections,
+                        expectedEpoch = epoch,
+                        expectedContentVersion = contentVer,
+                    )
+                }
+            } catch (e: VaultClient.EditProofRequired) {
+                viewModel.setMutating(false)
+                viewModel.requestReprompt(
+                    PendingRepromptRequest(
+                        itemId = item.id,
+                        itemName = item.name,
+                        action = RepromptActionKind.ToggleFavorite,
+                    ),
+                )
+            } catch (e: Exception) {
+                viewModel.setMutating(false)
+                viewModel.setStatusMessage(
+                    e.message?.takeIf { it.isNotBlank() } ?: "Unable to update favorite.",
+                )
+            }
+        }
+    }
+
+    private fun deleteVaultItem(
+        itemId: String,
+        action: ItemLifecycleAction,
+        verifiedProof: String = "",
+    ) {
         val session = viewModel.activeClientSession()
         if (session == null) {
             viewModel.setStatusMessage("Unlock your vault before updating items.")
             return
         }
         if (viewModel.uiState.value.isMutating) return
+        val existing = viewModel.uiState.value.items.firstOrNull { it.id == itemId }
+        val expectedState = existing?.lifecycleState ?: when (action) {
+            ItemLifecycleAction.Restore -> "trash"
+            ItemLifecycleAction.Unarchive -> "archived"
+            else -> "active"
+        }
+        val unlockMethod = viewModel.currentUnlockMethod()
+        val sessionPasswordBytes = if (unlockMethod == UnlockMethod.MasterPassword && verifiedProof.isEmpty()) {
+            viewModel.exportUnlockKeyCopy()
+        } else {
+            null
+        }
+        val resolvedProof = try {
+            val sessionPassword = sessionPasswordBytes?.let { String(it, Charsets.UTF_8) }
+            resolveMasterPasswordProof(
+                unlockMethod = unlockMethod,
+                verifiedProof = verifiedProof,
+                sessionMasterPassword = sessionPassword,
+                requiresExplicitPrompt = existing?.reprompt == true,
+            )
+        } finally {
+            sessionPasswordBytes?.fill(0)
+        }
+        if (resolvedProof == null) {
+            viewModel.requestReprompt(
+                PendingRepromptRequest(
+                    itemId = itemId,
+                    itemName = existing?.name ?: "Item",
+                    action = RepromptActionKind.LifecycleAction,
+                    lifecycleAction = action,
+                ),
+            )
+            return
+        }
+
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
         viewModel.setMutating(true)
         lifecycleScope.launch {
-            val unlockKey = viewModel.exportUnlockKeyCopy()
             try {
-                val proof = unlockKey?.let { String(it, Charsets.UTF_8) } ?: ""
-                val items = withContext(Dispatchers.IO) {
-                    val uuid = UUID.fromString(itemId)
-                    val lifecycle = when (action) {
-                        ItemLifecycleAction.Archive -> VaultClient.LifecycleAction.ARCHIVE
-                        ItemLifecycleAction.Trash -> VaultClient.LifecycleAction.TRASH
-                        ItemLifecycleAction.Restore -> VaultClient.LifecycleAction.RESTORE
-                        ItemLifecycleAction.Unarchive -> VaultClient.LifecycleAction.UNARCHIVE
+                val result = withContext(Dispatchers.IO) {
+                    synchronized(vaultMutationLock) {
+                        val uuid = UUID.fromString(itemId)
+                        val lifecycle = when (action) {
+                            ItemLifecycleAction.Archive -> VaultClient.LifecycleAction.ARCHIVE
+                            ItemLifecycleAction.Trash -> VaultClient.LifecycleAction.TRASH
+                            ItemLifecycleAction.Restore -> VaultClient.LifecycleAction.RESTORE
+                            ItemLifecycleAction.Unarchive -> VaultClient.LifecycleAction.UNARCHIVE
+                        }
+                        // Immediately evict and persist revocation BEFORE archive/trash so even if
+                        // server confirms and refresh fails, neither live cache nor stale disk snapshot can fill it.
+                        if (action == ItemLifecycleAction.Archive || action == ItemLifecycleAction.Trash) {
+                            AutofillSessionCache.recordRevokedItem(this@VaultActivity, itemId)
+                        }
+                        vaultClient.changeLifecycle(session, uuid, expectedState, lifecycle, resolvedProof) {
+                            viewModel.isSessionEpochCurrent(epoch)
+                        }
+                        val refreshed = vaultClient.refresh(session)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        session.vault = refreshed
+                        val parsed = parseVaultProjection(refreshed)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) {
+                            return@synchronized null
+                        }
+                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            ?: return@synchronized null
+                        if (saveSnapshotIfCurrent(epoch, session.snapshot)) {
+                            AutofillSessionCache.clearRevokedItems(this@VaultActivity)
+                        }
+                        parsed to contentVer
                     }
-                    vaultClient.changeLifecycle(session, uuid, "active", lifecycle, proof) {
-                        viewModel.hasActiveSession()
-                    }
-                    val refreshed = vaultClient.refresh(session)
-                    session.vault = refreshed
-                    vaultStore.save(session.snapshot)
-                    parseVaultItems(refreshed)
                 }
-                val msg = if (action == ItemLifecycleAction.Archive) "Item archived" else "Item moved to Trash"
-                viewModel.replaceItems(items, msg)
+                if (result != null) {
+                    val (projection, contentVer) = result
+                    val msg = when (action) {
+                        ItemLifecycleAction.Archive -> "Item archived"
+                        ItemLifecycleAction.Trash -> "Item moved to Trash"
+                        ItemLifecycleAction.Restore -> "Item restored"
+                        ItemLifecycleAction.Unarchive -> "Item unarchived"
+                    }
+                    viewModel.replaceItems(
+                        newItems = projection.items,
+                        statusMessage = msg,
+                        folders = projection.folders,
+                        collections = projection.collections,
+                        expectedEpoch = epoch,
+                        expectedContentVersion = contentVer,
+                    )
+                }
             } catch (e: Exception) {
                 viewModel.setMutating(false)
                 viewModel.setStatusMessage(
                     e.message?.takeIf { it.isNotBlank() } ?: "Unable to update item.",
                 )
-            } finally {
-                unlockKey?.fill(0)
             }
         }
+    }
+
+    private fun signOut(prefs: SharedPreferences) {
+        // Invalidate the in-memory session and increment sessionEpoch FIRST so any in-flight
+        // background sync/mutation cannot recreate the snapshot after vaultStore.clear().
+        viewModel.signOut()
+        synchronized(vaultStoreLock) {
+            vaultStore.clear()
+        }
+        biometricUnlock.clearEnrolledKey()
+        pinUnlock.wipePin()
+        prefs.edit()
+            .remove(PREF_SERVER_URL)
+            .remove(PREF_ACCOUNT_EMAIL)
+            .remove(PREF_LOCAL_VAULT_NAME)
+            .putBoolean(BiometricVaultUnlock.PREF_BIOMETRIC_ENABLED, false)
+            .apply()
     }
 }
 

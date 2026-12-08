@@ -24,9 +24,17 @@ final class OTPAndStrengthTests: XCTestCase {
         let param = "secret"
         let raw = OTPAuthPayload.parse("jbsw y3dp-ehpk 3pxp")
         XCTAssertEqual(raw?.secret, "JBSWY3DPEHPK3PXP")
-        XCTAssertNil(OTPAuthPayload.parse("too-short"))
+        XCTAssertEqual(OTPAuthPayload.parse("JBSWY3DP")?.secret, "JBSWY3DP")
+        XCTAssertNil(OTPAuthPayload.parse("SHORT"))
         XCTAssertNil(OTPAuthPayload.parse("not-base32-!@#$%^&*()_+"))
-        XCTAssertNil(OTPAuthPayload.parse("otpauth://hotp/Test?\(param)=JBSWY3DPEHPK3PXP"))
+
+        let hotp = OTPAuthPayload.parse("otpauth://hotp/Test?\(param)=JBSWY3DPEHPK3PXP")
+        XCTAssertEqual(hotp?.type, "hotp")
+        XCTAssertNil(OTPAuthPayload.previewCode(for: "otpauth://hotp/Test?\(param)=JBSWY3DPEHPK3PXP"))
+
+        let steam = OTPAuthPayload.parse("steam://JBSWY3DPEHPK3PXP")
+        XCTAssertEqual(steam?.type, "steam")
+        XCTAssertEqual(steam?.digits, 5)
     }
 
     func testPasswordStrengthScoring() {

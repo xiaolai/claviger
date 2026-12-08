@@ -17,6 +17,7 @@ DO_LOCAL_MAC=0
 DO_REMOTE_MAC=0
 DO_IOS=0
 DRY_RUN=0
+SKIP_E2E_GATE=0
 NO_LAUNCH="${CLAVIGER_NO_LAUNCH:-0}"
 
 usage() {
@@ -32,6 +33,7 @@ Options:
   --ios          Build and install iOS app to physical device(s) matching $IOS_DEVICE_NAME
   --no-launch    Install without launching Claviger.app
   --dry-run      Print actions without modifying devices or installing apps
+  --skip-e2e-gate Bypass mandatory SHA-bound E2E soak receipt check (NOT recommended; prints loud warning)
   -h, --help     Show this help message
 
 Environment variables:
@@ -61,6 +63,7 @@ else
             --ios) DO_IOS=1 ;;
             --no-launch) NO_LAUNCH=1 ;;
             --dry-run) DRY_RUN=1 ;;
+            --skip-e2e-gate) SKIP_E2E_GATE=1 ;;
             -h|--help) usage; exit 0 ;;
             *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
         esac
@@ -71,6 +74,16 @@ fi
 log() {
     printf '[deploy-personal] %s\n' "$*"
 }
+
+enforce_e2e_receipt_gate() {
+    if [[ $SKIP_E2E_GATE -eq 1 ]]; then
+        printf '[deploy-personal] WARNING: --skip-e2e-gate specified — BYPASSING mandatory SHA-bound E2E soak receipt lock! DO NOT ship unverified builds.\n' >&2
+        return 0
+    fi
+    "$ROOT/scripts/verify-e2e-receipt.sh" --repo "$ROOT"
+}
+
+enforce_e2e_receipt_gate
 
 MAC_APP_BUILT=0
 MAC_APP_PATH="$ROOT/.native-build/Claviger.app"

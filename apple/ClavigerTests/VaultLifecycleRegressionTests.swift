@@ -135,3 +135,257 @@ import Testing
         Issue.record("Expected PilotError.locked after lock")
     } catch PilotError.locked {}
 }
+
+@Test func titlebarConfiguratorAndSearchableAvoidPerFrameFeedbackLoop() throws {
+    let thisFile = URL(fileURLWithPath: #filePath)
+    let appleDir = thisFile.deletingLastPathComponent().deletingLastPathComponent()
+
+    let vaultWindow = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultWindow.swift"), encoding: .utf8)
+    let vaultModel = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultModel.swift"), encoding: .utf8)
+    let clavigerApp = try String(contentsOf: appleDir.appendingPathComponent("Claviger/ClavigerApp.swift"), encoding: .utf8)
+
+    // TitlebarChromeConfigurator, VaultWindowShortcutMonitor, and .safeAreaInset must be removed to avoid AppKit layout loops.
+    #expect(!vaultWindow.contains("TitlebarChromeConfigurator"))
+    #expect(!vaultWindow.contains("VaultWindowShortcutMonitor"))
+    #expect(!vaultWindow.contains(".safeAreaInset("))
+    #expect(!vaultWindow.contains("DispatchQueue.main.async { apply(to: nsView.window) }"))
+
+    // ClavigerApp must use constant minWidth + windowResizability(.contentMinSize) and filter _NSGlassEffectWindow.
+    #expect(clavigerApp.contains(".windowResizability(.contentMinSize)"))
+    #expect(clavigerApp.contains("isMainVaultWindow"))
+    #expect(clavigerApp.contains("GlassEffect"))
+    #expect(!clavigerApp.contains("SMAppService.mainApp.status == .enabled\n    #if"))
+
+    // QuickAccessPanel must set hosting.sizingOptions = [] and QuickAccessPanelFocus must not call layoutSubtreeIfNeeded().
+    let quickAccessPanel = try String(contentsOf: appleDir.appendingPathComponent("Claviger/QuickAccessPanel.swift"), encoding: .utf8)
+    let quickAccessFocus = try String(contentsOf: appleDir.appendingPathComponent("ClavigerCore/QuickAccessPanelFocus.swift"), encoding: .utf8)
+    #expect(quickAccessPanel.contains("hosting.sizingOptions = []"))
+    #expect(quickAccessPanel.contains("panel.setContentSize("))
+    #expect(!quickAccessFocus.contains("layoutSubtreeIfNeeded()"))
+
+    // .searchable must bind to local @State rather than mutating @Observable VaultModel during toolbar reconciliation.
+    #expect(vaultWindow.contains(".searchable(text: $search, isPresented: $searchPresented"))
+    #expect(!vaultWindow.contains("isPresented: $model.searchPresented"))
+    #expect(vaultWindow.contains(".onChange(of: model.searchFocusRequest)"))
+    #expect(!vaultModel.contains("var searchPresented"))
+
+    // Heartbeat timer must be static, never recreated inline on every ClavigerApp.body evaluation.
+    #expect(!clavigerApp.contains(".onReceive(Timer.publish("))
+    #expect(clavigerApp.contains(".onReceive(Self.heartbeatTimer)"))
+
+    // VaultPresentation precomputes sidebar counts once per snapshot instead of filtering every SwiftUI render.
+    let items = [
+        ItemSummary(id: UUID(), name: "Fav", kind: .login, favorite: true, folderID: nil, reprompt: false, collectionIDs: []),
+        ItemSummary(id: UUID(), name: "Normal", kind: .note, favorite: false, folderID: nil, reprompt: false, collectionIDs: []),
+        ItemSummary(id: UUID(), name: "Fav2", kind: .card, favorite: true, folderID: nil, reprompt: false, collectionIDs: []),
+    ]
+    let inactive = [
+        InactiveVaultItem(id: UUID(), name: "Arch", kind: .login, reprompt: false, state: .archived),
+        InactiveVaultItem(id: UUID(), name: "Del1", kind: .note, reprompt: false, state: .trash),
+        InactiveVaultItem(id: UUID(), name: "Del2", kind: .card, reprompt: false, state: .trash),
+    ]
+    let presentation = VaultPresentation(
+        items: items,
+        folders: [],
+        collections: [],
+        inactive: inactive,
+        unavailable: 0,
+        lastSync: .now,
+        stale: false,
+        itemCreation: .available
+    )
+    #expect(presentation.favoritesCount == 2)
+    #expect(presentation.archivedCount == 1)
+    #expect(presentation.trashCount == 2)
+}
+
+@Test func copyWorksWhileBackgroundSyncIsActive() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let vaultURL = dir.appendingPathComponent("copy-during-sync.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: "correct-horse-battery-staple")
+    let created = try await session.createItem(
+        name: "Sync Copy Login",
+        notes: "",
+        details: .login(NewLogin(username: "copy-user@example.com", password: "copy-secret-password-999", website: "https://example.com"))
+    )
+    let itemID = try #require(created.items.first?.id)
+
+    await session.fixtureSetSyncing(true)
+    #expect(await session.fixtureIsSyncing() == true)
+
+    // Local read/copy must succeed immediately even while a background sync is in progress.
+    let userDisclosure = try await session.request(.copy(field: "username"), item: itemID)
+    guard case .value(let copiedUser) = userDisclosure else {
+        Issue.record("Expected username value while syncing")
+        return
+    }
+    #expect(copiedUser == "copy-user@example.com")
+
+    let passDisclosure = try await session.request(.copy(field: "password"), item: itemID)
+    guard case .value(let copiedPass) = passDisclosure else {
+        Issue.record("Expected password value while syncing")
+        return
+    }
+    #expect(copiedPass == "copy-secret-password-999")
+
+    await session.fixtureSetSyncing(false)
+}
+
+@Test func prepareItemEditWorksWhileBackgroundSyncIsActive() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let vaultURL = dir.appendingPathComponent("edit-during-sync.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: "correct-horse-battery-staple")
+    let created = try await session.createItem(
+        name: "Sync Edit Login",
+        notes: "before",
+        details: .login(NewLogin(username: "edit-user@example.com", password: "edit-secret-password-999", website: "https://example.com"))
+    )
+    let itemID = try #require(created.items.first?.id)
+
+    await session.fixtureSetSyncing(true)
+
+    let editTask = Task {
+        try await session.prepareItemEdit(item: itemID, passwordProof: nil)
+    }
+
+    // Give prepareItemEdit a moment to suspend waiting on background sync, then finish sync.
+    try await Task.sleep(for: .milliseconds(50))
+    await session.fixtureSetSyncing(false)
+
+    let draft = try await editTask.value
+    #expect(draft.name == "Sync Edit Login")
+    #expect(draft.username == "edit-user@example.com")
+}
+
+private struct InvalidConditionalEditFallbackTransport: VaultTransport {
+    let standardCipherJSON: Data
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        switch operation {
+        case .getItemEdit:
+            // Simulate a server returning HTTP 200 with a non-conditional payload (triggers PilotError.invalidSnapshot).
+            return (Data("{\"unexpected\":true}".utf8), 200)
+        case .getStandardCipher:
+            return (standardCipherJSON, 200)
+        default:
+            throw PilotError.unavailable
+        }
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        throw PilotError.unavailable
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        throw PilotError.unavailable
+    }
+}
+
+@Test func readItemEditFallsBackToStandardCipherOnInvalidSnapshot() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    let itemID = UUID()
+    let standardRecord: [String: Any] = [
+        "id": itemID.uuidString.lowercased(),
+        "type": 1,
+        "name": "2.abc|def|ghi",
+        "revisionDate": "2026-01-01T00:00:00Z",
+        "reprompt": 0,
+        "favorite": false,
+        "login": [
+            "username": "2.user|iv|mac",
+            "password": "2.pass|iv|mac",
+        ],
+    ]
+    let standardData = try JSONSerialization.data(withJSONObject: standardRecord)
+    let transport = InvalidConditionalEditFallbackTransport(standardCipherJSON: standardData)
+
+    let snapshot = try await session.readEditSnapshotWithFallback(
+        itemID,
+        using: transport,
+        token: "test-token",
+        keyID: nil
+    )
+    #expect(!snapshot.isConditional)
+    #expect(snapshot.supportsPasswordChange)
+}
+
+@Test func quickAccessPanelSizingOptionsAndFocusAvoidLayoutLoop() throws {
+    let thisFile = URL(fileURLWithPath: #filePath)
+    let appleDir = thisFile.deletingLastPathComponent().deletingLastPathComponent()
+
+    let panelSource = try String(contentsOf: appleDir.appendingPathComponent("Claviger/QuickAccessPanel.swift"), encoding: .utf8)
+    let hudSource = try String(contentsOf: appleDir.appendingPathComponent("Claviger/QuickAccessHUD.swift"), encoding: .utf8)
+    let focusSource = try String(contentsOf: appleDir.appendingPathComponent("ClavigerCore/QuickAccessPanelFocus.swift"), encoding: .utf8)
+    #expect(panelSource.contains("hosting.sizingOptions = []"))
+    #expect(panelSource.contains("panel.setContentSize("))
+    #expect(hudSource.contains("hosting.sizingOptions = []"))
+    #expect(hudSource.contains("hudPanel.setContentSize("))
+    #expect(!focusSource.contains("layoutSubtreeIfNeeded()"))
+
+    // Every NSHostingView under apple/ must disable SwiftUI window-sizing constraints
+    // so borderless NSPanels never hit NSDisplayCycleFlush infinite constraint loops.
+    let fm = FileManager.default
+    let searchDirs = ["Claviger", "ClavigerCore", "ClavigerNSH", "CredentialProvider"]
+    var hostingFiles: [String] = []
+    for subdir in searchDirs {
+        let dirURL = appleDir.appendingPathComponent(subdir)
+        guard let enumerator = fm.enumerator(at: dirURL, includingPropertiesForKeys: nil) else { continue }
+        for case let fileURL as URL in enumerator where fileURL.pathExtension == "swift" {
+            let source = try String(contentsOf: fileURL, encoding: .utf8)
+            if source.contains("NSHostingView(") {
+                hostingFiles.append(fileURL.lastPathComponent)
+                #expect(
+                    source.contains("sizingOptions = []"),
+                    "\(fileURL.lastPathComponent) creates NSHostingView without setting sizingOptions = []"
+                )
+            }
+        }
+    }
+    #expect(hostingFiles.contains("QuickAccessPanel.swift"))
+    #expect(hostingFiles.contains("QuickAccessHUD.swift"))
+}
+
+@Test func quickAccessActivationNativeFieldsAndFailClosedFocusGuard() throws {
+    let thisFile = URL(fileURLWithPath: #filePath)
+    let appleDir = thisFile.deletingLastPathComponent().deletingLastPathComponent()
+
+    let panelSource = try String(contentsOf: appleDir.appendingPathComponent("Claviger/QuickAccessPanel.swift"), encoding: .utf8)
+    let viewSource = try String(contentsOf: appleDir.appendingPathComponent("Claviger/QuickAccessView.swift"), encoding: .utf8)
+
+    // Must force-activate .accessory agent on macOS 27.2.1; never regress to bare cooperative NSApp.activate()
+    #expect(panelSource.contains("NSApp.activate(ignoringOtherApps: true)"))
+    #expect(!panelSource.contains("NSApp.activate()"))
+    #expect(panelSource.contains(".activateIgnoringOtherApps"))
+    // Must never float an unfocused panel over previousApp when !NSApp.isActive
+    #expect(!panelSource.contains("panel.orderFrontRegardless()"))
+    #expect(panelSource.contains("NSApplication.didBecomeActiveNotification"))
+    #expect(panelSource.contains("hasEditableTextFieldFirstResponder"))
+    #expect(panelSource.contains("shouldFailClosedDismiss"))
+    #expect(panelSource.contains("NSApp.yieldActivation(to: app)"))
+
+    // Native AppKit fields with role tags; zero flaky SwiftUI @FocusState fighting NSHostingView
+    #expect(viewSource.contains("NSSecureTextField"))
+    #expect(viewSource.contains("NSTextField"))
+    #expect(viewSource.contains("QuickAccessFocusRole"))
+    #expect(!viewSource.contains("@FocusState"))
+    #expect(!viewSource.contains(".focused("))
+}

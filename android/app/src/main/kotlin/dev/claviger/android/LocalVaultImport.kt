@@ -4,20 +4,129 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.security.GeneralSecurityException
+import java.security.MessageDigest
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+internal data class LocalVaultKdf(
+    val type: Int,
+    val iterations: Int,
+    val memory: Int? = null,
+    val parallelism: Int? = null,
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("type", type)
+        put("iterations", iterations)
+        if (memory != null) put("memory", memory)
+        if (parallelism != null) put("parallelism", parallelism)
+    }
+}
+
+internal data class LocalVaultEnvelopeData(
+    val magic: String,
+    val version: Int,
+    val kdf: LocalVaultKdf,
+    val salt: String,
+    val iv: String,
+    val ciphertext: String,
+    val hasKeyfile: Boolean = false,
+) {
+    /**
+     * Canonical AAD matching apple/ClavigerCore/LocalVaultEnvelope.swift byte-for-byte.
+     */
+    fun canonicalAAD(): ByteArray {
+        val mem = kdf.memory?.toString().orEmpty()
+        val par = kdf.parallelism?.toString().orEmpty()
+        val kf = if (hasKeyfile) "\u0000kf1" else ""
+        val header = "${LocalVaultImport.MAGIC}\u0000v$version\u0000${kdf.type}:${kdf.iterations}:$mem:$par\u0000$salt\u0000$iv$kf"
+        return header.toByteArray(Charsets.UTF_8)
+    }
+}
+
+internal data class DerivedLocalKeys(
+    val envelopeKeyBytes: ByteArray,
+    val masterKeyB64: String,
+)
+
+internal class DecryptedLocalEnvelope(
+    private var plaintextChars: CharArray,
+    val effectiveSaltHex: String,
+    val kdf: LocalVaultKdf,
+    private var masterKeyChars: CharArray,
+) : AutoCloseable {
+    constructor(
+        plaintextJson: String,
+        effectiveSaltHex: String,
+        kdf: LocalVaultKdf,
+        masterKeyB64: String,
+    ) : this(
+        plaintextChars = plaintextJson.toCharArray(),
+        effectiveSaltHex = effectiveSaltHex,
+        kdf = kdf,
+        masterKeyChars = masterKeyB64.toCharArray(),
+    )
+
+    val plaintextJson: String
+        get() = String(plaintextChars)
+
+    val masterKeyB64: String
+        get() = String(masterKeyChars)
+
+    fun zeroize() {
+        plaintextChars.fill('\u0000')
+        masterKeyChars.fill('\u0000')
+    }
+
+    override fun close() {
+        zeroize()
+    }
+}
 
 internal data class PendingLocalVault(
     val fileName: String,
     val server: String,
     val email: String,
-    val snapshot: JSONObject,
-)
+    val snapshot: JSONObject? = null,
+    val encryptedEnvelope: LocalVaultEnvelopeData? = null,
+    val keyfileBytes: ByteArray? = null,
+    val keyfileName: String? = null,
+) {
+    val isEncryptedEnvelope: Boolean
+        get() = encryptedEnvelope != null
+
+    val requiresKeyfile: Boolean
+        get() = encryptedEnvelope?.hasKeyfile == true
+}
 
 internal object LocalVaultImport {
-    const val MAX_LOCAL_VAULT_BYTES = 8 * 1024 * 1024
+    const val MAX_LOCAL_VAULT_BYTES = 32 * 1024 * 1024
     const val DEFAULT_LOCAL_ORIGIN = "local://vault"
-    private val APPLE_VAULT_MAGIC = "CLAVIGER_VAULT".toByteArray(Charsets.US_ASCII)
+    const val MAGIC = "CLAVIGER_VAULT"
+    const val EXPECTED_VERSION = 1
+    private val APPLE_VAULT_MAGIC = MAGIC.toByteArray(Charsets.US_ASCII)
+
+    private fun decodeUtf8StripBom(rawBytes: ByteArray): String {
+        val offset = if (
+            rawBytes.size >= 3 &&
+            rawBytes[0] == 0xEF.toByte() &&
+            rawBytes[1] == 0xBB.toByte() &&
+            rawBytes[2] == 0xBF.toByte()
+        ) 3 else 0
+        return String(rawBytes, offset, rawBytes.size - offset, Charsets.UTF_8)
+            .trimStart { it.isWhitespace() || it == '\uFEFF' }
+    }
 
     fun isAppleEncryptedVault(rawBytes: ByteArray): Boolean {
+        if (hasRawMagicPrefix(rawBytes)) return true
+        val text = decodeUtf8StripBom(rawBytes)
+        if (!text.startsWith("{")) return false
+        return extractJsonString(text, "magic") == MAGIC
+    }
+
+    private fun hasRawMagicPrefix(rawBytes: ByteArray): Boolean {
         if (rawBytes.size < APPLE_VAULT_MAGIC.size) return false
         for (i in APPLE_VAULT_MAGIC.indices) {
             if (rawBytes[i] != APPLE_VAULT_MAGIC[i]) return false
@@ -31,6 +140,9 @@ internal object LocalVaultImport {
         val server: String,
         val email: String,
     )
+
+    private fun formatSizeLimit(maxBytes: Int): String =
+        if (maxBytes >= 1024 * 1024) "${maxBytes / (1024 * 1024)} MB" else "$maxBytes bytes"
 
     fun readBoundedBytes(
         stream: InputStream,
@@ -48,9 +160,235 @@ internal object LocalVaultImport {
             total += read
         }
         if (total > maxBytes) {
-            throw IllegalArgumentException("Local vault file exceeds 8 MB limit.")
+            throw IllegalArgumentException("Local vault file exceeds ${formatSizeLimit(maxBytes)} limit.")
         }
         return out.toByteArray()
+    }
+
+    fun parseEnvelope(rawBytes: ByteArray): LocalVaultEnvelopeData {
+        val text = decodeUtf8StripBom(rawBytes).trimEnd()
+        if (!text.startsWith("{")) {
+            throw IllegalArgumentException(
+                "Invalid CLAVIGER_VAULT envelope format. Expected a JSON AES-GCM vault envelope.",
+            )
+        }
+        val magic = extractJsonString(text, "magic")
+        val version = extractJsonInt(text, "version")
+        val salt = extractJsonString(text, "salt")
+        val iv = extractJsonString(text, "iv")
+        val ciphertext = extractJsonString(text, "ciphertext")
+        val hasKeyfile = extractJsonBoolean(text, "hasKeyfile") ?: false
+        val kdfBlock = extractJsonObject(text, "kdf")
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope: missing kdf.")
+        val kdfType = extractJsonInt(kdfBlock, "type")
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope: missing kdf.type.")
+        val kdfIterations = extractJsonInt(kdfBlock, "iterations")
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope: missing kdf.iterations.")
+        val kdfMemory = extractJsonInt(kdfBlock, "memory")
+        val kdfParallelism = extractJsonInt(kdfBlock, "parallelism")
+
+        if (magic != MAGIC || version != EXPECTED_VERSION) {
+            throw IllegalArgumentException("Unsupported CLAVIGER_VAULT version.")
+        }
+        if (kdfType !in 0..1 || kdfIterations !in 1..2_000_000) {
+            throw IllegalArgumentException("Invalid CLAVIGER_VAULT KDF parameters.")
+        }
+        if (kdfMemory != null && kdfMemory !in 1..1024) {
+            throw IllegalArgumentException("Invalid CLAVIGER_VAULT KDF memory parameter.")
+        }
+        if (kdfParallelism != null && kdfParallelism !in 1..16) {
+            throw IllegalArgumentException("Invalid CLAVIGER_VAULT KDF parallelism parameter.")
+        }
+        if (salt.isNullOrBlank() || iv.isNullOrBlank() || ciphertext.isNullOrBlank()) {
+            throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope: missing encrypted payload fields.")
+        }
+        val saltBytes = decodeBase64Strict(salt)
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope: malformed salt.")
+        val ivBytes = decodeBase64Strict(iv)
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope: malformed iv.")
+        val ctBytes = decodeBase64Strict(ciphertext)
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope: malformed ciphertext.")
+        if (saltBytes.size != 32 || ivBytes.size != 12 || ctBytes.size < 16) {
+            throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope: invalid cryptographic parameter length.")
+        }
+        return LocalVaultEnvelopeData(
+            magic = magic,
+            version = version,
+            kdf = LocalVaultKdf(
+                type = kdfType,
+                iterations = kdfIterations,
+                memory = kdfMemory,
+                parallelism = kdfParallelism,
+            ),
+            salt = salt,
+            iv = iv,
+            ciphertext = ciphertext,
+            hasKeyfile = hasKeyfile,
+        )
+    }
+
+    fun effectiveSaltB64(saltB64: String, keyfileData: ByteArray?): String {
+        if (keyfileData == null) return saltB64
+        val saltBytes = decodeBase64Strict(saltB64)
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT salt.")
+        if (saltBytes.size != 32) {
+            throw IllegalArgumentException("Invalid CLAVIGER_VAULT salt.")
+        }
+        val kfDigest = MessageDigest.getInstance("SHA-256").apply {
+            update("claviger-keyfile-v1\u0000".toByteArray(Charsets.UTF_8))
+            update(keyfileData)
+        }.digest()
+        val mixed = MessageDigest.getInstance("SHA-256").apply {
+            update(saltBytes)
+            update(kfDigest)
+        }.digest()
+        return Base64.getEncoder().encodeToString(mixed)
+    }
+
+    fun decodeSaltHex(saltB64: String): String {
+        val bytes = decodeBase64Strict(saltB64)
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT salt.")
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    fun deriveLocalKeysViaNativeSdk(
+        masterPassword: String,
+        effectiveSaltB64: String,
+        kdf: LocalVaultKdf,
+    ): DerivedLocalKeys {
+        val request = JSONObject()
+            .put("op", "derive-local-keys")
+            .put("password", masterPassword)
+            .put("salt", effectiveSaltB64)
+            .put("kdf", kdf.toJsonObject())
+        val response = NativeSdk.execute(request, null) as? JSONObject
+            ?: throw IllegalStateException("Vault engine returned an unexpected local key response.")
+        val envelopeKeyB64 = response.optString("envelopeKey", "")
+        val masterKeyB64 = response.optString("masterKey", "")
+        val envelopeKeyBytes = decodeBase64Strict(envelopeKeyB64)
+            ?: throw IllegalStateException("Vault engine returned an invalid envelope key.")
+        if (envelopeKeyBytes.size != 32 || masterKeyB64.isBlank()) {
+            envelopeKeyBytes.fill(0)
+            throw IllegalStateException("Vault engine returned invalid local key material.")
+        }
+        return DerivedLocalKeys(
+            envelopeKeyBytes = envelopeKeyBytes,
+            masterKeyB64 = masterKeyB64,
+        )
+    }
+
+    fun decryptEnvelope(
+        envelope: LocalVaultEnvelopeData,
+        masterPassword: String,
+        keyfileData: ByteArray? = null,
+        keyDeriver: (password: String, effectiveSaltB64: String, kdf: LocalVaultKdf) -> DerivedLocalKeys =
+            ::deriveLocalKeysViaNativeSdk,
+    ): DecryptedLocalEnvelope {
+        if (masterPassword.isEmpty()) {
+            throw IllegalArgumentException("Enter your master password.")
+        }
+        if (envelope.hasKeyfile && keyfileData == null) {
+            throw IllegalArgumentException("This CLAVIGER_VAULT file requires its keyfile to unlock.")
+        }
+        val effectiveSalt = effectiveSaltB64(envelope.salt, keyfileData)
+        val effectiveSaltHex = decodeSaltHex(effectiveSalt)
+        val derived = keyDeriver(masterPassword, effectiveSalt, envelope.kdf)
+        val ivBytes = decodeBase64Strict(envelope.iv)
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope IV.")
+        val combinedCiphertext = decodeBase64Strict(envelope.ciphertext)
+            ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope ciphertext.")
+        if (ivBytes.size != 12 || combinedCiphertext.size < 16) {
+            derived.envelopeKeyBytes.fill(0)
+            throw IllegalArgumentException("Invalid CLAVIGER_VAULT envelope ciphertext.")
+        }
+        val plaintextBytes = try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                SecretKeySpec(derived.envelopeKeyBytes, "AES"),
+                GCMParameterSpec(128, ivBytes),
+            )
+            cipher.updateAAD(envelope.canonicalAAD())
+            cipher.doFinal(combinedCiphertext)
+        } catch (_: GeneralSecurityException) {
+            throw IllegalArgumentException("The master password was not accepted for this local vault.")
+        } finally {
+            derived.envelopeKeyBytes.fill(0)
+        }
+        val plaintextChars = try {
+            Charsets.UTF_8.decode(java.nio.ByteBuffer.wrap(plaintextBytes)).let { cb ->
+                val chars = CharArray(cb.remaining())
+                cb.get(chars)
+                if (cb.hasArray()) cb.array().fill('\u0000')
+                chars
+            }
+        } finally {
+            plaintextBytes.fill(0)
+        }
+        return DecryptedLocalEnvelope(
+            plaintextChars = plaintextChars,
+            effectiveSaltHex = effectiveSaltHex,
+            kdf = envelope.kdf,
+            masterKeyChars = derived.masterKeyB64.toCharArray(),
+        )
+    }
+
+    /**
+     * Converts a decrypted CLAVIGER_VAULT plaintext payload (either a raw Bitwarden/Claviger
+     * sync payload with `profile`/`ciphers` or a pre-wrapped snapshot) into the snapshot JSON
+     * structure expected by [VaultClient.unlock].
+     */
+    fun buildSnapshotFromDecryptedEnvelope(
+        decrypted: DecryptedLocalEnvelope,
+        serverOrigin: String = DEFAULT_LOCAL_ORIGIN,
+    ): JSONObject {
+        val payload = try {
+            JSONObject(decrypted.plaintextJson)
+        } catch (_: JSONException) {
+            throw IllegalArgumentException("Decrypted local vault payload is not valid JSON.")
+        }
+        if (payload.optJSONObject("sync") != null && payload.optString("wrappedKey", "").isNotBlank()) {
+            if (payload.optString("server", "").isBlank()) {
+                payload.put("server", serverOrigin)
+            }
+            if (payload.optString("localSaltHex", "").isBlank()) {
+                payload.put("localSaltHex", decrypted.effectiveSaltHex)
+            }
+            if (payload.optJSONObject("kdf") == null) {
+                payload.put("kdf", decrypted.kdf.toJsonObject())
+            }
+            return payload
+        }
+        val profile = payload.optJSONObject("profile")
+        if (profile == null) {
+            // HarmonyOS / portable plaintext-inner CLAVIGER_VAULT format (ciphers array without Bitwarden profile.key)
+            val ciphers = payload.optJSONArray("ciphers")
+                ?: throw IllegalArgumentException("Decrypted local vault is missing profile metadata.")
+            return JSONObject()
+                .put("server", serverOrigin)
+                .put("email", "local@claviger")
+                .put("account", "00000000-0000-0000-0000-000000000000")
+                .put("kdf", decrypted.kdf.toJsonObject())
+                .put("wrappedKey", "")
+                .put("plaintextInnerVault", true)
+                .put("localSaltHex", decrypted.effectiveSaltHex)
+                .put("sync", JSONObject().put("ciphers", ciphers).put("folders", payload.optJSONArray("folders") ?: org.json.JSONArray()))
+        }
+        val email = profile.optString("email", "").trim().lowercase()
+        val account = profile.optString("id", "").trim()
+        val wrappedKey = profile.optString("key", "").trim()
+        if (email.isBlank() || account.isBlank()) {
+            throw IllegalArgumentException("Decrypted local vault profile is incomplete.")
+        }
+        return JSONObject()
+            .put("server", serverOrigin)
+            .put("email", email)
+            .put("account", account)
+            .put("kdf", decrypted.kdf.toJsonObject())
+            .put("wrappedKey", wrappedKey)
+            .put("plaintextInnerVault", wrappedKey.isBlank())
+            .put("localSaltHex", decrypted.effectiveSaltHex)
+            .put("sync", payload)
     }
 
     fun parseAndValidate(
@@ -67,16 +405,20 @@ internal object LocalVaultImport {
         },
     ): PendingLocalVault {
         if (rawBytes.size > maxBytes) {
-            throw IllegalArgumentException("Local vault file exceeds 8 MB limit.")
+            throw IllegalArgumentException("Local vault file exceeds ${formatSizeLimit(maxBytes)} limit.")
         }
         if (isAppleEncryptedVault(rawBytes)) {
-            throw IllegalArgumentException(
-                "Apple CLAVIGER_VAULT AES-GCM backup files are not yet supported on Android. " +
-                    "Export a Claviger JSON vault snapshot instead.",
+            val envelope = parseEnvelope(rawBytes)
+            return PendingLocalVault(
+                fileName = displayName.ifBlank { "vault-backup.claviger" },
+                server = DEFAULT_LOCAL_ORIGIN,
+                email = "",
+                snapshot = null,
+                encryptedEnvelope = envelope,
             )
         }
         val snapshot = try {
-            JSONObject(String(rawBytes, Charsets.UTF_8))
+            JSONObject(decodeUtf8StripBom(rawBytes))
         } catch (_: JSONException) {
             throw IllegalArgumentException("Selected file is not a valid Claviger vault snapshot.")
         }
@@ -95,6 +437,7 @@ internal object LocalVaultImport {
             server = normalizedServer,
             email = meta.email.trim(),
             snapshot = snapshot,
+            encryptedEnvelope = null,
         )
     }
 
@@ -104,7 +447,93 @@ internal object LocalVaultImport {
         email: String,
     ): Boolean {
         val serverMatches = serverUrl.isBlank() || pending.server.equals(serverUrl.trim(), ignoreCase = true)
-        val emailMatches = email.isBlank() || pending.email.equals(email.trim(), ignoreCase = true)
+        val emailMatches = pending.email.isBlank() || email.isBlank() || pending.email.equals(email.trim(), ignoreCase = true)
         return serverMatches && emailMatches
+    }
+
+    private fun decodeBase64Strict(value: String): ByteArray? =
+        runCatching { Base64.getDecoder().decode(value.trim()) }.getOrNull()
+
+    /**
+     * Linear O(n) RFC 8259 JSON string field extractor supporting full escape sequences
+     * (`\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\uXXXX`) without regex backtracking
+     * on multi-megabyte Base64 ciphertext fields up to [MAX_LOCAL_VAULT_BYTES].
+     */
+    internal fun extractJsonString(json: String, key: String): String? {
+        val keyRegex = Regex(""""${Regex.escape(key)}"\s*:\s*"""")
+        val match = keyRegex.find(json) ?: return null
+        val sb = StringBuilder()
+        var i = match.range.last + 1
+        while (i < json.length) {
+            val ch = json[i]
+            if (ch == '\\' && i + 1 < json.length) {
+                val next = json[i + 1]
+                when (next) {
+                    '"' -> { sb.append('"'); i += 2 }
+                    '\\' -> { sb.append('\\'); i += 2 }
+                    '/' -> { sb.append('/'); i += 2 }
+                    'b' -> { sb.append('\b'); i += 2 }
+                    'f' -> { sb.append('\u000C'); i += 2 }
+                    'n' -> { sb.append('\n'); i += 2 }
+                    'r' -> { sb.append('\r'); i += 2 }
+                    't' -> { sb.append('\t'); i += 2 }
+                    'u' -> {
+                        if (i + 5 >= json.length) return null
+                        val code = json.substring(i + 2, i + 6).toIntOrNull(16) ?: return null
+                        sb.append(code.toChar())
+                        i += 6
+                    }
+                    else -> { sb.append(next); i += 2 }
+                }
+            } else if (ch == '"') {
+                return sb.toString()
+            } else {
+                sb.append(ch)
+                i += 1
+            }
+        }
+        return null
+    }
+
+    private fun extractJsonInt(json: String, key: String): Int? {
+        val regex = Regex(""""${Regex.escape(key)}"\s*:\s*(-?\d+)""")
+        return regex.find(json)?.groupValues?.get(1)?.toIntOrNull()
+    }
+
+    private fun extractJsonBoolean(json: String, key: String): Boolean? {
+        val regex = Regex(""""${Regex.escape(key)}"\s*:\s*(true|false)""")
+        return regex.find(json)?.groupValues?.get(1)?.toBooleanStrictOrNull()
+    }
+
+    /** Quote- and escape-aware JSON object extractor (ignores `{`/`}` inside string literals). */
+    internal fun extractJsonObject(json: String, key: String): String? {
+        val regex = Regex(""""${Regex.escape(key)}"\s*:\s*\{""")
+        val match = regex.find(json) ?: return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        val start = match.range.last
+        for (i in start until json.length) {
+            val ch = json[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> depth += 1
+                    '}' -> {
+                        depth -= 1
+                        if (depth == 0) return json.substring(start, i + 1)
+                    }
+                }
+            }
+        }
+        return null
     }
 }

@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = [
+    "claviger-search",
+    "claviger-policy",
+]
+exclude = [
+    "native-messaging",
+    "native-sdk",
+    "ohos-napi",
+    "portable-cli",
+    "web-crypto",
+]
+
+[profile.release]
+opt-level = 3
+lto = "thin"

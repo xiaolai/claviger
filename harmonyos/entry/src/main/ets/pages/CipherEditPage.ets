@@ -1,6 +1,7 @@
 import cryptoFramework from '@ohos.security.cryptoFramework';
 import {
   PasswordStrengthBar,
+  RepromptDialog,
   showClavigerToast,
   SymbolIconButton
 } from '../components/ClavigerComponents';
@@ -19,9 +20,11 @@ import {
 export struct CipherEditPage {
   @Prop darkMode: boolean = false;
   @Prop initialCipher: CipherItem;
+  @Prop repromptVerified: boolean = false;
   onSave?: (item: CipherItem) => void;
   onCancel?: () => void;
 
+  @State editUnlocked: boolean = true;
   @State itemType: CipherType = CipherType.Login;
   @State name: string = '';
   @State favorite: boolean = false;
@@ -31,6 +34,7 @@ export struct CipherEditPage {
   @State showPassword: boolean = false;
   @State totpUri: string = '';
   @State uriText: string = '';
+  private initialUriText: string = '';
   @State notes: string = '';
   @State cardHolderName: string = '';
   @State cardNumber: string = '';
@@ -50,6 +54,15 @@ export struct CipherEditPage {
   @State generatorError: string = '';
 
   aboutToAppear(): void {
+    if (this.initialCipher && this.initialCipher.id && this.initialCipher.reprompt === true && !this.repromptVerified) {
+      this.editUnlocked = false;
+      return;
+    }
+    this.editUnlocked = true;
+    this.loadCipherFields();
+  }
+
+  private loadCipherFields(): void {
     if (this.initialCipher) {
       this.itemType = this.initialCipher.type;
       this.name = this.initialCipher.name || '';
@@ -58,7 +71,8 @@ export struct CipherEditPage {
       this.username = this.initialCipher.username || '';
       this.password = this.initialCipher.password || '';
       this.totpUri = this.initialCipher.totpUri || '';
-      this.uriText = (this.initialCipher.uris || []).join(', ');
+      this.uriText = (this.initialCipher.uris || []).join('\n');
+      this.initialUriText = this.uriText;
       this.notes = this.initialCipher.notes || '';
       this.cardHolderName = this.initialCipher.cardHolderName || '';
       this.cardNumber = this.initialCipher.cardNumber || '';
@@ -116,10 +130,12 @@ export struct CipherEditPage {
       showClavigerToast('Item name is required');
       return;
     }
-    const uris = this.uriText
-      .split(',')
-      .map((u: string) => u.trim())
-      .filter((u: string) => u.length > 0);
+    const uris = this.initialCipher && this.uriText === this.initialUriText
+      ? (this.initialCipher.uris || []).slice()
+      : this.uriText
+          .split('\n')
+          .map((u: string) => u.trim())
+          .filter((u: string) => u.length > 0);
     const updated: CipherItem = {
       id: this.initialCipher?.id || '',
       type: this.itemType,
@@ -174,7 +190,23 @@ export struct CipherEditPage {
   }
 
   build() {
-    Scroll() {
+    Stack() {
+      if (!this.editUnlocked) {
+        RepromptDialog({
+          darkMode: this.darkMode,
+          actionLabel: 'edit this protected item',
+          onVerified: () => {
+            this.editUnlocked = true;
+            this.loadCipherFields();
+          },
+          onCancel: () => {
+            if (this.onCancel) {
+              this.onCancel();
+            }
+          }
+        })
+      } else {
+        Scroll() {
       Column({ space: ClavigerSpacing.md }) {
         // Top Icon Bar
         Row({ space: ClavigerSpacing.sm }) {
@@ -341,7 +373,8 @@ export struct CipherEditPage {
                 .fontColor(getClavigerColors(this.darkMode).statusSuccess)
             }
 
-            TextInput({ placeholder: 'Website URIs (comma separated)', text: this.uriText })
+            TextArea({ placeholder: 'Website URIs (one per line)', text: this.uriText })
+              .height(84)
               .backgroundColor(getClavigerColors(this.darkMode).bgInput)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .borderRadius(ClavigerRadius.control)
@@ -518,6 +551,10 @@ export struct CipherEditPage {
           })
       }
       .padding(ClavigerSpacing.lg)
+        }
+        .width('100%')
+        .height('100%')
+      }
     }
     .width('100%')
     .height('100%')

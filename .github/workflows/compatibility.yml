@@ -10,46 +10,35 @@ permissions:
   contents: read
 
 jobs:
-  portable:
-    name: Portable core and transport contracts
+  rust-core:
+    name: Rust core, parity gate, HarmonyOS, and transport contracts
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Python transport, receipt, and checksum contracts
-        run: |
-          python3 -m unittest discover -s tests/compat
-          python3 -m unittest discover -s tests/pilot
       - name: Read the pinned Node version
-        id: browser-toolchain
+        id: node-toolchain
         run: |
           source browser/pin.env
           printf 'node-version=%s\n' "${CLAVIGER_NODE_VERSION#v}" >>"$GITHUB_OUTPUT"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: ${{ steps.browser-toolchain.outputs.node-version }}
-      - name: Browser attachment, Safari runtime, and fixture OTP contracts
-        run: >-
-          node --test tests/browser/attachment-protocol.test.mjs
-          tests/browser/safari-wasm-origin.test.mjs tests/browser/safari-editor-activity.test.mjs
-          tests/browser/safari-storage.test.mjs
-          tests/fixtures/totp.test.mjs
-      - name: Browser patch stacks on the pinned upstream commit
+          node-version: ${{ steps.node-toolchain.outputs.node-version }}
+      - name: Cross-platform parity and golden contract gate
         run: |
-          source browser/pin.env
-          upstream="$RUNNER_TEMP/bitwarden-clients"
-          git init --quiet "$upstream"
-          git -C "$upstream" fetch --quiet --depth=1 https://github.com/bitwarden/clients.git "$CLAVIGER_CLIENTS_REVISION"
-          for target in chrome firefox safari; do
-            CLAVIGER_BROWSER_PASSKEY_USE=1 \
-              browser/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
-            CLAVIGER_BROWSER_WRITES=1 CLAVIGER_BROWSER_CREATES=1 CLAVIGER_BROWSER_ATTACHMENT_WRITES=1 \
-              CLAVIGER_BROWSER_PASSKEY_WRITES=1 CLAVIGER_SAFARI_EXPERIMENTAL_FILL=1 \
-              browser/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
-          done
-      - name: Locked Rust SDK and portable writer
+          node scripts/verify-parity.mjs --wave all
+          node harmonyos/scripts/verify-harmonyos.mjs
+      - name: Rust core workspace and ohos-napi tests
+        run: |
+          cargo test --manifest-path core/Cargo.toml --workspace
+          cargo test --manifest-path core/ohos-napi/Cargo.toml
+      - name: Python transport, receipt, and checksum contracts
+        run: |
+          python3 -m unittest discover -s tests/compat
+          python3 -m unittest discover -s tests/pilot
+      - name: Locked Rust SDK and portable desktop core tests
         env:
           CLAVIGER_DESKTOP_WRITES: "1"
         run: |
@@ -73,3 +62,100 @@ jobs:
         env:
           CLAVIGER_WRITE_BUILD: "1"
         run: scripts/test-native.sh
+
+  android:
+    name: Android Compose unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up JDK 21
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Run Android unit tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+  web-and-mv3:
+    name: Web Vault, Browser MV3, and upstream patch stacks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read the pinned Node version
+        id: browser-toolchain
+        run: |
+          source browser/pin.env
+          printf 'node-version=%s\n' "${CLAVIGER_NODE_VERSION#v}" >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ steps.browser-toolchain.outputs.node-version }}
+      - name: Cross-platform parity gate and MV3 test suite
+        run: |
+          node scripts/verify-parity.mjs --wave all
+          npm --prefix browser-native test
+      - name: Browser attachment, Safari runtime, and fixture OTP contracts
+        run: >-
+          node --test tests/browser/attachment-protocol.test.mjs
+          tests/browser/safari-wasm-origin.test.mjs tests/browser/safari-editor-activity.test.mjs
+          tests/browser/safari-storage.test.mjs
+          tests/fixtures/totp.test.mjs
+      - name: Browser patch stacks on the pinned upstream commit
+        run: |
+          source browser/pin.env
+          upstream="$RUNNER_TEMP/bitwarden-clients"
+          git init --quiet "$upstream"
+          git -C "$upstream" fetch --quiet --depth=1 https://github.com/bitwarden/clients.git "$CLAVIGER_CLIENTS_REVISION"
+          for target in chrome firefox safari; do
+            CLAVIGER_BROWSER_PASSKEY_USE=1 \
+              browser/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
+            CLAVIGER_BROWSER_WRITES=1 CLAVIGER_BROWSER_CREATES=1 CLAVIGER_BROWSER_ATTACHMENT_WRITES=1 \
+              CLAVIGER_BROWSER_PASSKEY_WRITES=1 CLAVIGER_SAFARI_EXPERIMENTAL_FILL=1 \
+              browser/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
+          done
+
+  linux-gtk4:
+    name: Linux GTK4 desktop build and smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install GTK4, libsecret, and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libsecret-1-dev pkg-config xvfb
+      - name: Build Linux GTK4 desktop client and run headless smoke test
+        env:
+          CLAVIGER_DESKTOP_WRITES: "1"
+        run: |
+          archive=$(scripts/build-native-sdk.sh desktop)
+          scripts/build-linux-app.sh "$archive" "$RUNNER_TEMP/claviger-linux"
+          xvfb-run -a "$RUNNER_TEMP/claviger-linux" --smoke
+
+  windows-win32:
+    name: Windows Win32 cross-compile verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install MinGW-w64 toolchain and Rust Windows GNU target
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+          rustup target add x86_64-pc-windows-gnu
+      - name: Build Windows Win32 executable (0 warnings / -Werror)
+        env:
+          CLAVIGER_DESKTOP_WRITES: "1"
+        run: |
+          scripts/build-windows-app.sh "$RUNNER_TEMP/Claviger.exe"
+          test -s "$RUNNER_TEMP/Claviger.exe"

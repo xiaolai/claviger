@@ -95,7 +95,7 @@ fn attachment_seal_uses_an_independent_key_and_checks_write_eligibility() {
         assert!(user.open_attachment(&record, &second.ciphertext).is_err());
     }
     for (field, value) in [
-        ("type", json!(5)),
+        ("type", json!(6)),
         ("edit", json!(false)),
         ("ViewPassword", json!(false)),
         ("organizationId", json!("shared")),
@@ -406,4 +406,240 @@ fn conditional_edits_encrypt_with_the_original_item_key() {
     assert_eq!(actual, "new fixture password");
     item["deletedDate"] = json!("2026-11-28T00:00:00.000000Z");
     assert_eq!(encrypt_item_edit(&item, &clear, &account), Err("invalid"));
+}
+
+#[test]
+fn search_ffi_roundtrip_pinyin_typo_dsl_encrypted_frecency_and_zeroize() {
+    use crate::search_ffi::*;
+
+    let idx = claviger_search_create();
+    assert!(!idx.is_null());
+
+    let items_json = serde_json::to_vec(&json!([
+        {
+            "id": "boc-1",
+            "name": "中国银行信用卡",
+            "kind": "login",
+            "folder_name": "Finance",
+            "username": "caesar_boc",
+            "uris": ["https://ebsnew.boc.cn"],
+            "has_totp": true
+        },
+        {
+            "id": "gh-1",
+            "name": "GitHub",
+            "kind": "login",
+            "folder_name": "Dev",
+            "username": "caesar@github.com",
+            "uris": ["https://github.com"],
+            "has_totp": true
+        },
+        {
+            "id": "rep-1",
+            "name": "Protected Vault",
+            "kind": "login",
+            "reprompt": true,
+            "username": "never_match_reprompt_user",
+            "notes": "never_match_reprompt_note"
+        }
+    ]))
+    .unwrap();
+
+    assert!(unsafe { claviger_search_rebuild(idx, items_json.as_ptr(), items_json.len()) });
+
+    let run_query = |q: &str| -> Value {
+        let req = serde_json::to_vec(&json!({"query": q, "limit": 10})).unwrap();
+        let mut out_len = 0usize;
+        let ptr = unsafe { claviger_search_query(idx, req.as_ptr(), req.len(), &mut out_len) };
+        assert!(!ptr.is_null());
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, out_len) }.to_vec();
+        unsafe { claviger_sdk_release(ptr, out_len) };
+        serde_json::from_slice(&bytes).unwrap()
+    };
+
+    // Pinyin initials `zgyh` -> 中国银行信用卡 with exact highlight span
+    let py_resp = run_query("zgyh");
+    assert_eq!(py_resp["hits"][0]["id"], "boc-1");
+    assert_eq!(py_resp["hits"][0]["title_ranges"][0]["utf16_start"], 0);
+    assert_eq!(py_resp["hits"][0]["title_ranges"][0]["utf16_end"], 4);
+
+    // Typo `gihub` -> GitHub
+    let typo_resp = run_query("gihub");
+    assert_eq!(typo_resp["hits"][0]["id"], "gh-1");
+
+    // Reprompt oracle protection
+    let rep_resp = run_query("never_match_reprompt_user");
+    assert_eq!(rep_resp["hits"].as_array().unwrap().len(), 0);
+
+    // Record use -> export frecency -> encrypt via `seal-frecency` -> decrypt via `open-frecency` -> import
+    let rec = serde_json::to_vec(&json!({
+        "item_id": "boc-1",
+        "query": "zgyh",
+        "now_epoch_secs": 1700000000u64
+    }))
+    .unwrap();
+    assert!(unsafe { claviger_search_record_use(idx, rec.as_ptr(), rec.len()) });
+
+    let mut flen = 0usize;
+    let fptr = unsafe { claviger_search_export_frecency(idx, &mut flen) };
+    assert!(!fptr.is_null());
+    let fjson = String::from_utf8(unsafe { std::slice::from_raw_parts(fptr, flen) }.to_vec()).unwrap();
+    unsafe { claviger_sdk_release(fptr, flen) };
+    assert!(fjson.contains("boc-1"));
+
+    // Encrypt & decrypt frecency payload using SymmetricCryptoKey via claviger_sdk_invoke
+    let user_key = SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![9; 64])).unwrap();
+    let seal_req = serde_json::to_vec(&json!({"op": "seal-frecency", "body": fjson})).unwrap();
+    let mut seal_len = 0usize;
+    let seal_ptr = unsafe {
+        claviger_sdk_invoke(seal_req.as_ptr(), seal_req.len(), &mut seal_len, &user_key)
+    };
+    let seal_resp: Value =
+        serde_json::from_slice(unsafe { std::slice::from_raw_parts(seal_ptr, seal_len) }).unwrap();
+    unsafe { claviger_sdk_release(seal_ptr, seal_len) };
+    let sealed_cipher = seal_resp["result"].as_str().unwrap();
+    assert!(!sealed_cipher.contains("boc-1"));
+
+    let open_req = serde_json::to_vec(&json!({"op": "open-frecency", "body": sealed_cipher})).unwrap();
+    let mut open_len = 0usize;
+    let open_ptr = unsafe {
+        claviger_sdk_invoke(open_req.as_ptr(), open_req.len(), &mut open_len, &user_key)
+    };
+    let open_resp: Value =
+        serde_json::from_slice(unsafe { std::slice::from_raw_parts(open_ptr, open_len) }).unwrap();
+    unsafe { claviger_sdk_release(open_ptr, open_len) };
+    let opened = open_resp["result"].as_str().unwrap();
+    assert_eq!(opened, fjson);
+
+    let idx2 = claviger_search_create();
+    assert!(unsafe { claviger_search_import_frecency(idx2, opened.as_ptr(), opened.len()) });
+    unsafe { claviger_search_free_and_zeroize(idx2) };
+    unsafe { claviger_search_free_and_zeroize(idx) };
+}
+
+#[test]
+fn b02_b03_b04_b05_ssh_keys_passkeys_timestamps_inactive_payloads_and_migration_caps() {
+    let key = SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(vec![9; 64])).unwrap();
+    let enc = |plain: &str| -> String {
+        let ct: EncString = plain.to_owned().encrypt_with_key(&key).unwrap();
+        ct.to_string()
+    };
+
+    // B-02: SSH Key (type 5) decrypts cleanly without silent drop
+    let ssh_cipher = json!({
+        "id": "ssh-1",
+        "type": 5,
+        "name": enc("Prod Bastion SSH"),
+        "creationDate": "2026-01-10T00:00:00Z",
+        "revisionDate": "2026-12-07T00:00:00Z",
+        "viewPassword": true,
+        "edit": true,
+        "reprompt": 0,
+        "permissions": { "delete": true, "restore": true },
+        "sshKey": {
+            "privateKey": enc("synthetic-openssh-key-material-for-unit-test"),
+            "publicKey": enc("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest"),
+            "keyFingerprint": enc("SHA256:testfingerprint123")
+        }
+    });
+
+    // B-03: Login with fido2Credentials + creationDate + revisionDate preserved
+    let passkey_login = json!({
+        "id": "pk-1",
+        "type": 1,
+        "name": enc("GitHub Passkey"),
+        "creationDate": "2026-02-01T12:00:00Z",
+        "revisionDate": "2026-12-08T00:00:00Z",
+        "viewPassword": true,
+        "edit": true,
+        "reprompt": 0,
+        "permissions": { "delete": true, "restore": true },
+        "login": {
+            "username": enc("caesar@claviger.dev"),
+            "password": enc(""),
+            "uris": [],
+            "fido2Credentials": [{
+                "credentialId": enc("cred-abc-123"),
+                "rpId": enc("github.com"),
+                "userName": enc("caesar"),
+                "userDisplayName": enc("Gaius Julius"),
+                "creationDate": "2026-02-01T12:00:00Z"
+            }]
+        }
+    });
+
+    // B-04: Archived login with secret payload
+    let archived_login = json!({
+        "id": "arch-1",
+        "type": 1,
+        "name": enc("Archived Bank"),
+        "archivedDate": "2026-11-01T00:00:00Z",
+        "viewPassword": true,
+        "edit": true,
+        "reprompt": 0,
+        "permissions": { "delete": true, "restore": true },
+        "login": {
+            "username": enc("archived-user"),
+            "password": enc("archived-secret-pw")
+        }
+    });
+
+    let projected = decrypt_items(
+        &json!({
+            "ciphers": [ssh_cipher, passkey_login, archived_login],
+            "includeInactivePayloads": true
+        }),
+        &key,
+    )
+    .unwrap();
+
+    let items = projected["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+
+    let ssh = items.iter().find(|i| i["id"] == "ssh-1").unwrap();
+    assert_eq!(ssh["kind"], "sshKey");
+    assert_eq!(ssh["creationDate"], "2026-01-10T00:00:00Z");
+    assert_eq!(ssh["revisionDate"], "2026-12-07T00:00:00Z");
+    let ssh_fields = ssh["fields"].as_array().unwrap();
+    assert!(ssh_fields.iter().any(|f| f["id"] == "privateKey" && f["secret"] == true));
+    assert!(ssh_fields.iter().any(|f| f["id"] == "keyFingerprint" && f["value"] == "SHA256:testfingerprint123"));
+
+    let pk = items.iter().find(|i| i["id"] == "pk-1").unwrap();
+    assert_eq!(pk["creationDate"], "2026-02-01T12:00:00Z");
+    assert_eq!(pk["revisionDate"], "2026-12-08T00:00:00Z");
+    let pks = pk["fido2Credentials"].as_array().unwrap();
+    assert_eq!(pks.len(), 1);
+    assert_eq!(pks[0]["credentialId"], "cred-abc-123");
+    assert_eq!(pks[0]["rpId"], "github.com");
+
+    let inactive = projected["inactive"].as_array().unwrap();
+    assert_eq!(inactive.len(), 1);
+    assert_eq!(inactive[0]["state"], "archived");
+    assert!(inactive[0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["id"] == "password" && f["value"] == "archived-secret-pw"));
+
+    // B-05: Migration-scale lengths & empty password on passkey-only login succeed
+    let long_name = "N".repeat(512);
+    let long_notes = "A".repeat(20_000);
+    let long_user = "u".repeat(512);
+    let long_url = format!("https://example.com/{}", "p".repeat(1500));
+    let encrypted_passkey_login = encrypt_item(
+        &json!({
+            "name": long_name,
+            "notes": long_notes,
+            "operation": "11111111-2222-3333-4444-555555555555",
+            "login": {
+                "username": long_user,
+                "password": "",
+                "website": long_url,
+                "checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+            },
+            "personal": Value::Null
+        }),
+        &key,
+    );
+    assert!(encrypted_passkey_login.is_ok(), "migration-scale encrypt_item must succeed");
 }

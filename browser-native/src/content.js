@@ -330,16 +330,17 @@ function renderDropdown(input, kind, response, options = {}) {
         title: label,
         sub: kind === "totpOtp" && item.hasTOTP ? `${item.username} · Fill 1-time code` : item.username || "",
         onSelect: async () => {
+          const initialHref = window.location.href;
           if (kind === "totpOtp") {
             const otp = await sendBg({ type: "claviger:getTotp", itemId: item.id });
-            if (otp?.ok && otp.totp?.code) {
+            if (otp?.ok && otp.totp?.code && window.location.href === initialHref) {
               fillCredentialFields(input, { totp: otp.totp.code });
             }
             closeDropdown();
             return;
           }
           const res = await sendBg({ type: "claviger:resolveFill", itemId: item.id, userAction: "fill" });
-          if (res?.ok && res.secret) {
+          if (res?.ok && res.secret && window.location.href === initialHref) {
             fillCredentialFields(input, res.secret);
             if (res.secret.username) {
               void sendBg({ type: "claviger:stepOneUsername", username: res.secret.username });
@@ -462,7 +463,19 @@ function captureFormSubmission(anchor) {
         {
           label: isUpdate ? "Update" : "Save",
           primary: true,
-          onClick: () => sendBg({ type: "claviger:commitSaveOffer" }),
+          onClick: async () => {
+            const commitRes = await sendBg({
+              type: "claviger:commitSaveOffer",
+              offerId: res.offer.offerId ?? null,
+            });
+            if (!commitRes?.ok || !commitRes.saved || commitRes.saved.ok === false || commitRes.saved.saved === false) {
+              showToast(
+                isUpdate ? "Could not update password" : "Could not save login",
+                commitRes?.error || commitRes?.saved?.error || "Please update in Claviger.",
+                [],
+              );
+            }
+          },
         },
         {
           label: "Not now",
@@ -524,6 +537,10 @@ if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.r
       const actual = normalizeAllowedOrigin(window.location.origin);
       if (!expected || !actual || expected !== actual) {
         sendResponse?.({ ok: false, error: "origin_mismatch" });
+        return;
+      }
+      if (msg.expectedUrl && window.location.href !== msg.expectedUrl) {
+        sendResponse?.({ ok: false, error: "url_mismatch" });
         return;
       }
       const target = activeInput || document.querySelector("input[type='password'], input[type='email'], input");

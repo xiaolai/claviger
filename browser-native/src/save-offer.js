@@ -15,6 +15,7 @@ function zeroizeRecord(record) {
   record.password = "";
   record.username = "";
   record.url = "";
+  record.authUrl = "";
   record.origin = "";
   record.existingItemId = null;
   record.existingItemName = null;
@@ -33,6 +34,7 @@ export class SaveOfferManager {
     this.offers = new Map();
     this.stepOneUsernames = new Map();
     this.lastZeroized = [];
+    this.nextOfferId = 1;
   }
 
   /** Remember Step-1 username for multi-step logins (e.g. email -> Next -> password). */
@@ -42,6 +44,7 @@ export class SaveOfferManager {
     if (!cleanOrigin || !trimmed) return;
     const baseDomain = getBaseDomain(new URL(cleanOrigin).hostname);
     this.stepOneUsernames.set(tabId, {
+      origin: cleanOrigin,
       baseDomain,
       username: trimmed,
       expiresAt: this.timers.now() + WORKFLOW_TTL_MS,
@@ -58,6 +61,9 @@ export class SaveOfferManager {
     const cleanOrigin = normalizeAllowedOrigin(origin);
     if (!cleanOrigin) return "";
     const baseDomain = getBaseDomain(new URL(cleanOrigin).hostname);
+    if (!baseDomain || !entry.baseDomain) {
+      return entry.origin === cleanOrigin ? entry.username : "";
+    }
     return entry.baseDomain === baseDomain ? entry.username : "";
   }
 
@@ -90,11 +96,14 @@ export class SaveOfferManager {
 
     const armedAt = this.timers.now();
     const expiresAt = armedAt + this.ttlMs;
+    const offerId = this.nextOfferId++;
     const record = {
+      offerId,
       tabId,
       mode: match ? "update" : "save",
       origin: trustedOrigin,
       url: cleanUrl,
+      authUrl: senderUrl,
       username,
       password,
       existingItemId: match ? match.id : null,
@@ -123,6 +132,7 @@ export class SaveOfferManager {
       return null;
     }
     return {
+      offerId: rec.offerId,
       tabId: rec.tabId,
       mode: rec.mode,
       origin: rec.origin,
@@ -136,28 +146,39 @@ export class SaveOfferManager {
     };
   }
 
-  async commit(tabId, writer) {
+  async commit(tabId, writer, expectedOfferId = null) {
     const rec = this.offers.get(tabId);
     if (!rec || rec.zeroized) return null;
+    if (this.timers.now() >= rec.expiresAt) {
+      await this.clearTab(tabId);
+      return null;
+    }
+    if (expectedOfferId !== null && expectedOfferId !== undefined && rec.offerId !== expectedOfferId) {
+      return null;
+    }
     const payload = {
       mode: rec.mode,
       itemId: rec.existingItemId,
       origin: rec.origin,
-      url: rec.url,
+      url: rec.mode === "update" && rec.existingItemId ? (rec.authUrl || rec.url) : rec.url,
       username: rec.username,
       password: rec.password,
     };
+    const committedOfferId = rec.offerId;
     const result =
       payload.mode === "update" && payload.itemId
         ? await writer.updateLoginPassword(payload)
         : await writer.createLogin(payload);
-    await this.clearTab(tabId);
+    await this.clearTab(tabId, committedOfferId);
     return result;
   }
 
-  async clearTab(tabId) {
+  async clearTab(tabId, expectedOfferId = null) {
     const rec = this.offers.get(tabId);
     if (rec) {
+      if (expectedOfferId !== null && expectedOfferId !== undefined && rec.offerId !== expectedOfferId) {
+        return;
+      }
       this.timers.clearTimeout(rec.timer);
       zeroizeRecord(rec);
       this.lastZeroized.push(rec);

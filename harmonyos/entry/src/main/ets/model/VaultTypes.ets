@@ -44,6 +44,8 @@ export interface CipherItem {
   identityLicenseNumber?: string;
   fields: CipherCustomField[];
   reprompt?: boolean;
+  deletedDate?: string;
+  archivedDate?: string;
   updatedAt: string;
 }
 

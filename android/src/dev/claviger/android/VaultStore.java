@@ -53,8 +53,10 @@ final class VaultStore {
     boolean hasSnapshot() { return snapshot.getBaseFile().exists(); }
 
     JSONObject read() throws Exception {
-        if (!hasSnapshot()) return null;
-        return readSealed(snapshot, KEY_ALIAS, DOMAIN);
+        synchronized (VaultStore.class) {
+            if (!hasSnapshot()) return null;
+            return readSealed(snapshot, KEY_ALIAS, DOMAIN);
+        }
     }
 
     private JSONObject readSealed(AtomicFile file, String alias, byte[] domain) throws Exception {
@@ -79,6 +81,13 @@ final class VaultStore {
     void save(JSONObject value) throws Exception {
         synchronized (VaultStore.class) {
             writeSealed(snapshot, KEY_ALIAS, DOMAIN, value);
+            ++revision;
+        }
+    }
+
+    void clear() {
+        synchronized (VaultStore.class) {
+            snapshot.delete();
             ++revision;
         }
     }
@@ -272,6 +281,11 @@ final class VaultStore {
         } catch (Exception error) {
             file.failWrite(stream);
             throw error;
+        }
+        // Android AtomicFile.finishWrite() logs rename failure without throwing; verify the
+        // committed base file actually matches the bytes written so callers fail closed.
+        if (!Arrays.equals(file.readFully(), data)) {
+            throw new java.io.IOException("Atomic snapshot commit failed.");
         }
     }
 

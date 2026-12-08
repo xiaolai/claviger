@@ -1,106 +1,106 @@
 /**
  * Claviger Design Tokens for HarmonyOS NEXT (API 12, ArkTS Stage Model)
  * Mirrors Apple ClavigerMetrics & Android theme tokens across Light and Dark modes.
- * All UI color literals MUST live exclusively in this file.
+ * Uses API 12+ $r('sys.color.*') semantic tokens and $r('app.color.*') resources (zero raw hex).
  */
 
 export interface ClavigerColorPalette {
-  bgCanvas: string;
-  bgSurface: string;
-  bgSurfaceElevated: string;
-  bgSidebar: string;
-  bgInput: string;
-  bgChip: string;
-  bgChipSelected: string;
-  textPrimary: string;
-  textSecondary: string;
-  textTertiary: string;
-  textOnAccent: string;
-  accentPrimary: string;
-  accentSecondary: string;
-  borderHairline: string;
-  borderControl: string;
-  statusSuccess: string;
-  statusWarning: string;
-  statusDanger: string;
-  totpRingTrack: string;
-  totpRingActive: string;
-  totpRingExpiring: string;
-  badgeBlue: string;
-  badgeTeal: string;
-  badgePurple: string;
-  badgeOrange: string;
-  badgePink: string;
-  badgeIndigo: string;
-  secretLetter: string;
-  secretDigit: string;
-  secretSymbol: string;
+  bgCanvas: ResourceColor;
+  bgSurface: ResourceColor;
+  bgSurfaceElevated: ResourceColor;
+  bgSidebar: ResourceColor;
+  bgInput: ResourceColor;
+  bgChip: ResourceColor;
+  bgChipSelected: ResourceColor;
+  textPrimary: ResourceColor;
+  textSecondary: ResourceColor;
+  textTertiary: ResourceColor;
+  textOnAccent: ResourceColor;
+  accentPrimary: ResourceColor;
+  accentSecondary: ResourceColor;
+  borderHairline: ResourceColor;
+  borderControl: ResourceColor;
+  statusSuccess: ResourceColor;
+  statusWarning: ResourceColor;
+  statusDanger: ResourceColor;
+  totpRingTrack: ResourceColor;
+  totpRingActive: ResourceColor;
+  totpRingExpiring: ResourceColor;
+  badgeBlue: ResourceColor;
+  badgeTeal: ResourceColor;
+  badgePurple: ResourceColor;
+  badgeOrange: ResourceColor;
+  badgePink: ResourceColor;
+  badgeIndigo: ResourceColor;
+  secretLetter: ResourceColor;
+  secretDigit: ResourceColor;
+  secretSymbol: ResourceColor;
 }
 
 export const CLAVIGER_LIGHT_COLORS: ClavigerColorPalette = {
-  bgCanvas: '#F5F6F8',
-  bgSurface: '#FFFFFF',
-  bgSurfaceElevated: '#FAFBFC',
-  bgSidebar: '#EEF0F4',
-  bgInput: '#F0F2F5',
-  bgChip: '#EBEEF2',
-  bgChipSelected: '#175DDC',
-  textPrimary: '#111827',
-  textSecondary: '#4B5563',
-  textTertiary: '#6B7280',
-  textOnAccent: '#FFFFFF',
-  accentPrimary: '#175DDC',
-  accentSecondary: '#0F49B8',
-  borderHairline: '#E5E7EB',
-  borderControl: '#D1D5DB',
-  statusSuccess: '#15803D',
-  statusWarning: '#B45309',
-  statusDanger: '#DC2626',
-  totpRingTrack: '#E5E7EB',
-  totpRingActive: '#175DDC',
-  totpRingExpiring: '#DC2626',
-  badgeBlue: '#2563EB',
-  badgeTeal: '#0D9488',
-  badgePurple: '#7C3AED',
-  badgeOrange: '#EA580C',
-  badgePink: '#DB2777',
-  badgeIndigo: '#4F46E5',
-  secretLetter: '#111827',
-  secretDigit: '#2563EB',
-  secretSymbol: '#EA580C'
+  bgCanvas: $r('sys.color.background_secondary'),
+  bgSurface: $r('sys.color.comp_background_list_card'),
+  bgSurfaceElevated: $r('sys.color.comp_background_primary'),
+  bgSidebar: $r('app.color.claviger_bg_sidebar'),
+  bgInput: $r('app.color.claviger_bg_input'),
+  bgChip: $r('app.color.claviger_bg_chip'),
+  bgChipSelected: $r('app.color.claviger_bg_chip_selected'),
+  textPrimary: $r('sys.color.font_primary'),
+  textSecondary: $r('sys.color.font_secondary'),
+  textTertiary: $r('sys.color.font_tertiary'),
+  textOnAccent: $r('sys.color.font_on_primary'),
+  accentPrimary: $r('sys.color.brand'),
+  accentSecondary: $r('app.color.claviger_accent_secondary'),
+  borderHairline: $r('sys.color.comp_divider'),
+  borderControl: $r('app.color.claviger_border_control'),
+  statusSuccess: $r('sys.color.confirm'),
+  statusWarning: $r('sys.color.warning'),
+  statusDanger: $r('sys.color.alert'),
+  totpRingTrack: $r('app.color.claviger_totp_ring_track'),
+  totpRingActive: $r('sys.color.brand'),
+  totpRingExpiring: $r('sys.color.alert'),
+  badgeBlue: $r('app.color.claviger_badge_blue'),
+  badgeTeal: $r('app.color.claviger_badge_teal'),
+  badgePurple: $r('app.color.claviger_badge_purple'),
+  badgeOrange: $r('app.color.claviger_badge_orange'),
+  badgePink: $r('app.color.claviger_badge_pink'),
+  badgeIndigo: $r('app.color.claviger_badge_indigo'),
+  secretLetter: $r('app.color.claviger_secret_letter'),
+  secretDigit: $r('app.color.claviger_secret_digit'),
+  secretSymbol: $r('app.color.claviger_secret_symbol')
 };
 
 export const CLAVIGER_DARK_COLORS: ClavigerColorPalette = {
-  bgCanvas: '#0E1116',
-  bgSurface: '#161B22',
-  bgSurfaceElevated: '#1C2128',
-  bgSidebar: '#12161C',
-  bgInput: '#21262D',
-  bgChip: '#21262D',
-  bgChipSelected: '#3B82F6',
-  textPrimary: '#F3F4F6',
-  textSecondary: '#9CA3AF',
-  textTertiary: '#6B7280',
-  textOnAccent: '#FFFFFF',
-  accentPrimary: '#3B82F6',
-  accentSecondary: '#60A5FA',
-  borderHairline: '#2D333B',
-  borderControl: '#373E47',
-  statusSuccess: '#22C55E',
-  statusWarning: '#F59E0B',
-  statusDanger: '#EF4444',
-  totpRingTrack: '#2D333B',
-  totpRingActive: '#3B82F6',
-  totpRingExpiring: '#EF4444',
-  badgeBlue: '#3B82F6',
-  badgeTeal: '#14B8A6',
-  badgePurple: '#8B5CF6',
-  badgeOrange: '#F97316',
-  badgePink: '#EC4899',
-  badgeIndigo: '#6366F1',
-  secretLetter: '#F3F4F6',
-  secretDigit: '#60A5FA',
-  secretSymbol: '#FB923C'
+  bgCanvas: $r('app.color.claviger_dark_bg_canvas'),
+  bgSurface: $r('app.color.claviger_dark_bg_surface'),
+  bgSurfaceElevated: $r('app.color.claviger_dark_bg_surface_elevated'),
+  bgSidebar: $r('app.color.claviger_dark_bg_sidebar'),
+  bgInput: $r('app.color.claviger_dark_bg_input'),
+  bgChip: $r('app.color.claviger_dark_bg_chip'),
+  bgChipSelected: $r('app.color.claviger_dark_bg_chip_selected'),
+  textPrimary: $r('app.color.claviger_dark_text_primary'),
+  textSecondary: $r('app.color.claviger_dark_text_secondary'),
+  textTertiary: $r('app.color.claviger_dark_text_tertiary'),
+  textOnAccent: $r('app.color.claviger_dark_text_on_accent'),
+  accentPrimary: $r('app.color.claviger_dark_accent_primary'),
+  accentSecondary: $r('app.color.claviger_dark_accent_secondary'),
+  borderHairline: $r('app.color.claviger_dark_border_hairline'),
+  borderControl: $r('app.color.claviger_dark_border_control'),
+  statusSuccess: $r('app.color.claviger_dark_status_success'),
+  statusWarning: $r('app.color.claviger_dark_status_warning'),
+  statusDanger: $r('app.color.claviger_dark_status_danger'),
+  totpRingTrack: $r('app.color.claviger_dark_totp_ring_track'),
+  totpRingActive: $r('app.color.claviger_dark_totp_ring_active'),
+  totpRingExpiring: $r('app.color.claviger_dark_totp_ring_expiring'),
+  badgeBlue: $r('app.color.claviger_dark_badge_blue'),
+  badgeTeal: $r('app.color.claviger_dark_badge_teal'),
+  badgePurple: $r('app.color.claviger_dark_badge_purple'),
+  badgeOrange: $r('app.color.claviger_dark_badge_orange'),
+  badgePink: $r('app.color.claviger_dark_badge_pink'),
+  badgeIndigo: $r('app.color.claviger_dark_badge_indigo'),
+  secretLetter: $r('app.color.claviger_dark_secret_letter'),
+  secretDigit: $r('app.color.claviger_dark_secret_digit'),
+  secretSymbol: $r('app.color.claviger_dark_secret_symbol')
 };
 
 export class ClavigerSpacing {
@@ -200,8 +200,8 @@ export function getClavigerColors(isDark: boolean): ClavigerColorPalette {
   return isDark ? CLAVIGER_DARK_COLORS : CLAVIGER_LIGHT_COLORS;
 }
 
-export function getBadgeColor(seed: string, colors: ClavigerColorPalette): string {
-  const palette: string[] = [
+export function getBadgeColor(seed: string, colors: ClavigerColorPalette): ResourceColor {
+  const palette: ResourceColor[] = [
     colors.badgeBlue,
     colors.badgeTeal,
     colors.badgePurple,

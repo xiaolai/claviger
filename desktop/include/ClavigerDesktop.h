@@ -4,6 +4,7 @@
 typedef struct ClavigerDesktopVault ClavigerDesktopVault;
 typedef struct ClavigerDesktopAttachment ClavigerDesktopAttachment;
 typedef struct ClavigerDesktopHealth ClavigerDesktopHealth;
+typedef struct ClavigerDesktopSearch ClavigerDesktopSearch;
 
 ClavigerDesktopVault *claviger_desktop_open(
     const char *server, const char *email, const char *password, const char *otp, int *status);
@@ -60,7 +61,13 @@ char *claviger_desktop_submit_attachment(const ClavigerDesktopVault *vault, size
 #endif
 char *claviger_desktop_title(const ClavigerDesktopVault *vault, size_t index);
 char *claviger_desktop_describe(const ClavigerDesktopVault *vault, size_t index, const char *password);
+char *claviger_desktop_detail_layout(const ClavigerDesktopVault *vault, size_t index, const char *password);
 char *claviger_desktop_code(const ClavigerDesktopVault *vault, size_t index, const char *password);
+/* RAM-only OmniSearch v2 query backed by claviger-search (ranked item indices). */
+ClavigerDesktopSearch *claviger_desktop_search(const ClavigerDesktopVault *vault, const char *query);
+size_t claviger_desktop_search_count(const ClavigerDesktopSearch *results);
+size_t claviger_desktop_search_item(const ClavigerDesktopSearch *results, size_t index);
+void claviger_desktop_search_free(ClavigerDesktopSearch *results);
 void claviger_desktop_free(char *text);
 size_t claviger_desktop_attachment_count(const ClavigerDesktopVault *vault, size_t item);
 char *claviger_desktop_attachment_name(const ClavigerDesktopVault *vault, size_t item, size_t attachment);

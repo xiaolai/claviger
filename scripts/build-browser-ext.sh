@@ -24,6 +24,7 @@ cp "${SRC_DIR}/src/save-offer.js" "${OUT_DIR}/save-offer.js"
 cp "${SRC_DIR}/src/background.js" "${OUT_DIR}/background.js"
 cp "${SRC_DIR}/src/popup.html" "${OUT_DIR}/popup.html"
 cp "${SRC_DIR}/src/popup.css" "${OUT_DIR}/popup.css"
+cp "${SRC_DIR}/src/brand-icons.js" "${OUT_DIR}/brand-icons.js"
 cp "${SRC_DIR}/src/popup.js" "${OUT_DIR}/popup.js"
 cp "${SRC_DIR}/icons/claviger.svg" "${OUT_DIR}/icons/claviger.svg"
 
@@ -75,7 +76,19 @@ if (/^\s*(import|export)\s/m.test(contentJs)) {
 console.log(`Validated MV3 extension bundle in ${outDir} (${required.length} assets verified)`);
 NODE
 
-# 5. Build Rust Native Messaging host binary if cargo is available
+# 5. Package MV3 release zip + SHA-256 checksum into dist/
+DIST_DIR="${REPO_ROOT}/dist"
+EXT_VERSION="$(node -e 'const fs = require("node:fs"); console.log(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).version);' "${OUT_DIR}/manifest.json")"
+ZIP_NAME="claviger-mv3-${EXT_VERSION}.zip"
+ZIP_PATH="${DIST_DIR}/${ZIP_NAME}"
+mkdir -p "${DIST_DIR}"
+rm -f "${ZIP_PATH}" "${ZIP_PATH}.sha256"
+(cd "${OUT_DIR}" && zip -q -r -X "${ZIP_PATH}" .)
+(cd "${DIST_DIR}" && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
+echo "Packaged MV3 release zip: ${ZIP_PATH}"
+echo "Checksum: ${ZIP_PATH}.sha256"
+
+# 6. Build Rust Native Messaging host binary if cargo is available
 if [[ "${BUILD_HOST}" -eq 1 ]] && command -v cargo >/dev/null 2>&1; then
   cargo build --manifest-path "${HOST_DIR}/Cargo.toml" --release
   echo "Built native messaging host: ${HOST_DIR}/target/release/claviger-native-host"

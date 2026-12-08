@@ -45,9 +45,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>$bundle_name</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.3.0</string>
+    <key>CFBundleShortVersionString</key><string>0.4.1</string>
     <key>CFBundleVersion</key><string>$build_number</string>
     <key>ClavigerBuildSHA</key><string>$git_sha</string>
+    <key>NSHumanReadableCopyright</key><string>© @xiaolai (https://lixiaolai.com) · ISC License</string>
     <key>LSMinimumSystemVersion</key><string>$deployment_target</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>

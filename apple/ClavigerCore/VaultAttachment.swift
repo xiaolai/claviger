@@ -11,8 +11,10 @@ public struct VaultAttachment: Identifiable, Decodable, Sendable {
     }
 
     static func validName(_ name: String) -> Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.utf8.count <= 255 && !name.hasPrefix(".")
-            && name.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.init(charactersIn: "/\\:"))) == nil
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && name.utf8.count <= 1024
+            && name != "." && name != ".."
+            && name.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.init(charactersIn: "/\\"))) == nil
     }
 
     static let maximumSize = 16 * 1024 * 1024

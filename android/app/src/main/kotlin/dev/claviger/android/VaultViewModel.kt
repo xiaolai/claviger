@@ -1,5 +1,6 @@
 package dev.claviger.android
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.security.MessageDigest
@@ -21,7 +22,38 @@ enum class VaultCategory(val label: String) {
     Cards("Cards"),
     Identities("Identities"),
     Favorites("Favorites"),
+    Archived("Archive"),
+    Trash("Trash"),
 }
+
+enum class UnlockMethod {
+    MasterPassword,
+    Biometric,
+    Pin,
+}
+
+enum class AutoLockTimeout(val seconds: Int, val label: String) {
+    Immediately(0, "Immediately"),
+    OneMinute(60, "1 min"),
+    FiveMinutes(300, "5 min"),
+    FifteenMinutes(900, "15 min"),
+    ;
+
+    companion object {
+        fun fromSeconds(seconds: Int): AutoLockTimeout =
+            entries.firstOrNull { it.seconds == seconds } ?: Immediately
+    }
+}
+
+data class VaultFolderSummary(
+    val id: String,
+    val name: String,
+)
+
+data class VaultCollectionSummary(
+    val id: String,
+    val name: String,
+)
 
 enum class VaultExtraPaneMode {
     None,
@@ -51,6 +83,12 @@ data class VaultAttachmentSummary(
     val sizeName: String,
 )
 
+data class VaultUriRule(
+    val uri: String,
+    /** Bitwarden URI match type: 0=Domain, 1=Host, 2=StartsWith, 3=Exact, 4=Regex, 5=Never, null=Default(Host). */
+    val matchType: Int? = null,
+)
+
 data class VaultItemSummary(
     val id: String,
     val name: String,
@@ -68,11 +106,15 @@ data class VaultItemSummary(
     val totpPeriodSec: Int = 30,
     val notes: String = "",
     val uris: List<String> = emptyList(),
+    val uriRules: List<VaultUriRule> = emptyList(),
     val cardFields: List<VaultFieldEntry> = emptyList(),
     val identityFields: List<VaultFieldEntry> = emptyList(),
     val customFields: List<VaultFieldEntry> = emptyList(),
     val passwordHistory: List<PasswordHistoryEntry> = emptyList(),
     val attachments: List<VaultAttachmentSummary> = emptyList(),
+    val lifecycleState: String = "active",
+    val folderId: String? = null,
+    val collectionIds: List<String> = emptyList(),
 )
 
 /**
@@ -86,6 +128,10 @@ data class ItemEditDraft(
     val password: String,
     val uri: String,
     val notes: String = "",
+    val totp: String = "",
+    val favorite: Boolean = false,
+    val cardFields: Map<String, String> = emptyMap(),
+    val identityFields: Map<String, String> = emptyMap(),
     val dirty: Boolean = true,
 )
 
@@ -137,7 +183,12 @@ fun computeVaultHealth(
     items: List<VaultItemSummary>,
     weakThreshold: Int = 15,
 ): VaultHealthReport {
-    val loginItems = items.filter { it.kind == VaultCategory.Logins && !it.reprompt && it.password.isNotEmpty() }
+    val loginItems = items.filter {
+        it.lifecycleState == "active" &&
+            it.kind == VaultCategory.Logins &&
+            !it.reprompt &&
+            it.password.isNotEmpty()
+    }
     val weak = loginItems.filter { it.password.length < weakThreshold }
     val digest = MessageDigest.getInstance("SHA-256")
     val byHash = linkedMapOf<String, MutableList<VaultItemSummary>>()
@@ -166,6 +217,9 @@ enum class RepromptActionKind {
     CopyField,
     DownloadAttachment,
     EditItem,
+    SaveEdit,
+    LifecycleAction,
+    ToggleFavorite,
 }
 
 enum class PasswordStrength(val label: String, val fraction: Float) {
@@ -295,12 +349,36 @@ data class PendingRepromptRequest(
     val fieldKey: String = "",
     val fieldLabel: String = "",
     val fieldValue: String = "",
+    val lifecycleAction: ItemLifecycleAction? = null,
+    val editDraft: ItemEditDraft? = null,
+)
+
+data class OmniSearchHighlightRange(
+    val start: Int,
+    val end: Int,
+)
+
+data class OmniSearchHitMeta(
+    val titleRanges: List<OmniSearchHighlightRange> = emptyList(),
+    val subtitleRanges: List<OmniSearchHighlightRange> = emptyList(),
+    val matchReasonField: String? = null,
+    val matchReasonSnippet: String? = null,
+    val matchReasonRedacted: Boolean = false,
+    val lastUsedMs: Long = 0L,
+)
+
+data class OmniSearchScopeBuckets(
+    val activeScopeCount: Int = 0,
+    val allVaultCount: Int = 0,
+    val archiveCount: Int = 0,
+    val trashCount: Int = 0,
 )
 
 data class VaultUiState(
     val unlocked: Boolean = false,
     val posture: FoldPosture = FoldPosture.CompactCover,
     val lockOnFold: Boolean = true,
+    val autoLockTimeoutSeconds: Int = VaultViewModel.DEFAULT_AUTO_LOCK_TIMEOUT_SEC,
     val biometricAvailable: Boolean = false,
     val biometricEnabled: Boolean = false,
     val pinEnabled: Boolean = false,
@@ -323,6 +401,10 @@ data class VaultUiState(
     val isCreateDialogOpen: Boolean = false,
     val authError: String? = null,
     val items: List<VaultItemSummary> = emptyList(),
+    val folders: List<VaultFolderSummary> = emptyList(),
+    val collections: List<VaultCollectionSummary> = emptyList(),
+    val selectedFolderId: String? = null,
+    val selectedCollectionId: String? = null,
     val vaultHealth: VaultHealthReport = VaultHealthReport(),
     val selectedItemId: String? = null,
     val query: String = "",
@@ -341,21 +423,26 @@ data class VaultUiState(
     val repromptToken: Long = 0L,
     val repromptError: String? = null,
     val isVerifyingReprompt: Boolean = false,
+    val vaultRevision: Long = 0L,
+    val searchHitsById: Map<String, OmniSearchHitMeta> = emptyMap(),
+    val searchBuckets: OmniSearchScopeBuckets = OmniSearchScopeBuckets(),
+    val searchDidYouMean: String? = null,
+    val filteredItems: List<VaultItemSummary> = computeFilteredVaultItems(
+        items = items,
+        query = query,
+        activeCategory = activeCategory,
+        favoritesOnly = favoritesOnly,
+        selectedFolderId = selectedFolderId,
+        selectedCollectionId = selectedCollectionId,
+        folders = folders,
+        collections = collections,
+    ),
 ) {
-    val filteredItems: List<VaultItemSummary>
-        get() = items.filter { item ->
-            val matchesCategory = when (activeCategory) {
-                VaultCategory.All -> true
-                VaultCategory.Favorites -> item.favorite
-                else -> item.kind == activeCategory
-            }
-            val matchesFav = !favoritesOnly || item.favorite
-            val q = query.trim().lowercase()
-            val matchesQuery = q.isEmpty() ||
-                item.name.lowercase().contains(q) ||
-                (!item.reprompt && item.subtitle.lowercase().contains(q))
-            matchesCategory && matchesFav && matchesQuery
-        }
+    val archivedCount: Int
+        get() = items.count { it.lifecycleState == "archived" }
+
+    val trashCount: Int
+        get() = items.count { it.lifecycleState == "trash" }
 
     val selectedItem: VaultItemSummary?
         get() = selectedItemId?.let { id -> items.firstOrNull { it.id == id } }
@@ -402,16 +489,28 @@ class VaultViewModel(
     private val totpTickDelayMs: Long = 1_000L,
     private val clipboardTickDelayMs: Long = 1_000L,
     private val clockEpochSec: () -> Long = { System.currentTimeMillis() / 1000L },
+    private val clockElapsedMs: () -> Long = { defaultMonotonicClockMs() },
 ) : ViewModel() {
     companion object {
         const val PREF_LOCK_ON_FOLD = "pref_lock_on_fold"
         const val PREF_CLIPBOARD_CLEAR_SEC = "pref_clipboard_clear_sec"
+        const val PREF_AUTO_LOCK_TIMEOUT_SEC = "pref_auto_lock_timeout_sec"
         const val TABLETOP_REVEAL_TIMEOUT_SEC = 30
         const val DEFAULT_CLIPBOARD_CLEAR_SEC = 30
+        const val DEFAULT_AUTO_LOCK_TIMEOUT_SEC = 0
+
+        private fun defaultMonotonicClockMs(): Long = try {
+            SystemClock.elapsedRealtime()
+        } catch (_: Throwable) {
+            System.nanoTime() / 1_000_000L
+        }
     }
 
     private var session: VaultSessionHandle? = null
     private var activeUnlockKey: ByteArray? = null
+    private var activeUnlockMethod: UnlockMethod = UnlockMethod.MasterPassword
+    private var backgroundedAtMs: Long? = null
+    private var isInBackground: Boolean = false
     private var revealCountdownJob: Job? = null
     private var totpTickerJob: Job? = null
     private var clipboardClearJob: Job? = null
@@ -420,9 +519,235 @@ class VaultViewModel(
     private var pendingLocalVault: PendingLocalVault? = null
     private var sessionEpoch: Long = 0L
     private var repromptTokenSeq: Long = 0L
+    private var nativeSearchHandle: NativeSdk.SearchHandle? = null
+    private val lastUsedMsById: MutableMap<String, Long> = linkedMapOf()
+
+    /** Monotonic counter of search/filter recomputations (used to verify TOTP ticks do not re-filter). */
+    internal var filterEvaluationCount: Int = 0
+        private set
 
     private val _uiState = MutableStateFlow(VaultUiState())
     val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
+
+    /** True when the Rust `claviger-search` JNI handle is live on device (false on JVM unit tests). */
+    internal val isNativeSearchActive: Boolean
+        get() = nativeSearchHandle != null
+
+    private fun rebuildNativeSearchIfAvailable(
+        items: List<VaultItemSummary>,
+        folders: List<VaultFolderSummary>,
+        collections: List<VaultCollectionSummary>,
+    ) {
+        val handle = nativeSearchHandle ?: runCatching { NativeSdk.openSearchIndex() }.getOrNull()
+            ?: return
+        nativeSearchHandle = handle
+        val folderNames = folders.associate { it.id to it.name }
+        val collectionNames = collections.associate { it.id to it.name }
+        val health = computeVaultHealth(items)
+        val weakIds = health.weakItems.map { it.id }.toSet()
+        val reusedIds = health.reusedItems.map { it.id }.toSet()
+        val arr = org.json.JSONArray()
+        for (item in items) {
+            val obj = org.json.JSONObject()
+            obj.put("id", item.id)
+            obj.put("name", item.name)
+            obj.put(
+                "kind",
+                when (item.kind) {
+                    VaultCategory.Logins -> "login"
+                    VaultCategory.Notes -> "secure_note"
+                    VaultCategory.Cards -> "card"
+                    VaultCategory.Identities -> "identity"
+                    else -> "login"
+                },
+            )
+            item.folderId?.let { fid -> folderNames[fid]?.let { obj.put("folder_name", it) } }
+            val cols = org.json.JSONArray()
+            item.collectionIds.mapNotNull { collectionNames[it] }.forEach { cols.put(it) }
+            obj.put("collection_names", cols)
+            obj.put("favorite", item.favorite)
+            obj.put("reprompt", item.reprompt)
+            obj.put(
+                "lifecycle_state",
+                when (item.lifecycleState) {
+                    "archived" -> "archived"
+                    "trash", "trashed" -> "trashed"
+                    else -> "active"
+                },
+            )
+            obj.put("last_used_ms", lastUsedMsById[item.id] ?: 0L)
+            if (!item.reprompt) {
+                if (item.username.isNotBlank()) obj.put("username", item.username)
+                obj.put("has_totp", item.hasTotp || !item.totpSecret.isNullOrBlank())
+                val uris = org.json.JSONArray()
+                if (item.uriRules.isNotEmpty()) {
+                    item.uriRules.filter { it.matchType != 5 }.forEach { if (it.uri.isNotBlank()) uris.put(it.uri) }
+                } else {
+                    item.uris.forEach { if (it.isNotBlank()) uris.put(it) }
+                    if (item.uri.isNotBlank()) uris.put(item.uri)
+                }
+                obj.put("uris", uris)
+                if (item.notes.isNotBlank()) obj.put("notes", item.notes)
+                val cfs = org.json.JSONArray()
+                for (cf in item.customFields) {
+                    val cfObj = org.json.JSONObject()
+                    cfObj.put("label", cf.label)
+                    cfObj.put("value", if (cf.hidden) "" else cf.value)
+                    cfObj.put("field_type", if (cf.hidden) 1 else 0)
+                    cfs.put(cfObj)
+                }
+                obj.put("custom_fields", cfs)
+                val atts = org.json.JSONArray()
+                item.attachments.forEach { if (it.fileName.isNotBlank()) atts.put(it.fileName) }
+                obj.put("attachment_names", atts)
+                for (card in item.cardFields) {
+                    when (card.id.lowercase()) {
+                        "brand" -> if (!card.hidden) obj.put("card_brand", card.value)
+                        "cardholdername", "cardholder" -> if (!card.hidden) obj.put("card_holder", card.value)
+                        "number" -> {
+                            val digits = card.value.filter { it.isDigit() }
+                            if (digits.length >= 4) obj.put("card_last4", digits.takeLast(4))
+                        }
+                    }
+                }
+                for (idField in item.identityFields) {
+                    if (idField.hidden) continue
+                    when (idField.id.lowercase()) {
+                        "firstname" -> obj.put("identity_first_name", idField.value)
+                        "lastname" -> obj.put("identity_last_name", idField.value)
+                        "email" -> obj.put("identity_email", idField.value)
+                        "company" -> obj.put("identity_company", idField.value)
+                        "phone" -> obj.put("identity_phone", idField.value)
+                        "city" -> obj.put("identity_city", idField.value)
+                    }
+                }
+                obj.put("is_weak", item.id in weakIds)
+                obj.put("is_reused", item.id in reusedIds)
+            }
+            arr.put(obj)
+        }
+        runCatching { handle.rebuild(arr.toString()) }
+    }
+
+    /** Records an item selection/copy/autofill action so recency-first sorting updates immediately. */
+    fun recordItemUsed(itemId: String, query: String = _uiState.value.query) {
+        if (itemId.isBlank()) return
+        val nowSec = clockEpochSec().coerceAtLeast(1L)
+        lastUsedMsById[itemId] = nowSec * 1_000L
+        nativeSearchHandle?.let { handle ->
+            val payload = org.json.JSONObject()
+                .put("item_id", itemId)
+                .put("query", query.trim())
+                .put("now_epoch_secs", nowSec)
+            runCatching { handle.recordUse(payload.toString()) }
+        }
+        _uiState.update { state -> withRecomputedFilter(state) }
+    }
+
+    private fun withRecomputedFilter(state: VaultUiState): VaultUiState {
+        filterEvaluationCount += 1
+        // Try Rust JNI `claviger-search` first when live on Android device
+        val handle = nativeSearchHandle
+        if (handle != null) {
+            val req = org.json.JSONObject()
+                .put("query", state.query.trim())
+                .put("limit", maxOf(state.items.size, 200))
+                .put("now_epoch_secs", clockEpochSec().coerceAtLeast(0L))
+            val scope = org.json.JSONObject()
+            when (state.activeCategory) {
+                VaultCategory.Archived -> scope.put("lifecycle", "archived")
+                VaultCategory.Trash -> scope.put("lifecycle", "trashed")
+                VaultCategory.Logins -> scope.put("kind", "login")
+                VaultCategory.Notes -> scope.put("kind", "secure_note")
+                VaultCategory.Cards -> scope.put("kind", "card")
+                VaultCategory.Identities -> scope.put("kind", "identity")
+                VaultCategory.Favorites -> scope.put("favorites_only", true)
+                VaultCategory.All -> Unit
+            }
+            if (state.favoritesOnly) scope.put("favorites_only", true)
+            state.selectedFolderId?.let { fid ->
+                state.folders.firstOrNull { it.id == fid }?.let { scope.put("folder", it.name) }
+            }
+            req.put("scope", scope)
+            val rawResp = runCatching { handle.query(req.toString()) }.getOrNull()
+            if (rawResp != null) {
+                val parsed = runCatching { org.json.JSONObject(rawResp) }.getOrNull()
+                if (parsed != null) {
+                    val byId = state.items.associateBy { it.id }
+                    val hitsArr = parsed.optJSONArray("hits")
+                    val ordered = mutableListOf<VaultItemSummary>()
+                    val metaMap = linkedMapOf<String, OmniSearchHitMeta>()
+                    if (hitsArr != null) {
+                        for (i in 0 until hitsArr.length()) {
+                            val h = hitsArr.optJSONObject(i) ?: continue
+                            val id = h.optString("id", "")
+                            val item = byId[id] ?: continue
+                            if (state.selectedCollectionId != null && state.selectedCollectionId !in item.collectionIds) {
+                                continue
+                            }
+                            ordered.add(item)
+                            val titleRanges = parseHighlightRanges(h.optJSONArray("title_ranges"))
+                            val subtitleRanges = parseHighlightRanges(h.optJSONArray("subtitle_ranges"))
+                            val reason = h.optJSONObject("match_reason")
+                            metaMap[id] = OmniSearchHitMeta(
+                                titleRanges = titleRanges,
+                                subtitleRanges = if (item.reprompt) emptyList() else subtitleRanges,
+                                matchReasonField = if (item.reprompt) null else reason?.optString("field")?.takeIf { it.isNotBlank() },
+                                matchReasonSnippet = if (item.reprompt) null else reason?.optString("snippet")?.takeIf { it.isNotBlank() },
+                                matchReasonRedacted = reason?.optBoolean("redacted", false) ?: false,
+                                lastUsedMs = h.optLong("last_used_ms", lastUsedMsById[id] ?: 0L),
+                            )
+                        }
+                    }
+                    val bucketsObj = parsed.optJSONObject("buckets")
+                    val buckets = OmniSearchScopeBuckets(
+                        activeScopeCount = ordered.size,
+                        allVaultCount = bucketsObj?.optInt("all_vault_count", 0) ?: 0,
+                        archiveCount = bucketsObj?.optInt("archive_count", 0) ?: 0,
+                        trashCount = bucketsObj?.optInt("trash_count", 0) ?: 0,
+                    )
+                    val didYouMean = parsed.optString("did_you_mean", "").takeIf { it.isNotBlank() && it != "null" }
+                    return state.copy(
+                        filteredItems = ordered,
+                        searchHitsById = metaMap,
+                        searchBuckets = buckets,
+                        searchDidYouMean = didYouMean,
+                    )
+                }
+            }
+        }
+
+        // Kotlin fallback (active on JVM unit tests where arm64 Android libclaviger.so cannot load)
+        val result = computeOmniSearchFallback(
+            items = state.items,
+            query = state.query,
+            activeCategory = state.activeCategory,
+            favoritesOnly = state.favoritesOnly,
+            selectedFolderId = state.selectedFolderId,
+            selectedCollectionId = state.selectedCollectionId,
+            folders = state.folders,
+            collections = state.collections,
+            lastUsedMsById = lastUsedMsById,
+        )
+        return state.copy(
+            filteredItems = result.items,
+            searchHitsById = result.hitsById,
+            searchBuckets = result.buckets,
+            searchDidYouMean = null,
+        )
+    }
+
+    private fun parseHighlightRanges(arr: org.json.JSONArray?): List<OmniSearchHighlightRange> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val out = mutableListOf<OmniSearchHighlightRange>()
+        for (i in 0 until arr.length()) {
+            val r = arr.optJSONObject(i) ?: continue
+            val s = r.optInt("utf16_start", 0)
+            val e = r.optInt("utf16_end", 0)
+            if (e > s) out.add(OmniSearchHighlightRange(s, e))
+        }
+        return out
+    }
 
     fun setClipboardClearCallback(callback: (() -> Unit)?) {
         clipboardClearCallback = callback
@@ -432,18 +757,37 @@ class VaultViewModel(
         _uiState.update { it.copy(clipboardClearSeconds = seconds.coerceAtLeast(0)) }
     }
 
+    fun setAutoLockTimeoutSeconds(seconds: Int) {
+        _uiState.update { it.copy(autoLockTimeoutSeconds = seconds.coerceAtLeast(0)) }
+    }
+
+    fun currentUnlockMethod(): UnlockMethod = activeUnlockMethod
+
     internal fun attachSession(
         newSession: VaultClient.Session,
         initialItems: List<VaultItemSummary>,
         unlockKey: ByteArray? = null,
+        unlockMethod: UnlockMethod = UnlockMethod.MasterPassword,
+        folders: List<VaultFolderSummary> = emptyList(),
+        collections: List<VaultCollectionSummary> = emptyList(),
     ) {
-        attachSessionHandle(ClientVaultSessionHandle(newSession), initialItems, unlockKey)
+        attachSessionHandle(
+            newSession = ClientVaultSessionHandle(newSession),
+            initialItems = initialItems,
+            unlockKey = unlockKey,
+            unlockMethod = unlockMethod,
+            folders = folders,
+            collections = collections,
+        )
     }
 
     fun attachSessionHandle(
         newSession: VaultSessionHandle,
         initialItems: List<VaultItemSummary>,
         unlockKey: ByteArray? = null,
+        unlockMethod: UnlockMethod = UnlockMethod.MasterPassword,
+        folders: List<VaultFolderSummary> = emptyList(),
+        collections: List<VaultCollectionSummary> = emptyList(),
     ) {
         cancelRevealCountdown()
         cancelTotpTicker()
@@ -452,27 +796,52 @@ class VaultViewModel(
         sessionEpoch += 1L
         activeUnlockKey?.fill(0)
         activeUnlockKey = unlockKey?.copyOf()
-        val computedItems = refreshTotpItems(initialItems, clockEpochSec())
+        activeUnlockMethod = unlockMethod
+        val computedItems = refreshTotpItems(initialItems.distinctBy { it.id }, clockEpochSec())
+        val uniqueFolders = folders.distinctBy { it.id }
+        val uniqueCollections = collections.distinctBy { it.id }
+        rebuildNativeSearchIfAvailable(computedItems, uniqueFolders, uniqueCollections)
         val health = computeVaultHealth(computedItems)
+        if (isInBackground) {
+            val timeoutSec = _uiState.value.autoLockTimeoutSeconds
+            if (timeoutSec <= 0) {
+                lock("Vault locked in background", clearClipboard = false)
+                return
+            }
+            val bgAt = backgroundedAtMs ?: clockElapsedMs()
+            backgroundedAtMs = bgAt
+            AutofillSessionCache.resetForFreshUnlock(computedItems)
+            AutofillSessionCache.setBackgroundDeadline(bgAt + timeoutSec.toLong() * 1_000L)
+        } else {
+            backgroundedAtMs = null
+            AutofillSessionCache.resetForFreshUnlock(computedItems)
+        }
         _uiState.update { state ->
-            state.copy(
-                unlocked = true,
-                isAuthenticating = false,
-                isSyncing = false,
-                isMutating = false,
-                isCreateDialogOpen = false,
-                authError = null,
-                items = computedItems,
-                vaultHealth = health,
-                // Never auto-select items[0] on unlock/unfold (eliminates auto-disclosure leak)
-                selectedItemId = state.selectedItemId?.takeIf { id -> computedItems.any { it.id == id } },
-                revealedSecrets = emptyMap(),
-                tabletopRevealRemainingSec = 0,
-                statusMessage = null,
-                pendingReprompt = null,
-                repromptToken = 0L,
-                repromptError = null,
-                isVerifyingReprompt = false,
+            withRecomputedFilter(
+                state.copy(
+                    unlocked = true,
+                    isAuthenticating = false,
+                    isSyncing = false,
+                    isMutating = false,
+                    isCreateDialogOpen = false,
+                    authError = null,
+                    items = computedItems,
+                    folders = uniqueFolders,
+                    collections = uniqueCollections,
+                    selectedFolderId = state.selectedFolderId?.takeIf { id -> uniqueFolders.any { it.id == id } },
+                    selectedCollectionId = state.selectedCollectionId?.takeIf { id -> uniqueCollections.any { it.id == id } },
+                    vaultHealth = health,
+                    // Never auto-select items[0] on unlock/unfold (eliminates auto-disclosure leak)
+                    selectedItemId = state.selectedItemId?.takeIf { id -> computedItems.any { it.id == id } },
+                    revealedSecrets = emptyMap(),
+                    tabletopRevealRemainingSec = 0,
+                    statusMessage = null,
+                    pendingReprompt = null,
+                    repromptToken = 0L,
+                    repromptError = null,
+                    isVerifyingReprompt = false,
+                    vaultRevision = state.vaultRevision + 1L,
+                ),
             )
         }
         if (computedItems.any { !it.totpSecret.isNullOrBlank() }) {
@@ -519,8 +888,27 @@ class VaultViewModel(
                     password = item.password,
                     uri = item.uri,
                     notes = item.notes,
+                    totp = item.totpSecret.orEmpty(),
+                    favorite = item.favorite,
+                    cardFields = item.cardFields.associate { entry -> entry.id to entry.value },
+                    identityFields = item.identityFields.associate { entry -> entry.id to entry.value },
                     dirty = false,
                 ),
+            )
+        }
+    }
+
+    fun currentSessionEpoch(): Long = sessionEpoch
+
+    fun isSessionEpochCurrent(epoch: Long): Boolean = sessionEpoch == epoch && _uiState.value.unlocked
+
+    fun attachPendingLocalKeyfile(fileName: String, bytes: ByteArray) {
+        val current = pendingLocalVault ?: return
+        pendingLocalVault = current.copy(keyfileBytes = bytes, keyfileName = fileName)
+        _uiState.update { state ->
+            state.copy(
+                authError = null,
+                statusMessage = "Keyfile attached: $fileName. Enter master password to unlock.",
             )
         }
     }
@@ -528,23 +916,70 @@ class VaultViewModel(
     fun replaceItems(
         newItems: List<VaultItemSummary>,
         statusMessage: String? = null,
+        folders: List<VaultFolderSummary>? = null,
+        collections: List<VaultCollectionSummary>? = null,
+        expectedEpoch: Long? = null,
+        expectedContentVersion: Long? = null,
     ) {
-        val computedItems = refreshTotpItems(newItems, clockEpochSec())
+        if (expectedEpoch != null && (expectedEpoch != sessionEpoch || !_uiState.value.unlocked)) {
+            return
+        }
+        if (expectedContentVersion != null &&
+            AutofillSessionCache.currentContentVersion() != expectedContentVersion
+        ) {
+            return
+        }
+        val computedItems = refreshTotpItems(newItems.distinctBy { it.id }, clockEpochSec())
         val health = computeVaultHealth(computedItems)
+        if (_uiState.value.unlocked && expectedContentVersion == null) {
+            AutofillSessionCache.update(computedItems)
+        }
         _uiState.update { state ->
-            state.copy(
-                isSyncing = false,
-                isMutating = false,
-                items = computedItems,
-                vaultHealth = health,
-                selectedItemId = state.selectedItemId?.takeIf { id -> computedItems.any { it.id == id } },
-                statusMessage = statusMessage ?: state.statusMessage,
+            val nextFolders = folders?.distinctBy { it.id } ?: state.folders
+            val nextCollections = collections?.distinctBy { it.id } ?: state.collections
+            rebuildNativeSearchIfAvailable(computedItems, nextFolders, nextCollections)
+            withRecomputedFilter(
+                state.copy(
+                    isSyncing = false,
+                    isMutating = false,
+                    items = computedItems,
+                    folders = nextFolders,
+                    collections = nextCollections,
+                    selectedFolderId = state.selectedFolderId?.takeIf { id -> nextFolders.any { it.id == id } },
+                    selectedCollectionId = state.selectedCollectionId?.takeIf { id -> nextCollections.any { it.id == id } },
+                    vaultHealth = health,
+                    selectedItemId = state.selectedItemId?.takeIf { id -> computedItems.any { it.id == id } },
+                    statusMessage = statusMessage ?: state.statusMessage,
+                    vaultRevision = state.vaultRevision + 1L,
+                ),
             )
         }
         if (computedItems.any { !it.totpSecret.isNullOrBlank() }) {
             if (totpTickerJob == null || totpTickerJob?.isActive != true) startTotpTicker()
         } else {
             cancelTotpTicker()
+        }
+    }
+
+    fun selectFolder(folderId: String?) {
+        _uiState.update { state ->
+            withRecomputedFilter(
+                state.copy(
+                    selectedFolderId = if (state.selectedFolderId == folderId) null else folderId,
+                    selectedCollectionId = null,
+                ),
+            )
+        }
+    }
+
+    fun selectCollection(collectionId: String?) {
+        _uiState.update { state ->
+            withRecomputedFilter(
+                state.copy(
+                    selectedCollectionId = if (state.selectedCollectionId == collectionId) null else collectionId,
+                    selectedFolderId = null,
+                ),
+            )
         }
     }
 
@@ -562,6 +997,14 @@ class VaultViewModel(
                 password = draft.password,
                 uri = draft.uri,
                 notes = draft.notes,
+                totpSecret = draft.totp.trim().ifBlank { null },
+                favorite = draft.favorite,
+                cardFields = existing.cardFields.map { entry ->
+                    entry.copy(value = draft.cardFields[entry.id] ?: entry.value)
+                },
+                identityFields = existing.identityFields.map { entry ->
+                    entry.copy(value = draft.identityFields[entry.id] ?: entry.value)
+                },
                 subtitle = draft.username.ifBlank { draft.uri.ifBlank { existing.kind.label } },
             )
         }
@@ -688,20 +1131,27 @@ class VaultViewModel(
         _uiState.update { it.copy(statusMessage = message) }
     }
 
-    fun notifyCopied(label: String) {
+    fun notifyCopied(label: String, scheduleTimer: Boolean = true) {
         val clearSec = _uiState.value.clipboardClearSeconds
         val toast = if (clearSec > 0) {
-            "$label copied · Clears in ${clearSec}s"
+            "$label copied · Auto-clears after ${clearSec}s when Claviger is active"
         } else {
             "$label copied"
         }
-        _uiState.update {
-            it.copy(
-                copiedToastMessage = toast,
-                copiedToastSeq = it.copiedToastSeq + 1L,
-            )
+        val selectedId = _uiState.value.selectedItemId
+        if (!selectedId.isNullOrBlank()) {
+            recordUseSilently(selectedId, _uiState.value.query)
         }
-        scheduleClipboardClear(clearSec)
+        _uiState.update { state ->
+            val updated = state.copy(
+                copiedToastMessage = toast,
+                copiedToastSeq = state.copiedToastSeq + 1L,
+            )
+            if (!selectedId.isNullOrBlank()) withRecomputedFilter(updated) else updated
+        }
+        if (scheduleTimer) {
+            scheduleClipboardClear(clearSec)
+        }
     }
 
     fun clearCopiedToast() {
@@ -783,27 +1233,50 @@ class VaultViewModel(
     }
 
     fun updateQuery(query: String) {
-        _uiState.update { it.copy(query = query) }
+        _uiState.update { state ->
+            if (state.query == query) state else withRecomputedFilter(state.copy(query = query))
+        }
     }
 
     fun selectCategory(category: VaultCategory) {
-        _uiState.update { it.copy(activeCategory = category) }
+        _uiState.update { state ->
+            if (state.activeCategory == category) state else withRecomputedFilter(state.copy(activeCategory = category))
+        }
     }
 
     fun toggleFavoritesOnly() {
-        _uiState.update { it.copy(favoritesOnly = !it.favoritesOnly) }
+        _uiState.update { state ->
+            withRecomputedFilter(state.copy(favoritesOnly = !state.favoritesOnly))
+        }
+    }
+
+    private fun recordUseSilently(itemId: String, query: String) {
+        if (itemId.isBlank()) return
+        val nowSec = clockEpochSec().coerceAtLeast(1L)
+        lastUsedMsById[itemId] = nowSec * 1_000L
+        nativeSearchHandle?.let { handle ->
+            val payload = org.json.JSONObject()
+                .put("item_id", itemId)
+                .put("query", query.trim())
+                .put("now_epoch_secs", nowSec)
+            runCatching { handle.recordUse(payload.toString()) }
+        }
     }
 
     fun selectItem(itemId: String?) {
         cancelRevealCountdown()
+        if (!itemId.isNullOrBlank()) {
+            recordUseSilently(itemId, _uiState.value.query)
+        }
         _uiState.update { state ->
-            state.copy(
+            val next = state.copy(
                 selectedItemId = itemId,
                 revealedSecrets = emptyMap(),
                 tabletopRevealRemainingSec = 0,
                 pendingReprompt = null,
                 repromptError = null,
             )
+            if (!itemId.isNullOrBlank()) withRecomputedFilter(next) else next
         }
     }
 
@@ -862,7 +1335,20 @@ class VaultViewModel(
                 if (!isActive || !_uiState.value.unlocked) break
                 val now = clockEpochSec()
                 _uiState.update { state ->
-                    if (!state.unlocked) state else state.copy(items = refreshTotpItems(state.items, now))
+                    if (!state.unlocked) {
+                        state
+                    } else {
+                        // Decoupled from search filtering: refresh TOTP fields in place without re-running search/filter.
+                        val refreshedItems = refreshTotpItems(state.items, now)
+                        val refreshedById = refreshedItems.associateBy { it.id }
+                        val refreshedFiltered = state.filteredItems.map { existing ->
+                            refreshedById[existing.id] ?: existing
+                        }
+                        state.copy(
+                            items = refreshedItems,
+                            filteredItems = refreshedFiltered,
+                        )
+                    }
                 }
             }
         }
@@ -935,28 +1421,98 @@ class VaultViewModel(
     /**
      * Called on true app backgrounding (ProcessLifecycleOwner ON_STOP), NOT on
      * configuration/fold/unfold changes.
+     *
+     * Respects the configured [VaultUiState.autoLockTimeoutSeconds]:
+     * - 0 (Immediately): locks immediately while preserving any active clipboard secret.
+     * - > 0: records the background timestamp and masks revealed secrets; [onAppForegrounded]
+     *   locks if elapsed background time meets or exceeds the configured timeout.
      */
     fun onAppBackgrounded() {
-        if (_uiState.value.unlocked) {
-            lock("Vault locked in background")
+        isInBackground = true
+        val state = _uiState.value
+        if (!state.unlocked) {
+            if (state.isAuthenticating) {
+                backgroundedAtMs = clockElapsedMs()
+            }
+            return
+        }
+        if (state.autoLockTimeoutSeconds <= 0) {
+            lock("Vault locked in background", clearClipboard = false)
+        } else {
+            val now = clockElapsedMs()
+            backgroundedAtMs = now
+            AutofillSessionCache.setBackgroundDeadline(now + state.autoLockTimeoutSeconds.toLong() * 1_000L)
+            clearRevealedSecrets()
         }
     }
 
-    fun lock(reason: String? = null) {
+    /**
+     * Called when the process returns to foreground (ProcessLifecycleOwner ON_START).
+     * Locks the vault if elapsed background time >= configured auto-lock timeout or clock moved backward.
+     */
+    fun onAppForegrounded() {
+        isInBackground = false
+        val bgAt = backgroundedAtMs
+        backgroundedAtMs = null
+        val state = _uiState.value
+        if (!state.unlocked || bgAt == null) return
+        val timeoutSec = state.autoLockTimeoutSeconds
+        if (timeoutSec <= 0) return
+        val elapsedMs = clockElapsedMs() - bgAt
+        if (elapsedMs < 0L || elapsedMs >= timeoutSec.toLong() * 1_000L) {
+            lock("Vault locked after timeout", clearClipboard = false)
+        } else {
+            AutofillSessionCache.setBackgroundDeadline(null)
+        }
+    }
+
+    fun signOut() {
+        pendingLocalVault = null
+        lock(reason = "Signed out", clearClipboard = true)
+        _uiState.update { state ->
+            state.copy(
+                biometricEnabled = false,
+                pinEnabled = false,
+                pinFailedAttempts = 0,
+                localVaultName = null,
+                hasPendingLocalVault = false,
+                pendingLocalVaultName = null,
+                pendingLocalVaultServer = "",
+                pendingLocalVaultEmail = "",
+                serverUrl = "",
+                email = "",
+                hasCachedVault = false,
+                statusMessage = "Signed out",
+            )
+        }
+    }
+
+    fun lock(reason: String? = null, clearClipboard: Boolean = true) {
         cancelRevealCountdown()
         cancelTotpTicker()
-        cancelClipboardClear()
+        backgroundedAtMs = null
+        AutofillSessionCache.clear()
+        if (clearClipboard) {
+            cancelClipboardClear()
+        }
         session?.close()
         session = null
+        nativeSearchHandle?.close()
+        nativeSearchHandle = null
+        lastUsedMsById.clear()
         sessionEpoch += 1L
         activeUnlockKey?.fill(0)
         activeUnlockKey = null
-        clipboardClearCallback?.invoke()
+        activeUnlockMethod = UnlockMethod.MasterPassword
+        if (clearClipboard) {
+            clipboardClearCallback?.invoke()
+        }
         _uiState.update { state ->
             VaultUiState(
                 unlocked = false,
                 posture = state.posture,
                 lockOnFold = state.lockOnFold,
+                autoLockTimeoutSeconds = state.autoLockTimeoutSeconds,
                 biometricAvailable = state.biometricAvailable,
                 biometricEnabled = state.biometricEnabled,
                 pinEnabled = state.pinEnabled,
@@ -975,6 +1531,8 @@ class VaultViewModel(
                 generatorOptions = state.generatorOptions,
                 generatedHistory = emptyList(),
                 statusMessage = reason,
+                vaultRevision = state.vaultRevision + 1L,
+                filteredItems = emptyList(),
             )
         }
     }
@@ -983,10 +1541,565 @@ class VaultViewModel(
         cancelRevealCountdown()
         cancelTotpTicker()
         cancelClipboardClear()
+        AutofillSessionCache.clear()
         session?.close()
         session = null
         activeUnlockKey?.fill(0)
         activeUnlockKey = null
         super.onCleared()
     }
+}
+
+private val CARD_EDIT_KEYS = mapOf(
+    "cardholdername" to "cardholderName",
+    "cardholder" to "cardholderName",
+    "brand" to "brand",
+    "number" to "number",
+    "expmonth" to "expMonth",
+    "expyear" to "expYear",
+    "code" to "code",
+    "cvv" to "code",
+)
+
+private val IDENTITY_EDIT_KEYS = mapOf(
+    "title" to "title",
+    "firstname" to "firstName",
+    "middlename" to "middleName",
+    "lastname" to "lastName",
+    "username" to "username",
+    "company" to "company",
+    "email" to "email",
+    "phone" to "phone",
+    "address1" to "address1",
+    "address2" to "address2",
+    "address3" to "address3",
+    "city" to "city",
+    "state" to "state",
+    "postalcode" to "postalCode",
+    "country" to "country",
+    "ssn" to "ssn",
+    "passportnumber" to "passportNumber",
+    "licensenumber" to "licenseNumber",
+)
+
+/**
+ * Computes the complete ordered list of [VaultClient.EditChange] mutations required to
+ * persist all modified fields in [draft] relative to [existing].
+ */
+internal fun buildEditChanges(
+    existing: VaultItemSummary,
+    draft: ItemEditDraft,
+): List<VaultClient.EditChange> {
+    val changes = mutableListOf<VaultClient.EditChange>()
+    val trimmedName = draft.name.trim()
+    if (trimmedName != existing.name && trimmedName.isNotEmpty()) {
+        changes.add(VaultClient.EditChange.text(false, trimmedName))
+    }
+    if (draft.notes != existing.notes) {
+        changes.add(VaultClient.EditChange.text(true, draft.notes))
+    }
+    if (draft.favorite != existing.favorite) {
+        changes.add(VaultClient.EditChange.favorite(draft.favorite))
+    }
+    if (existing.kind == VaultCategory.Logins) {
+        if (draft.password != existing.password && draft.password.isNotEmpty()) {
+            changes.add(VaultClient.EditChange.password(draft.password))
+        }
+    }
+    return changes
+}
+
+/**
+ * Resolves the master-password proof string for sensitive mutations (reprompt items,
+ * password changes, lifecycle actions).
+ *
+ * Returns `null` when the caller MUST prompt the user for their master password —
+ * including ALL Biometric and PIN sessions, so raw unlock-key bytes are never passed
+ * as UTF-8 proof.
+ */
+internal fun resolveMasterPasswordProof(
+    unlockMethod: UnlockMethod,
+    verifiedProof: String,
+    sessionMasterPassword: String?,
+    requiresExplicitPrompt: Boolean,
+): String? {
+    if (verifiedProof.isNotEmpty()) return verifiedProof
+    if (unlockMethod != UnlockMethod.MasterPassword) return null
+    if (requiresExplicitPrompt) return null
+    return sessionMasterPassword?.takeIf { it.isNotEmpty() }
+}
+
+private val NEVER_INDEX_SECRET_IDS = setOf(
+    "password", "totp", "code", "cvv", "number", "ssn", "passportnumber", "licensenumber",
+)
+
+private val SEARCHABLE_CARD_FIELD_IDS = setOf(
+    "brand", "cardholder", "cardholdername", "expmonth", "expyear",
+)
+
+private val SEARCHABLE_IDENTITY_FIELD_IDS = setOf(
+    "title", "firstname", "middlename", "lastname", "username",
+    "company", "email", "phone", "address1", "address2", "address3",
+    "city", "state", "postalcode", "country",
+)
+
+private fun extractNormalizedHost(rawUri: String): String? {
+    val trimmed = rawUri.trim()
+    if (trimmed.isEmpty()) return null
+    val lower = trimmed.lowercase()
+    if (lower.startsWith("app://")) return lower
+    return runCatching {
+        val candidate = if ("://" in trimmed) trimmed else "https://$trimmed"
+        val host = java.net.URI(candidate).host?.lowercase()?.trim().orEmpty()
+        if (host.isEmpty()) null else host.removePrefix("www.")
+    }.getOrNull()
+}
+
+private fun sanitizeUriHostAndPath(rawUri: String): String? {
+    val trimmed = rawUri.trim()
+    if (trimmed.isEmpty()) return null
+    return runCatching {
+        val candidate = if ("://" in trimmed) trimmed else "https://$trimmed"
+        val parsed = java.net.URI(candidate)
+        val host = parsed.host?.lowercase()?.removePrefix("www.").orEmpty()
+        if (host.isEmpty()) return null
+        val path = parsed.path?.trim('/').orEmpty()
+        if (path.isEmpty()) host else "$host/$path"
+    }.getOrNull()
+}
+
+private fun matchesWordPrefix(token: String, text: String): Boolean {
+    var isWordStart = true
+    for (i in text.indices) {
+        val ch = text[i]
+        val isAlnum = ch.isLetterOrDigit()
+        if (isWordStart && isAlnum) {
+            if (text.regionMatches(i, token, 0, token.length, ignoreCase = false)) {
+                return true
+            }
+            isWordStart = false
+        } else if (!isAlnum) {
+            isWordStart = true
+        }
+    }
+    return false
+}
+
+internal fun scoreVaultItemMatch(
+    item: VaultItemSummary,
+    tokens: List<String>,
+    fullQueryLower: String,
+    folderName: String?,
+    collectionNames: List<String>,
+): Int {
+    if (tokens.isEmpty()) return 0
+
+    val nameLower = item.name.lowercase()
+    val kindLower = item.kind.label.lowercase()
+    val folderLower = folderName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    val collectionLowers = collectionNames.mapNotNull { it.trim().lowercase().takeIf { s -> s.isNotEmpty() } }
+
+    // Reprompt security invariant: search ONLY name, kind.label, folderName, collectionNames.
+    val subtitleLower: String?
+    val usernameLower: String?
+    val hostLowers: List<String>
+    val metadataLowers: List<String>
+    val notesLower: String?
+
+    if (item.reprompt) {
+        subtitleLower = null
+        usernameLower = null
+        hostLowers = emptyList()
+        metadataLowers = emptyList()
+        notesLower = null
+    } else {
+        subtitleLower = item.subtitle.trim().lowercase().takeIf { it.isNotEmpty() }
+        usernameLower = item.username.trim().lowercase().takeIf { it.isNotEmpty() }
+
+        val rawUris = linkedSetOf<String>()
+        if (item.uriRules.isNotEmpty()) {
+            item.uriRules.filter { it.matchType != 5 }.forEach { rule ->
+                val u = rule.uri.trim()
+                if (u.isNotEmpty()) rawUris.add(u)
+            }
+        }
+        item.uris.forEach { u ->
+            val trimmed = u.trim()
+            if (trimmed.isNotEmpty()) rawUris.add(trimmed)
+        }
+        val singleUri = item.uri.trim()
+        if (singleUri.isNotEmpty()) rawUris.add(singleUri)
+
+        val hosts = linkedSetOf<String>()
+        val meta = linkedSetOf<String>()
+        for (raw in rawUris) {
+            extractNormalizedHost(raw)?.let { hosts.add(it) }
+            sanitizeUriHostAndPath(raw)?.let { meta.add(it) }
+        }
+        hostLowers = hosts.toList()
+
+        // Card fields: brand, cardholder, expiry, and last-4 digits ONLY (never full number or CVV/code).
+        for (entry in item.cardFields) {
+            val idLower = entry.id.lowercase()
+            if (idLower == "number") {
+                val digits = entry.value.filter { it.isDigit() }
+                if (digits.length >= 4) {
+                    meta.add(digits.takeLast(4))
+                }
+            } else if (!entry.hidden && idLower in SEARCHABLE_CARD_FIELD_IDS) {
+                val v = entry.value.trim().lowercase()
+                if (v.isNotEmpty()) meta.add(v)
+            }
+        }
+
+        // Identity fields: non-secret profile fields ONLY (never SSN, passport, or license number).
+        for (entry in item.identityFields) {
+            val idLower = entry.id.lowercase()
+            if (!entry.hidden && idLower in SEARCHABLE_IDENTITY_FIELD_IDS) {
+                val v = entry.value.trim().lowercase()
+                if (v.isNotEmpty()) meta.add(v)
+            }
+        }
+
+        // Custom fields: always index label; index value ONLY when !hidden and not a secret ID.
+        for (entry in item.customFields) {
+            val label = entry.label.trim().lowercase()
+            if (label.isNotEmpty()) meta.add(label)
+            val idLower = entry.id.lowercase()
+            if (!entry.hidden && idLower !in NEVER_INDEX_SECRET_IDS) {
+                val v = entry.value.trim().lowercase()
+                if (v.isNotEmpty()) meta.add(v)
+            }
+        }
+
+        // Attachment filenames.
+        for (att in item.attachments) {
+            val fname = att.fileName.trim().lowercase()
+            if (fname.isNotEmpty()) meta.add(fname)
+        }
+
+        metadataLowers = meta.toList()
+        notesLower = item.notes.trim().lowercase().takeIf { it.isNotEmpty() }
+    }
+
+    var totalScore = 0
+    var allInPrimary = true
+
+    for (token in tokens) {
+        var best = 0
+        var matchedPrimary = false
+
+        when {
+            nameLower == token -> {
+                best = maxOf(best, 1000)
+                matchedPrimary = true
+            }
+            nameLower.startsWith(token) -> {
+                best = maxOf(best, 850)
+                matchedPrimary = true
+            }
+            matchesWordPrefix(token, nameLower) -> {
+                best = maxOf(best, 600)
+                matchedPrimary = true
+            }
+            nameLower.contains(token) -> {
+                best = maxOf(best, 520)
+                matchedPrimary = true
+            }
+        }
+
+        for (host in hostLowers) {
+            when {
+                host == token -> {
+                    best = maxOf(best, 740)
+                    matchedPrimary = true
+                }
+                host.startsWith(token) || host.contains(".$token") -> {
+                    best = maxOf(best, 700)
+                    matchedPrimary = true
+                }
+                host.contains(token) -> {
+                    best = maxOf(best, 620)
+                    matchedPrimary = true
+                }
+            }
+        }
+
+        if (subtitleLower != null) {
+            if (subtitleLower == token || subtitleLower.startsWith(token)) {
+                best = maxOf(best, 580)
+            } else if (subtitleLower.contains(token)) {
+                best = maxOf(best, 480)
+            }
+        }
+
+        if (usernameLower != null) {
+            if (usernameLower == token || usernameLower.startsWith(token)) {
+                best = maxOf(best, 580)
+            } else if (usernameLower.contains(token)) {
+                best = maxOf(best, 480)
+            }
+        }
+
+        if (folderLower != null) {
+            if (folderLower.startsWith(token)) {
+                best = maxOf(best, 440)
+            } else if (folderLower.contains(token)) {
+                best = maxOf(best, 400)
+            }
+        }
+
+        for (col in collectionLowers) {
+            if (col.startsWith(token)) {
+                best = maxOf(best, 440)
+            } else if (col.contains(token)) {
+                best = maxOf(best, 400)
+            }
+        }
+
+        if (kindLower == token || kindLower.startsWith(token)) {
+            best = maxOf(best, 360)
+        } else if (kindLower.contains(token)) {
+            best = maxOf(best, 320)
+        }
+
+        for (m in metadataLowers) {
+            if (m.startsWith(token) || matchesWordPrefix(token, m)) {
+                best = maxOf(best, 360)
+            } else if (m.contains(token)) {
+                best = maxOf(best, 300)
+            }
+        }
+
+        if (notesLower != null && notesLower.contains(token)) {
+            best = maxOf(best, 220)
+        }
+
+        if (best == 0) return 0
+        totalScore += best
+        if (!matchedPrimary) allInPrimary = false
+    }
+
+    if (nameLower == fullQueryLower) {
+        totalScore += 1000
+    } else if (nameLower.startsWith(fullQueryLower)) {
+        totalScore += 400
+    }
+    if (allInPrimary) totalScore += 200
+    if (item.favorite) totalScore += 20
+    return totalScore
+}
+
+internal fun computeFilteredVaultItems(
+    items: List<VaultItemSummary>,
+    query: String,
+    activeCategory: VaultCategory,
+    favoritesOnly: Boolean,
+    selectedFolderId: String?,
+    selectedCollectionId: String?,
+    folders: List<VaultFolderSummary>,
+    collections: List<VaultCollectionSummary>,
+): List<VaultItemSummary> {
+    val scoped = items.filter { item ->
+        val matchesLifecycle = when (activeCategory) {
+            VaultCategory.Archived -> item.lifecycleState == "archived"
+            VaultCategory.Trash -> item.lifecycleState == "trash"
+            else -> item.lifecycleState == "active"
+        }
+        val matchesCategory = when (activeCategory) {
+            VaultCategory.All, VaultCategory.Archived, VaultCategory.Trash -> true
+            VaultCategory.Favorites -> item.favorite
+            else -> item.kind == activeCategory
+        }
+        val matchesFav = !favoritesOnly || item.favorite
+        val matchesFolder = selectedFolderId == null || item.folderId == selectedFolderId
+        val matchesCollection = selectedCollectionId == null || selectedCollectionId in item.collectionIds
+        matchesLifecycle && matchesCategory && matchesFav && matchesFolder && matchesCollection
+    }
+
+    val trimmedQuery = query.trim()
+    if (trimmedQuery.isEmpty()) return scoped
+
+    val fullQueryLower = trimmedQuery.lowercase()
+    val tokens = fullQueryLower.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return scoped
+
+    val folderNamesById = folders.associate { it.id to it.name }
+    val collectionNamesById = collections.associate { it.id to it.name }
+
+    return scoped.mapIndexedNotNull { index, item ->
+        val folderName = item.folderId?.let { folderNamesById[it] }
+        val collectionNames = item.collectionIds.mapNotNull { collectionNamesById[it] }
+        val score = scoreVaultItemMatch(
+            item = item,
+            tokens = tokens,
+            fullQueryLower = fullQueryLower,
+            folderName = folderName,
+            collectionNames = collectionNames,
+        )
+        if (score > 0) Triple(index, score, item) else null
+    }
+        .sortedWith(compareByDescending<Triple<Int, Int, VaultItemSummary>> { it.second }.thenBy { it.first })
+        .map { it.third }
+}
+
+internal data class OmniSearchFallbackResult(
+    val items: List<VaultItemSummary>,
+    val hitsById: Map<String, OmniSearchHitMeta>,
+    val buckets: OmniSearchScopeBuckets,
+)
+
+private fun findHighlightRanges(text: String, tokens: List<String>): List<OmniSearchHighlightRange> {
+    if (text.isEmpty() || tokens.isEmpty()) return emptyList()
+    val lower = text.lowercase()
+    val out = mutableListOf<OmniSearchHighlightRange>()
+    for (tok in tokens) {
+        if (tok.isEmpty()) continue
+        val idx = lower.indexOf(tok)
+        if (idx >= 0) {
+            out.add(OmniSearchHighlightRange(idx, idx + tok.length))
+        }
+    }
+    return out.sortedBy { it.start }
+}
+
+private fun deriveFallbackMatchReason(
+    item: VaultItemSummary,
+    tokens: List<String>,
+): Triple<String?, String?, Boolean> {
+    if (item.reprompt || tokens.isEmpty()) return Triple(null, null, false)
+    val nameLower = item.name.lowercase()
+    val unmatchedInTitle = tokens.filterNot { nameLower.contains(it) }
+    if (unmatchedInTitle.isEmpty()) return Triple("title", null, false)
+    val probe = unmatchedInTitle.first()
+
+    // Check hidden custom field labels first -> redacted badge
+    for (cf in item.customFields) {
+        if (cf.hidden && cf.label.lowercase().contains(probe)) {
+            return Triple("custom_field", "Field: ${cf.label} (hidden)", true)
+        }
+    }
+    for (cf in item.customFields) {
+        if (!cf.hidden && (cf.label.lowercase().contains(probe) || cf.value.lowercase().contains(probe))) {
+            return Triple("custom_field", "${cf.label}: ${cf.value.take(48)}", false)
+        }
+    }
+    val hosts = (item.uriRules.filter { it.matchType != 5 }.map { it.uri } + item.uris + listOf(item.uri))
+        .filter { it.isNotBlank() }
+    for (u in hosts) {
+        if (u.lowercase().contains(probe)) {
+            val clean = u.substringAfter("://").take(56)
+            return Triple("host", "URL: $clean", false)
+        }
+    }
+    if (item.username.lowercase().contains(probe)) {
+        return Triple("username", "User: ${item.username}", false)
+    }
+    for (att in item.attachments) {
+        if (att.fileName.lowercase().contains(probe)) {
+            return Triple("attachment", "File: ${att.fileName}", false)
+        }
+    }
+    if (item.notes.lowercase().contains(probe)) {
+        val single = item.notes.replace(Regex("\\s+"), " ").trim().take(56)
+        return Triple("notes", "Note: $single", false)
+    }
+    return Triple(null, null, false)
+}
+
+internal fun computeOmniSearchFallback(
+    items: List<VaultItemSummary>,
+    query: String,
+    activeCategory: VaultCategory,
+    favoritesOnly: Boolean,
+    selectedFolderId: String?,
+    selectedCollectionId: String?,
+    folders: List<VaultFolderSummary>,
+    collections: List<VaultCollectionSummary>,
+    lastUsedMsById: Map<String, Long>,
+): OmniSearchFallbackResult {
+    val trimmedQuery = query.trim()
+    val fullQueryLower = trimmedQuery.lowercase()
+    val tokens = if (fullQueryLower.isEmpty()) emptyList() else fullQueryLower.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val folderNamesById = folders.associate { it.id to it.name }
+    val collectionNamesById = collections.associate { it.id to it.name }
+
+    // Cross-scope bucket calculation across all items matching the text query
+    var allVaultMatches = 0
+    var archiveMatches = 0
+    var trashMatches = 0
+
+    val scoredActiveScope = mutableListOf<Triple<Int, Long, VaultItemSummary>>()
+    val hitsById = linkedMapOf<String, OmniSearchHitMeta>()
+
+    for (item in items) {
+        val folderName = item.folderId?.let { folderNamesById[it] }
+        val collectionNames = item.collectionIds.mapNotNull { collectionNamesById[it] }
+        val score = if (tokens.isEmpty()) {
+            1
+        } else {
+            scoreVaultItemMatch(item, tokens, fullQueryLower, folderName, collectionNames)
+        }
+        if (score <= 0) continue
+
+        when (item.lifecycleState) {
+            "archived" -> archiveMatches += 1
+            "trash", "trashed" -> trashMatches += 1
+            else -> allVaultMatches += 1
+        }
+
+        val matchesLifecycle = when (activeCategory) {
+            VaultCategory.Archived -> item.lifecycleState == "archived"
+            VaultCategory.Trash -> item.lifecycleState == "trash" || item.lifecycleState == "trashed"
+            else -> item.lifecycleState == "active"
+        }
+        val matchesCategory = when (activeCategory) {
+            VaultCategory.All, VaultCategory.Archived, VaultCategory.Trash -> true
+            VaultCategory.Favorites -> item.favorite
+            else -> item.kind == activeCategory
+        }
+        val matchesFav = !favoritesOnly || item.favorite
+        val matchesFolder = selectedFolderId == null || item.folderId == selectedFolderId
+        val matchesCollection = selectedCollectionId == null || selectedCollectionId in item.collectionIds
+        if (!(matchesLifecycle && matchesCategory && matchesFav && matchesFolder && matchesCollection)) continue
+
+        val lastUsed = lastUsedMsById[item.id] ?: 0L
+        scoredActiveScope.add(Triple(if (tokens.isEmpty()) 0 else score, lastUsed, item))
+        val (field, snippet, redacted) = deriveFallbackMatchReason(item, tokens)
+        hitsById[item.id] = OmniSearchHitMeta(
+            titleRanges = findHighlightRanges(item.name, tokens),
+            subtitleRanges = if (item.reprompt) emptyList() else findHighlightRanges(item.subtitle, tokens),
+            matchReasonField = field,
+            matchReasonSnippet = snippet,
+            matchReasonRedacted = redacted,
+            lastUsedMs = lastUsed,
+        )
+    }
+
+    // Default empty-query: most recently used first (lastUsedMs desc), then favorite, then name
+    // Active query: score desc, then most recently used (lastUsedMs desc) tie-breaker
+    val sorted = if (tokens.isEmpty()) {
+        scoredActiveScope.sortedWith(
+            compareByDescending<Triple<Int, Long, VaultItemSummary>> { it.second }
+                .thenByDescending { it.third.favorite }
+                .thenBy { it.third.name.lowercase() },
+        )
+    } else {
+        scoredActiveScope.sortedWith(
+            compareByDescending<Triple<Int, Long, VaultItemSummary>> { it.first }
+                .thenByDescending { it.second }
+                .thenBy { it.third.name.lowercase() },
+        )
+    }.map { it.third }
+
+    return OmniSearchFallbackResult(
+        items = sorted,
+        hitsById = hitsById,
+        buckets = OmniSearchScopeBuckets(
+            activeScopeCount = sorted.size,
+            allVaultCount = allVaultMatches,
+            archiveCount = archiveMatches,
+            trashCount = trashMatches,
+        ),
+    )
 }

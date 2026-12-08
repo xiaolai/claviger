@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 
 public enum ItemKind: String, Codable, Sendable {
-    case login, note, card, identity
+    case login, note, card, identity, sshKey
 
     public var label: String {
         switch self {
@@ -11,7 +11,18 @@ public enum ItemKind: String, Codable, Sendable {
         case .note: "Secure note"
         case .card: "Card"
         case .identity: "Identity"
+        case .sshKey: "SSH Key"
         }
+    }
+}
+
+public struct SavedURIRule: Hashable, Sendable {
+    public let uri: String
+    public let match: Int?
+
+    public init(uri: String, match: Int? = nil) {
+        self.uri = uri
+        self.match = match
     }
 }
 
@@ -26,9 +37,19 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
     public let subtitle: String?
     public let host: String?
     public let hasTOTP: Bool
+    public let hasPassword: Bool
+    public let uriRules: [SavedURIRule]
+    public let folderName: String?
+    public let collectionNames: [String]
+    public let searchHosts: [String]
+    public let searchMetadata: [String]
+    public let searchNotes: String?
 
     public init(id: UUID, name: String, kind: ItemKind, favorite: Bool, folderID: UUID?, reprompt: Bool,
-                collectionIDs: [UUID], subtitle: String? = nil, host: String? = nil, hasTOTP: Bool = false) {
+                collectionIDs: [UUID], subtitle: String? = nil, host: String? = nil, hasTOTP: Bool = false,
+                hasPassword: Bool = false,
+                uriRules: [SavedURIRule] = [], folderName: String? = nil, collectionNames: [String] = [],
+                searchHosts: [String] = [], searchMetadata: [String] = [], searchNotes: String? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -36,20 +57,239 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
         self.folderID = folderID
         self.reprompt = reprompt
         self.collectionIDs = collectionIDs
+        let cleanFolder = folderName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.folderName = (cleanFolder?.isEmpty == false) ? cleanFolder : nil
+        self.collectionNames = collectionNames
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         self.subtitle = reprompt ? nil : subtitle
         self.host = reprompt ? nil : host
         self.hasTOTP = hasTOTP
+        self.hasPassword = reprompt ? false : hasPassword
+        self.uriRules = reprompt ? [] : uriRules
+        if reprompt {
+            self.searchHosts = []
+            self.searchMetadata = []
+            self.searchNotes = nil
+        } else {
+            var collectedHosts = [String]()
+            var seenHosts = Set<String>()
+            for candidate in searchHosts {
+                let normalized = Self.extractNormalizedHost(from: candidate)
+                    ?? candidate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !normalized.isEmpty, seenHosts.insert(normalized).inserted {
+                    collectedHosts.append(normalized)
+                }
+            }
+            if let host {
+                let normalized = Self.extractNormalizedHost(from: host)
+                    ?? host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !normalized.isEmpty, seenHosts.insert(normalized).inserted {
+                    collectedHosts.append(normalized)
+                }
+            }
+            for rule in uriRules where rule.match != 5 {
+                if let extracted = Self.extractNormalizedHost(from: rule.uri),
+                   seenHosts.insert(extracted).inserted {
+                    collectedHosts.append(extracted)
+                }
+            }
+            self.searchHosts = collectedHosts
+            var collectedMeta = [String]()
+            var seenMeta = Set<String>()
+            for entry in searchMetadata {
+                let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty, seenMeta.insert(trimmed.lowercased()).inserted {
+                    collectedMeta.append(trimmed)
+                }
+            }
+            self.searchMetadata = collectedMeta
+            let cleanNotes = searchNotes?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.searchNotes = (cleanNotes?.isEmpty == false) ? cleanNotes : nil
+        }
+    }
+
+    static func extractNormalizedHost(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.lowercased().hasPrefix("app://") {
+            return trimmed.lowercased()
+        }
+        let parsed = URL(string: trimmed)?.host ?? URL(string: "https://\(trimmed)")?.host
+        guard let host = parsed?.lowercased(), !host.isEmpty else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    public static func searchTokens(from query: String) -> [String] {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+    }
+
+    public static func searchScore(for item: ItemSummary, query: String) -> Int {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return 0 }
+        let tokens = searchTokens(from: needle)
+        guard !tokens.isEmpty else { return 0 }
+        return searchScore(for: item, tokens: tokens, fullQuery: needle)
+    }
+
+    public static func searchScore(for item: ItemSummary, tokens: [String], fullQuery: String) -> Int {
+        guard !tokens.isEmpty else { return 0 }
+        let nameLower = item.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        let kindLower = item.kind.label.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        let folderLower = item.folderName?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        let collectionLowers = item.collectionNames.map {
+            $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        }
+        let fullLower = fullQuery.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+
+        // Reprompt security invariant: search ONLY name, kind.label, folderName, collectionNames.
+        let subtitleLower = item.reprompt ? nil : item.subtitle?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        let hostLowers = item.reprompt ? [] : item.searchHosts.map {
+            $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        }
+        let metaLowers = item.reprompt ? [] : item.searchMetadata.map {
+            $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        }
+        let notesLower = item.reprompt ? nil : item.searchNotes?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+
+        var totalScore = 0
+        var allInPrimary = true
+
+        for rawToken in tokens {
+            let token = rawToken.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            guard !token.isEmpty else { continue }
+            var bestTokenScore = 0
+            var matchedPrimary = false
+
+            if nameLower == token {
+                bestTokenScore = max(bestTokenScore, 1000)
+                matchedPrimary = true
+            } else if nameLower.hasPrefix(token) {
+                bestTokenScore = max(bestTokenScore, 850)
+                matchedPrimary = true
+            } else if matchesWordPrefix(token, in: nameLower) {
+                bestTokenScore = max(bestTokenScore, 600)
+                matchedPrimary = true
+            } else if nameLower.contains(token) {
+                bestTokenScore = max(bestTokenScore, 520)
+                matchedPrimary = true
+            }
+
+            if !hostLowers.isEmpty {
+                for host in hostLowers {
+                    if host == token {
+                        bestTokenScore = max(bestTokenScore, 740)
+                        matchedPrimary = true
+                    } else if host.hasPrefix(token) || host.contains(".\(token)") {
+                        bestTokenScore = max(bestTokenScore, 700)
+                        matchedPrimary = true
+                    } else if host.contains(token) {
+                        bestTokenScore = max(bestTokenScore, 620)
+                        matchedPrimary = true
+                    }
+                }
+            }
+
+            if let subtitleLower {
+                if subtitleLower == token || subtitleLower.hasPrefix(token) {
+                    bestTokenScore = max(bestTokenScore, 580)
+                } else if subtitleLower.contains(token) {
+                    bestTokenScore = max(bestTokenScore, 480)
+                }
+            }
+
+            if let folderLower {
+                if folderLower.hasPrefix(token) {
+                    bestTokenScore = max(bestTokenScore, 440)
+                } else if folderLower.contains(token) {
+                    bestTokenScore = max(bestTokenScore, 400)
+                }
+            }
+
+            for col in collectionLowers {
+                if col.hasPrefix(token) {
+                    bestTokenScore = max(bestTokenScore, 440)
+                } else if col.contains(token) {
+                    bestTokenScore = max(bestTokenScore, 400)
+                }
+            }
+
+            if kindLower == token || kindLower.hasPrefix(token) {
+                bestTokenScore = max(bestTokenScore, 360)
+            } else if kindLower.contains(token) {
+                bestTokenScore = max(bestTokenScore, 320)
+            }
+
+            if !metaLowers.isEmpty {
+                for meta in metaLowers {
+                    if meta.hasPrefix(token) || matchesWordPrefix(token, in: meta) {
+                        bestTokenScore = max(bestTokenScore, 360)
+                    } else if meta.contains(token) {
+                        bestTokenScore = max(bestTokenScore, 300)
+                    }
+                }
+            }
+
+            if let notesLower, notesLower.contains(token) {
+                bestTokenScore = max(bestTokenScore, 220)
+            }
+
+            guard bestTokenScore > 0 else { return 0 }
+            totalScore += bestTokenScore
+            if !matchedPrimary {
+                allInPrimary = false
+            }
+        }
+
+        if nameLower == fullLower {
+            totalScore += 1000
+        } else if nameLower.hasPrefix(fullLower) {
+            totalScore += 400
+        }
+        if allInPrimary {
+            totalScore += 200
+        }
+        if item.favorite {
+            totalScore += 20
+        }
+        return totalScore
+    }
+
+    private static func matchesWordPrefix(_ token: String, in text: String) -> Bool {
+        var isWordStart = true
+        var index = text.startIndex
+        while index < text.endIndex {
+            let ch = text[index]
+            let isAlnum = ch.isLetter || ch.isNumber
+            if isWordStart && isAlnum {
+                if text[index...].hasPrefix(token) {
+                    return true
+                }
+                isWordStart = false
+            } else if !isAlnum {
+                isWordStart = true
+            }
+            index = text.index(after: index)
+        }
+        return false
     }
 
     public static func matching(_ query: String, in items: [ItemSummary]) -> [ItemSummary] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return items }
-        return items.filter {
-            $0.name.localizedStandardContains(needle) ||
-            $0.kind.label.localizedStandardContains(needle) ||
-            ($0.subtitle?.localizedStandardContains(needle) ?? false) ||
-            ($0.host?.localizedStandardContains(needle) ?? false)
+        let tokens = searchTokens(from: needle)
+        guard !tokens.isEmpty else { return items }
+        let scored = items.enumerated().compactMap { index, item -> (index: Int, score: Int, item: ItemSummary)? in
+            let score = searchScore(for: item, tokens: tokens, fullQuery: needle)
+            guard score > 0 else { return nil }
+            return (index, score, item)
         }
+        return scored.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.index < rhs.index
+        }.map(\.item)
     }
 }
 
@@ -120,6 +360,13 @@ public struct ItemField: Identifiable, Hashable, Sendable {
     public let label: String
     public let value: String?
     public let secret: Bool
+
+    public init(id: String, label: String, value: String?, secret: Bool) {
+        self.id = id
+        self.label = label
+        self.value = value
+        self.secret = secret
+    }
 }
 
 public struct PasswordHistoryEntry: Identifiable, Hashable, Codable, Sendable {
@@ -199,7 +446,7 @@ public struct EditableCustomField: Identifiable, Hashable, Sendable {
                 (402, "Address 1"), (403, "Address 2"), (404, "Address 3"), (405, "City"),
                 (406, "State"), (407, "Postal Code"), (408, "Country"),
             ]
-        case .note:
+        case .note, .sshKey:
             return []
         }
     }
@@ -606,12 +853,43 @@ struct DecryptedVault: Decodable, Sendable {
         let attachments: [VaultAttachment]?
         var passwordHistory: [PasswordHistoryEntry]? = nil
         var fido2Credentials: [PasskeySummary]? = nil
+        var creationDate: String? = nil
+        var revisionDate: String? = nil
+
+        private static let neverIndexSecretFieldIDs: Set<String> = [
+            "password", "totp", "code", "cvv", "number", "ssn", "passportnumber", "licensenumber", "privatekey",
+        ]
 
         var summary: ItemSummary {
-            .init(id: id, name: name, kind: kind, favorite: favorite, folderID: folderId.flatMap(UUID.init(uuidString:)),
-                  reprompt: reprompt, collectionIDs: collectionIds ?? [],
-                  subtitle: reprompt ? nil : safeSubtitle, host: reprompt ? nil : safeHost,
-                  hasTOTP: totp != nil)
+            summary(folderNames: [:], collectionNames: [:])
+        }
+
+        func summary(folderNames: [UUID: String], collectionNames: [UUID: String]) -> ItemSummary {
+            let folderUUID = folderId.flatMap(UUID.init(uuidString:))
+            let resolvedFolderName = folderUUID.flatMap { folderNames[$0] }
+            let resolvedCollectionIDs = collectionIds ?? []
+            let resolvedCollectionNames = resolvedCollectionIDs.compactMap { collectionNames[$0] }
+            let rules = reprompt ? [] : (credentialURIs ?? []).map { SavedURIRule(uri: $0.uri, match: $0.match) }
+            let hosts = reprompt ? [] : safeHosts
+            return .init(
+                id: id,
+                name: name,
+                kind: kind,
+                favorite: favorite,
+                folderID: folderUUID,
+                reprompt: reprompt,
+                collectionIDs: resolvedCollectionIDs,
+                subtitle: reprompt ? nil : safeSubtitle,
+                host: reprompt ? nil : hosts.first,
+                hasTOTP: totp != nil,
+                hasPassword: reprompt ? false : (nonEmptyField("password") != nil),
+                uriRules: rules,
+                folderName: resolvedFolderName,
+                collectionNames: resolvedCollectionNames,
+                searchHosts: hosts,
+                searchMetadata: reprompt ? [] : safeSearchMetadata,
+                searchNotes: reprompt ? nil : safeSearchNotes
+            )
         }
 
         private var safeSubtitle: String? {
@@ -620,39 +898,286 @@ struct DecryptedVault: Decodable, Sendable {
             case .login:
                 return nonEmptyField("username")
             case .card:
+                let brand = nonEmptyField("brand")
                 if let number = nonEmptyField("number") {
                     let digits = number.filter(\.isNumber)
                     if digits.count >= 4 {
-                        return "•••• \(digits.suffix(4))"
+                        let masked = "•••• \(digits.suffix(4))"
+                        if let brand {
+                            return "\(brand) \(masked)"
+                        }
+                        return masked
                     }
                 }
-                return nonEmptyField("brand") ?? nonEmptyField("cardholderName")
+                return brand ?? nonEmptyField("cardholderName")
             case .identity:
-                return nonEmptyField("email") ?? nonEmptyField("username")
+                if let email = nonEmptyField("email") { return email }
+                if let username = nonEmptyField("username") { return username }
+                let fullName = [nonEmptyField("firstName"), nonEmptyField("lastName")]
+                    .compactMap { $0 }
+                    .joined(separator: " ")
+                return fullName.isEmpty ? nonEmptyField("company") : fullName
             case .note:
                 return nil
+            case .sshKey:
+                return nonEmptyField("keyFingerprint") ?? nonEmptyField("publicKey")
             }
         }
 
-        private var safeHost: String? {
-            guard !reprompt else { return nil }
-            let rawURIs = (credentialURIs?.map(\.uri) ?? []) +
-                fields.filter { $0.id.hasPrefix("uri-") }.map(\.value)
+        private var safeHosts: [String] {
+            guard !reprompt else { return [] }
+            let rawURIs: [String]
+            if let credentialURIs, !credentialURIs.isEmpty {
+                rawURIs = credentialURIs.filter { $0.match != 5 }.map(\.uri)
+            } else {
+                rawURIs = fields.filter { $0.id.hasPrefix("uri-") }.map(\.value)
+            }
+            var hosts = [String]()
+            var seen = Set<String>()
+            for raw in rawURIs {
+                if let host = ItemSummary.extractNormalizedHost(from: raw),
+                   seen.insert(host).inserted {
+                    hosts.append(host)
+                }
+            }
+            return hosts
+        }
+
+        private var safeSearchMetadata: [String] {
+            guard !reprompt else { return [] }
+            var metadata = [String]()
+
+            switch kind {
+            case .card:
+                for key in ["brand", "cardholderName", "cardholder", "expMonth", "expYear"] {
+                    if let val = nonEmptyNonSecretField(key) {
+                        metadata.append(val)
+                    }
+                }
+                if let number = nonEmptyField("number") {
+                    let digits = number.filter(\.isNumber)
+                    if digits.count >= 4 {
+                        metadata.append(String(digits.suffix(4)))
+                    }
+                }
+            case .identity:
+                for key in [
+                    "title", "firstName", "middleName", "lastName", "username",
+                    "company", "email", "phone", "address1", "address2", "address3",
+                    "city", "state", "postalCode", "country",
+                ] {
+                    if let val = nonEmptyNonSecretField(key) {
+                        metadata.append(val)
+                    }
+                }
+            case .sshKey:
+                for key in ["keyFingerprint", "publicKey"] {
+                    if let val = nonEmptyNonSecretField(key) {
+                        metadata.append(val)
+                    }
+                }
+            case .login, .note:
+                break
+            }
+
+            // Index custom fields (including Quick Templates):
+            // - Always index non-empty field labels (even for hidden fields, never their values).
+            // - Index values ONLY for non-hidden, non-secret fields.
+            for field in fields {
+                let loweredID = field.id.lowercased()
+                if Self.neverIndexSecretFieldIDs.contains(loweredID) || loweredID == "notes" || loweredID.hasPrefix("uri-") {
+                    continue
+                }
+                let isCustom = loweredID.hasPrefix("field-") || loweredID.hasPrefix("custom-")
+                let isHidden = field.secret || field.fieldType == 1
+                if isCustom {
+                    let cleanLabel = field.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanLabel.isEmpty {
+                        metadata.append(cleanLabel)
+                    }
+                    if !isHidden {
+                        let cleanVal = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleanVal.isEmpty {
+                            metadata.append(cleanVal)
+                        }
+                    }
+                } else if !isHidden && kind != .card && kind != .identity && loweredID != "username" {
+                    let cleanVal = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanVal.isEmpty {
+                        metadata.append(cleanVal)
+                    }
+                }
+            }
+
+            // Index sanitized non-Never URI paths (host + path only, never userinfo/query/fragment).
+            let rawURIs: [String]
+            if let credentialURIs, !credentialURIs.isEmpty {
+                rawURIs = credentialURIs.filter { $0.match != 5 }.map(\.uri)
+            } else {
+                rawURIs = fields.filter { $0.id.hasPrefix("uri-") }.map(\.value)
+            }
             for raw in rawURIs {
                 let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { continue }
-                let parsed = URL(string: trimmed)?.host ?? URL(string: "https://\(trimmed)")?.host
-                if let host = parsed?.lowercased(), !host.isEmpty {
-                    return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                if let url = URL(string: trimmed) ?? URL(string: "https://\(trimmed)"),
+                   let host = url.host?.lowercased(), !host.isEmpty {
+                    let cleanPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                    if !cleanPath.isEmpty {
+                        metadata.append("\(host)/\(cleanPath)")
+                    }
                 }
             }
-            return nil
+
+            // Index attachment filenames (safeName only).
+            for attachment in attachments ?? [] {
+                let safe = attachment.safeName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !safe.isEmpty {
+                    metadata.append(safe)
+                }
+            }
+
+            // Index passkeys (rpId, userName, userDisplayName).
+            for passkey in fido2Credentials ?? [] {
+                let rp = passkey.rpId.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !rp.isEmpty { metadata.append(rp) }
+                if let user = passkey.userName?.trimmingCharacters(in: .whitespacesAndNewlines), !user.isEmpty {
+                    metadata.append(user)
+                }
+                if let display = passkey.userDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines), !display.isEmpty {
+                    metadata.append(display)
+                }
+            }
+
+            return metadata
+        }
+
+        private var safeSearchNotes: String? {
+            guard !reprompt else { return nil }
+            guard let field = fields.first(where: { $0.id == "notes" && !$0.secret }) else { return nil }
+            let trimmed = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        func omniSearchRawItem(
+            folderNames: [UUID: String],
+            collectionNames: [UUID: String],
+            isWeak: Bool = false,
+            isReused: Bool = false,
+            lastUsedMs: UInt64 = 0
+        ) -> OmniSearchRawItem {
+            let folderUUID = folderId.flatMap(UUID.init(uuidString:))
+            let resolvedFolderName = folderUUID.flatMap { folderNames[$0] }
+            let resolvedCollectionNames = (collectionIds ?? []).compactMap { collectionNames[$0] }
+            let rustKind = OmniSearchRawItem.rustKind(for: kind)
+
+            if reprompt {
+                return OmniSearchRawItem(
+                    id: id.uuidString.lowercased(),
+                    name: name,
+                    kind: rustKind,
+                    folderName: resolvedFolderName,
+                    collectionNames: resolvedCollectionNames,
+                    favorite: favorite,
+                    reprompt: true,
+                    lifecycleState: "active",
+                    username: nil,
+                    hasTotp: false,
+                    uris: [],
+                    notes: nil,
+                    customFields: [],
+                    attachmentNames: [],
+                    cardBrand: nil,
+                    cardHolder: nil,
+                    cardLast4: nil,
+                    identityEmail: nil,
+                    identityCompany: nil,
+                    identityFirstName: nil,
+                    isWeak: false,
+                    isReused: false,
+                    lastUsedMs: lastUsedMs
+                )
+            }
+
+            let rawURIs: [String] = {
+                if let credentialURIs, !credentialURIs.isEmpty {
+                    return credentialURIs.filter { $0.match != 5 }.map(\.uri)
+                }
+                return fields.filter { $0.id.hasPrefix("uri-") }.map(\.value)
+            }()
+
+            var customFields = [OmniSearchRawCustomField]()
+            for field in fields {
+                let loweredID = field.id.lowercased()
+                if Self.neverIndexSecretFieldIDs.contains(loweredID) || loweredID == "notes" || loweredID.hasPrefix("uri-") {
+                    continue
+                }
+                if loweredID.hasPrefix("field-") || loweredID.hasPrefix("custom-") {
+                    let isHidden = field.secret || field.fieldType == 1
+                    customFields.append(
+                        OmniSearchRawCustomField(
+                            label: field.label,
+                            value: isHidden ? "" : field.value,
+                            fieldType: isHidden ? 1 : UInt8(field.fieldType ?? 0)
+                        )
+                    )
+                }
+            }
+
+            let cardLast4: String? = {
+                guard let number = nonEmptyField("number") else { return nil }
+                let digits = number.filter(\.isASCII).filter(\.isNumber)
+                return digits.count >= 4 ? String(digits.suffix(4)) : nil
+            }()
+
+            let notesValue: String? = {
+                guard let field = fields.first(where: { $0.id == "notes" }) else { return nil }
+                let trimmed = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }()
+
+            let attachmentNames = (attachments ?? [])
+                .map { $0.safeName.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+
+            return OmniSearchRawItem(
+                id: id.uuidString.lowercased(),
+                name: name,
+                kind: rustKind,
+                folderName: resolvedFolderName,
+                collectionNames: resolvedCollectionNames,
+                favorite: favorite,
+                reprompt: false,
+                lifecycleState: "active",
+                username: nonEmptyField("username"),
+                hasTotp: totp != nil,
+                uris: rawURIs,
+                notes: notesValue,
+                customFields: customFields,
+                attachmentNames: attachmentNames,
+                cardBrand: nonEmptyNonSecretField("brand"),
+                cardHolder: nonEmptyNonSecretField("cardholderName") ?? nonEmptyNonSecretField("cardholder"),
+                cardLast4: cardLast4,
+                identityEmail: nonEmptyNonSecretField("email"),
+                identityCompany: nonEmptyNonSecretField("company"),
+                identityFirstName: [nonEmptyNonSecretField("firstName"), nonEmptyNonSecretField("lastName")]
+                    .compactMap { $0 }.joined(separator: " ").nilIfEmpty,
+                isWeak: isWeak,
+                isReused: isReused,
+                lastUsedMs: lastUsedMs
+            )
         }
 
         private func nonEmptyField(_ id: String) -> String? {
             guard let raw = fields.first(where: { $0.id == id })?.value
                 .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
             return raw
+        }
+
+        private func nonEmptyNonSecretField(_ id: String) -> String? {
+            guard let field = fields.first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame }),
+                  !field.secret, field.fieldType != 1 else { return nil }
+            let raw = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return raw.isEmpty ? nil : raw
         }
         var detail: ItemDetail {
             ItemDetail(summary: summary, fields: fields.map { field in
@@ -713,6 +1238,10 @@ final class LocalVaultKey: @unchecked Sendable {
 
     init(password: String, snapshot: Snapshot) throws {
         guard !snapshot.account.isLocal else { throw PilotError.invalidSnapshot }
+        try LocalVaultKDF.validateExtensionMemoryLimit(
+            kdfType: snapshot.settings.type,
+            memoryMiB: snapshot.settings.memory
+        )
         var args = try NativeSDK.passwordInput(password, email: snapshot.account.email, settings: snapshot.settings)
         args["wrappedKey"] = snapshot.wrappedKey
         var data = try JSONSerialization.data(withJSONObject: args)
@@ -762,6 +1291,7 @@ enum NativeSDK {
     }
 
     static func createLocalVault(password: String, saltB64: String? = nil, kdf: LocalVaultKDF = .defaultArgon2id) throws -> LocalVaultCreated {
+        try kdf.validateExtensionMemoryLimit()
         var args: [String: Any] = [
             "op": "create-local-vault",
             "password": password,
@@ -772,7 +1302,8 @@ enum NativeSDK {
     }
 
     static func deriveLocalKeys(password: String, saltB64: String, kdf: LocalVaultKDF) throws -> LocalVaultDerivedKeys {
-        try invoke([
+        try kdf.validateExtensionMemoryLimit()
+        return try invoke([
             "op": "derive-local-keys",
             "password": password,
             "salt": saltB64,
@@ -920,6 +1451,14 @@ enum NativeSDK {
         try invoke(["op": "open-attachment-recovery", "body": body], key: key)
     }
 
+    static func sealFrecency(_ body: String, key: LocalVaultKey) throws -> String {
+        try invoke(["op": "seal-frecency", "body": body], key: key)
+    }
+
+    static func openFrecency(_ body: String, key: LocalVaultKey) throws -> String {
+        try invoke(["op": "open-frecency", "body": body], key: key)
+    }
+
     private static func snapshotCiphers(_ snapshot: Snapshot) throws -> [[String: Any]] {
         guard let wire = try JSONSerialization.jsonObject(with: snapshot.payload) as? [String: Any],
               let records = (wire["ciphers"] ?? wire["Ciphers"]) as? [[String: Any]] else {
@@ -928,7 +1467,7 @@ enum NativeSDK {
         return records
     }
 
-    static func decrypt(_ snapshot: Snapshot, key: LocalVaultKey, allowShared: Bool = false) throws -> DecryptedVault {
+    static func decrypt(_ snapshot: Snapshot, key: LocalVaultKey, allowShared: Bool = false, includeInactivePayloads: Bool = false) throws -> DecryptedVault {
         guard let wire = try JSONSerialization.jsonObject(with: snapshot.payload) as? [String: Any],
               let ciphers = (wire["ciphers"] ?? wire["Ciphers"]) as? [[String: Any]] else {
             throw PilotError.invalidSnapshot
@@ -936,6 +1475,9 @@ enum NativeSDK {
         let folders = wire["folders"] != nil && wire["Folders"] != nil ? [] :
             (wire["folders"] ?? wire["Folders"]) as? [Any] ?? []
         var arguments: [String: Any] = ["op": "decrypt", "ciphers": ciphers, "folders": folders]
+        if includeInactivePayloads {
+            arguments["includeInactivePayloads"] = true
+        }
         if allowShared, (wire["collections"] == nil || wire["Collections"] == nil),
            let profile = wire["profile"] ?? wire["Profile"],
            let collections = wire["collections"] ?? wire["Collections"] {
@@ -955,6 +1497,7 @@ enum NativeSDK {
     }
 
     static func passwordInput(_ password: String, email: String, settings: PasswordSettings) throws -> [String: Any] {
+        try LocalVaultKDF.validateExtensionMemoryLimit(kdfType: settings.type, memoryMiB: settings.memory)
         let kdf = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings))
         return ["password": password, "salt": email, "kdf": kdf]
     }
@@ -984,5 +1527,11 @@ enum NativeSDK {
             }
         }
         return result
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }

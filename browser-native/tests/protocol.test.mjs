@@ -425,4 +425,79 @@ describe("MV3 manifest, zero-secret storage & NativeMessagingHosts installer", (
       globalThis.chrome = prevChrome;
     }
   });
+
+  it("P0-11: propagates pinLength and rejects malformed PINs before calling native RPC", async () => {
+    const bg = await import(`../src/background.js?test_pin_validation=${Date.now()}`);
+    assert.equal(bg.validatePinSecret("1234", 4).ok, true);
+    assert.equal(bg.validatePinSecret("123456", 4).ok, false);
+    assert.equal(bg.validatePinSecret("123456", 6).ok, true);
+    assert.equal(bg.validatePinSecret("1234", 6).ok, false);
+    assert.equal(bg.validatePinSecret("12a4", 4).ok, false);
+
+    const sentRpcMethods = [];
+    const listeners = [];
+    const prevChrome = globalThis.chrome;
+    globalThis.chrome = {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      runtime: {
+        connectNative: () => ({
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+          onDisconnect: { addListener: () => {} },
+          postMessage: (req) => {
+            sentRpcMethods.push(req.method);
+            queueMicrotask(() => {
+              if (req.method === "vault.status") {
+                for (const fn of listeners) {
+                  fn({ id: req.id, ok: true, result: { phase: "locked", pinEnrolled: true, pinLength: 4 } });
+                }
+              } else if (req.method === "vault.unlock") {
+                for (const fn of listeners) {
+                  fn({ id: req.id, ok: true, result: { phase: "open", pinEnrolled: true, pinLength: 4 } });
+                }
+              }
+            });
+          },
+        }),
+      },
+    };
+    try {
+      // Simulate state event with pinLength: 4
+      bg.handleNativeMessage({
+        type: "event",
+        event: "vault.stateChanged",
+        phase: "locked",
+        pinEnrolled: true,
+        pinLength: 4,
+      });
+      assert.equal(bg.getVaultState().pinLength, 4);
+
+      // 6-digit PIN and non-digit PIN must be rejected locally without sending vault.unlock RPC
+      const badLen = await bg.handleRuntimeMessage({
+        type: "popup:unlockFallback",
+        method: "pin",
+        secret: "123456",
+      });
+      assert.equal(badLen.ok, false);
+      assert.match(badLen.error, /4-digit/);
+
+      const badChars = await bg.handleRuntimeMessage({
+        type: "popup:unlockFallback",
+        method: "pin",
+        secret: "12ab",
+      });
+      assert.equal(badChars.ok, false);
+      assert.equal(sentRpcMethods.filter((m) => m === "vault.unlock").length, 0);
+
+      // Valid 4-digit PIN proceeds to native RPC
+      const valid = await bg.handleRuntimeMessage({
+        type: "popup:unlockFallback",
+        method: "pin",
+        secret: "1234",
+      });
+      assert.equal(valid.ok, true);
+      assert.equal(sentRpcMethods.filter((m) => m === "vault.unlock").length, 1);
+    } finally {
+      globalThis.chrome = prevChrome;
+    }
+  });
 });

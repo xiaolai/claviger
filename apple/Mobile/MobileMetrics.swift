@@ -5,13 +5,64 @@ import UniformTypeIdentifiers
 
 enum MobileMetrics {
     enum Spacing {
+        static let none: CGFloat = 0
         static let xxs: CGFloat = 2
         static let xs: CGFloat = 4
         static let tight: CGFloat = 6
         static let sm: CGFloat = 8
+        static let item: CGFloat = 10
+        static let toastV: CGFloat = 10
         static let md: CGFloat = 12
+        static let section: CGFloat = 14
         static let lg: CGFloat = 16
+        static let screen: CGFloat = 20
         static let xl: CGFloat = 24
+        static let screenDouble: CGFloat = 40
+    }
+
+    enum Stroke {
+        static let hairline: CGFloat = 0.5
+    }
+
+    enum Opacity {
+        static let borderSubtle: Double = 0.06
+        static let toastBorder: Double = 0.08
+        static let selectedRow: Double = 0.12
+        static let badgeTint: Double = 0.14
+        static let toastShadow: Double = 0.14
+        static let strengthTrack: Double = 0.18
+        static let ringTrack: Double = 0.20
+        static let pinDotEmpty: Double = 0.25
+    }
+
+    enum Shadow {
+        static let toastRadius: CGFloat = 12
+        static let toastOffsetY: CGFloat = 4
+    }
+
+    enum Animation {
+        static let toastDuration: Double = 0.25
+        static let strengthDuration: Double = 0.20
+        static let totpRingDuration: Double = 0.35
+    }
+
+    enum Control {
+        static let zero: CGFloat = 0
+        static let strengthBarHeight: CGFloat = 5
+        static let legendDotSize: CGFloat = 7
+        static let pinDotSize: CGFloat = 14
+        static let dividerHeight: CGFloat = 18
+        static let checklistIconWidth: CGFloat = 24
+        static let providerIconSize: CGFloat = 28
+        static let providerSearchIconSize: CGFloat = 32
+        static let providerButtonMinHeight: CGFloat = 48
+        static let keypadButtonSize: CGFloat = 56
+        static let brandMarkHero: CGFloat = 64
+        static let authMaxWidth: CGFloat = 480
+        static let notesMinLines: Int = 3
+        static let notesMaxLines: Int = 8
+        static let brandCornerRatio: CGFloat = 0.2237
+        static let totpRingFontRatio: CGFloat = 0.36
     }
 
     enum Radius {
@@ -32,7 +83,12 @@ enum MobileMetrics {
         static let hero: CGFloat = 44
         static let cornerRatio: CGFloat = 0.24
         static let glyphRatio: CGFloat = 0.45
+        static let brandGlyphRatio: CGFloat = 0.58
         static let monogramRatio: CGFloat = 0.48
+        static let brandBorderLightOpacity: Double = 0.10
+        static let brandBorderDarkOpacity: Double = 0.16
+        static let brandDarkNeutralFill = Color(red: 43.0 / 255.0, green: 48.0 / 255.0, blue: 58.0 / 255.0)
+        static let brandDarkInk = Color(red: 17.0 / 255.0, green: 24.0 / 255.0, blue: 39.0 / 255.0)
         static let palette: [Color] = [.blue, .teal, .purple, .orange, .pink, .indigo]
     }
 
@@ -59,6 +115,18 @@ enum MobileMetrics {
         static let toastDurationSeconds: Double = 2.2
         static let checkmarkConfirmSeconds: Double = 1.2
     }
+
+    enum AutoLock {
+        static let defaultSeconds: Int = AutoLockTimeout.fiveMinutes.rawValue
+        static let secondsKey = "pref.mobileAutoLockSeconds"
+    }
+
+    enum Typography {
+        static let favoriteIconSize: CGFloat = 20
+        static let generatorOutputSize: CGFloat = 21
+        static let detailTOTPSize: CGFloat = 24
+        static let tabletopTOTPSize: CGFloat = 28
+    }
 }
 
 extension ItemKind {
@@ -68,15 +136,40 @@ extension ItemKind {
         case .note: "doc.text.fill"
         case .card: "creditcard.fill"
         case .identity: "person.text.rectangle.fill"
+        case .sshKey: "terminal.fill"
         }
     }
 }
 
+private struct MobileBrandIconShape: Shape {
+    let icon: BrandIcon
+
+    func path(in rect: CGRect) -> Path {
+        guard let cgPath = SVGPathParser.cachedPath(for: icon) else {
+            return Path()
+        }
+        let scale = min(rect.width, rect.height) / 24.0
+        let dx = rect.minX + (rect.width - 24.0 * scale) / 2.0
+        let dy = rect.minY + (rect.height - 24.0 * scale) / 2.0
+        var transform = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale)
+        if let scaled = cgPath.copy(using: &transform) {
+            return Path(scaled)
+        }
+        return Path(cgPath)
+    }
+}
+
 struct MobileItemBadgeView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let name: String
     let host: String?
     let kind: ItemKind
     let size: CGFloat
+
+    private var brandIcon: BrandIcon? {
+        BrandIconResolver.resolve(name: name, host: host)
+    }
 
     private var color: Color {
         let seed = (host ?? name).lowercased()
@@ -90,18 +183,51 @@ struct MobileItemBadgeView: View {
         return String(first).uppercased()
     }
 
+    private func brandContainerFill(for icon: BrandIcon) -> Color {
+        if colorScheme == .dark && icon.isVeryDark {
+            return MobileMetrics.Badge.brandDarkNeutralFill
+        }
+        return Color(red: icon.red, green: icon.green, blue: icon.blue)
+    }
+
+    private func brandGlyphFill(for icon: BrandIcon) -> Color {
+        if colorScheme == .dark && icon.isVeryDark {
+            return .white
+        }
+        return icon.prefersDarkGlyph ? MobileMetrics.Badge.brandDarkInk : .white
+    }
+
     var body: some View {
+        let cornerRadius = size * MobileMetrics.Badge.cornerRatio
         ZStack {
-            RoundedRectangle(cornerRadius: size * MobileMetrics.Badge.cornerRatio, style: .continuous)
-                .fill(color.gradient)
-            if let monogram {
-                Text(monogram)
-                    .font(.system(size: size * MobileMetrics.Badge.monogramRatio, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+            if let brandIcon {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(brandContainerFill(for: brandIcon))
+                MobileBrandIconShape(icon: brandIcon)
+                    .fill(brandGlyphFill(for: brandIcon))
+                    .frame(
+                        width: size * MobileMetrics.Badge.brandGlyphRatio,
+                        height: size * MobileMetrics.Badge.brandGlyphRatio
+                    )
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        colorScheme == .dark
+                            ? Color.white.opacity(MobileMetrics.Badge.brandBorderDarkOpacity)
+                            : Color.primary.opacity(MobileMetrics.Badge.brandBorderLightOpacity),
+                        lineWidth: MobileMetrics.Stroke.hairline
+                    )
             } else {
-                Image(systemName: kind.symbol)
-                    .font(.system(size: size * MobileMetrics.Badge.glyphRatio, weight: .semibold))
-                    .foregroundStyle(.white)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(color.gradient)
+                if let monogram {
+                    Text(monogram)
+                        .font(.system(size: size * MobileMetrics.Badge.monogramRatio, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                } else {
+                    Image(systemName: kind.symbol)
+                        .font(.system(size: size * MobileMetrics.Badge.glyphRatio, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
             }
         }
         .frame(width: size, height: size)
@@ -158,6 +284,7 @@ struct ColorCodedSecretText: View {
 }
 
 struct MobilePasswordStrengthBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let password: String
 
     private var strength: PasswordStrength {
@@ -179,14 +306,14 @@ struct MobilePasswordStrengthBar: View {
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.secondary.opacity(0.18))
+                        .fill(Color.secondary.opacity(MobileMetrics.Opacity.strengthTrack))
                     Capsule()
                         .fill(barColor)
-                        .frame(width: max(0, proxy.size.width * strength.fraction))
-                        .animation(.easeOut(duration: 0.2), value: strength.fraction)
+                        .frame(width: max(MobileMetrics.Control.zero, proxy.size.width * strength.fraction))
+                        .animation(reduceMotion ? nil : .easeOut(duration: MobileMetrics.Animation.strengthDuration), value: strength.fraction)
                 }
             }
-            .frame(height: 5)
+            .frame(height: MobileMetrics.Control.strengthBarHeight)
             HStack {
                 Text(strength.label)
                     .font(.caption2.weight(.semibold))
@@ -203,6 +330,7 @@ struct MobilePasswordStrengthBar: View {
 }
 
 struct MobileTOTPRingView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let remaining: Int
     let period: Int
     var size: CGFloat = MobileMetrics.TOTP.ringSize
@@ -220,7 +348,7 @@ struct MobileTOTPRingView: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color.secondary.opacity(0.2), lineWidth: strokeWidth)
+                .stroke(Color.secondary.opacity(MobileMetrics.Opacity.ringTrack), lineWidth: strokeWidth)
             Circle()
                 .trim(from: 0, to: progress)
                 .stroke(
@@ -228,9 +356,9 @@ struct MobileTOTPRingView: View {
                     style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.35), value: progress)
+                .animation(reduceMotion ? nil : .linear(duration: MobileMetrics.Animation.totpRingDuration), value: progress)
             Text("\(remaining)")
-                .font(.system(size: size * 0.36, weight: .semibold).monospacedDigit())
+                .font(.system(size: size * MobileMetrics.Control.totpRingFontRatio, weight: .semibold).monospacedDigit())
                 .foregroundStyle(expiring ? .orange : .secondary)
         }
         .frame(width: size, height: size)
@@ -253,6 +381,7 @@ func formatTOTPCode(_ raw: String) -> String {
 }
 
 struct MobileCopiedToast: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let message: String
 
     var body: some View {
@@ -264,15 +393,44 @@ struct MobileCopiedToast: View {
                 .lineLimit(1)
         }
         .padding(.horizontal, MobileMetrics.Spacing.lg)
-        .padding(.vertical, MobileMetrics.Spacing.md - 2)
-        .background(.ultraThickMaterial, in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        .padding(.vertical, MobileMetrics.Spacing.toastV)
+        .modifier(MobileToastSurfaceModifier(reduceTransparency: reduceTransparency))
+        .shadow(
+            color: .black.opacity(MobileMetrics.Opacity.toastShadow),
+            radius: MobileMetrics.Shadow.toastRadius,
+            y: MobileMetrics.Shadow.toastOffsetY
         )
-        .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
         .allowsHitTesting(false)
         .accessibilityIdentifier("CopiedToast")
+    }
+}
+
+private struct MobileToastSurfaceModifier: ViewModifier {
+    let reduceTransparency: Bool
+
+    func body(content: Content) -> some View {
+        let shape = Capsule()
+        if reduceTransparency {
+            content
+                .background(Color(uiColor: .secondarySystemBackground), in: shape)
+                .overlay(
+                    shape.strokeBorder(
+                        Color.primary.opacity(MobileMetrics.Opacity.toastBorder),
+                        lineWidth: MobileMetrics.Stroke.hairline
+                    )
+                )
+        } else if #available(iOS 26, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background(.ultraThickMaterial, in: shape)
+                .overlay(
+                    shape.strokeBorder(
+                        Color.primary.opacity(MobileMetrics.Opacity.toastBorder),
+                        lineWidth: MobileMetrics.Stroke.hairline
+                    )
+                )
+        }
     }
 }
 
@@ -323,7 +481,7 @@ struct ClavigerBrandMark: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous)
+            RoundedRectangle(cornerRadius: size * MobileMetrics.Control.brandCornerRatio, style: .continuous)
                 .fill(
                     LinearGradient(
                         colors: [

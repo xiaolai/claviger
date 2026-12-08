@@ -1,11 +1,14 @@
 package dev.claviger.android
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Rect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -32,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
@@ -39,12 +43,14 @@ import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -55,8 +61,11 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -120,8 +129,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -136,6 +149,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.layout.FoldingFeature
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.net.URI
 import kotlin.math.roundToInt
@@ -171,10 +185,14 @@ fun AdaptiveVaultScreen(
     onDismissReprompt: () -> Unit = {},
     onOpenUri: (String) -> Unit = {},
     onToggleLockOnFold: (Boolean) -> Unit,
+    onSelectAutoLockTimeoutSeconds: (Int) -> Unit = {},
     onSelectClipboardClearSeconds: (Int) -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onSelectFolder: (String?) -> Unit = {},
+    onSelectCollection: (String?) -> Unit = {},
+    onToggleFavorite: (VaultItemSummary) -> Unit = {},
     onToggleBiometricUnlock: (Boolean) -> Unit = {},
-    onTogglePinUnlock: (enabled: Boolean, pin: String) -> Unit = { _, _ -> },
-    onSelectPinLength: (Int) -> Unit = {},
+    onTogglePinUnlock: (enabled: Boolean, pin: String, pinLength: Int) -> Unit = { _, _, _ -> },
     onOpenExtraPane: (VaultExtraPaneMode) -> Unit,
     onSyncVault: () -> Unit = {},
     onOpenCreateItem: () -> Unit = {},
@@ -186,6 +204,8 @@ fun AdaptiveVaultScreen(
     onCancelEditItem: () -> Unit = {},
     onDeleteItem: (String) -> Unit = {},
     onArchiveItem: (String) -> Unit = {},
+    onRestoreItem: (String) -> Unit = {},
+    onUnarchiveItem: (String) -> Unit = {},
     onOpenLocalVault: () -> Unit = {},
     onOpenAutofillSettings: () -> Unit = {},
     onDownloadAttachment: (VaultItemSummary, VaultAttachmentSummary) -> Unit = { _, _ -> },
@@ -291,8 +311,10 @@ fun AdaptiveVaultScreen(
     }
 
     uiState.editDraft?.let { draft ->
+        val editingKind = uiState.items.firstOrNull { it.id == draft.itemId }?.kind ?: VaultCategory.Logins
         EditItemDialog(
             draft = draft,
+            itemKind = editingKind,
             isSubmitting = uiState.isMutating,
             generatorOptions = uiState.generatorOptions,
             generatedHistory = uiState.generatedHistory,
@@ -398,19 +420,24 @@ fun AdaptiveVaultScreen(
                 when (activeNav) {
                     VaultNavSection.Settings -> SettingsPane(
                         lockOnFold = uiState.lockOnFold,
+                        autoLockTimeoutSeconds = uiState.autoLockTimeoutSeconds,
                         biometricAvailable = uiState.biometricAvailable,
                         biometricEnabled = uiState.biometricEnabled,
                         pinEnabled = uiState.pinEnabled,
                         pinLength = uiState.pinLength,
                         clipboardClearSeconds = uiState.clipboardClearSeconds,
                         autofillEnabled = uiState.autofillEnabled,
+                        vaultHealth = uiState.vaultHealth,
+                        accountEmail = uiState.email,
                         onToggleLockOnFold = onToggleLockOnFold,
+                        onSelectAutoLockTimeoutSeconds = onSelectAutoLockTimeoutSeconds,
                         onSelectClipboardClearSeconds = onSelectClipboardClearSeconds,
                         onToggleBiometricUnlock = onToggleBiometricUnlock,
                         onTogglePinUnlock = onTogglePinUnlock,
-                        onSelectPinLength = onSelectPinLength,
                         onOpenAutofillSettings = onOpenAutofillSettings,
+                        onOpenVaultHealth = { activeNav = VaultNavSection.Health },
                         onLock = onLock,
+                        onSignOut = onSignOut,
                     )
                     VaultNavSection.Generator -> GeneratorPane(
                         options = uiState.generatorOptions,
@@ -524,6 +551,8 @@ fun AdaptiveVaultScreen(
                                             isCompactCover = resolvedPosture == FoldPosture.CompactCover,
                                             onQueryChange = onQueryChange,
                                             onSelectCategory = onSelectCategory,
+                                            onSelectFolder = onSelectFolder,
+                                            onSelectCollection = onSelectCollection,
                                             onSelectItem = { itemId ->
                                                 onSelectItem(itemId)
                                                 coroutineScope.launch {
@@ -553,8 +582,11 @@ fun AdaptiveVaultScreen(
                                             onRequestReprompt = onRequestReprompt,
                                             onOpenUri = onOpenUri,
                                             onEditItem = { target -> onStartEditItem(target) },
+                                            onToggleFavorite = { target -> onToggleFavorite(target) },
                                             onArchiveItem = { target -> pendingArchiveItem = target },
                                             onDeleteItem = { target -> pendingDeleteItem = target },
+                                            onRestoreItem = { target -> onRestoreItem(target.id) },
+                                            onUnarchiveItem = { target -> onUnarchiveItem(target.id) },
                                             onDownloadAttachment = { target, att -> onDownloadAttachment(target, att) },
                                             onOpenExtra = { mode ->
                                                 if (mode == VaultExtraPaneMode.LargeType && item != null && item.reprompt &&
@@ -600,28 +632,16 @@ fun AdaptiveVaultScreen(
 @Composable
 private fun ItemBadge(
     name: String,
+    uri: String = "",
+    uris: List<String> = emptyList(),
     size: Dp,
 ) {
-    val bgColor = remember(name) { ClavigerTokens.Badge.colorForKey(name) }
-    val monogram = name.trim().take(1).uppercase().ifEmpty { "?" }
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * ClavigerTokens.Badge.cornerRatio))
-            .background(bgColor),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = monogram,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            style = if (size >= ClavigerTokens.Badge.inspector) {
-                MaterialTheme.typography.titleMedium
-            } else {
-                MaterialTheme.typography.bodyMedium
-            },
-        )
-    }
+    ItemBrandBadge(
+        name = name,
+        uri = uri,
+        uris = uris,
+        size = size,
+    )
 }
 
 @Composable
@@ -1369,12 +1389,15 @@ private fun PasswordStrengthBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VaultListPane(
     uiState: VaultUiState,
     isCompactCover: Boolean,
     onQueryChange: (String) -> Unit,
     onSelectCategory: (VaultCategory) -> Unit,
+    onSelectFolder: (String?) -> Unit = {},
+    onSelectCollection: (String?) -> Unit = {},
     onSelectItem: (String) -> Unit,
     onCopySecret: (String, String) -> Unit,
     onRequestReprompt: (PendingRepromptRequest) -> Unit,
@@ -1428,11 +1451,39 @@ private fun VaultListPane(
                         onValueChange = onQueryChange,
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = if (uiState.query.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { onQueryChange("") },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        } else {
+                            null
+                        },
                         placeholder = { Text("Search vault…") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
-                    CategoryChipRow(uiState.activeCategory, onSelectCategory)
+                    CategoryChipRow(
+                        activeCategory = uiState.activeCategory,
+                        archivedCount = uiState.archivedCount,
+                        trashCount = uiState.trashCount,
+                        onSelectCategory = onSelectCategory,
+                    )
+                    if (uiState.folders.isNotEmpty() || uiState.collections.isNotEmpty()) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
+                        FolderCollectionChipRow(
+                            folders = uiState.folders,
+                            collections = uiState.collections,
+                            selectedFolderId = uiState.selectedFolderId,
+                            selectedCollectionId = uiState.selectedCollectionId,
+                            onSelectFolder = onSelectFolder,
+                            onSelectCollection = onSelectCollection,
+                        )
+                    }
                 }
             } else {
                 Row(
@@ -1483,13 +1534,41 @@ private fun VaultListPane(
                         .imePadding()
                         .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.sm),
                 ) {
-                    CategoryChipRow(uiState.activeCategory, onSelectCategory)
+                    CategoryChipRow(
+                        activeCategory = uiState.activeCategory,
+                        archivedCount = uiState.archivedCount,
+                        trashCount = uiState.trashCount,
+                        onSelectCategory = onSelectCategory,
+                    )
+                    if (uiState.folders.isNotEmpty() || uiState.collections.isNotEmpty()) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
+                        FolderCollectionChipRow(
+                            folders = uiState.folders,
+                            collections = uiState.collections,
+                            selectedFolderId = uiState.selectedFolderId,
+                            selectedCollectionId = uiState.selectedCollectionId,
+                            onSelectFolder = onSelectFolder,
+                            onSelectCollection = onSelectCollection,
+                        )
+                    }
                     Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
                     OutlinedTextField(
                         value = uiState.query,
                         onValueChange = onQueryChange,
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = if (uiState.query.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { onQueryChange("") },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        } else {
+                            null
+                        },
                         placeholder = { Text("Search vault…") },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1499,46 +1578,177 @@ private fun VaultListPane(
             }
         },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(ClavigerTokens.Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
-        ) {
-            items(uiState.filteredItems, key = { it.id }) { item ->
-                VaultItemRow(
-                    item = item,
-                    selected = item.id == uiState.selectedItemId,
-                    onClick = { onSelectItem(item.id) },
-                    onCopyUsername = {
-                        if (item.reprompt) {
-                            onRequestReprompt(
-                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyUsername),
-                            )
-                        } else if (item.username.isNotBlank()) {
-                            onCopySecret("Username", item.username)
-                        }
-                    },
-                    onCopyPassword = {
-                        if (item.reprompt) {
-                            onRequestReprompt(
-                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyPassword),
-                            )
-                        } else if (item.password.isNotBlank()) {
-                            onCopySecret("Password", item.password)
-                        }
-                    },
-                    onCopyOtp = {
-                        if (item.reprompt) {
-                            onRequestReprompt(
-                                PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyTotp),
-                            )
+        val visibleItems = uiState.filteredItems.distinctBy { it.id }
+        if (visibleItems.isEmpty()) {
+            val hasQuery = uiState.query.isNotBlank()
+            val hasFilter = uiState.activeCategory != VaultCategory.All ||
+                uiState.selectedFolderId != null ||
+                uiState.selectedCollectionId != null
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(ClavigerTokens.Spacing.xl),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                ) {
+                    Icon(
+                        imageVector = if (hasQuery || hasFilter) Icons.Default.SearchOff else Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                    )
+                    Text(
+                        text = if (hasQuery) {
+                            "No matching items"
+                        } else if (hasFilter) {
+                            "No items in ${uiState.activeCategory.label}"
                         } else {
-                            item.totpCode?.let { onCopySecret("TOTP", it) }
+                            "No items yet"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (hasQuery) {
+                            "Nothing matched \"${uiState.query.trim()}\". Try another keyword or clear filters."
+                        } else if (hasFilter) {
+                            "Switch back to All items or clear active filters to view your vault."
+                        } else {
+                            "Tap + to add your first login, card, identity, or secure note."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                        if (hasQuery) {
+                            FilledTonalButton(
+                                onClick = { onQueryChange("") },
+                                modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Text("Clear search")
+                            }
                         }
-                    },
-                )
+                        if (hasFilter) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSelectCategory(VaultCategory.All)
+                                    if (uiState.selectedFolderId != null) onSelectFolder(null)
+                                    if (uiState.selectedCollectionId != null) onSelectCollection(null)
+                                },
+                                modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Text("Show all items")
+                            }
+                        }
+                    }
+                    if (hasQuery) {
+                        val buckets = uiState.searchBuckets
+                        if (buckets.allVaultCount > 0 || buckets.archiveCount > 0 || buckets.trashCount > 0) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                            ) {
+                                if (uiState.activeCategory != VaultCategory.All && buckets.allVaultCount > 0) {
+                                    TextButton(
+                                        onClick = {
+                                            onSelectCategory(VaultCategory.All)
+                                            if (uiState.selectedFolderId != null) onSelectFolder(null)
+                                            if (uiState.selectedCollectionId != null) onSelectCollection(null)
+                                        },
+                                        modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                    ) {
+                                        Text(
+                                            "All Items (${buckets.allVaultCount})",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (buckets.archiveCount > 0) {
+                                    TextButton(
+                                        onClick = { onSelectCategory(VaultCategory.Archived) },
+                                        modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                    ) {
+                                        Text(
+                                            "Archive (${buckets.archiveCount})",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (buckets.trashCount > 0) {
+                                    TextButton(
+                                        onClick = { onSelectCategory(VaultCategory.Trash) },
+                                        modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                    ) {
+                                        Text(
+                                            "Trash (${buckets.trashCount})",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        uiState.searchDidYouMean?.let { suggestion ->
+                            TextButton(
+                                onClick = { onQueryChange(suggestion) },
+                                modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Text("Did you mean \"$suggestion\"?")
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentPadding = PaddingValues(ClavigerTokens.Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+            ) {
+                items(visibleItems, key = { it.id }) { item ->
+                    val hitMeta = uiState.searchHitsById[item.id]
+                    VaultItemRow(
+                        item = item,
+                        hitMeta = hitMeta,
+                        selected = item.id == uiState.selectedItemId,
+                        onClick = { onSelectItem(item.id) },
+                        onCopyUsername = {
+                            if (item.reprompt) {
+                                onRequestReprompt(
+                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyUsername),
+                                )
+                            } else if (item.username.isNotBlank()) {
+                                onCopySecret("Username", item.username)
+                            }
+                        },
+                        onCopyPassword = {
+                            if (item.reprompt) {
+                                onRequestReprompt(
+                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyPassword),
+                                )
+                            } else if (item.password.isNotBlank()) {
+                                onCopySecret("Password", item.password)
+                            }
+                        },
+                        onCopyOtp = {
+                            if (item.reprompt) {
+                                onRequestReprompt(
+                                    PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyTotp),
+                                )
+                            } else {
+                                item.totpCode?.let { onCopySecret("TOTP", it) }
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -1547,15 +1757,70 @@ private fun VaultListPane(
 @Composable
 private fun CategoryChipRow(
     activeCategory: VaultCategory,
+    archivedCount: Int = 0,
+    trashCount: Int = 0,
     onSelectCategory: (VaultCategory) -> Unit,
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
         items(VaultCategory.entries, key = { it.name }) { category ->
+            val labelText = when (category) {
+                VaultCategory.Archived -> if (archivedCount > 0) "Archive ($archivedCount)" else category.label
+                VaultCategory.Trash -> if (trashCount > 0) "Trash ($trashCount)" else category.label
+                else -> category.label
+            }
             FilterChip(
                 selected = activeCategory == category,
                 onClick = { onSelectCategory(category) },
-                label = { Text(category.label, maxLines = 1) },
+                label = { Text(labelText, maxLines = 1) },
             )
+        }
+    }
+}
+
+@Composable
+private fun FolderCollectionChipRow(
+    folders: List<VaultFolderSummary>,
+    collections: List<VaultCollectionSummary>,
+    selectedFolderId: String?,
+    selectedCollectionId: String?,
+    onSelectFolder: (String?) -> Unit,
+    onSelectCollection: (String?) -> Unit,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+        items(folders.distinctBy { it.id }, key = { "folder:${it.id}" }) { folder ->
+            FilterChip(
+                selected = selectedFolderId == folder.id,
+                onClick = { onSelectFolder(folder.id) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(ClavigerTokens.Icon.indicator),
+                    )
+                },
+                label = { Text(folder.name, maxLines = 1) },
+            )
+        }
+        items(collections.distinctBy { it.id }, key = { "collection:${it.id}" }) { collection ->
+            FilterChip(
+                selected = selectedCollectionId == collection.id,
+                onClick = { onSelectCollection(collection.id) },
+                label = { Text(collection.name, maxLines = 1) },
+            )
+        }
+    }
+}
+
+private fun highlightedAnnotatedText(
+    text: String,
+    ranges: List<OmniSearchHighlightRange>,
+) = buildAnnotatedString {
+    append(text)
+    for (range in ranges) {
+        val s = range.start.coerceIn(0, text.length)
+        val e = range.end.coerceIn(s, text.length)
+        if (e > s) {
+            addStyle(SpanStyle(fontWeight = FontWeight.Bold), s, e)
         }
     }
 }
@@ -1564,6 +1829,7 @@ private fun CategoryChipRow(
 @Composable
 private fun VaultItemRow(
     item: VaultItemSummary,
+    hitMeta: OmniSearchHitMeta? = null,
     selected: Boolean,
     onClick: () -> Unit,
     onCopyUsername: () -> Unit,
@@ -1648,23 +1914,37 @@ private fun VaultItemRow(
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ItemBadge(name = item.name, size = ClavigerTokens.Badge.row)
+                ItemBadge(name = item.name, uri = item.uri, uris = item.uris, size = ClavigerTokens.Badge.row)
                 Spacer(Modifier.width(ClavigerTokens.Spacing.md))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.name,
+                        text = highlightedAnnotatedText(item.name, hitMeta?.titleRanges.orEmpty()),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                     )
+                    val subtitleText = if (item.reprompt) item.kind.label else item.subtitle
                     Text(
-                        text = if (item.reprompt) item.kind.label else item.subtitle,
+                        text = highlightedAnnotatedText(
+                            subtitleText,
+                            if (item.reprompt) emptyList() else hitMeta?.subtitleRanges.orEmpty(),
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val reasonSnippet = if (item.reprompt) null else hitMeta?.matchReasonSnippet
+                    if (!reasonSnippet.isNullOrBlank() && hitMeta?.matchReasonField != "title") {
+                        Text(
+                            text = reasonSnippet,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1772,8 +2052,11 @@ private fun VaultInspectorPane(
     onRequestReprompt: (PendingRepromptRequest) -> Unit,
     onOpenUri: (String) -> Unit,
     onEditItem: (VaultItemSummary) -> Unit = {},
+    onToggleFavorite: (VaultItemSummary) -> Unit = {},
     onArchiveItem: (VaultItemSummary) -> Unit = {},
     onDeleteItem: (VaultItemSummary) -> Unit = {},
+    onRestoreItem: (VaultItemSummary) -> Unit = {},
+    onUnarchiveItem: (VaultItemSummary) -> Unit = {},
     onDownloadAttachment: (VaultItemSummary, VaultAttachmentSummary) -> Unit = { _, _ -> },
     onOpenExtra: (VaultExtraPaneMode) -> Unit,
 ) {
@@ -1810,7 +2093,7 @@ private fun VaultInspectorPane(
                         .padding(ClavigerTokens.Spacing.lg),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ItemBadge(name = item.name, size = ClavigerTokens.Badge.inspector)
+                    ItemBadge(name = item.name, uri = item.uri, uris = item.uris, size = ClavigerTokens.Badge.inspector)
                     Spacer(Modifier.width(ClavigerTokens.Spacing.md))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -1853,19 +2136,25 @@ private fun VaultInspectorPane(
                             }
                         }
                     }
-                    if (item.favorite) {
-                        Icon(
-                            Icons.Default.Star,
-                            contentDescription = "Favorite",
-                            tint = colors.totpRingExpiring,
-                        )
-                    }
-                    IconButton(
-                        onClick = { onEditItem(item) },
-                        enabled = !isMutating,
-                        modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit Item")
+                    if (item.lifecycleState == "active") {
+                        IconButton(
+                            onClick = { onToggleFavorite(item) },
+                            enabled = !isMutating,
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(
+                                imageVector = if (item.favorite) Icons.Default.Star else Icons.Outlined.StarOutline,
+                                contentDescription = if (item.favorite) "Remove from Favorites" else "Add to Favorites",
+                                tint = if (item.favorite) colors.totpRingExpiring else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = { onEditItem(item) },
+                            enabled = !isMutating,
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit Item")
+                        }
                     }
                     Box {
                         IconButton(
@@ -1879,28 +2168,141 @@ private fun VaultInspectorPane(
                             expanded = overflowMenuExpanded,
                             onDismissRequest = { overflowMenuExpanded = false },
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Archive Item") },
-                                leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
-                                onClick = {
-                                    overflowMenuExpanded = false
-                                    onArchiveItem(item)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Move to Trash") },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
+                            when (item.lifecycleState) {
+                                "archived" -> {
+                                    DropdownMenuItem(
+                                        text = { Text("Unarchive Item") },
+                                        leadingIcon = { Icon(Icons.Outlined.Unarchive, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuExpanded = false
+                                            onUnarchiveItem(item)
+                                        },
                                     )
-                                },
-                                onClick = {
-                                    overflowMenuExpanded = false
-                                    onDeleteItem(item)
-                                },
-                            )
+                                    DropdownMenuItem(
+                                        text = { Text("Move to Trash") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        onClick = {
+                                            overflowMenuExpanded = false
+                                            onDeleteItem(item)
+                                        },
+                                    )
+                                }
+                                "trash" -> {
+                                    DropdownMenuItem(
+                                        text = { Text("Restore Item") },
+                                        leadingIcon = { Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuExpanded = false
+                                            onRestoreItem(item)
+                                        },
+                                    )
+                                }
+                                else -> {
+                                    DropdownMenuItem(
+                                        text = { Text("Archive Item") },
+                                        leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuExpanded = false
+                                            onArchiveItem(item)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Move to Trash") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        onClick = {
+                                            overflowMenuExpanded = false
+                                            onDeleteItem(item)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (item.lifecycleState == "archived" || item.lifecycleState == "trash") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                    colors = CardDefaults.cardColors(containerColor = colors.bgSurfaceElevated),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(ClavigerTokens.Spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                    ) {
+                        Text(
+                            text = if (item.lifecycleState == "trash") {
+                                "This item is in Trash."
+                            } else {
+                                "This item is archived."
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (item.lifecycleState == "trash") {
+                                "Restore it to return it to your active vault."
+                            } else {
+                                "Unarchive it to restore it to your active vault, or move it to Trash."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                        ) {
+                            if (item.lifecycleState == "trash") {
+                                Button(
+                                    enabled = !isMutating,
+                                    onClick = { onRestoreItem(item) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null)
+                                    Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                                    Text("Restore")
+                                }
+                            } else {
+                                Button(
+                                    enabled = !isMutating,
+                                    onClick = { onUnarchiveItem(item) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Outlined.Unarchive, contentDescription = null)
+                                    Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                                    Text("Unarchive")
+                                }
+                                OutlinedButton(
+                                    enabled = !isMutating,
+                                    onClick = { onDeleteItem(item) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null)
+                                    Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                                    Text("Move to Trash")
+                                }
+                            }
                         }
                     }
                 }
@@ -2055,7 +2457,7 @@ private fun VaultInspectorPane(
             }
 
             // Section 2: Verification Code (TOTP)
-            if (item.hasTotp && item.totpCode != null) {
+            if (item.hasTotp && (item.totpCode != null || item.reprompt)) {
                 InspectorSectionCard(title = "Verification Code") {
                     Row(
                         modifier = Modifier
@@ -2066,7 +2468,7 @@ private fun VaultInspectorPane(
                                         PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyTotp),
                                     )
                                 } else {
-                                    onCopySecret("TOTP", item.totpCode)
+                                    item.totpCode?.let { onCopySecret("TOTP", it) }
                                 }
                             }
                             .padding(
@@ -2085,7 +2487,7 @@ private fun VaultInspectorPane(
                             )
                             Spacer(Modifier.width(ClavigerTokens.Spacing.md))
                             Text(
-                                text = if (!isTotpRevealed) "••• •••" else item.totpCode,
+                                text = if (!isTotpRevealed || item.totpCode == null) "••• •••" else item.totpCode,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.headlineSmall,
@@ -2118,7 +2520,7 @@ private fun VaultInspectorPane(
                                             PendingRepromptRequest(item.id, item.name, RepromptActionKind.CopyTotp),
                                         )
                                     } else {
-                                        onCopySecret("TOTP", item.totpCode)
+                                        item.totpCode?.let { onCopySecret("TOTP", it) }
                                     }
                                 },
                                 modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
@@ -2240,7 +2642,7 @@ private fun VaultInspectorPane(
                         verticalAlignment = Alignment.Top,
                     ) {
                         Text(
-                            text = item.notes,
+                            text = if (item.reprompt) "••••••••••••" else item.notes,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
@@ -2828,6 +3230,7 @@ private fun TabletopCredentialStage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TabletopActionDeck(
     query: String,
@@ -2855,12 +3258,24 @@ private fun TabletopActionDeck(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = { onQueryChange("") },
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     placeholder = { Text("Search or switch item…") },
                     modifier = Modifier.weight(1f),
                 )
                 val quickItems = items.take(4)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
-                    items(quickItems, key = { it.id }) { item ->
+                    items(quickItems.distinctBy { it.id }, key = { it.id }) { item ->
                         FilterChip(
                             selected = item.id == selectedItem?.id,
                             onClick = { onSelectItem(item.id) },
@@ -2869,43 +3284,87 @@ private fun TabletopActionDeck(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
-            ) {
-                Button(
-                    onClick = { selectedItem?.let(onCopyUser) },
-                    enabled = selectedItem != null && !selectedItem.reprompt,
-                    modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
-                ) { Text("Copy User", maxLines = 1) }
-                Button(
-                    onClick = { selectedItem?.let(onCopyPass) },
-                    enabled = selectedItem != null,
-                    modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
-                ) { Text("Copy Pass", maxLines = 1) }
-                Button(
-                    onClick = { selectedItem?.let(onCopyOtp) },
-                    enabled = selectedItem != null && selectedItem.hasTotp,
-                    modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
-                ) { Text("Copy OTP", maxLines = 1) }
-                Button(
-                    onClick = onGenerate,
-                    modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
-                ) { Text("Generate", maxLines = 1) }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val useTwoByTwo = maxWidth < ClavigerTokens.Card.authMaxWidth
+                if (useTwoByTwo) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                        ) {
+                            Button(
+                                onClick = { selectedItem?.let(onCopyUser) },
+                                enabled = selectedItem != null && !selectedItem.reprompt,
+                                modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                            ) { Text("Copy User", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Button(
+                                onClick = { selectedItem?.let(onCopyPass) },
+                                enabled = selectedItem != null,
+                                modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                            ) { Text("Copy Pass", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                        ) {
+                            Button(
+                                onClick = { selectedItem?.let(onCopyOtp) },
+                                enabled = selectedItem != null && selectedItem.hasTotp,
+                                modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                            ) { Text("Copy OTP", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Button(
+                                onClick = onGenerate,
+                                modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                            ) { Text("Generate", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                    ) {
+                        Button(
+                            onClick = { selectedItem?.let(onCopyUser) },
+                            enabled = selectedItem != null && !selectedItem.reprompt,
+                            modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                        ) { Text("Copy User", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Button(
+                            onClick = { selectedItem?.let(onCopyPass) },
+                            enabled = selectedItem != null,
+                            modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                        ) { Text("Copy Pass", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Button(
+                            onClick = { selectedItem?.let(onCopyOtp) },
+                            enabled = selectedItem != null && selectedItem.hasTotp,
+                            modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                        ) { Text("Copy OTP", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Button(
+                            onClick = onGenerate,
+                            modifier = Modifier.weight(1f).heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                        ) { Text("Generate", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
             ) {
                 OutlinedButton(
                     onClick = { selectedItem?.let(onToggleReveal) },
                     enabled = selectedItem != null,
                 ) {
-                    Text(if (isRevealed) "Hide Password" else "Reveal Password (30s)")
+                    Text(
+                        if (isRevealed) "Hide Password" else "Reveal Password (30s)",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 OutlinedButton(onClick = onLock) {
-                    Text("Lock")
+                    Text("Lock", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -2940,31 +3399,62 @@ private fun TotpRing(
 @Composable
 private fun SettingsPane(
     lockOnFold: Boolean,
+    autoLockTimeoutSeconds: Int = VaultViewModel.DEFAULT_AUTO_LOCK_TIMEOUT_SEC,
     biometricAvailable: Boolean,
     biometricEnabled: Boolean,
     pinEnabled: Boolean,
     pinLength: Int,
     clipboardClearSeconds: Int,
     autofillEnabled: Boolean,
+    vaultHealth: VaultHealthReport = VaultHealthReport(),
+    accountEmail: String = "",
     onToggleLockOnFold: (Boolean) -> Unit,
+    onSelectAutoLockTimeoutSeconds: (Int) -> Unit = {},
     onSelectClipboardClearSeconds: (Int) -> Unit,
     onToggleBiometricUnlock: (Boolean) -> Unit,
-    onTogglePinUnlock: (Boolean, String) -> Unit,
-    onSelectPinLength: (Int) -> Unit,
+    onTogglePinUnlock: (Boolean, String, Int) -> Unit,
     onOpenAutofillSettings: () -> Unit,
+    onOpenVaultHealth: () -> Unit = {},
     onLock: () -> Unit,
+    onSignOut: () -> Unit = {},
 ) {
     var showPinSetupDialog by remember { mutableStateOf(false) }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
+    var copiedVersion by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val settingsScope = rememberCoroutineScope()
 
     if (showPinSetupDialog) {
         PinSetupDialog(
-            pinLength = pinLength,
-            onSelectPinLength = onSelectPinLength,
-            onConfirm = { newPin ->
+            initialPinLength = pinLength,
+            onConfirm = { newPin, chosenLength ->
                 showPinSetupDialog = false
-                onTogglePinUnlock(true, newPin)
+                onTogglePinUnlock(true, newPin, chosenLength)
             },
             onDismiss = { showPinSetupDialog = false },
+        )
+    }
+
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            title = { Text("Sign Out?") },
+            text = { Text("Signing out removes the cached vault, biometrics, and local PIN from this device.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSignOutConfirm = false
+                        onSignOut()
+                    },
+                ) {
+                    Text("Sign Out")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirm = false }) {
+                    Text("Cancel")
+                }
+            },
         )
     }
 
@@ -3020,7 +3510,7 @@ private fun SettingsPane(
                         if (enabled) {
                             showPinSetupDialog = true
                         } else {
-                            onTogglePinUnlock(false, "")
+                            onTogglePinUnlock(false, "", pinLength)
                         }
                     },
                 )
@@ -3028,6 +3518,24 @@ private fun SettingsPane(
             if (pinEnabled) {
                 OutlinedButton(onClick = { showPinSetupDialog = true }) {
                     Text("Change $pinLength-digit PIN")
+                }
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                Text("Auto-Lock Timeout", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Locks the vault after spending the selected time in the background",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                    items(AutoLockTimeout.entries, key = { it.seconds }) { timeout ->
+                        FilterChip(
+                            selected = autoLockTimeoutSeconds == timeout.seconds,
+                            onClick = { onSelectAutoLockTimeoutSeconds(timeout.seconds) },
+                            label = { Text(timeout.label) },
+                        )
+                    }
                 }
             }
             HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
@@ -3095,6 +3603,130 @@ private fun SettingsPane(
                 }
                 Switch(checked = lockOnFold, onCheckedChange = onToggleLockOnFold)
             }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Vault Health", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (vaultHealth.totalIssueCount == 0) {
+                            "${vaultHealth.checkedCount} logins checked · No weak or reused passwords"
+                        } else {
+                            "${vaultHealth.weakItems.size} weak · ${vaultHealth.reusedItems.size} reused across ${vaultHealth.checkedCount} logins"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(onClick = onOpenVaultHealth) {
+                    Text("Inspect")
+                }
+            }
+            if (accountEmail.isNotBlank()) {
+                HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                Text(
+                    text = "Account · $accountEmail",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            val uriHandler = LocalUriHandler.current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                    .semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("About Claviger", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = AppVersionInfo.currentDisplay,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("Claviger Version", AppVersionInfo.currentCopyable)
+                        )
+                        copiedVersion = true
+                        settingsScope.launch {
+                            delay(2000L)
+                            copiedVersion = false
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                ) {
+                    Text(if (copiedVersion) "Copied" else "Copy")
+                }
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                    .clickable(role = Role.Button) {
+                        runCatching { uriHandler.openUri(AppVersionInfo.AUTHOR_URL) }
+                    }
+                    .semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Author", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = AppVersionInfo.AUTHOR_DISPLAY,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = "Open Author Website",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                    .clickable(role = Role.Button) {
+                        runCatching { uriHandler.openUri(AppVersionInfo.REPOSITORY_URL) }
+                    }
+                    .semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("GitHub", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = AppVersionInfo.REPOSITORY_DISPLAY,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = "Open GitHub Repository",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
             Button(
                 onClick = onLock,
@@ -3104,18 +3736,28 @@ private fun SettingsPane(
                 Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
                 Text("Lock Vault Now")
             }
+            OutlinedButton(
+                onClick = { showSignOutConfirm = true },
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
+                Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                Text("Sign Out")
+            }
         }
     }
 }
 
 @Composable
 private fun PinSetupDialog(
-    pinLength: Int,
-    onSelectPinLength: (Int) -> Unit,
-    onConfirm: (String) -> Unit,
+    initialPinLength: Int,
+    onConfirm: (pin: String, pinLength: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var pinInput by remember(pinLength) { mutableStateOf("") }
+    val normalizedInitial = initialPinLength
+        .takeIf { it in PinVaultUnlock.SUPPORTED_PIN_LENGTHS }
+        ?: PinVaultUnlock.DEFAULT_PIN_LENGTH
+    var setupState by remember { mutableStateOf(PinSetupState(selectedLength = normalizedInitial)) }
     val colors = LocalClavigerColors.current
 
     AlertDialog(
@@ -3132,33 +3774,45 @@ private fun PinSetupDialog(
                 ) {
                     listOf(4, 6).forEach { length ->
                         FilterChip(
-                            selected = pinLength == length,
-                            onClick = {
-                                pinInput = ""
-                                onSelectPinLength(length)
-                            },
+                            selected = setupState.selectedLength == length,
+                            onClick = { setupState = setupState.selectLength(length) },
                             label = { Text("$length digits") },
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Pin.dotSpacing)) {
-                    repeat(pinLength) { index ->
+                    repeat(setupState.selectedLength) { index ->
                         Box(
                             modifier = Modifier
                                 .size(ClavigerTokens.Pin.dotSize)
                                 .clip(CircleShape)
                                 .background(
-                                    if (index < pinInput.length) colors.totpRingActive else colors.bgChip,
+                                    if (index < setupState.activeDotCount) colors.totpRingActive else colors.bgChip,
                                 ),
                         )
                     }
                 }
                 OutlinedTextField(
-                    value = pinInput,
-                    onValueChange = { raw -> pinInput = raw.filter { it.isDigit() }.take(pinLength) },
+                    value = setupState.pinInput,
+                    onValueChange = { raw -> setupState = setupState.updatePin(raw) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("$pinLength-digit PIN") },
+                    label = { Text("${setupState.selectedLength}-digit PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                )
+                OutlinedTextField(
+                    value = setupState.confirmInput,
+                    onValueChange = { raw -> setupState = setupState.updateConfirm(raw) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    isError = setupState.hasMismatch,
+                    label = { Text("Confirm ${setupState.selectedLength}-digit PIN") },
+                    supportingText = if (setupState.hasMismatch) {
+                        { Text("PINs do not match") }
+                    } else {
+                        null
+                    },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 )
@@ -3167,11 +3821,11 @@ private fun PinSetupDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val value = pinInput
-                    pinInput = ""
-                    onConfirm(value)
+                    val validated = setupState.validatedPin() ?: return@Button
+                    setupState = PinSetupState(selectedLength = validated.second)
+                    onConfirm(validated.first, validated.second)
                 },
-                enabled = pinInput.length == pinLength,
+                enabled = setupState.canSubmit,
             ) {
                 Text("Enable PIN")
             }
@@ -3466,6 +4120,7 @@ private fun GeneratorToggleRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VaultHealthPane(
     report: VaultHealthReport,
@@ -3508,9 +4163,10 @@ private fun VaultHealthPane(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.padding(top = ClavigerTokens.Spacing.xs),
                         horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
                     ) {
                         Text(
                             "Reused: ${report.reusedItems.size}",
@@ -3863,6 +4519,7 @@ private fun CreateItemDialog(
 @Composable
 private fun EditItemDialog(
     draft: ItemEditDraft,
+    itemKind: VaultCategory = VaultCategory.Logins,
     isSubmitting: Boolean,
     generatorOptions: GeneratorOptions,
     generatedHistory: List<String>,
@@ -3889,16 +4546,93 @@ private fun EditItemDialog(
                     enabled = !isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                PasswordFieldWithGenerator(
-                    value = draft.password,
-                    onValueChange = { onUpdateDraft(draft.copy(password = it, dirty = true)) },
-                    enabled = !isSubmitting,
-                    generatorOptions = generatorOptions,
-                    generatedHistory = generatedHistory,
-                    onUpdateGeneratorOptions = onUpdateGeneratorOptions,
-                    onRecordGeneratedPassword = onRecordGeneratedPassword,
-                    onCopyGenerated = onCopyGenerated,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Favorite", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = draft.favorite,
+                        enabled = !isSubmitting,
+                        onCheckedChange = { onUpdateDraft(draft.copy(favorite = it, dirty = true)) },
+                    )
+                }
+                if (itemKind == VaultCategory.Logins) {
+                    OutlinedTextField(
+                        value = draft.username,
+                        onValueChange = {},
+                        label = { Text("Username (read-only)") },
+                        singleLine = true,
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PasswordFieldWithGenerator(
+                        value = draft.password,
+                        onValueChange = { onUpdateDraft(draft.copy(password = it, dirty = true)) },
+                        enabled = !isSubmitting,
+                        generatorOptions = generatorOptions,
+                        generatedHistory = generatedHistory,
+                        onUpdateGeneratorOptions = onUpdateGeneratorOptions,
+                        onRecordGeneratedPassword = onRecordGeneratedPassword,
+                        onCopyGenerated = onCopyGenerated,
+                    )
+                    OutlinedTextField(
+                        value = draft.uri,
+                        onValueChange = {},
+                        label = { Text("Website URL (read-only)") },
+                        singleLine = true,
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = draft.totp,
+                        onValueChange = {},
+                        label = { Text("Authenticator Key (read-only)") },
+                        singleLine = true,
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (itemKind == VaultCategory.Cards) {
+                    val cardSpecs = listOf(
+                        "cardholderName" to "Cardholder Name",
+                        "brand" to "Brand",
+                        "number" to "Card Number",
+                        "expMonth" to "Expiration Month",
+                        "expYear" to "Expiration Year",
+                        "code" to "Security Code",
+                    )
+                    for ((key, label) in cardSpecs) {
+                        OutlinedTextField(
+                            value = draft.cardFields[key].orEmpty(),
+                            onValueChange = {},
+                            label = { Text("$label (read-only)") },
+                            singleLine = true,
+                            enabled = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                if (itemKind == VaultCategory.Identities) {
+                    val identitySpecs = listOf(
+                        "firstName" to "First Name",
+                        "lastName" to "Last Name",
+                        "email" to "Email",
+                        "phone" to "Phone",
+                        "company" to "Company",
+                    )
+                    for ((key, label) in identitySpecs) {
+                        OutlinedTextField(
+                            value = draft.identityFields[key].orEmpty(),
+                            onValueChange = {},
+                            label = { Text("$label (read-only)") },
+                            singleLine = true,
+                            enabled = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = draft.notes,
                     onValueChange = { onUpdateDraft(draft.copy(notes = it, dirty = true)) },

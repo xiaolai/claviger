@@ -1,0 +1,514 @@
+{
+  "schemaVersion": "1.0.0",
+  "appMetadata": {
+    "version": "0.4.1",
+    "author": "@xiaolai",
+    "authorUrl": "https://lixiaolai.com",
+    "repoUrl": "https://github.com/xiaolai/claviger",
+    "license": "ISC"
+  },
+  "detailLayout": [
+    {
+      "name": "login_orders_username_password_totp_before_uris_notes_custom",
+      "input": {
+        "id": "item-github",
+        "kind": "login",
+        "name": "GitHub",
+        "username": "caesar@claviger.dev",
+        "password": "Sup3r!Secret#Password",
+        "totpCode": "123456",
+        "hasTotp": true,
+        "uris": ["https://github.com/login", "https://api.github.com"],
+        "notes": "Hardware key backup enabled.",
+        "customFields": [
+          { "name": "Recovery Email", "value": "ops@claviger.dev", "hidden": false },
+          { "name": "Backup PIN", "value": "998877", "hidden": true }
+        ],
+        "reprompt": false,
+        "repromptVerified": false
+      },
+      "expected": {
+        "repromptLocked": false,
+        "primaryKinds": ["username", "password", "totp"],
+        "secondaryKinds": ["uri", "uri", "notes", "custom", "custom"],
+        "totpDisplay": "123 456",
+        "passwordMasked": true,
+        "usernameMasked": false
+      }
+    },
+    {
+      "name": "login_eight_digit_totp_without_secondary_fields",
+      "input": {
+        "id": "item-bank",
+        "kind": "login",
+        "name": "Vault Bank",
+        "username": "julius",
+        "password": "P@ssword99!",
+        "totpCode": "12345678",
+        "hasTotp": true,
+        "uris": [],
+        "notes": "",
+        "customFields": [],
+        "reprompt": false,
+        "repromptVerified": false
+      },
+      "expected": {
+        "repromptLocked": false,
+        "primaryKinds": ["username", "password", "totp"],
+        "secondaryKinds": [],
+        "totpDisplay": "1234 5678",
+        "passwordMasked": true,
+        "usernameMasked": false
+      }
+    },
+    {
+      "name": "reprompt_unverified_fails_closed_masks_secrets_and_totp",
+      "input": {
+        "id": "item-root-aws",
+        "kind": "login",
+        "name": "AWS Root",
+        "username": "root@prod.example",
+        "password": "TopSecretRootPassword!",
+        "totpCode": "654321",
+        "hasTotp": true,
+        "uris": ["https://console.aws.amazon.com"],
+        "notes": "Root MFA token stored in safe.",
+        "customFields": [
+          { "name": "Account ID", "value": "123456789012", "hidden": false }
+        ],
+        "reprompt": true,
+        "repromptVerified": false
+      },
+      "expected": {
+        "repromptLocked": true,
+        "primaryKinds": ["username", "password", "totp"],
+        "secondaryKinds": ["uri", "notes", "custom"],
+        "totpDisplay": "••• •••",
+        "passwordMasked": true,
+        "usernameMasked": true
+      }
+    },
+    {
+      "name": "secure_note_has_no_primary_login_rows",
+      "input": {
+        "id": "item-note",
+        "kind": "note",
+        "name": "Recovery Kit",
+        "username": "",
+        "password": "",
+        "totpCode": "",
+        "hasTotp": false,
+        "uris": [],
+        "notes": "Store encrypted copy offline.",
+        "customFields": [],
+        "reprompt": false,
+        "repromptVerified": false
+      },
+      "expected": {
+        "repromptLocked": false,
+        "primaryKinds": [],
+        "secondaryKinds": ["notes"],
+        "totpDisplay": "",
+        "passwordMasked": false,
+        "usernameMasked": false
+      }
+    }
+  ],
+  "quickActions": [
+    {
+      "name": "matched_login_with_totp_exposes_all_five_actions",
+      "item": {
+        "id": "qa-github",
+        "name": "GitHub",
+        "username": "caesar@claviger.dev",
+        "host": "github.com",
+        "hasTOTP": true,
+        "reprompt": false
+      },
+      "context": {
+        "hasOriginMatch": true,
+        "otpCode": "482910",
+        "otpRemainingSec": 18,
+        "otpWarn": false
+      },
+      "expected": {
+        "visible": true,
+        "itemId": "qa-github",
+        "label": "GitHub",
+        "hasOtp": true,
+        "reprompt": false,
+        "otpDisplay": "482 910",
+        "otpRemainingSec": 18,
+        "otpWarn": false,
+        "canFill": true,
+        "canCopyUser": true,
+        "canCopyPass": true,
+        "canOpen": true,
+        "actionIds": ["fill", "copyUser", "copyPass", "copyOtp", "openInApp"],
+        "sensitiveRequiresReprompt": false
+      }
+    },
+    {
+      "name": "reprompt_login_masks_otp_and_gates_sensitive_actions",
+      "item": {
+        "id": "qa-prod",
+        "name": "Prod Console",
+        "username": "admin@prod.example",
+        "host": "prod.example",
+        "hasTOTP": true,
+        "reprompt": true
+      },
+      "context": {
+        "hasOriginMatch": true,
+        "otpCode": "991122",
+        "otpRemainingSec": 4,
+        "otpWarn": true
+      },
+      "expected": {
+        "visible": true,
+        "itemId": "qa-prod",
+        "label": "Prod Console",
+        "hasOtp": true,
+        "reprompt": true,
+        "otpDisplay": "••• •••",
+        "otpRemainingSec": 4,
+        "otpWarn": true,
+        "canFill": true,
+        "canCopyUser": true,
+        "canCopyPass": true,
+        "canOpen": true,
+        "actionIds": ["fill", "copyUser", "copyPass", "copyOtp", "openInApp"],
+        "sensitiveRequiresReprompt": true
+      }
+    },
+    {
+      "name": "unmatched_login_without_totp_omits_fill_and_otp",
+      "item": {
+        "id": "qa-mail",
+        "name": "Fastmail",
+        "username": "user@fastmail.com",
+        "host": "fastmail.com",
+        "hasTOTP": false,
+        "reprompt": false
+      },
+      "context": {
+        "hasOriginMatch": false,
+        "otpCode": "",
+        "otpRemainingSec": 25,
+        "otpWarn": false
+      },
+      "expected": {
+        "visible": true,
+        "itemId": "qa-mail",
+        "label": "Fastmail",
+        "hasOtp": false,
+        "reprompt": false,
+        "otpDisplay": "",
+        "otpRemainingSec": 25,
+        "otpWarn": false,
+        "canFill": false,
+        "canCopyUser": true,
+        "canCopyPass": true,
+        "canOpen": true,
+        "actionIds": ["copyUser", "copyPass", "openInApp"],
+        "sensitiveRequiresReprompt": false
+      }
+    },
+    {
+      "name": "null_item_is_not_visible",
+      "item": null,
+      "context": {
+        "hasOriginMatch": false,
+        "otpCode": "",
+        "otpRemainingSec": 30,
+        "otpWarn": false
+      },
+      "expected": {
+        "visible": false,
+        "itemId": "",
+        "label": "",
+        "hasOtp": false,
+        "reprompt": false,
+        "otpDisplay": "••• •••",
+        "otpRemainingSec": 30,
+        "otpWarn": false,
+        "canFill": false,
+        "canCopyUser": false,
+        "canCopyPass": false,
+        "canOpen": false,
+        "actionIds": [],
+        "sensitiveRequiresReprompt": false
+      }
+    }
+  ],
+  "originMatch": {
+    "baseDomains": [
+      { "host": "accounts.github.com", "expected": "github.com" },
+      { "host": "news.bbc.co.uk", "expected": "bbc.co.uk" },
+      { "host": "co.uk", "expected": null },
+      { "host": "alice.github.io", "expected": "alice.github.io" },
+      { "host": "sub.alice.github.io", "expected": "alice.github.io" },
+      { "host": "github.io", "expected": null },
+      { "host": "app1.vercel.app", "expected": "app1.vercel.app" },
+      { "host": "portal.sfusd.k12.ca.us", "expected": "sfusd.k12.ca.us" },
+      { "host": "k12.ca.us", "expected": null },
+      { "host": "my-bucket.s3.amazonaws.com", "expected": null },
+      { "host": "tenant-a.azurewebsites.net", "expected": null },
+      { "host": "store-a.myshopify.com", "expected": null },
+      { "host": "svc.run.app", "expected": null },
+      { "host": "acme.okta.com", "expected": null },
+      { "host": "okta.com", "expected": "okta.com" },
+      { "host": "localhost", "expected": "localhost" },
+      { "host": "127.0.0.1", "expected": "127.0.0.1" }
+    ],
+    "allowedOrigins": [
+      { "url": "https://GitHub.COM:443/login?next=/settings", "expected": "https://github.com" },
+      { "url": "http://localhost:8080/signin", "expected": "http://localhost:8080" },
+      { "url": "http://127.0.0.1:3000/login", "expected": "http://127.0.0.1:3000" },
+      { "url": "http://github.com/login", "expected": null },
+      { "url": "https://github.com@evil.example/login", "expected": null },
+      { "url": "javascript:alert(1)", "expected": null },
+      { "url": "file:///etc/passwd", "expected": null }
+    ],
+    "pairMatches": [
+      {
+        "name": "same_etld1_subdomain_match",
+        "pageUrl": "https://accounts.github.com/login",
+        "credentialUri": "https://github.com/session",
+        "matchMode": 0,
+        "expected": true
+      },
+      {
+        "name": "lookalike_domain_rejected",
+        "pageUrl": "https://evil-github.com/login",
+        "credentialUri": "https://github.com/login",
+        "matchMode": 0,
+        "expected": false
+      },
+      {
+        "name": "multipart_co_uk_same_org_matches",
+        "pageUrl": "https://signin.bbc.co.uk/auth",
+        "credentialUri": "https://www.bbc.co.uk/",
+        "matchMode": 0,
+        "expected": true
+      },
+      {
+        "name": "multipart_github_io_tenants_isolated",
+        "pageUrl": "https://alice.github.io/app",
+        "credentialUri": "https://bob.github.io/app",
+        "matchMode": 0,
+        "expected": false
+      },
+      {
+        "name": "multipart_vercel_tenants_isolated",
+        "pageUrl": "https://app1.vercel.app/login",
+        "credentialUri": "https://app2.vercel.app/login",
+        "matchMode": 0,
+        "expected": false
+      },
+      {
+        "name": "us_k12_state_school_district_matches_subdomain",
+        "pageUrl": "https://portal.sfusd.k12.ca.us/sso",
+        "credentialUri": "https://sfusd.k12.ca.us/",
+        "matchMode": 0,
+        "expected": true
+      },
+      {
+        "name": "cloud_multitenant_myshopify_rejects_base_domain_mode",
+        "pageUrl": "https://shop-a.myshopify.com/admin",
+        "credentialUri": "https://shop-a.myshopify.com/login",
+        "matchMode": 0,
+        "expected": false
+      },
+      {
+        "name": "cloud_multitenant_myshopify_exact_host_mode_1_matches_same_tenant",
+        "pageUrl": "https://shop-a.myshopify.com/admin",
+        "credentialUri": "https://shop-a.myshopify.com/login",
+        "matchMode": 1,
+        "expected": true
+      },
+      {
+        "name": "cloud_multitenant_myshopify_exact_host_mode_1_isolates_tenants",
+        "pageUrl": "https://shop-a.myshopify.com/admin",
+        "credentialUri": "https://shop-b.myshopify.com/admin",
+        "matchMode": 1,
+        "expected": false
+      },
+      {
+        "name": "dual_use_okta_tenant_isolated_in_mode_0",
+        "pageUrl": "https://acme.okta.com/login",
+        "credentialUri": "https://other.okta.com/login",
+        "matchMode": 0,
+        "expected": false
+      },
+      {
+        "name": "loopback_same_port_matches",
+        "pageUrl": "http://localhost:8080/login",
+        "credentialUri": "http://localhost:8080/dashboard",
+        "matchMode": 0,
+        "expected": true
+      },
+      {
+        "name": "loopback_different_port_rejected",
+        "pageUrl": "http://localhost:8080/login",
+        "credentialUri": "http://localhost:3000/login",
+        "matchMode": 0,
+        "expected": false
+      },
+      {
+        "name": "public_http_rejected",
+        "pageUrl": "http://example.com/login",
+        "credentialUri": "http://example.com/login",
+        "matchMode": 0,
+        "expected": false
+      },
+      {
+        "name": "userinfo_phishing_rejected",
+        "pageUrl": "https://github.com@evil.example/login",
+        "credentialUri": "https://github.com/login",
+        "matchMode": 0,
+        "expected": false
+      },
+      {
+        "name": "exact_path_mode_3_matches_identical_path",
+        "pageUrl": "https://github.com/login?foo=1",
+        "credentialUri": "https://github.com/login",
+        "matchMode": 3,
+        "expected": true
+      },
+      {
+        "name": "exact_path_mode_3_rejects_different_path",
+        "pageUrl": "https://github.com/settings",
+        "credentialUri": "https://github.com/login",
+        "matchMode": 3,
+        "expected": false
+      }
+    ]
+  },
+  "standardCipherPut": {
+    "cases": [
+      {
+        "name": "injects_encrypted_for_and_key_id_and_strips_readonly_keys",
+        "baseCipher": {
+          "id": "11111111-2222-3333-4444-555555555555",
+          "object": "cipher",
+          "type": 1,
+          "name": "2.encName|ct|mac",
+          "favorite": false,
+          "reprompt": 0,
+          "revisionDate": "2026-12-07T10:00:00Z",
+          "creationDate": "2026-01-01T00:00:00Z",
+          "deletedDate": null,
+          "archivedDate": null,
+          "attachments": [],
+          "edit": true,
+          "viewPassword": true,
+          "organizationUseTotp": false,
+          "data": { "name": "legacy" },
+          "permissions": { "delete": true, "restore": true },
+          "login": {
+            "username": "2.encUser|ct|mac",
+            "password": "2.encPass|ct|mac"
+          }
+        },
+        "updates": {
+          "favorite": true
+        },
+        "options": {
+          "encryptedFor": "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+          "encryptedByKeyId": "key-v2-001",
+          "expectedCipherId": "11111111-2222-3333-4444-555555555555",
+          "requireEncryptedFor": true
+        },
+        "expectedOk": true,
+        "expectedFields": {
+          "id": "11111111-2222-3333-4444-555555555555",
+          "favorite": true,
+          "lastKnownRevisionDate": "2026-12-07T10:00:00Z",
+          "encryptedFor": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          "encryptedByKeyId": "key-v2-001"
+        },
+        "forbiddenKeys": [
+          "object",
+          "attachments",
+          "revisionDate",
+          "creationDate",
+          "deletedDate",
+          "archivedDate",
+          "edit",
+          "viewPassword",
+          "organizationUseTotp",
+          "data",
+          "permissions"
+        ]
+      },
+      {
+        "name": "preserves_existing_encrypted_for_and_omits_empty_key_id",
+        "baseCipher": {
+          "id": "cipher-002",
+          "type": 1,
+          "name": "2.encName|ct|mac",
+          "encryptedFor": "99999999-8888-7777-6666-555555555555",
+          "revisionDate": "2026-12-08T01:00:00Z"
+        },
+        "updates": null,
+        "options": {
+          "encryptedFor": null,
+          "encryptedByKeyId": "",
+          "expectedCipherId": "cipher-002",
+          "requireEncryptedFor": true
+        },
+        "expectedOk": true,
+        "expectedFields": {
+          "id": "cipher-002",
+          "lastKnownRevisionDate": "2026-12-08T01:00:00Z",
+          "encryptedFor": "99999999-8888-7777-6666-555555555555"
+        },
+        "forbiddenKeys": ["encryptedByKeyId", "revisionDate"]
+      },
+      {
+        "name": "rejects_mismatched_cipher_id_fail_closed",
+        "baseCipher": {
+          "id": "cipher-actual",
+          "type": 1,
+          "name": "2.encName|ct|mac"
+        },
+        "updates": null,
+        "options": {
+          "encryptedFor": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          "encryptedByKeyId": null,
+          "expectedCipherId": "cipher-other",
+          "requireEncryptedFor": true
+        },
+        "expectedOk": false,
+        "expectedError": "id_mismatch"
+      },
+      {
+        "name": "rejects_missing_encrypted_for_when_required",
+        "baseCipher": {
+          "id": "cipher-no-owner",
+          "type": 1,
+          "name": "2.encName|ct|mac"
+        },
+        "updates": null,
+        "options": {
+          "encryptedFor": null,
+          "encryptedByKeyId": null,
+          "expectedCipherId": "cipher-no-owner",
+          "requireEncryptedFor": true
+        },
+        "expectedOk": false,
+        "expectedError": "missing_encrypted_for"
+      }
+    ],
+    "statusMapping": [
+      { "status": 200, "expected": "ok" },
+      { "status": 401, "expected": "reauthenticate" },
+      { "status": 409, "expected": "edit_conflict" },
+      { "status": 428, "expected": "edit_conflict" },
+      { "status": 400, "expected": "create_rejected" },
+      { "status": 422, "expected": "create_rejected" },
+      { "status": 503, "expected": "network" }
+    ]
+  }
+}

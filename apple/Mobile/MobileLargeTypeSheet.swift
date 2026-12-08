@@ -20,7 +20,7 @@ struct MobileLargeTypeSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            VStack(spacing: MobileMetrics.Spacing.none) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: MobileMetrics.Spacing.lg) {
                         HStack {
@@ -52,7 +52,10 @@ struct MobileLargeTypeSheet: View {
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: MobileMetrics.Radius.subtle, style: .continuous)
-                                        .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                                        .strokeBorder(
+                                            Color.primary.opacity(MobileMetrics.Opacity.borderSubtle),
+                                            lineWidth: MobileMetrics.Stroke.hairline
+                                        )
                                 )
                             }
                         }
@@ -88,7 +91,7 @@ struct MobileLargeTypeSheet: View {
         HStack(spacing: MobileMetrics.Spacing.xs) {
             Circle()
                 .fill(color)
-                .frame(width: 7, height: 7)
+                .frame(width: MobileMetrics.Control.legendDotSize, height: MobileMetrics.Control.legendDotSize)
             Text(text)
                 .font(.caption2)
                 .foregroundStyle(.secondary)

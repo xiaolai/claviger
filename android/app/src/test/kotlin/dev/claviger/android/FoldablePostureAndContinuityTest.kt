@@ -303,7 +303,7 @@ class FoldablePostureAndContinuityTest {
         assertTrue(keyCopy != null && keyCopy.isNotEmpty())
 
         vm.notifyCopied("Password")
-        assertEquals("Password copied · Clears in 2s", vm.uiState.value.copiedToastMessage)
+        assertEquals("Password copied · Auto-clears after 2s when Claviger is active", vm.uiState.value.copiedToastMessage)
         assertFalse(cleared)
 
         Thread.sleep(80L)

@@ -16,9 +16,21 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "Claviger-Native-Source/"
 LOCAL_INPUTS = (
+    "core/claviger-search/Cargo.toml",
+    "core/claviger-search/src/frecency.rs",
+    "core/claviger-search/src/fuzzy.rs",
+    "core/claviger-search/src/index.rs",
+    "core/claviger-search/src/lib.rs",
+    "core/claviger-search/src/model.rs",
+    "core/claviger-search/src/normalize.rs",
+    "core/claviger-search/src/pinyin_data.rs",
+    "core/claviger-search/src/query.rs",
+    "core/claviger-search/src/redaction.rs",
+    "core/claviger-search/src/url_alias.rs",
     "core/native-sdk/Cargo.toml",
     "core/native-sdk/src/lib.rs",
     "core/native-sdk/src/passkeys.rs",
+    "core/native-sdk/src/search_ffi.rs",
     "core/native-sdk/src/tests.rs",
     "core/portable-cli/Cargo.toml",
     "core/portable-cli/src/client.rs",

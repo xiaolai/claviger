@@ -8,6 +8,14 @@ import SwiftUI
 final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
     static var explicitQuitFromMenuBar = false
     private var closeObserver: NSObjectProtocol?
+    private var keyMonitor: Any?
+    private weak var vaultModel: VaultModel?
+
+    static func isMainVaultWindow(_ window: NSWindow) -> Bool {
+        guard window.canBecomeMain, window.canBecomeKey, !(window is NSPanel) else { return false }
+        let className = NSStringFromClass(type(of: window))
+        return !className.contains("GlassEffect") && !className.contains("MenuBarExtra")
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         closeObserver = NotificationCenter.default.addObserver(
@@ -15,17 +23,90 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            guard let closing = notification.object as? NSWindow, closing.canBecomeMain else { return }
+            guard let closing = notification.object as? NSWindow, Self.isMainVaultWindow(closing) else { return }
             Task { @MainActor in
                 self?.hideToMenuBarIfNoVisibleMainWindows(excluding: closing)
             }
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+
+    func installKeyMonitor(model: VaultModel) {
+        self.vaultModel = model
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleKeyDown(event) ? nil : event
+        }
+    }
+
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
+        guard let model = vaultModel,
+              let window = event.window,
+              Self.isMainVaultWindow(window),
+              window.attachedSheet == nil,
+              model.phase == .open,
+              let itemID = model.selection,
+              model.verification == nil,
+              !model.newItemOpen,
+              model.editItemTarget == nil,
+              !model.generatorOpen else {
+            return false
+        }
+
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        var modifiers: QuickAccessKeyModifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+
+        let textView = window.firstResponder as? NSTextView
+        let isEditingText = textView?.isEditable == true || (window.firstResponder is NSTextField)
+        let hasTextSelection = (textView?.selectedRange().length ?? 0) > 0
+
+        guard let action = QuickAccessKeyRouter.vaultWindowAction(
+            keyCode: event.keyCode,
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            modifiers: modifiers,
+            isEditingText: isEditingText,
+            hasTextSelection: hasTextSelection
+        ) else {
+            return false
+        }
+
+        let summary = model.vault?.items.first(where: { $0.id == itemID })
+        switch action {
+        case .copyUsername:
+            let hasUsername = model.detail?.fields.contains(where: { $0.id == "username" })
+                ?? (summary?.kind == .login)
+            guard hasUsername else { return false }
+            model.request(.copy(field: "username"), item: itemID)
+            return true
+        case .copyPassword:
+            let hasPassword = model.detail?.fields.contains(where: { $0.id == "password" })
+                ?? (summary?.kind == .login)
+            guard hasPassword else { return false }
+            model.request(.copy(field: "password"), item: itemID)
+            return true
+        case .copyOTP:
+            let hasTOTP = model.detail?.hasTOTP ?? summary?.hasTOTP ?? false
+            guard hasTOTP else { return false }
+            model.request(.copyTOTP, item: itemID)
+            return true
+        }
+    }
+
     private func hideToMenuBarIfNoVisibleMainWindows(excluding closing: NSWindow) {
         guard ClavigerPreferences.shared.keepRunningInMenuBar else { return }
         let hasOtherVisibleMain = NSApp.windows.contains {
-            $0 !== closing && $0.canBecomeMain && $0.isVisible
+            $0 !== closing && Self.isMainVaultWindow($0) && $0.isVisible
         }
         if !hasOtherVisibleMain {
             NSApp.setActivationPolicy(.accessory)
@@ -38,7 +119,7 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard Self.explicitQuitFromMenuBar || !ClavigerPreferences.shared.keepRunningInMenuBar else {
-            for window in NSApp.windows where window.canBecomeMain {
+            for window in NSApp.windows where Self.isMainVaultWindow(window) {
                 window.orderOut(nil)
             }
             NSApp.hide(nil)
@@ -58,7 +139,7 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.unhide(nil)
         NSApp.activate(ignoringOtherApps: true)
         openWindow?(id: "vault")
-        for window in NSApp.windows where window.canBecomeMain {
+        for window in NSApp.windows where Self.isMainVaultWindow(window) {
             window.makeKeyAndOrderFront(nil)
         }
     }
@@ -74,13 +155,16 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
 
 @main
 struct ClavigerApp: App {
+    private static let heartbeatTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @Environment(\.openWindow) private var openWindow
     @State private var model: VaultModel
     @State private var touchIDSetup = false
     @State private var vaultHealthOpen = false
-    @State private var startAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var startAtLogin = false
     #if CLAVIGER_FIXTURE_BUILD
     private let fixtureAutoSignIn: FixtureConfiguration?
+    private let fixtureSoakVaultURL: URL?
+    private let fixtureSoakResultURL: URL?
     #endif
     #if CLAVIGER_NSH_BUILD
     @NSApplicationDelegateAdaptor(QuickAccessAppDelegate.self) private var quickAccessDelegate
@@ -104,6 +188,35 @@ struct ClavigerApp: App {
     }
     #endif
 
+    @MainActor
+    private static func presentStandardAboutPanel() {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.paragraphSpacing = ClavigerMetrics.Spacing.xs
+
+        let baseAttributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.labelFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .paragraphStyle: paragraph,
+        ]
+        let credits = NSMutableAttributedString()
+        credits.append(NSAttributedString(string: "Author: ", attributes: baseAttributes))
+        credits.append(NSAttributedString(
+            string: "\(ClavigerBuildInfo.authorHandle) (\(ClavigerBuildInfo.authorURLString))",
+            attributes: baseAttributes.merging([.link: ClavigerBuildInfo.authorURL]) { _, new in new }
+        ))
+        credits.append(NSAttributedString(string: "\nGitHub: ", attributes: baseAttributes))
+        credits.append(NSAttributedString(
+            string: ClavigerBuildInfo.repositoryDisplayName,
+            attributes: baseAttributes.merging([.link: ClavigerBuildInfo.repositoryURL]) { _, new in new }
+        ))
+
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .credits: credits,
+        ])
+    }
+
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         #if CLAVIGER_FIXTURE_BUILD
@@ -116,6 +229,8 @@ struct ClavigerApp: App {
         fixtureAutoSignIn = CommandLine.arguments.contains("--fixture-auto-sign-in") &&
             arguments.stateDirectory != nil && fixtureConfig?.url.hasPrefix("https://localhost:") == true &&
             fixtureConfig?.primaryEmail.hasSuffix("@claviger.invalid") == true ? fixtureConfig : nil
+        fixtureSoakVaultURL = arguments.value("--fixture-soak-vault").map { URL(fileURLWithPath: $0) }
+        fixtureSoakResultURL = arguments.value("--fixture-soak-result").map { URL(fileURLWithPath: $0) }
         let directory = arguments.stateDirectory ?? base.appendingPathComponent("Claviger Fixture", isDirectory: true)
         let model = VaultModel(stateDirectory: directory, fixtureCA: try? fixtureConfig?.certificateDER())
         if let fixtureConfig {
@@ -145,7 +260,7 @@ struct ClavigerApp: App {
     var body: some Scene {
         Window("Claviger", id: "vault") {
             vaultContent
-                .frame(minWidth: model.phase == .open ? ClavigerMetrics.Window.minOpenWidth : ClavigerMetrics.Window.minLockedWidth,
+                .frame(minWidth: ClavigerMetrics.Window.minLockedWidth,
                        minHeight: ClavigerMetrics.Window.minHeight)
                 #if CLAVIGER_NSH_BUILD
                 .modifier(QuickAccessRegistration(shortcut: quickAccessDelegate.shortcut, model: model,
@@ -153,12 +268,16 @@ struct ClavigerApp: App {
                 #endif
                 .task {
                     #if !CLAVIGER_NSH_BUILD
+                    appDelegate.installKeyMonitor(model: model)
                     if showsMenuBarExtra {
                         QuickAccessController.shared.configure(model: model) {
                             ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
                         }
                         NativeMessagingBridge.shared.start(model: model)
                     }
+                    startAtLogin = await Task.detached(priority: .utility) {
+                        SMAppService.mainApp.status == .enabled
+                    }.value
                     #else
                     if showsQuickAccess {
                         NativeMessagingBridge.shared.start(model: model)
@@ -168,6 +287,16 @@ struct ClavigerApp: App {
                     #if CLAVIGER_FIXTURE_BUILD
                     if let fixtureAutoSignIn, model.phase == .signedOut {
                         model.signIn(fixtureAutoSignIn.password, code: "")
+                    } else if let soakURL = fixtureSoakVaultURL {
+                        if CommandLine.arguments.contains("--fixture-seed-only") {
+                            await FixtureLocalSoak.seedAndExit(vaultURL: soakURL)
+                        } else {
+                            await FixtureLocalSoak.run(
+                                model: model,
+                                vaultURL: soakURL,
+                                resultURL: fixtureSoakResultURL
+                            )
+                        }
                     }
                     #endif
                 }
@@ -192,29 +321,35 @@ struct ClavigerApp: App {
                 .task(id: model.liveSync && model.phase == .open) {
                     if model.liveSync && model.phase == .open { await model.watchForVaultChanges() }
                 }
-                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification).receive(on: RunLoop.main)) { _ in
                     if ClavigerPreferences.shared.lockOnSleep { model.lock() }
                 }
-                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in
+                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification).receive(on: RunLoop.main)) { _ in
                     if ClavigerPreferences.shared.lockOnSleep { model.lock() }
                 }
-                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in
+                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification).receive(on: RunLoop.main)) { _ in
                     if ClavigerPreferences.shared.lockOnScreenLock { model.lock() }
                 }
-                .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.screenIsLocked"))) { _ in
+                .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.screenIsLocked")).receive(on: RunLoop.main)) { _ in
                     if ClavigerPreferences.shared.lockOnScreenLock { model.lock() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     NativeMessagingBridge.shared.stop()
                     model.lock()
                 }
-                .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+                .onReceive(Self.heartbeatTimer) { _ in
                     Task { await model.heartbeat() }
                 }
         }
         .defaultSize(width: ClavigerMetrics.Window.defaultWidth, height: ClavigerMetrics.Window.defaultHeight)
+        .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Claviger") {
+                    Self.presentStandardAboutPanel()
+                }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") {
                     #if !CLAVIGER_NSH_BUILD
@@ -244,9 +379,12 @@ struct ClavigerApp: App {
                 Button("Find in Vault", action: model.focusSearch)
                     .keyboardShortcut("f")
                     .disabled(model.phase != .open)
+                Button("Search Vault", action: model.focusSearch)
+                    .keyboardShortcut("k")
+                    .disabled(model.phase != .open)
                 Button("Sync Vault", action: model.sync)
                     .keyboardShortcut("r")
-                    .disabled(model.phase != .open || model.pending)
+                    .disabled(model.phase != .open || model.pending || model.syncing)
                 Button("Password Generator…") {
                     model.activity()
                     model.generatorOpen = true
@@ -275,21 +413,28 @@ struct ClavigerApp: App {
             }
             CommandMenu("Item") {
                 Button("Copy Username") {
-                    if let id = model.selection {
+                    if let id = model.selection ?? model.detail?.summary.id {
                         model.request(.copy(field: "username"), item: id)
                     }
                 }
-                .keyboardShortcut("u", modifiers: [.command, .option])
                 .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "username" }) != true)
                 Button("Copy Password") {
-                    if let id = model.selection {
+                    if let id = model.selection ?? model.detail?.summary.id {
                         model.request(.copy(field: "password"), item: id)
                     }
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "password" }) != true)
+                Button("Show Password in Large Type") {
+                    if let id = model.selection ?? model.detail?.summary.id {
+                        model.activity()
+                        model.largeTypeItemTarget = id
+                    }
+                }
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+                .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "password" }) != true)
                 Button("Copy One-Time Code") {
-                    if let id = model.selection {
+                    if let id = model.selection ?? model.detail?.summary.id {
                         model.request(.copyTOTP, item: id)
                     }
                 }
@@ -297,8 +442,10 @@ struct ClavigerApp: App {
                 .disabled(model.phase != .open || model.detail?.hasTOTP != true)
                 Divider()
                 Button("Edit Item…") {
-                    model.activity()
-                    model.editItemOpen = true
+                    if let id = model.selection {
+                        model.activity()
+                        model.editItemTarget = id
+                    }
                 }
                 .keyboardShortcut("e", modifiers: [.command])
                 .disabled(model.phase != .open || model.selection == nil || model.pending)
@@ -411,7 +558,12 @@ private struct TouchIDSetupView: View {
                 }
             }
         }
-        .frame(minWidth: ClavigerMetrics.Sheet.compactMinWidth, idealWidth: ClavigerMetrics.Sheet.compactIdealWidth)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.compactMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.compactIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.touchIDMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.touchIDIdealHeight
+        )
         .onAppear { focused = true }
     }
 

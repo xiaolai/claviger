@@ -13,9 +13,18 @@ import {
 } from '../model/VaultTypes';
 import { computeTotp } from '../services/TotpService';
 
+export interface NativeSearchHit {
+  id: string;
+}
+
+export interface NativeSearchResponse {
+  hits: NativeSearchHit[];
+}
+
 export interface ClavigerNativeModule {
   unlockLocalVault(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
   unlockRemoteVault(serverUrl: string, email: string, masterPassword: string): string;
+  lockVault(): void;
   listCiphers(): string;
   getCipher(id: string): string;
   saveCipher(cipherJson: string): string;
@@ -23,6 +32,10 @@ export interface ClavigerNativeModule {
   generateTotp(totpUriOrSecret: string, epochSeconds: number): string;
   parseOtpAuthUri(uri: string): string;
   syncVault(): string;
+  searchCiphers?(requestJson: string): string;
+  recordSearchUse?(itemId: string, query: string, nowEpochSecs: number): boolean;
+  policyDetailLayout?(itemJson: string): string;
+  policyOriginMatch?(savedUrisJson: string, targetUrl: string, matchMode: number): string;
 }
 
 const DEMO_CIPHERS: CipherItem[] = [
@@ -141,6 +154,14 @@ class ClavigerCoreBridgeImpl {
   public lockVault(): void {
     this.session.unlocked = false;
     this.activeMasterProof = '';
+    this.memoryCiphers = [];
+    if (this.nativeModule !== null && typeof this.nativeModule.lockVault === 'function') {
+      try {
+        this.nativeModule.lockVault();
+      } catch {
+        // Ignore native lock errors while still failing closed in ArkTS.
+      }
+    }
   }
 
   public verifyMasterPassword(candidate: string): boolean {
@@ -223,6 +244,9 @@ class ClavigerCoreBridgeImpl {
   }
 
   public listCiphers(): CipherItem[] {
+    if (!this.session.unlocked) {
+      return [];
+    }
     if (this.nativeModule !== null) {
       return JSON.parse(this.nativeModule.listCiphers()) as CipherItem[];
     }
@@ -233,6 +257,9 @@ class ClavigerCoreBridgeImpl {
   }
 
   public getCipher(id: string): CipherItem | null {
+    if (!this.session.unlocked) {
+      return null;
+    }
     if (this.nativeModule !== null) {
       const raw = this.nativeModule.getCipher(id);
       return raw ? (JSON.parse(raw) as CipherItem) : null;
@@ -245,6 +272,9 @@ class ClavigerCoreBridgeImpl {
   }
 
   public saveCipher(cipher: CipherItem): CipherItem {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
     const stamped: CipherItem = {
       id: cipher.id || `cipher-${Date.now()}`,
       type: cipher.type,
@@ -287,6 +317,9 @@ class ClavigerCoreBridgeImpl {
   }
 
   public deleteCipher(id: string): boolean {
+    if (!this.session.unlocked) {
+      return false;
+    }
     if (this.nativeModule !== null) {
       return this.nativeModule.deleteCipher(id);
     }
@@ -361,6 +394,25 @@ class ClavigerCoreBridgeImpl {
     this.session.lastSyncedAt = new Date().toISOString();
     return this.session;
   }
+
+  public searchCiphers(query: string, limit: number = 100): string[] | null {
+    if (!this.session.unlocked) {
+      return [];
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.searchCiphers === 'function') {
+      try {
+        const req = JSON.stringify({ query: query, limit: limit });
+        const raw = this.nativeModule.searchCiphers(req);
+        const parsed = JSON.parse(raw) as NativeSearchResponse;
+        if (parsed && Array.isArray(parsed.hits)) {
+          return parsed.hits.map((hit: NativeSearchHit) => hit.id);
+        }
+      } catch {
+        // Fail closed to local redacted filter if native search throws.
+      }
+    }
+    return null;
+  }
 }
 
 export const clavigerCore = new ClavigerCoreBridgeImpl();
@@ -403,4 +455,8 @@ export function syncVault(): VaultSession {
 
 export function verifyMasterPassword(candidate: string): boolean {
   return clavigerCore.verifyMasterPassword(candidate);
+}
+
+export function searchCiphers(query: string, limit: number = 100): string[] | null {
+  return clavigerCore.searchCiphers(query, limit);
 }

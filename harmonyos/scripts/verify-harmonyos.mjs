@@ -67,6 +67,9 @@ const requiredFiles = [
   'entry/src/main/ets/theme/ClavigerTokens.ets',
   'entry/src/main/ets/components/ClavigerComponents.ets',
   'entry/src/main/ets/model/VaultTypes.ets',
+  'entry/src/main/ets/model/AppMetadata.ets',
+  'entry/src/main/ets/model/BrandIconCatalogData.ets',
+  'entry/src/main/ets/model/BrandIconCatalog.ets',
   'entry/src/main/ets/bridge/ClavigerCoreBridge.ets',
   'entry/src/main/ets/services/TotpService.ets',
   'entry/src/main/ets/services/TotpScannerService.ets',
@@ -355,8 +358,8 @@ check(
 );
 const autoFillText = readText('entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets') || '';
 check(
-  'ClavigerAutoFillExtensionAbility populates credentials via session.onSuccess',
-  autoFillText.includes('session.onSuccess({ viewData: viewData })') && autoFillText.includes('!m.reprompt')
+  'ClavigerAutoFillExtensionAbility populates credentials via callback.onSuccess',
+  autoFillText.includes('callback.onSuccess({ viewData: viewData })') && autoFillText.includes('!m.reprompt')
 );
 
 // 12. P0-2 Security & Parity Regression Suite (CSPRNG IV, RFC 6238 TOTP, autoLockMinutes, Demo Guard)
@@ -366,9 +369,17 @@ function loadArkTsModule(relPath, extraGlobals = {}) {
   const stripped = stripTypeScriptTypes(withoutImports, { mode: 'strip' });
   const exportedNames = [];
   const cjs = stripped
+    .replace(/\bexport\s+async\s+function\s+(\w+)/g, (_m, name) => {
+      exportedNames.push(name);
+      return `async function ${name}`;
+    })
     .replace(/\bexport\s+function\s+(\w+)/g, (_m, name) => {
       exportedNames.push(name);
       return `function ${name}`;
+    })
+    .replace(/\bexport\s+default\s+class\s+(\w+)/g, (_m, name) => {
+      exportedNames.push(name);
+      return `class ${name}`;
     })
     .replace(/\bexport\s+const\s+(\w+)\s*=/g, (_m, name) => {
       exportedNames.push(name);
@@ -386,9 +397,14 @@ function loadArkTsModule(relPath, extraGlobals = {}) {
     Number,
     String,
     JSON,
+    Set,
+    Map,
+    Promise,
     isNaN,
     setInterval,
     clearInterval,
+    setTimeout,
+    clearTimeout,
     ...extraGlobals
   };
   vm.runInNewContext(`${cjs}\n${exportFooter}`, sandbox, { filename: relPath });
@@ -508,6 +524,284 @@ check(
   'SignInPage & SettingsPage label non-production Preview Demo Mode cleanly',
   signInText.includes('Preview Demo Mode (No Native Core)') &&
     settingsText.includes('Preview Demo Mode (Non-Production)')
+);
+
+// 13. Batch C P0/P1 Regression Suite (AutoFill origin match, Immediate AutoLock, RAM wipe, Clipboard ownership)
+// 13a. AutoFill strict origin matching & onSaveRequest fail-closed (P0-3)
+const mockAutoFillManager = {
+  AutoFillType: { PASSWORD: 1, USER_NAME: 2, EMAIL_ADDRESS: 3 }
+};
+const mockVaultItems = [
+  {
+    id: 'gh-1',
+    type: 1,
+    name: 'GitHub',
+    username: 'caesar@claviger.dev',
+    password: 'test-password',
+    uris: ['https://github.com/login'],
+    reprompt: false
+  }
+];
+let autoFillUnlocked = true;
+const savedAutoFillItems = [];
+const autoFillMod = loadArkTsModule('entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets', {
+  AutoFillExtensionAbility: class {},
+  autoFillManager: mockAutoFillManager,
+  CipherType: { Login: 1, Card: 2, SecureNote: 3, Identity: 4 },
+  clavigerCore: {
+    getSession: () => ({ unlocked: autoFillUnlocked }),
+    listCiphers: () => mockVaultItems,
+    saveCipher: (item) => {
+      savedAutoFillItems.push(item);
+      return item;
+    }
+  }
+});
+const autoFillAbility = new autoFillMod.ClavigerAutoFillExtensionAbility();
+check(
+  'AutoFill rejects empty pageUrl (never returns all vault credentials)',
+  autoFillAbility.findMatchingCredentials('').length === 0 &&
+    autoFillAbility.findMatchingCredentials('   ').length === 0
+);
+check(
+  'AutoFill rejects phishing URL https://evil.com/https://github.com/login',
+  autoFillAbility.findMatchingCredentials('https://evil.com/https://github.com/login').length === 0 &&
+    autoFillMod.isAutoFillOriginMatch('https://evil.com/https://github.com/login', 'https://github.com/login') === false
+);
+check(
+  'AutoFill rejects userinfo spoofing & http downgrade & cross-subdomain silent fill',
+  autoFillAbility.findMatchingCredentials('https://github.com@evil.com/login').length === 0 &&
+    autoFillAbility.findMatchingCredentials('http://github.com/login').length === 0 &&
+    autoFillAbility.findMatchingCredentials('https://gist.github.com/login').length === 0
+);
+check(
+  'AutoFill matches exact scheme + host origin https://github.com/settings',
+  autoFillAbility.findMatchingCredentials('https://github.com/settings').length === 1 &&
+    autoFillAbility.findMatchingCredentials('https://github.com/settings')[0].cipherId === 'gh-1'
+);
+let saveSuccessCount = 0;
+let saveFailureCount = 0;
+const mockUiSession = { terminateSelf: () => {} };
+const saveCb = {
+  onSuccess: () => { saveSuccessCount++; },
+  onFailure: () => { saveFailureCount++; }
+};
+autoFillAbility.onSaveRequest(mockUiSession, { viewData: { pageUrl: '', pageNodeInfos: [] } }, saveCb);
+autoFillUnlocked = false;
+autoFillAbility.onSaveRequest(
+  mockUiSession,
+  {
+    viewData: {
+      pageUrl: 'https://github.com/login',
+      pageNodeInfos: [{ autoFillType: 1, value: 'pw' }]
+    }
+  },
+  saveCb
+);
+autoFillUnlocked = true;
+autoFillAbility.onSaveRequest(
+  mockUiSession,
+  {
+    viewData: {
+      pageUrl: 'https://github.com/login?token=secret',
+      pageNodeInfos: [
+        { autoFillType: 2, value: 'caesar@claviger.dev' },
+        { autoFillType: 1, value: 'new-pw' }
+      ]
+    }
+  },
+  saveCb
+);
+let fillSuccessCount = 0;
+let fillFailureCount = 0;
+const fillCb = {
+  onSuccess: () => { fillSuccessCount++; },
+  onFailure: () => { fillFailureCount++; }
+};
+autoFillAbility.onFillRequest(
+  mockUiSession,
+  {
+    viewData: {
+      pageUrl: 'https://github.com/login',
+      pageNodeInfos: [
+        { autoFillType: 2, value: '' },
+        { autoFillType: 1, value: '' }
+      ]
+    }
+  },
+  fillCb
+);
+check(
+  'AutoFill onSaveRequest/onFillRequest use 3-arg SDK signature, strip query strings, and fail closed',
+  saveFailureCount === 2 &&
+    saveSuccessCount === 1 &&
+    savedAutoFillItems.length === 1 &&
+    savedAutoFillItems[0].uris[0] === 'https://github.com' &&
+    fillSuccessCount === 1 &&
+    fillFailureCount === 0,
+  `fail=${saveFailureCount}, ok=${saveSuccessCount}, saved=${savedAutoFillItems.length}, fillOk=${fillSuccessCount}`
+);
+
+// 13b. AutoLockService immediate mode (autoLockMinutes <= 0) never locks in foreground idle loop (P0-4)
+check(
+  'shouldAutoLock(0) returns false for foreground idle checks and true only on background transition',
+  autoLockMod.shouldAutoLock(1000, 20000, 0) === false &&
+    autoLockMod.shouldAutoLock(1000, 20000, 0, false) === false &&
+    autoLockMod.shouldAutoLock(1000, 1001, 0, true) === true
+);
+mockStore.set('claviger_auto_lock_min', 0);
+let immediateIdleLocks = 0;
+let capturedIdleCallback = null;
+const immediateAutoLockMod = loadArkTsModule('entry/src/main/ets/services/AutoLockService.ets', {
+  AppStorage: mockAppStorage,
+  STORAGE_KEY_AUTO_LOCK_MIN: 'claviger_auto_lock_min',
+  setInterval: (fn) => {
+    capturedIdleCallback = fn;
+    return 42;
+  },
+  clearInterval: () => {}
+});
+immediateAutoLockMod.autoLockService.recordActivity(1000);
+immediateAutoLockMod.autoLockService.startIdleMonitor(() => true, () => { immediateIdleLocks++; });
+if (capturedIdleCallback) capturedIdleCallback();
+let immediateBgLocks = 0;
+immediateAutoLockMod.autoLockService.onAppBackground(5000);
+const lockedOnImmediateBgReturn = immediateAutoLockMod.autoLockService.onAppForeground(
+  true,
+  () => { immediateBgLocks++; },
+  5001
+);
+check(
+  'AutoLockService immediate mode does NOT lock on 15s foreground idle tick, DOES lock on background->foreground',
+  immediateIdleLocks === 0 && lockedOnImmediateBgReturn === true && immediateBgLocks === 1,
+  `idleLocks=${immediateIdleLocks}, bgReturn=${lockedOnImmediateBgReturn}, bgLocks=${immediateBgLocks}`
+);
+
+// 13c. ClavigerCoreBridge.lockVault() wipes plaintext memoryCiphers from RAM (P0-5)
+const bridgeMod = loadArkTsModule('entry/src/main/ets/bridge/ClavigerCoreBridge.ets', {
+  CipherType: { Login: 1, Card: 2, SecureNote: 3, Identity: 4 },
+  computeTotp: totpMod.computeTotp
+});
+bridgeMod.clavigerCore.setDemoFallbackEnabled(true);
+bridgeMod.clavigerCore.unlockLocalVault('/tmp/test.claviger', 'master-pass');
+const countBeforeLock = bridgeMod.clavigerCore.listCiphers().length;
+bridgeMod.clavigerCore.lockVault();
+const countAfterLock = bridgeMod.clavigerCore.listCiphers().length;
+check(
+  'ClavigerCoreBridge.lockVault() clears memoryCiphers and activeMasterProof',
+  countBeforeLock > 0 &&
+    countAfterLock === 0 &&
+    bridgeMod.clavigerCore.getSession().unlocked === false &&
+    bridgeMod.clavigerCore.verifyMasterPassword('master-pass') === false,
+  `before=${countBeforeLock}, after=${countAfterLock}`
+);
+
+// 13d. ClavigerComponents clipboard ownership check before clearData (P1-9)
+const componentsRaw = readText('entry/src/main/ets/components/ClavigerComponents.ets') || '';
+const componentsLogicOnly = componentsRaw.slice(0, componentsRaw.indexOf('@Component'));
+const componentsExports = {};
+const componentsCjs = stripTypeScriptTypes(
+  componentsLogicOnly.replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, ''),
+  { mode: 'strip' }
+)
+  .replace(/\bexport\s+async\s+function\s+(\w+)/g, 'async function $1')
+  .replace(/\bexport\s+function\s+(\w+)/g, 'function $1');
+vm.runInNewContext(
+  `${componentsCjs}\nexports.clearClipboardIfUnchanged = clearClipboardIfUnchanged;`,
+  {
+    exports: componentsExports,
+    Promise,
+    setTimeout,
+    clearTimeout
+  },
+  { filename: 'ClavigerComponents.ets' }
+);
+let clipboardText = 'super-secret-password';
+let clearDataCalls = 0;
+const mockPasteboard = {
+  getData: async () => ({ getPrimaryText: () => clipboardText }),
+  clearData: async () => {
+    clearDataCalls++;
+    clipboardText = '';
+  }
+};
+const clearedWhenSame = await componentsExports.clearClipboardIfUnchanged(mockPasteboard, 'super-secret-password');
+clipboardText = 'user-copied-something-else';
+const clearedWhenChanged = await componentsExports.clearClipboardIfUnchanged(mockPasteboard, 'super-secret-password');
+check(
+  'Clipboard auto-clear wipes only when clipboard still holds the copied secret',
+  clearedWhenSame === true &&
+    clearedWhenChanged === false &&
+    clearDataCalls === 1 &&
+    clipboardText === 'user-copied-something-else',
+  `same=${clearedWhenSame}, changed=${clearedWhenChanged}, calls=${clearDataCalls}, text=${clipboardText}`
+);
+
+let changeCountVal = 7;
+let ccClearCalls = 0;
+const mockChangeCountPasteboard = {
+  getChangeCount: () => changeCountVal,
+  clearData: async () => { ccClearCalls++; }
+};
+const ccClearedSame = await componentsExports.clearClipboardIfUnchanged(mockChangeCountPasteboard, 'secret', 7);
+changeCountVal = 8;
+const ccClearedChanged = await componentsExports.clearClipboardIfUnchanged(mockChangeCountPasteboard, 'secret', 7);
+check(
+  'Clipboard auto-clear supports permission-free getChangeCount() ownership check',
+  ccClearedSame === true && ccClearedChanged === false && ccClearCalls === 1,
+  `same=${ccClearedSame}, changed=${ccClearedChanged}, calls=${ccClearCalls}`
+);
+
+// 13e. AutoFillExtensionAbility P1-8 crash guards (try/catch in onFillRequest + null/non-object uriRules guard)
+const autofillRaw = readText('entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets') || '';
+check(
+  'ClavigerAutoFillExtensionAbility wraps onFillRequest in try/catch calling callback.onFailure()',
+  /onFillRequest\([\s\S]*?try\s*\{[\s\S]*?\}\s*catch\s*\{\s*callback\.onFailure\(\);/.test(autofillRaw)
+);
+check(
+  'ClavigerAutoFillExtensionAbility guards null/non-object uriRules entries before indexing',
+  autofillRaw.includes("if (!rule || typeof rule !== 'object')")
+);
+
+// 14. Wave 1B parity: canonical @xiaolai / GitHub About metadata & 321 offline brand vector icons
+const appMetadataRaw = readText('entry/src/main/ets/model/AppMetadata.ets') || '';
+check('AppMetadata defines version 0.4.1', appMetadataRaw.includes("APP_VERSION: string = '0.4.1'"));
+check('AppMetadata defines @xiaolai author handle', appMetadataRaw.includes("APP_AUTHOR_HANDLE: string = '@xiaolai'"));
+check('AppMetadata defines https://lixiaolai.com author URL', appMetadataRaw.includes("APP_AUTHOR_URL: string = 'https://lixiaolai.com'"));
+check('AppMetadata defines https://github.com/xiaolai/claviger repo URL', appMetadataRaw.includes("APP_REPOSITORY_URL: string = 'https://github.com/xiaolai/claviger'"));
+
+const settingsRaw = readText('entry/src/main/ets/pages/SettingsPage.ets') || '';
+check(
+  'SettingsPage displays About Claviger with clickable Author and GitHub links',
+  settingsRaw.includes("Text('About Claviger')") &&
+    settingsRaw.includes('APP_AUTHOR_DISPLAY') &&
+    settingsRaw.includes('APP_REPOSITORY_DISPLAY') &&
+    settingsRaw.includes('APP_AUTHOR_URL') &&
+    settingsRaw.includes('APP_REPOSITORY_URL')
+);
+
+const brandDataRaw = readText('entry/src/main/ets/model/BrandIconCatalogData.ets') || '';
+const brandCatalogRaw = readText('entry/src/main/ets/model/BrandIconCatalog.ets') || '';
+const brandExports = {};
+const brandDataJs = stripTypeScriptTypes(brandDataRaw, { mode: 'strip' })
+  .replace(/\bexport\s+const\s+(\w+)/g, 'const $1');
+const brandCatalogJs = stripTypeScriptTypes(
+  brandCatalogRaw.replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, ''),
+  { mode: 'strip' }
+).replace(/\bexport\s+function\s+(\w+)/g, 'function $1');
+vm.runInNewContext(
+  `${brandDataJs}\n${brandCatalogJs}\nexports.resolveBrandIcon = resolveBrandIcon; exports.brandIconCount = brandIconCount;`,
+  { exports: brandExports, Map },
+  { filename: 'BrandIconCatalog.ets' }
+);
+const hmosBrandCount = brandExports.brandIconCount();
+const hmosGithub = brandExports.resolveBrandIcon('My Repo', 'https://github.com/xiaolai/claviger');
+const hmosClaude = brandExports.resolveBrandIcon('Claude', 'https://claude.ai/chat');
+check('HarmonyOS bundles >= 320 offline brand vector icons', hmosBrandCount >= 320, `count=${hmosBrandCount}`);
+check(
+  'HarmonyOS BrandIconCatalog resolves github.com and claude.ai offline',
+  hmosGithub && hmosGithub.id === 'github' && hmosClaude && hmosClaude.id === 'claude',
+  `github=${hmosGithub?.id}, claude=${hmosClaude?.id}`
 );
 
 console.log('==========================================');

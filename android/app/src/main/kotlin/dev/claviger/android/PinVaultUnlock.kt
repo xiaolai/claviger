@@ -76,7 +76,11 @@ class PinVaultUnlock(
 
     fun setPreferredPinLength(length: Int) {
         require(length in SUPPORTED_PIN_LENGTHS) { "PIN length must be 4 or 6" }
-        storage.putInt(KEY_LENGTH, length)
+        // Never overwrite the persisted length of an already-enrolled PIN blob;
+        // changing length requires re-enrolling via enrollPin().
+        if (!isEnrolled()) {
+            storage.putInt(KEY_LENGTH, length)
+        }
     }
 
     fun enrollPin(pin: String, pinLength: Int = DEFAULT_PIN_LENGTH, unlockKey: ByteArray) {
@@ -166,4 +170,54 @@ class PinVaultUnlock(
             spec.clearPassword()
         }
     }
+}
+
+/**
+ * Pure UI state model for PIN setup / change dialogs.
+ * Owns the user-selected PIN length (4 or 6) locally so tapping a length chip
+ * immediately updates validation, dot indicators, and confirmation without
+ * mutating persisted PIN metadata before confirmation.
+ */
+data class PinSetupState(
+    val selectedLength: Int = PinVaultUnlock.DEFAULT_PIN_LENGTH,
+    val pinInput: String = "",
+    val confirmInput: String = "",
+) {
+    init {
+        require(selectedLength in PinVaultUnlock.SUPPORTED_PIN_LENGTHS) {
+            "PIN length must be 4 or 6"
+        }
+    }
+
+    val pinComplete: Boolean
+        get() = pinInput.length == selectedLength && pinInput.all { it.isDigit() }
+
+    val confirmComplete: Boolean
+        get() = confirmInput.length == selectedLength && confirmInput.all { it.isDigit() }
+
+    val hasMismatch: Boolean
+        get() = pinComplete && confirmComplete && pinInput != confirmInput
+
+    val canSubmit: Boolean
+        get() = pinComplete && confirmComplete && pinInput == confirmInput
+
+    /** Active dot count shown in the indicator strip (tracks confirm once primary PIN is complete). */
+    val activeDotCount: Int
+        get() = if (pinComplete && confirmInput.isNotEmpty()) confirmInput.length else pinInput.length
+
+    fun selectLength(length: Int): PinSetupState {
+        val normalized = length.takeIf { it in PinVaultUnlock.SUPPORTED_PIN_LENGTHS }
+            ?: PinVaultUnlock.DEFAULT_PIN_LENGTH
+        if (normalized == selectedLength) return this
+        return copy(selectedLength = normalized, pinInput = "", confirmInput = "")
+    }
+
+    fun updatePin(raw: String): PinSetupState =
+        copy(pinInput = raw.filter { it.isDigit() }.take(selectedLength))
+
+    fun updateConfirm(raw: String): PinSetupState =
+        copy(confirmInput = raw.filter { it.isDigit() }.take(selectedLength))
+
+    fun validatedPin(): Pair<String, Int>? =
+        if (canSubmit) pinInput to selectedLength else null
 }

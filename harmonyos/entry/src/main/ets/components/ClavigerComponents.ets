@@ -6,6 +6,8 @@ import pasteboard from '@ohos.pasteboard';
 import promptAction from '@ohos.promptAction';
 import vibrator from '@ohos.vibrator';
 import { verifyMasterPassword } from '../bridge/ClavigerCoreBridge';
+import { BrandIconEntry } from '../model/BrandIconCatalogData';
+import { resolveBrandIcon } from '../model/BrandIconCatalog';
 import { CipherType } from '../model/VaultTypes';
 import {
   ClavigerFoldable,
@@ -21,6 +23,56 @@ import {
 } from '../theme/ClavigerTokens';
 
 let activeClipboardClearTimer: number = -1;
+
+export interface PasteboardDataLike {
+  getPrimaryText(): string;
+}
+
+export interface SystemPasteboardLike {
+  getChangeCount?(): number;
+  getData?(): Promise<PasteboardDataLike>;
+  clearData(): Promise<void>;
+}
+
+/**
+ * Clears the system pasteboard ONLY when ownership can be verified without
+ * clobbering newer user clipboard data:
+ * 1. Prefers permission-free `getChangeCount()` (API 12+) when `expectedChangeCount` is recorded.
+ * 2. Falls back to `getData()` primary-text comparison only when `expectedChangeCount` is unavailable.
+ */
+export async function clearClipboardIfUnchanged(
+  systemPasteboard: SystemPasteboardLike,
+  expectedSecret: string,
+  expectedChangeCount?: number
+): Promise<boolean> {
+  try {
+    if (
+      expectedChangeCount !== undefined &&
+      expectedChangeCount >= 0 &&
+      typeof systemPasteboard.getChangeCount === 'function'
+    ) {
+      const currentChangeCount = systemPasteboard.getChangeCount();
+      if (currentChangeCount !== expectedChangeCount) {
+        return false;
+      }
+      await systemPasteboard.clearData();
+      return true;
+    }
+    if (typeof systemPasteboard.getData !== 'function') {
+      return false;
+    }
+    const currentData = await systemPasteboard.getData();
+    const currentText = currentData ? currentData.getPrimaryText() : '';
+    if (currentText !== expectedSecret) {
+      return false;
+    }
+    await systemPasteboard.clearData();
+    return true;
+  } catch {
+    // Do not clear when pasteboard ownership cannot be verified (e.g. missing READ_PASTEBOARD).
+    return false;
+  }
+}
 
 export function triggerCopyHaptic(): void {
   try {
@@ -56,29 +108,35 @@ export function copySecretWithFeedback(
     return;
   }
   const effectiveSec = clearSeconds >= 0 ? clearSeconds : ClavigerFoldable.clipboardAutoClearSec;
+  let timedClearArmed = false;
   try {
     const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value);
     const systemPasteboard = pasteboard.getSystemPasteboard();
-    systemPasteboard.setData(data).catch(() => {
-      // Ignore previewer pasteboard errors.
-    });
+    const supportsChangeCount = typeof systemPasteboard.getChangeCount === 'function';
     if (activeClipboardClearTimer >= 0) {
       clearTimeout(activeClipboardClearTimer);
       activeClipboardClearTimer = -1;
     }
-    if (effectiveSec > 0) {
-      activeClipboardClearTimer = setTimeout(() => {
-        systemPasteboard.clearData().catch(() => {
-          // Ignore previewer pasteboard errors.
-        });
-        activeClipboardClearTimer = -1;
-      }, effectiveSec * 1000);
-    }
+    const copiedSecret = value;
+    systemPasteboard.setData(data).then(() => {
+      if (effectiveSec > 0 && supportsChangeCount) {
+        const expectedChangeCount = systemPasteboard.getChangeCount();
+        activeClipboardClearTimer = setTimeout(() => {
+          activeClipboardClearTimer = -1;
+          clearClipboardIfUnchanged(systemPasteboard, copiedSecret, expectedChangeCount).catch(() => {
+            // Ignore previewer pasteboard errors.
+          });
+        }, effectiveSec * 1000);
+      }
+    }).catch(() => {
+      // Ignore previewer pasteboard errors.
+    });
+    timedClearArmed = effectiveSec > 0 && supportsChangeCount;
   } catch {
     // Previewer fallback when @ohos.pasteboard is unavailable.
   }
   triggerCopyHaptic();
-  const msg = effectiveSec > 0
+  const msg = timedClearArmed
     ? `${label} copied · Clears in ${effectiveSec}s`
     : `${label} copied`;
   showClavigerToast(msg);
@@ -158,6 +216,7 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthResu
 export struct ItemBadge {
   @Prop darkMode: boolean = false;
   @Prop title: string = 'C';
+  @Prop host: string = '';
   @Prop itemType: CipherType = CipherType.Login;
   @Prop badgeSize: number = ClavigerLayout.badgeRow;
 
@@ -174,12 +233,38 @@ export struct ItemBadge {
     return null;
   }
 
+  private resolvedBrand(): BrandIconEntry | null {
+    if (this.itemType !== CipherType.Login) {
+      return null;
+    }
+    return resolveBrandIcon(this.title, this.host);
+  }
+
+  private plateBackground(): ResourceColor {
+    const brand = this.resolvedBrand();
+    if (brand !== null) {
+      return (0xFF000000 | brand.hexRgb) >>> 0;
+    }
+    return getBadgeColor(this.title, getClavigerColors(this.darkMode));
+  }
+
+  private brandGlyphScale(): number {
+    return (this.badgeSize * 0.56) / 24.0;
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.typeSymbol() !== null) {
         SymbolGlyph(this.typeSymbol() as Resource)
           .fontSize(Math.round(this.badgeSize * 0.52))
           .fontColor([getClavigerColors(this.darkMode).textOnAccent])
+      } else if (this.resolvedBrand() !== null) {
+        Path()
+          .width(24)
+          .height(24)
+          .commands((this.resolvedBrand() as BrandIconEntry).svgPath)
+          .fill(getClavigerColors(this.darkMode).textOnAccent)
+          .scale({ x: this.brandGlyphScale(), y: this.brandGlyphScale() })
       } else {
         Text((this.title.trim().slice(0, 1) || 'C').toUpperCase())
           .fontSize(Math.round(this.badgeSize * 0.45))
@@ -190,7 +275,7 @@ export struct ItemBadge {
     .width(this.badgeSize)
     .height(this.badgeSize)
     .borderRadius(Math.round(this.badgeSize * 0.24))
-    .backgroundColor(getBadgeColor(this.title, getClavigerColors(this.darkMode)))
+    .backgroundColor(this.plateBackground())
   }
 }
 
@@ -200,19 +285,19 @@ export struct SymbolIconButton {
   @Prop symbol: Resource = $r('sys.symbol.doc_on_doc');
   @Prop iconSize: number = ClavigerIconSize.md;
   @Prop targetSize: number = ClavigerLayout.minTouchTarget;
-  @Prop tintColor: string = '';
-  @Prop bgColor: string = '';
+  @Prop tintColor?: ResourceColor = undefined;
+  @Prop bgColor?: ResourceColor = undefined;
   @Prop labelText: string = '';
   onAction?: () => void;
 
-  private resolvedTint(): string {
-    return this.tintColor.length > 0
+  private resolvedTint(): ResourceColor {
+    return this.tintColor !== undefined
       ? this.tintColor
       : getClavigerColors(this.darkMode).textPrimary;
   }
 
-  private resolvedBg(): string {
-    return this.bgColor.length > 0
+  private resolvedBg(): ResourceColor {
+    return this.bgColor !== undefined
       ? this.bgColor
       : getClavigerColors(this.darkMode).bgChip;
   }
@@ -285,7 +370,7 @@ export struct ColorCodedSecret {
   @Prop secret: string = '';
   @Prop textSize: number = ClavigerTypography.body;
 
-  private colorForKind(kind: 'letter' | 'digit' | 'symbol'): string {
+  private colorForKind(kind: 'letter' | 'digit' | 'symbol'): ResourceColor {
     const colors = getClavigerColors(this.darkMode);
     if (kind === 'digit') {
       return colors.secretDigit;
@@ -314,7 +399,7 @@ export struct PasswordStrengthBar {
   @Prop darkMode: boolean = false;
   @Prop password: string = '';
 
-  private strengthColor(score: number): string {
+  private strengthColor(score: number): ResourceColor {
     const colors = getClavigerColors(this.darkMode);
     if (score >= 80) {
       return colors.statusSuccess;
@@ -356,7 +441,7 @@ export struct LargeTypeSheet {
   onCopy?: () => void;
   onClose?: () => void;
 
-  private colorForKind(kind: 'letter' | 'digit' | 'symbol'): string {
+  private colorForKind(kind: 'letter' | 'digit' | 'symbol'): ResourceColor {
     const colors = getClavigerColors(this.darkMode);
     if (kind === 'digit') {
       return colors.secretDigit;

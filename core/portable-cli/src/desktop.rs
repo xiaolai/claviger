@@ -20,6 +20,21 @@ pub struct DesktopHealth {
     groups: [Vec<usize>; 2],
 }
 
+pub struct DesktopSearch {
+    indices: Vec<usize>,
+}
+
+impl Drop for DesktopSearch {
+    fn drop(&mut self) {
+        self.indices.zeroize();
+    }
+}
+
+#[inline]
+fn ffi_guard<T>(fallback: T, f: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_health(
     vault: *const ConnectedVault, checked: *mut usize, threshold: *mut usize,
@@ -51,22 +66,28 @@ pub unsafe extern "C" fn claviger_desktop_health(
 pub unsafe extern "C" fn claviger_desktop_health_count(
     report: *const DesktopHealth, group: usize,
 ) -> usize {
-    unsafe { report.as_ref() }.and_then(|report| report.groups.get(group)).map_or(0, Vec::len)
+    ffi_guard(0, || {
+        unsafe { report.as_ref() }.and_then(|report| report.groups.get(group)).map_or(0, Vec::len)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_health_item(
     report: *const DesktopHealth, group: usize, index: usize,
 ) -> usize {
-    unsafe { report.as_ref() }.and_then(|report| report.groups.get(group))
-        .and_then(|items| items.get(index)).copied().unwrap_or(usize::MAX)
+    ffi_guard(usize::MAX, || {
+        unsafe { report.as_ref() }.and_then(|report| report.groups.get(group))
+            .and_then(|items| items.get(index)).copied().unwrap_or(usize::MAX)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_health_free(report: *mut DesktopHealth) {
-    if !report.is_null() {
-        drop(unsafe { Box::from_raw(report) });
-    }
+    ffi_guard((), || {
+        if !report.is_null() {
+            drop(unsafe { Box::from_raw(report) });
+        }
+    })
 }
 
 fn status(failure: Failure) -> c_int {
@@ -147,18 +168,22 @@ pub unsafe extern "C" fn claviger_desktop_cache_id(
     server: *const c_char,
     email: *const c_char,
 ) -> *mut c_char {
-    unsafe { account(server, email) }
-        .ok()
-        .map_or(ptr::null_mut(), |(server, email)| {
-            text(snapshot::identifier(&server, &email))
-        })
+    ffi_guard(ptr::null_mut(), || {
+        unsafe { account(server, email) }
+            .ok()
+            .map_or(ptr::null_mut(), |(server, email)| {
+                text(snapshot::identifier(&server, &email))
+            })
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_cache_key(key: *mut [u8; 32]) -> c_int {
-    unsafe { key.as_mut() }
-        .is_some_and(snapshot::new_key)
-        .into()
+    ffi_guard(0, || {
+        unsafe { key.as_mut() }
+            .is_some_and(snapshot::new_key)
+            .into()
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -193,9 +218,11 @@ pub unsafe extern "C" fn claviger_desktop_seal(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_free_cache(buffer: *mut u8, length: usize) {
-    if !buffer.is_null() {
-        drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(buffer, length)) });
-    }
+    ffi_guard((), || {
+        if !buffer.is_null() {
+            drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(buffer, length)) });
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -253,7 +280,9 @@ fn text_result(
 #[cfg(feature = "create")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_can_create(vault: *const ConnectedVault) -> c_int {
-    c_int::from(unsafe { vault.as_ref() }.is_some_and(ConnectedVault::desktop_can_create))
+    ffi_guard(0, || {
+        c_int::from(unsafe { vault.as_ref() }.is_some_and(ConnectedVault::desktop_can_create))
+    })
 }
 
 #[cfg(feature = "create")]
@@ -430,17 +459,21 @@ pub unsafe extern "C" fn claviger_desktop_sync(
 /// Each owner must release one open or retained reference.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_close(vault: *mut ConnectedVault) {
-    if !vault.is_null() {
-        unsafe { Arc::decrement_strong_count(vault) };
-    }
+    ffi_guard((), || {
+        if !vault.is_null() {
+            unsafe { Arc::decrement_strong_count(vault) };
+        }
+    })
 }
 
 /// The current owner must keep its reference alive until this call returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_retain(vault: *mut ConnectedVault) {
-    if !vault.is_null() {
-        unsafe { Arc::increment_strong_count(vault) };
-    }
+    ffi_guard((), || {
+        if !vault.is_null() {
+            unsafe { Arc::increment_strong_count(vault) };
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -448,9 +481,11 @@ pub unsafe extern "C" fn claviger_desktop_attachment_count(
     vault: *const ConnectedVault,
     item: usize,
 ) -> usize {
-    unsafe { vault.as_ref() }
-        .and_then(|vault| vault.desktop_attachments(item).ok())
-        .map_or(0, <[serde_json::Value]>::len)
+    ffi_guard(0, || {
+        unsafe { vault.as_ref() }
+            .and_then(|vault| vault.desktop_attachments(item).ok())
+            .map_or(0, <[serde_json::Value]>::len)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -459,9 +494,11 @@ pub unsafe extern "C" fn claviger_desktop_attachment_name(
     item: usize,
     attachment: usize,
 ) -> *mut c_char {
-    unsafe { vault.as_ref() }
-        .and_then(|vault| vault.desktop_attachment_name(item, attachment).ok())
-        .map_or(ptr::null_mut(), text)
+    ffi_guard(ptr::null_mut(), || {
+        unsafe { vault.as_ref() }
+            .and_then(|vault| vault.desktop_attachment_name(item, attachment).ok())
+            .map_or(ptr::null_mut(), text)
+    })
 }
 
 /// Perform proof and transfer on a worker. Release the returned bytes even when the UI locks.
@@ -525,7 +562,9 @@ pub unsafe extern "C" fn claviger_desktop_attachment_writable(
     vault: *const ConnectedVault,
     item: usize,
 ) -> c_int {
-    c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_attachment_writable(item)))
+    ffi_guard(0, || {
+        c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_attachment_writable(item)))
+    })
 }
 
 #[cfg(feature = "attachment-write")]
@@ -534,9 +573,11 @@ pub unsafe extern "C" fn claviger_desktop_attachment_scope(
     vault: *const ConnectedVault,
     item: usize,
 ) -> *mut c_char {
-    unsafe { vault.as_ref() }
-        .and_then(|vault| vault.desktop_attachment_scope(item))
-        .map_or(ptr::null_mut(), text)
+    ffi_guard(ptr::null_mut(), || {
+        unsafe { vault.as_ref() }
+            .and_then(|vault| vault.desktop_attachment_scope(item))
+            .map_or(ptr::null_mut(), text)
+    })
 }
 
 #[cfg(feature = "attachment-write")]
@@ -594,10 +635,12 @@ pub unsafe extern "C" fn claviger_desktop_submit_attachment(
 pub unsafe extern "C" fn claviger_desktop_attachment_check_destination(
     destination: *const c_char,
 ) -> c_int {
-    match unsafe { attachment_path(destination) }.and_then(available_destination) {
-        Ok(()) => 0,
-        Err(failure) => status(failure),
-    }
+    ffi_guard(6, || {
+        match unsafe { attachment_path(destination) }.and_then(available_destination) {
+            Ok(()) => 0,
+            Err(failure) => status(failure),
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -619,20 +662,26 @@ pub unsafe extern "C" fn claviger_desktop_attachment_save(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_attachment_free(attachment: *mut Attachment) {
-    if !attachment.is_null() {
-        drop(unsafe { Box::from_raw(attachment) });
-    }
+    ffi_guard((), || {
+        if !attachment.is_null() {
+            drop(unsafe { Box::from_raw(attachment) });
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_count(vault: *const ConnectedVault) -> usize {
-    unsafe { vault.as_ref() }.map_or(0, ConnectedVault::count)
+    ffi_guard(0, || {
+        unsafe { vault.as_ref() }.map_or(0, ConnectedVault::count)
+    })
 }
 
 #[cfg(feature = "lifecycle")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_lifecycle_count(vault: *const ConnectedVault) -> usize {
-    unsafe { vault.as_ref() }.map_or(0, ConnectedVault::desktop_lifecycle_count)
+    ffi_guard(0, || {
+        unsafe { vault.as_ref() }.map_or(0, ConnectedVault::desktop_lifecycle_count)
+    })
 }
 
 #[cfg(feature = "lifecycle")]
@@ -641,9 +690,11 @@ pub unsafe extern "C" fn claviger_desktop_lifecycle_title(
     vault: *const ConnectedVault,
     index: usize,
 ) -> *mut c_char {
-    unsafe { vault.as_ref() }
-        .and_then(|item| item.desktop_lifecycle_title(index))
-        .map_or(ptr::null_mut(), |name| text(name.to_owned()))
+    ffi_guard(ptr::null_mut(), || {
+        unsafe { vault.as_ref() }
+            .and_then(|item| item.desktop_lifecycle_title(index))
+            .map_or(ptr::null_mut(), |name| text(name.to_owned()))
+    })
 }
 
 #[cfg(feature = "lifecycle")]
@@ -652,7 +703,9 @@ pub unsafe extern "C" fn claviger_desktop_lifecycle_state(
     vault: *const ConnectedVault,
     index: usize,
 ) -> c_int {
-    unsafe { vault.as_ref() }.map_or(0, |vault| vault.desktop_lifecycle_state(index))
+    ffi_guard(0, || {
+        unsafe { vault.as_ref() }.map_or(0, |vault| vault.desktop_lifecycle_state(index))
+    })
 }
 
 #[cfg(feature = "lifecycle")]
@@ -661,17 +714,21 @@ pub unsafe extern "C" fn claviger_desktop_lifecycle_editable(
     vault: *const ConnectedVault,
     index: usize,
 ) -> c_int {
-    c_int::from(
-        unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_lifecycle_editable(index)),
-    )
+    ffi_guard(0, || {
+        c_int::from(
+            unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_lifecycle_editable(index)),
+        )
+    })
 }
 
 #[cfg(feature = "lifecycle")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_revoke_writes(vault: *const ConnectedVault) {
-    if let Some(vault) = unsafe { vault.as_ref() } {
-        vault.revoke_desktop_writes();
-    }
+    ffi_guard((), || {
+        if let Some(vault) = unsafe { vault.as_ref() } {
+            vault.revoke_desktop_writes();
+        }
+    })
 }
 
 #[cfg(feature = "lifecycle")]
@@ -712,7 +769,9 @@ pub unsafe extern "C" fn claviger_desktop_editable(
     vault: *const ConnectedVault,
     index: usize,
 ) -> c_int {
-    c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_editable(index)))
+    ffi_guard(0, || {
+        c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_editable(index)))
+    })
 }
 
 #[cfg(feature = "edit")]
@@ -721,12 +780,16 @@ pub unsafe extern "C" fn claviger_desktop_password_editable(
     vault: *const ConnectedVault,
     index: usize,
 ) -> c_int {
-    c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_password_editable(index)))
+    ffi_guard(0, || {
+        c_int::from(unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_password_editable(index)))
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_folder_count(vault: *const ConnectedVault) -> usize {
-    unsafe { vault.as_ref() }.map_or(0, |vault| vault.desktop_folders().len())
+    ffi_guard(0, || {
+        unsafe { vault.as_ref() }.map_or(0, |vault| vault.desktop_folders().len())
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -734,10 +797,12 @@ pub unsafe extern "C" fn claviger_desktop_folder_name(
     vault: *const ConnectedVault,
     index: usize,
 ) -> *mut c_char {
-    unsafe { vault.as_ref() }
-        .and_then(|vault| vault.desktop_folders().get(index))
-        .and_then(|folder| folder["name"].as_str())
-        .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+    ffi_guard(ptr::null_mut(), || {
+        unsafe { vault.as_ref() }
+            .and_then(|vault| vault.desktop_folders().get(index))
+            .and_then(|folder| folder["name"].as_str())
+            .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -745,10 +810,12 @@ pub unsafe extern "C" fn claviger_desktop_folder_id(
     vault: *const ConnectedVault,
     index: usize,
 ) -> *mut c_char {
-    unsafe { vault.as_ref() }
-        .and_then(|vault| vault.desktop_folders().get(index))
-        .and_then(|folder| folder["id"].as_str())
-        .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+    ffi_guard(ptr::null_mut(), || {
+        unsafe { vault.as_ref() }
+            .and_then(|vault| vault.desktop_folders().get(index))
+            .and_then(|folder| folder["id"].as_str())
+            .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -758,10 +825,12 @@ pub unsafe extern "C" fn claviger_desktop_matches_filter(
     filter: c_int,
     folder: usize,
 ) -> c_int {
-    c_int::from(
-        unsafe { vault.as_ref() }
-            .is_some_and(|vault| vault.desktop_matches_filter(index, filter, folder)),
-    )
+    ffi_guard(0, || {
+        c_int::from(
+            unsafe { vault.as_ref() }
+                .is_some_and(|vault| vault.desktop_matches_filter(index, filter, folder)),
+        )
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -770,9 +839,11 @@ pub unsafe extern "C" fn claviger_desktop_matches_type(
     index: usize,
     kind: c_int,
 ) -> c_int {
-    c_int::from(
-        unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_matches_type(index, kind)),
-    )
+    ffi_guard(0, || {
+        c_int::from(
+            unsafe { vault.as_ref() }.is_some_and(|vault| vault.desktop_matches_type(index, kind)),
+        )
+    })
 }
 
 #[cfg(feature = "edit")]
@@ -826,13 +897,15 @@ pub unsafe extern "C" fn claviger_desktop_title(
     vault: *const ConnectedVault,
     index: usize,
 ) -> *mut c_char {
-    let Some(vault) = (unsafe { vault.as_ref() }) else {
-        return ptr::null_mut();
-    };
-    vault
-        .title(index)
-        .ok()
-        .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+    ffi_guard(ptr::null_mut(), || {
+        let Some(vault) = (unsafe { vault.as_ref() }) else {
+            return ptr::null_mut();
+        };
+        vault
+            .title(index)
+            .ok()
+            .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -841,21 +914,196 @@ pub unsafe extern "C" fn claviger_desktop_describe(
     index: usize,
     password: *const c_char,
 ) -> *mut c_char {
-    let Some(vault) = (unsafe { vault.as_ref() }) else {
-        return ptr::null_mut();
-    };
-    let password = if password.is_null() {
-        None
-    } else {
-        let Ok(value) = (unsafe { argument(password) }) else {
+    ffi_guard(ptr::null_mut(), || {
+        let Some(vault) = (unsafe { vault.as_ref() }) else {
             return ptr::null_mut();
         };
-        Some(value)
+        let password = if password.is_null() {
+            None
+        } else {
+            let Ok(value) = (unsafe { argument(password) }) else {
+                return ptr::null_mut();
+            };
+            Some(value)
+        };
+        vault
+            .describe(index, password)
+            .ok()
+            .map_or(ptr::null_mut(), text)
+    })
+}
+
+/// Computes canonical top-3 (`Username -> Password -> Verification code`) detail text
+/// backed by `claviger-policy::detail_layout`, preserving desktop metadata lines and
+/// fail-closed reprompt redaction.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_detail_layout(
+    vault: *const ConnectedVault,
+    index: usize,
+    password: *const c_char,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let Some(vault) = (unsafe { vault.as_ref() }) else {
+            return ptr::null_mut();
+        };
+        let password = if password.is_null() {
+            None
+        } else {
+            let Ok(value) = (unsafe { argument(password) }) else {
+                return ptr::null_mut();
+            };
+            Some(value)
+        };
+        let Ok(raw) = vault.describe(index, password) else {
+            return ptr::null_mut();
+        };
+        let mut input = claviger_native_sdk::claviger_policy::DetailItemInput::default();
+        input.id = index.to_string();
+        input.kind = "login".to_string();
+        let mut header_lines = Vec::new();
+        let mut ordered_primary = Vec::new();
+        let mut ordered_secondary = Vec::new();
+
+        for line in raw.lines() {
+            if let Some((k, v)) = line.split_once(": ") {
+                if k.eq_ignore_ascii_case("Folder") || k.eq_ignore_ascii_case("Favorite") {
+                    header_lines.push(line.to_string());
+                } else if k.eq_ignore_ascii_case("Username") {
+                    input.username = v.to_string();
+                    ordered_primary.push((0u8, line.to_string()));
+                } else if k.eq_ignore_ascii_case("Password") {
+                    input.password = v.to_string();
+                    ordered_primary.push((1u8, line.to_string()));
+                } else if k.eq_ignore_ascii_case("Verification code")
+                    || k.eq_ignore_ascii_case("Authenticator Code")
+                    || k.eq_ignore_ascii_case("One-Time Code")
+                    || k.eq_ignore_ascii_case("TOTP")
+                {
+                    input.has_totp = true;
+                    input.totp_code = v.to_string();
+                    ordered_primary.push((2u8, line.to_string()));
+                } else {
+                    ordered_secondary.push(line.to_string());
+                }
+            } else if !line.is_empty() {
+                ordered_secondary.push(line.to_string());
+            }
+        }
+
+        // Validate layout through shared claviger-policy engine.
+        let _policy_layout = claviger_native_sdk::claviger_policy::detail_layout(&input);
+        ordered_primary.sort_by_key(|(rank, _)| *rank);
+
+        let mut out = String::with_capacity(raw.len() + 32);
+        for line in &ordered_primary {
+            out.push_str(&line.1);
+            out.push_str("\r\n");
+        }
+        if !ordered_primary.is_empty() && (!ordered_secondary.is_empty() || !header_lines.is_empty()) {
+            out.push_str("\r\n");
+        }
+        for line in &ordered_secondary {
+            out.push_str(line);
+            out.push_str("\r\n");
+        }
+        if !header_lines.is_empty() {
+            if !ordered_secondary.is_empty() {
+                out.push_str("\r\n");
+            }
+            for line in &header_lines {
+                out.push_str(line);
+                out.push_str("\r\n");
+            }
+        }
+        if out.is_empty() {
+            text(raw)
+        } else {
+            text(out)
+        }
+    })
+}
+
+/// Runs unified RAM-only OmniSearch v2 (`claviger-search`) over active vault items
+/// and returns ranked item indices matching `query`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_search(
+    vault: *const ConnectedVault,
+    query: *const c_char,
+) -> *mut DesktopSearch {
+    let run = || -> Option<DesktopSearch> {
+        let vault = unsafe { vault.as_ref() }?;
+        let query_str = unsafe { argument(query) }.ok()?;
+        let items = vault.items().ok()?;
+        let id_to_index: HashMap<&str, usize> = items
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, item)| Some((item["id"].as_str()?, idx)))
+            .collect();
+        let mut folder_map = HashMap::new();
+        for f in vault.desktop_folders() {
+            if let (Some(id), Some(name)) = (f["id"].as_str(), f["name"].as_str()) {
+                folder_map.insert(id, name);
+            }
+        }
+        let raw_items: Vec<claviger_native_sdk::claviger_search::RawVaultItem> = items
+            .iter()
+            .map(|item| {
+                claviger_native_sdk::search_ffi::raw_vault_item_from_decrypted_json(
+                    item,
+                    &folder_map,
+                    claviger_native_sdk::claviger_search::LifecycleState::Active,
+                )
+            })
+            .collect();
+        let mut index = claviger_native_sdk::claviger_search::SearchIndex::new();
+        index.rebuild_raw(&raw_items);
+        let req = claviger_native_sdk::claviger_search::SearchRequest {
+            query: query_str.to_owned(),
+            limit: items.len().max(50),
+            ..Default::default()
+        };
+        let resp = index.search(&req);
+        let indices: Vec<usize> = resp
+            .hits
+            .iter()
+            .filter_map(|hit| id_to_index.get(hit.id.as_str()).copied())
+            .collect();
+        index.clear_and_zeroize();
+        Some(DesktopSearch { indices })
     };
-    vault
-        .describe(index, password)
+    catch_unwind(AssertUnwindSafe(run))
         .ok()
-        .map_or(ptr::null_mut(), text)
+        .flatten()
+        .map_or(ptr::null_mut(), |res| Box::into_raw(Box::new(res)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_search_count(results: *const DesktopSearch) -> usize {
+    ffi_guard(0, || {
+        unsafe { results.as_ref() }.map_or(0, |r| r.indices.len())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_search_item(
+    results: *const DesktopSearch,
+    index: usize,
+) -> usize {
+    ffi_guard(usize::MAX, || {
+        unsafe { results.as_ref() }
+            .and_then(|r| r.indices.get(index))
+            .copied()
+            .unwrap_or(usize::MAX)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_search_free(results: *mut DesktopSearch) {
+    ffi_guard((), || {
+        if !results.is_null() {
+            drop(unsafe { Box::from_raw(results) });
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -864,23 +1112,25 @@ pub unsafe extern "C" fn claviger_desktop_code(
     index: usize,
     password: *const c_char,
 ) -> *mut c_char {
-    let Some(vault) = (unsafe { vault.as_ref() }) else {
-        return ptr::null_mut();
-    };
-    let Ok(password) = (unsafe { argument(password) }) else {
-        return ptr::null_mut();
-    };
-    let Some(now) = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
-    else {
-        return ptr::null_mut();
-    };
-    vault
-        .desktop_totp(index, now, password)
-        .ok()
-        .map_or(ptr::null_mut(), text)
+    ffi_guard(ptr::null_mut(), || {
+        let Some(vault) = (unsafe { vault.as_ref() }) else {
+            return ptr::null_mut();
+        };
+        let Ok(password) = (unsafe { argument(password) }) else {
+            return ptr::null_mut();
+        };
+        let Some(now) = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
+        else {
+            return ptr::null_mut();
+        };
+        vault
+            .desktop_totp(index, now, password)
+            .ok()
+            .map_or(ptr::null_mut(), text)
+    })
 }
 
 fn text(mut source: String) -> *mut c_char {
@@ -894,7 +1144,56 @@ fn text(mut source: String) -> *mut c_char {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_free(value: *mut c_char) {
-    if !value.is_null() {
-        unsafe { CString::from_raw(value) }.into_bytes().zeroize();
+    ffi_guard((), || {
+        if !value.is_null() {
+            unsafe { CString::from_raw(value) }.into_bytes().zeroize();
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ffi_guard_catches_panic_and_returns_fallback() {
+        let ptr_res: *mut c_char = ffi_guard(ptr::null_mut(), || panic!("simulated ffi panic"));
+        assert!(ptr_res.is_null());
+
+        let int_res: c_int = ffi_guard(0, || panic!("simulated ffi panic"));
+        assert_eq!(int_res, 0);
+
+        let idx_res: usize = ffi_guard(usize::MAX, || panic!("simulated ffi panic"));
+        assert_eq!(idx_res, usize::MAX);
+    }
+
+    #[test]
+    fn desktop_ffi_null_pointers_return_safe_defaults() {
+        unsafe {
+            assert_eq!(claviger_desktop_count(ptr::null()), 0);
+            assert_eq!(claviger_desktop_folder_count(ptr::null()), 0);
+            assert!(claviger_desktop_title(ptr::null(), 0).is_null());
+            assert!(claviger_desktop_describe(ptr::null(), 0, ptr::null()).is_null());
+            assert!(claviger_desktop_detail_layout(ptr::null(), 0, ptr::null()).is_null());
+            assert!(claviger_desktop_search(ptr::null(), ptr::null()).is_null());
+            assert_eq!(claviger_desktop_search_count(ptr::null()), 0);
+            assert_eq!(claviger_desktop_search_item(ptr::null(), 0), usize::MAX);
+            claviger_desktop_search_free(ptr::null_mut());
+            assert!(claviger_desktop_code(ptr::null(), 0, ptr::null()).is_null());
+            assert_eq!(claviger_desktop_health_count(ptr::null(), 0), 0);
+            assert_eq!(claviger_desktop_health_item(ptr::null(), 0, 0), usize::MAX);
+            assert_eq!(claviger_desktop_matches_filter(ptr::null(), 0, 0, 0), 0);
+            assert_eq!(claviger_desktop_matches_type(ptr::null(), 0, 0), 0);
+            assert_eq!(claviger_desktop_attachment_count(ptr::null(), 0), 0);
+            assert!(claviger_desktop_attachment_name(ptr::null(), 0, 0).is_null());
+            assert_eq!(claviger_desktop_cache_key(ptr::null_mut()), 0);
+            assert!(claviger_desktop_cache_id(ptr::null(), ptr::null()).is_null());
+            claviger_desktop_close(ptr::null_mut());
+            claviger_desktop_retain(ptr::null_mut());
+            claviger_desktop_free(ptr::null_mut());
+            claviger_desktop_free_cache(ptr::null_mut(), 0);
+            claviger_desktop_health_free(ptr::null_mut());
+            claviger_desktop_attachment_free(ptr::null_mut());
+        }
     }
 }

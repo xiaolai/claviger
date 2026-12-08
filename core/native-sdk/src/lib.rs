@@ -21,6 +21,11 @@ use zeroize::Zeroize;
 #[cfg(not(target_arch = "wasm32"))]
 mod passkeys;
 
+pub mod policy_ffi;
+pub mod search_ffi;
+pub use claviger_policy;
+pub use claviger_search;
+
 type Outcome<T> = Result<T, &'static str>;
 const CREATE_MARKER_LABEL: &str = "Claviger internal create marker";
 
@@ -71,17 +76,17 @@ pub unsafe extern "C" fn claviger_sdk_invoke(
                     passkeys::registration_targets(&value, unlocked.ok_or("password")?)
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                Some("seal-passkey-registration" | "seal-attachment-recovery") => {
+                Some("seal-passkey-registration" | "seal-attachment-recovery" | "seal-frecency") => {
                     let body = text(&value["body"])?;
-                    if body.len() > 64 * 1024 { return Err("invalid"); }
+                    if body.len() > 256 * 1024 { return Err("invalid"); }
                     let sealed: EncString = body.encrypt_with_key(unlocked.ok_or("password")?)
                         .map_err(|_| "ciphertext")?;
                     Ok(json!(sealed.to_string()))
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                Some("open-passkey-registration" | "open-attachment-recovery") => {
+                Some("open-passkey-registration" | "open-attachment-recovery" | "open-frecency") => {
                     let body = text(&value["body"])?;
-                    if body.len() > 128 * 1024 { return Err("invalid"); }
+                    if body.len() > 512 * 1024 { return Err("invalid"); }
                     let plain: String = encrypted(&value["body"])?
                         .decrypt_with_key(unlocked.ok_or("password")?).map_err(|_| "ciphertext")?;
                     Ok(json!(plain))
@@ -155,7 +160,7 @@ impl VaultKey {
         contents: &[u8],
     ) -> Outcome<SealedAttachment> {
         if !unambiguous(item)
-            || !matches!(member(item, "type").as_u64(), Some(1..=4))
+            || !matches!(member(item, "type").as_u64(), Some(1..=5))
             || member(item, "edit").as_bool() != Some(true)
             || member(item, "viewPassword").as_bool() != Some(true)
             || ["organizationId", "archivedDate", "deletedDate", "partialData", "data"]
@@ -270,7 +275,7 @@ fn encrypt_item(input: &Value, key: &SymmetricCryptoKey) -> Outcome<Value> {
     let name = text(&input["name"])?;
     let notes = input["notes"].as_str().ok_or("invalid")?;
     let operation = text(&input["operation"])?;
-    if name.len() > 256 || notes.len() > 8192 || operation.len() != 36 {
+    if name.len() > 2048 || notes.len() > 131_072 || operation.len() != 36 {
         return Err("invalid");
     }
     let login = &input["login"];
@@ -278,12 +283,12 @@ fn encrypt_item(input: &Value, key: &SymmetricCryptoKey) -> Outcome<Value> {
         Value::Null
     } else {
         let username = login["username"].as_str().ok_or("invalid")?;
-        let password = text(&login["password"])?;
-        if username.len() > 256 || password.len() > 1024 {
+        let password = login["password"].as_str().ok_or("invalid")?;
+        if username.len() > 2048 || password.len() > 16_384 {
             return Err("invalid");
         }
         let (website, checksum) = match (login["website"].as_str(), login["checksum"].as_str()) {
-            (Some(website), Some(checksum)) if website.len() <= 1024 && checksum.len() == 44 => {
+            (Some(website), Some(checksum)) if website.len() <= 8192 && checksum.len() == 44 => {
                 (Some(encrypt(website)?), Some(encrypt(checksum)?))
             }
             (None, None) if login["website"].is_null() && login["checksum"].is_null() => {
@@ -316,7 +321,7 @@ fn encrypt_item(input: &Value, key: &SymmetricCryptoKey) -> Outcome<Value> {
                 return Err("invalid");
             }
             let content = text(value)?;
-            if content.len() > 512 {
+            if content.len() > 8192 {
                 return Err("invalid");
             }
             encrypted.insert(name.clone(), Value::String(encrypt(content)?));
@@ -711,10 +716,11 @@ fn decrypt_items(input: &Value, user_key: &SymmetricCryptoKey) -> Outcome<Value>
     let mut items = Vec::new();
     let mut inactive = Vec::new();
     let mut unavailable = 0;
+    let include_inactive_payloads = input["includeInactivePayloads"] == true;
     let (organizations, collections) = shared_vault_keys(input, user_key);
     for item in ciphers {
         if !member(item, "deletedDate").is_null() || !member(item, "archivedDate").is_null() {
-            if let Some(summary) = inactive_summary(item, user_key) {
+            if let Some(summary) = inactive_summary(item, user_key, include_inactive_payloads) {
                 inactive.push(summary);
             }
             continue;
@@ -755,7 +761,11 @@ fn decrypt_items(input: &Value, user_key: &SymmetricCryptoKey) -> Outcome<Value>
     Ok(projection)
 }
 
-fn inactive_summary(item: &Value, user_key: &SymmetricCryptoKey) -> Option<Value> {
+fn inactive_summary(
+    item: &Value,
+    user_key: &SymmetricCryptoKey,
+    include_payload: bool,
+) -> Option<Value> {
     if !unambiguous(item)
         || ["organizationId", "partialData", "data"].iter().any(|key| !member(item, key).is_null())
         || !matches!(member(item, "viewPassword"), Value::Bool(true))
@@ -782,12 +792,25 @@ fn inactive_summary(item: &Value, user_key: &SymmetricCryptoKey) -> Option<Value
         2 => "note",
         3 => "card",
         4 => "identity",
+        5 => "sshKey",
         _ => return None,
     };
     let item_key = unwrap_item_key(item, user_key).ok()?;
     let name = decrypt_optional(member(item, "name"), item_key.as_ref().unwrap_or(user_key)).ok()??;
     let id = member(item, "id").as_str()?;
-    Some(json!({"id":id, "name":name, "kind":kind, "reprompt":reprompt, "state":state}))
+    if !include_payload {
+        return Some(json!({"id":id, "name":name, "kind":kind, "reprompt":reprompt, "state":state}));
+    }
+    let mut full = decrypt_item_fields_inner(item, user_key, true)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| json!({"id":id, "name":name, "kind":kind, "reprompt":reprompt}));
+    if let Some(obj) = full.as_object_mut() {
+        obj.insert("state".to_owned(), json!(state));
+        obj.insert("archivedDate".to_owned(), member(item, "archivedDate").clone());
+        obj.insert("deletedDate".to_owned(), member(item, "deletedDate").clone());
+    }
+    Some(full)
 }
 
 fn unambiguous(value: &Value) -> bool {
@@ -958,7 +981,9 @@ fn member<'a>(value: &'a Value, name: &str) -> &'a Value {
         return value;
     }
     let mut legacy = name.to_owned();
-    legacy[0..1].make_ascii_uppercase();
+    if let Some(first) = legacy.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
     &value[legacy]
 }
 
@@ -1074,11 +1099,11 @@ fn encrypt_item_edit(
                 && member(member(item, "login"), "password").as_str()
                     .is_some_and(|password| password.starts_with("2.")) => {}
         _ if field.starts_with("card.")
-            && value.len() <= 512
+            && value.len() <= 8192
             && member(item, "type").as_u64() == Some(3)
             && CARD.iter().any(|(key, _, _)| *key == &field[5..]) => {}
         _ if field.starts_with("identity.")
-            && value.len() <= 512
+            && value.len() <= 8192
             && member(item, "type").as_u64() == Some(4)
             && IDENTITY.iter().any(|(key, _, _)| *key == &field[9..]) => {}
         _ => return Err("invalid"),
@@ -1101,8 +1126,26 @@ fn decrypt_item(item: &Value, user_key: &SymmetricCryptoKey) -> Outcome<Option<V
 }
 
 fn decrypt_item_fields(item: &Value, user_key: &SymmetricCryptoKey) -> Outcome<Option<Value>> {
+    decrypt_item_fields_inner(item, user_key, false)
+}
+
+fn decrypt_item_fields_inner(
+    item: &Value,
+    user_key: &SymmetricCryptoKey,
+    allow_inactive: bool,
+) -> Outcome<Option<Value>> {
+    const SSH_KEY: &[(&str, &str, bool)] = &[
+        ("privateKey", "Private key", true),
+        ("publicKey", "Public key", false),
+        ("keyFingerprint", "Fingerprint", false),
+    ];
     let id = text(member(item, "id"))?;
-    if ["partialData", "data", "deletedDate", "archivedDate"]
+    let disallowed_keys: &[&str] = if allow_inactive {
+        &["partialData", "data"]
+    } else {
+        &["partialData", "data", "deletedDate", "archivedDate"]
+    };
+    if disallowed_keys
         .iter()
         .any(|name| !member(item, name).is_null())
         || !matches!(member(item, "viewPassword"), Value::Bool(true))
@@ -1129,6 +1172,7 @@ fn decrypt_item_fields(item: &Value, user_key: &SymmetricCryptoKey) -> Outcome<O
         Some(2) => ("note", "secureNote", &[][..]),
         Some(3) => ("card", "card", CARD),
         Some(4) => ("identity", "identity", IDENTITY),
+        Some(5) => ("sshKey", "sshKey", SSH_KEY),
         _ => return Ok(None),
     };
     let item_key = match unwrap_item_key(item, user_key) {
@@ -1139,6 +1183,8 @@ fn decrypt_item_fields(item: &Value, user_key: &SymmetricCryptoKey) -> Outcome<O
     let name = decrypt_optional(member(item, "name"), key)?.ok_or("ciphertext")?;
     let favorite = member(item, "favorite").as_bool().unwrap_or(false);
     let folder_id = member(item, "folderId").as_str();
+    let creation_date = member(item, "creationDate").as_str();
+    let revision_date = member(item, "revisionDate").as_str();
     let section = member(item, section);
     if !section.is_object() {
         return Err("ciphertext");
@@ -1150,6 +1196,7 @@ fn decrypt_item_fields(item: &Value, user_key: &SymmetricCryptoKey) -> Outcome<O
         }
     }
     let mut credential_uris = Vec::new();
+    let mut fido2_credentials = Vec::new();
     if kind == "login" {
         let uris = member(section, "uris");
         if let Some(uris) = uris.as_array() {
@@ -1162,6 +1209,41 @@ fn decrypt_item_fields(item: &Value, user_key: &SymmetricCryptoKey) -> Outcome<O
             }
         } else if !uris.is_null() {
             return Err("ciphertext");
+        }
+        if let Some(passkeys) = member(section, "fido2Credentials").as_array() {
+            for pk in passkeys {
+                if !pk.is_object() {
+                    continue;
+                }
+                let mut out = serde_json::Map::new();
+                for field_name in [
+                    "credentialId",
+                    "keyType",
+                    "keyAlgorithm",
+                    "keyCurve",
+                    "keyValue",
+                    "rpId",
+                    "rpName",
+                    "userHandle",
+                    "userName",
+                    "userDisplayName",
+                    "counter",
+                    "discoverable",
+                ] {
+                    let raw = member(pk, field_name);
+                    if let Some(decrypted) = decrypt_optional(raw, key)? {
+                        out.insert(field_name.to_owned(), Value::String(decrypted));
+                    } else if !raw.is_null() && !raw.is_string() {
+                        out.insert(field_name.to_owned(), raw.clone());
+                    }
+                }
+                if let Some(cd) = member(pk, "creationDate").as_str() {
+                    out.insert("creationDate".to_owned(), Value::String(cd.to_owned()));
+                }
+                if !out.is_empty() {
+                    fido2_credentials.push(Value::Object(out));
+                }
+            }
         }
     }
     if let Some(notes) = decrypt_optional(member(item, "notes"), key)? {
@@ -1181,7 +1263,7 @@ fn decrypt_item_fields(item: &Value, user_key: &SymmetricCryptoKey) -> Outcome<O
             let value = decrypt_optional(member(field, "value"), key)?.unwrap_or_default();
             let linked_id = member(field, "linkedId").as_u64();
             if label != CREATE_MARKER_LABEL
-                || !matches!(kind, "note" | "login" | "card" | "identity")
+                || !matches!(kind, "note" | "login" | "card" | "identity" | "sshKey")
                 || field_type != 1
             {
                 fields.push(json!({
@@ -1226,8 +1308,36 @@ fn decrypt_item_fields(item: &Value, user_key: &SymmetricCryptoKey) -> Outcome<O
         Vec::new()
     };
     Ok(Some(
-        json!({"id":id,"name":name,"kind":kind,"favorite":favorite,"folderId":folder_id,"reprompt":reprompt,"fields":fields,"totp":totp,"credentialURIs":credential_uris,"attachments":attachments,"passwordHistory":password_history}),
+        json!({
+            "id": id,
+            "name": name,
+            "kind": kind,
+            "favorite": favorite,
+            "folderId": folder_id,
+            "reprompt": reprompt,
+            "creationDate": creation_date,
+            "revisionDate": revision_date,
+            "fields": fields,
+            "totp": totp,
+            "credentialURIs": credential_uris,
+            "fido2Credentials": fido2_credentials,
+            "attachments": attachments,
+            "passwordHistory": password_history
+        }),
     ))
+}
+
+#[cfg(test)]
+mod crash_guard_tests {
+    use super::member;
+    use serde_json::json;
+
+    #[test]
+    fn member_handles_empty_key_without_panicking() {
+        let obj = json!({"Name": "Legacy"});
+        assert!(member(&obj, "").is_null());
+        assert_eq!(member(&obj, "name"), &json!("Legacy"));
+    }
 }
 
 #[cfg(test)]

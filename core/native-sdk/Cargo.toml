@@ -1,6 +1,6 @@
 [package]
 name = "claviger-native-sdk"
-version = "0.3.0"
+version = "0.4.1"
 edition.workspace = true
 publish = false
 
@@ -15,7 +15,10 @@ bitwarden-crypto = { workspace = true }
 bitwarden-random = { workspace = true }
 bitwarden-vault = { workspace = true }
 chrono = { workspace = true }
+claviger-policy = { path = "../claviger-policy" }
+claviger-search = { path = "../claviger-search" }
 rand = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 zeroize = { workspace = true }
 

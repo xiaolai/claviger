@@ -35,6 +35,10 @@ public struct NativeMessagingMatch: Codable, Sendable, Equatable {
     public let hasTOTP: Bool
     public let reprompt: Bool
     public let score: Int
+    public let lastUsedMs: UInt64?
+    public let titleRanges: [OmniSearchHighlightRange]?
+    public let subtitleRanges: [OmniSearchHighlightRange]?
+    public let matchReason: OmniSearchMatchReason?
 
     public init(
         id: UUID,
@@ -43,7 +47,11 @@ public struct NativeMessagingMatch: Codable, Sendable, Equatable {
         host: String?,
         hasTOTP: Bool,
         reprompt: Bool,
-        score: Int
+        score: Int,
+        lastUsedMs: UInt64? = nil,
+        titleRanges: [OmniSearchHighlightRange]? = nil,
+        subtitleRanges: [OmniSearchHighlightRange]? = nil,
+        matchReason: OmniSearchMatchReason? = nil
     ) {
         self.id = id
         self.name = name
@@ -52,6 +60,10 @@ public struct NativeMessagingMatch: Codable, Sendable, Equatable {
         self.hasTOTP = hasTOTP
         self.reprompt = reprompt
         self.score = score
+        self.lastUsedMs = lastUsedMs
+        self.titleRanges = titleRanges
+        self.subtitleRanges = subtitleRanges
+        self.matchReason = matchReason
     }
 }
 
@@ -61,6 +73,7 @@ public struct NativeMessagingStatus: Codable, Sendable, Equatable {
     public let isLocalVault: Bool
     public let touchIDEnrolled: Bool
     public let pinEnrolled: Bool
+    public let pinLength: Int?
     public let vaultLabel: String?
     public let activeTab: NativeMessagingActiveTab?
 
@@ -70,6 +83,7 @@ public struct NativeMessagingStatus: Codable, Sendable, Equatable {
         isLocalVault: Bool = false,
         touchIDEnrolled: Bool = false,
         pinEnrolled: Bool = false,
+        pinLength: Int? = nil,
         vaultLabel: String? = nil,
         activeTab: NativeMessagingActiveTab? = nil
     ) {
@@ -78,6 +92,7 @@ public struct NativeMessagingStatus: Codable, Sendable, Equatable {
         self.isLocalVault = isLocalVault
         self.touchIDEnrolled = touchIDEnrolled
         self.pinEnrolled = pinEnrolled
+        self.pinLength = pinLength
         self.vaultLabel = vaultLabel
         self.activeTab = activeTab
     }
@@ -150,6 +165,9 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
     public let mode: String?
     public let userAction: String?
     public let tabId: Int?
+    public let query: String?
+    public let tabTitle: String?
+    public let limit: Int?
     public let isJsonRpc: Bool
 
     private struct ParamsPayload: Codable, Sendable, Equatable {
@@ -165,12 +183,15 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         let mode: String?
         let userAction: String?
         let tabId: Int?
+        let query: String?
+        let tabTitle: String?
+        let limit: Int?
     }
 
     private enum CodingKeys: String, CodingKey {
         case type, action, methodName = "op", requestId, params
         case origin, url, title, id, itemId, username, password, name, method
-        case mode, userAction, tabId
+        case mode, userAction, tabId, query, tabTitle, limit
     }
 
     public init(
@@ -188,6 +209,9 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         mode: String? = nil,
         userAction: String? = nil,
         tabId: Int? = nil,
+        query: String? = nil,
+        tabTitle: String? = nil,
+        limit: Int? = nil,
         isJsonRpc: Bool = false
     ) {
         self.type = type
@@ -204,6 +228,9 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         self.mode = mode
         self.userAction = userAction
         self.tabId = tabId
+        self.query = query
+        self.tabTitle = tabTitle
+        self.limit = limit
         self.isJsonRpc = isJsonRpc
     }
 
@@ -250,6 +277,9 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         self.mode = try params?.mode ?? container.decodeIfPresent(String.self, forKey: .mode)
         self.userAction = try params?.userAction ?? container.decodeIfPresent(String.self, forKey: .userAction)
         self.tabId = try params?.tabId ?? container.decodeIfPresent(Int.self, forKey: .tabId)
+        self.query = try params?.query ?? container.decodeIfPresent(String.self, forKey: .query)
+        self.tabTitle = try params?.tabTitle ?? container.decodeIfPresent(String.self, forKey: .tabTitle)
+        self.limit = try params?.limit ?? container.decodeIfPresent(Int.self, forKey: .limit)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -269,7 +299,10 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
                 method: method,
                 mode: mode,
                 userAction: userAction,
-                tabId: tabId
+                tabId: tabId,
+                query: query,
+                tabTitle: tabTitle,
+                limit: limit
             )
             try container.encode(params, forKey: .params)
         } else {
@@ -287,6 +320,9 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
             try container.encodeIfPresent(mode, forKey: .mode)
             try container.encodeIfPresent(userAction, forKey: .userAction)
             try container.encodeIfPresent(tabId, forKey: .tabId)
+            try container.encodeIfPresent(query, forKey: .query)
+            try container.encodeIfPresent(tabTitle, forKey: .tabTitle)
+            try container.encodeIfPresent(limit, forKey: .limit)
         }
     }
 
@@ -296,11 +332,25 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         return nil
     }
 
+    public var hasSuppliedOriginOrURL: Bool {
+        url != nil || origin != nil
+    }
+
     public var resolvedOriginURL: URL? {
-        if let origin, let parsed = UniversalAutofillEngine.normalizeBrowserURL(origin) {
-            return parsed
+        if let url {
+            // If a full URL was provided, fail closed when it cannot be normalized instead of
+            // falling back to a bare origin (which would drop path/query/fragment for Exact rules).
+            guard let parsedURL = UniversalAutofillEngine.normalizeBrowserURL(url) else {
+                return nil
+            }
+            if let origin, let parsedOrigin = UniversalAutofillEngine.normalizeBrowserURL(origin) {
+                guard UniversalAutofillEngine.originsMatch(parsedURL, parsedOrigin) else {
+                    return nil
+                }
+            }
+            return parsedURL
         }
-        if let url, let parsed = UniversalAutofillEngine.normalizeBrowserURL(url) {
+        if let origin, let parsed = UniversalAutofillEngine.normalizeBrowserURL(origin) {
             return parsed
         }
         return nil
@@ -313,6 +363,7 @@ public struct NativeMessagingResult: Codable, Sendable, Equatable {
     public let isLocalVault: Bool?
     public let touchIDEnrolled: Bool?
     public let pinEnrolled: Bool?
+    public let pinLength: Int?
     public let vaultLabel: String?
     public let activeTab: NativeMessagingActiveTab?
     public let items: [NativeMessagingMatch]?
@@ -335,6 +386,7 @@ public struct NativeMessagingResult: Codable, Sendable, Equatable {
         isLocalVault: Bool? = nil,
         touchIDEnrolled: Bool? = nil,
         pinEnrolled: Bool? = nil,
+        pinLength: Int? = nil,
         vaultLabel: String? = nil,
         activeTab: NativeMessagingActiveTab? = nil,
         items: [NativeMessagingMatch]? = nil,
@@ -356,6 +408,7 @@ public struct NativeMessagingResult: Codable, Sendable, Equatable {
         self.isLocalVault = isLocalVault
         self.touchIDEnrolled = touchIDEnrolled
         self.pinEnrolled = pinEnrolled
+        self.pinLength = pinLength
         self.vaultLabel = vaultLabel
         self.activeTab = activeTab
         self.items = items
@@ -386,6 +439,7 @@ public struct NativeMessagingResponse: Codable, Sendable, Equatable {
     public let isLocalVault: Bool?
     public let touchIDEnrolled: Bool?
     public let pinEnrolled: Bool?
+    public let pinLength: Int?
     public let vaultLabel: String?
     public let activeTab: NativeMessagingActiveTab?
     public let matches: [NativeMessagingMatch]?
@@ -412,6 +466,7 @@ public struct NativeMessagingResponse: Codable, Sendable, Equatable {
         isLocalVault: Bool? = nil,
         touchIDEnrolled: Bool? = nil,
         pinEnrolled: Bool? = nil,
+        pinLength: Int? = nil,
         vaultLabel: String? = nil,
         activeTab: NativeMessagingActiveTab? = nil,
         matches: [NativeMessagingMatch]? = nil,
@@ -437,6 +492,7 @@ public struct NativeMessagingResponse: Codable, Sendable, Equatable {
         self.isLocalVault = isLocalVault
         self.touchIDEnrolled = touchIDEnrolled
         self.pinEnrolled = pinEnrolled
+        self.pinLength = pinLength
         self.vaultLabel = vaultLabel
         self.activeTab = activeTab
         self.matches = matches
@@ -458,6 +514,7 @@ public struct NativeMessagingResponse: Codable, Sendable, Equatable {
             isLocalVault: isLocalVault,
             touchIDEnrolled: touchIDEnrolled,
             pinEnrolled: pinEnrolled,
+            pinLength: pinLength,
             vaultLabel: vaultLabel,
             activeTab: activeTab,
             items: matches,
@@ -489,6 +546,7 @@ public struct NativeMessagingEvent: Codable, Sendable, Equatable {
     public let isLocalVault: Bool
     public let touchIDEnrolled: Bool
     public let pinEnrolled: Bool
+    public let pinLength: Int?
     public let vaultLabel: String?
 
     public init(event: String = "vault.stateChanged", status: NativeMessagingStatus) {
@@ -499,6 +557,7 @@ public struct NativeMessagingEvent: Codable, Sendable, Equatable {
         self.isLocalVault = status.isLocalVault
         self.touchIDEnrolled = status.touchIDEnrolled
         self.pinEnrolled = status.pinEnrolled
+        self.pinLength = status.pinLength
         self.vaultLabel = status.vaultLabel
     }
 }
@@ -506,6 +565,7 @@ public struct NativeMessagingEvent: Codable, Sendable, Equatable {
 public protocol NativeMessagingVaultDelegate: Sendable {
     func nativeMessagingStatus() async -> NativeMessagingStatus
     func nativeMessagingMatches(for originURL: URL) async -> [NativeMessagingMatch]
+    func nativeMessagingSearch(query: String, origin: URL?, tabTitle: String?, limit: Int) async -> [NativeMessagingMatch]
     func nativeMessagingFillItem(id: UUID, origin: URL?, copyTotp: Bool) async -> Result<NativeMessagingFillPayload, NativeMessagingError>
     func nativeMessagingTOTP(id: UUID, origin: URL?) async -> Result<String, NativeMessagingError>
     func nativeMessagingGeneratePassword(mode: String) async -> Result<String, NativeMessagingError>
@@ -526,6 +586,10 @@ public protocol NativeMessagingVaultDelegate: Sendable {
 }
 
 public extension NativeMessagingVaultDelegate {
+    func nativeMessagingSearch(query: String, origin: URL?, tabTitle: String?, limit: Int) async -> [NativeMessagingMatch] {
+        []
+    }
+
     func nativeMessagingTOTP(id: UUID, origin: URL?) async -> Result<String, NativeMessagingError> {
         let fill = await nativeMessagingFillItem(id: id, origin: origin, copyTotp: false)
         switch fill {
@@ -582,13 +646,76 @@ public final class NativeMessagingServer: @unchecked Sendable {
             .appendingPathComponent("nm.sock", isDirectory: false)
     }
 
+    private final class ClientConnection: @unchecked Sendable {
+        private let lock = NSLock()
+        private var fd: Int32
+        private var framing: WireFraming = .ndjson
+
+        init(fd: Int32) {
+            self.fd = fd
+        }
+
+        func setFraming(_ newFraming: WireFraming) {
+            lock.lock()
+            framing = newFraming
+            lock.unlock()
+        }
+
+        func close() {
+            lock.lock()
+            let toClose = fd
+            fd = -1
+            lock.unlock()
+            if toClose >= 0 {
+                Darwin.shutdown(toClose, SHUT_RDWR)
+                Darwin.close(toClose)
+            }
+        }
+
+        func writeFrame(_ payload: Data, framing overrideFraming: WireFraming? = nil, nonBlocking: Bool = false) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard fd >= 0 else { return false }
+            let activeFraming = overrideFraming ?? framing
+            var wire = Data()
+            switch activeFraming {
+            case .ndjson:
+                wire.append(payload)
+                wire.append(UInt8(ascii: "\n"))
+            case .lengthPrefixed:
+                var len = UInt32(payload.count).littleEndian
+                withUnsafeBytes(of: &len) { wire.append(contentsOf: $0) }
+                wire.append(payload)
+            }
+            return wire.withUnsafeBytes { rawBuf -> Bool in
+                guard let base = rawBuf.baseAddress else { return false }
+                var totalWritten = 0
+                while totalWritten < wire.count {
+                    let written: Int
+                    if nonBlocking {
+                        written = Darwin.send(fd, base.advanced(by: totalWritten), wire.count - totalWritten, MSG_DONTWAIT)
+                    } else {
+                        written = Darwin.write(fd, base.advanced(by: totalWritten), wire.count - totalWritten)
+                    }
+                    if written <= 0 {
+                        if errno == EINTR { continue }
+                        return false
+                    }
+                    totalWritten += written
+                }
+                return true
+            }
+        }
+    }
+
     public let socketURL: URL
     private let stateLock = NSLock()
     private let acceptQueue = DispatchQueue(label: "pro.claviger.native-messaging.accept", qos: .userInitiated)
+    private let broadcastQueue = DispatchQueue(label: "pro.claviger.native-messaging.broadcast", qos: .utility)
     private var listenFD: Int32 = -1
     private var running = false
     private var delegate: (any NativeMessagingVaultDelegate)?
-    private var activeClients: [Int32: WireFraming] = [:]
+    private var activeClients: [Int32: ClientConnection] = [:]
     private var latestActiveTab: NativeMessagingActiveTab?
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -709,7 +836,7 @@ public final class NativeMessagingServer: @unchecked Sendable {
         let fd = listenFD
         listenFD = -1
         running = false
-        let clients = Array(activeClients.keys)
+        let clients = Array(activeClients.values)
         activeClients.removeAll()
         stateLock.unlock()
 
@@ -717,9 +844,8 @@ public final class NativeMessagingServer: @unchecked Sendable {
             Darwin.shutdown(fd, SHUT_RDWR)
             Darwin.close(fd)
         }
-        for clientFD in clients {
-            Darwin.shutdown(clientFD, SHUT_RDWR)
-            Darwin.close(clientFD)
+        for client in clients {
+            client.close()
         }
         unlink(socketURL.path)
     }
@@ -728,12 +854,15 @@ public final class NativeMessagingServer: @unchecked Sendable {
         let event = NativeMessagingEvent(status: status)
         guard let payload = try? encoder.encode(event) else { return }
 
-        stateLock.lock()
-        let clients = activeClients
-        stateLock.unlock()
+        broadcastQueue.async { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let clients = Array(self.activeClients.values)
+            self.stateLock.unlock()
 
-        for (clientFD, framing) in clients {
-            _ = writeFrame(payload, to: clientFD, framing: framing)
+            for client in clients {
+                _ = client.writeFrame(payload, nonBlocking: true)
+            }
         }
     }
 
@@ -778,22 +907,23 @@ public final class NativeMessagingServer: @unchecked Sendable {
                 continue
             }
 
+            let client = ClientConnection(fd: clientFD)
             stateLock.lock()
-            activeClients[clientFD] = .ndjson
+            activeClients[clientFD] = client
             stateLock.unlock()
 
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                self?.serveClient(fd: clientFD)
+                self?.serveClient(client: client, fd: clientFD)
             }
         }
     }
 
-    private func serveClient(fd: Int32) {
+    private func serveClient(client: ClientConnection, fd: Int32) {
         defer {
             stateLock.lock()
             activeClients.removeValue(forKey: fd)
             stateLock.unlock()
-            Darwin.close(fd)
+            client.close()
         }
 
         var framing: WireFraming?
@@ -805,6 +935,8 @@ public final class NativeMessagingServer: @unchecked Sendable {
             let count = Darwin.read(fd, &chunk, chunk.count)
             if count <= 0 { break }
             buffer.append(chunk, count: count)
+            if framing != .lengthPrefixed && buffer.count > maxFrameBytes { return }
+            if buffer.count > maxFrameBytes + 4 { return }
 
             if framing == nil {
                 guard buffer.count >= 5 else { continue }
@@ -822,11 +954,7 @@ public final class NativeMessagingServer: @unchecked Sendable {
                         ? .ndjson
                         : .lengthPrefixed)
                 framing = detected
-                stateLock.lock()
-                if activeClients[fd] != nil {
-                    activeClients[fd] = detected
-                }
-                stateLock.unlock()
+                client.setFraming(detected)
             }
 
             guard let activeFraming = framing else { continue }
@@ -839,7 +967,7 @@ public final class NativeMessagingServer: @unchecked Sendable {
                     if line.isEmpty { continue }
                     if line.count > maxFrameBytes { return }
                     let responseData = runBlocking { await self.handleRequestData(line) }
-                    if !writeFrame(responseData, to: fd, framing: .ndjson) { return }
+                    if !client.writeFrame(responseData, framing: .ndjson) { return }
                 }
             case .lengthPrefixed:
                 while buffer.count >= 4 {
@@ -853,35 +981,9 @@ public final class NativeMessagingServer: @unchecked Sendable {
                     let payload = Data(buffer[(s + 4)..<(s + 4 + frameLen)])
                     buffer.removeFirst(4 + frameLen)
                     let responseData = runBlocking { await self.handleRequestData(payload) }
-                    if !writeFrame(responseData, to: fd, framing: .lengthPrefixed) { return }
+                    if !client.writeFrame(responseData, framing: .lengthPrefixed) { return }
                 }
             }
-        }
-    }
-
-    private func writeFrame(_ payload: Data, to fd: Int32, framing: WireFraming) -> Bool {
-        var wire = Data()
-        switch framing {
-        case .ndjson:
-            wire.append(payload)
-            wire.append(UInt8(ascii: "\n"))
-        case .lengthPrefixed:
-            var len = UInt32(payload.count).littleEndian
-            withUnsafeBytes(of: &len) { wire.append(contentsOf: $0) }
-            wire.append(payload)
-        }
-        return wire.withUnsafeBytes { rawBuf -> Bool in
-            guard let base = rawBuf.baseAddress else { return false }
-            var totalWritten = 0
-            while totalWritten < wire.count {
-                let written = Darwin.write(fd, base.advanced(by: totalWritten), wire.count - totalWritten)
-                if written <= 0 {
-                    if errno == EINTR { continue }
-                    return false
-                }
-                totalWritten += written
-            }
-            return true
         }
     }
 
@@ -904,6 +1006,7 @@ public final class NativeMessagingServer: @unchecked Sendable {
                 isLocalVault: st.isLocalVault,
                 touchIDEnrolled: st.touchIDEnrolled,
                 pinEnrolled: st.pinEnrolled,
+                pinLength: st.pinLength,
                 vaultLabel: st.vaultLabel,
                 activeTab: st.activeTab ?? currentActiveTab
             )
@@ -923,9 +1026,32 @@ public final class NativeMessagingServer: @unchecked Sendable {
                 matches: matches
             )
 
+        case "search", "vault.search":
+            let st = await currentDelegate.nativeMessagingStatus()
+            let clampedLimit = min(max(request.limit ?? 50, 1), 200)
+            let matches = st.unlocked
+                ? await currentDelegate.nativeMessagingSearch(
+                    query: request.query ?? "",
+                    origin: request.resolvedOriginURL,
+                    tabTitle: request.tabTitle ?? request.title,
+                    limit: clampedLimit
+                )
+                : []
+            return NativeMessagingResponse(
+                ok: true,
+                type: request.type,
+                requestId: request.requestId,
+                unlocked: st.unlocked,
+                phase: st.phase,
+                matches: matches
+            )
+
         case "fill_item", "vault.resolveFill":
             guard let itemUUID = request.resolvedItemUUID else {
                 return .failure(type: request.type, requestId: request.requestId, error: "Invalid or missing item id")
+            }
+            if request.hasSuppliedOriginOrURL && request.resolvedOriginURL == nil {
+                return .failure(type: request.type, requestId: request.requestId, error: "Invalid origin or URL")
             }
             if request.userAction == "copyTOTP" {
                 let totpResult = await currentDelegate.nativeMessagingTOTP(
@@ -979,6 +1105,9 @@ public final class NativeMessagingServer: @unchecked Sendable {
         case "get_totp", "vault.totp":
             guard let itemUUID = request.resolvedItemUUID else {
                 return .failure(type: request.type, requestId: request.requestId, error: "Invalid or missing item id")
+            }
+            if request.hasSuppliedOriginOrURL && request.resolvedOriginURL == nil {
+                return .failure(type: request.type, requestId: request.requestId, error: "Invalid origin or URL")
             }
             let result = await currentDelegate.nativeMessagingTOTP(
                 id: itemUUID,
@@ -1042,6 +1171,9 @@ public final class NativeMessagingServer: @unchecked Sendable {
             guard let itemUUID = request.resolvedItemUUID else {
                 return .failure(type: request.type, requestId: request.requestId, error: "Invalid or missing item id")
             }
+            if request.hasSuppliedOriginOrURL && request.resolvedOriginURL == nil {
+                return .failure(type: request.type, requestId: request.requestId, error: "Invalid origin or URL")
+            }
             guard let password = request.password, !password.isEmpty else {
                 return .failure(type: request.type, requestId: request.requestId, error: "Missing password")
             }
@@ -1088,7 +1220,9 @@ public final class NativeMessagingServer: @unchecked Sendable {
                 requestId: request.requestId,
                 error: unlocked ? nil : "Unlock failed or cancelled",
                 unlocked: st.unlocked,
-                phase: st.phase
+                phase: st.phase,
+                pinEnrolled: st.pinEnrolled,
+                pinLength: st.pinLength
             )
 
         case "lock", "vault.lock":

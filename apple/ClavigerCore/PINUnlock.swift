@@ -57,6 +57,58 @@ public enum PINUnlockCrypto {
         pin.count == length.rawValue && pin.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) }
     }
 
+    public static func filterDigits(_ raw: String, length: PINLength) -> String {
+        String(raw.filter { $0.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) } }.prefix(length.rawValue))
+    }
+
+    public static func canSavePIN(pin: String, confirm: String, length: PINLength) -> Bool {
+        isValidPIN(pin, length: length) && pin == confirm
+    }
+
+    public static func hasConfirmationMismatch(pin: String, confirm: String, length: PINLength) -> Bool {
+        isValidPIN(pin, length: length) && isValidPIN(confirm, length: length) && pin != confirm
+    }
+}
+
+public struct QuickAccessPINInputState: Sendable, Equatable {
+    public var digits: String = ""
+
+    public init(digits: String = "") {
+        self.digits = digits
+    }
+
+    public func isReady(for length: PINLength) -> Bool {
+        PINUnlockCrypto.isValidPIN(digits, length: length)
+    }
+
+    /// Sanitizes raw input to digits up to `length`. If complete and not pending,
+    /// clears the buffer and returns the PIN to submit.
+    public mutating func update(raw: String, length: PINLength, pending: Bool) -> String? {
+        digits = PINUnlockCrypto.filterDigits(raw, length: length)
+        guard !pending, PINUnlockCrypto.isValidPIN(digits, length: length) else {
+            return nil
+        }
+        let candidate = digits
+        digits = ""
+        return candidate
+    }
+
+    public mutating func submitIfValid(length: PINLength, pending: Bool) -> String? {
+        guard !pending, PINUnlockCrypto.isValidPIN(digits, length: length) else {
+            return nil
+        }
+        let candidate = digits
+        digits = ""
+        return candidate
+    }
+
+    public mutating func reset() {
+        digits = ""
+    }
+}
+
+extension PINUnlockCrypto {
+
     public static func deriveKey(pin: String, salt: Data) throws -> SymmetricKey {
         let passwordBytes = Array(pin.utf8)
         var derived = [UInt8](repeating: 0, count: 32)

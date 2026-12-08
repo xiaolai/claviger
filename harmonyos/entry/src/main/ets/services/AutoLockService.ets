@@ -14,13 +14,16 @@ const IDLE_CHECK_INTERVAL_MS = 15000;
 export function shouldAutoLock(
   lastTimestampMs: number,
   nowMs: number,
-  autoLockMinutes: number
+  autoLockMinutes: number,
+  isBackgroundTransition: boolean = false
 ): boolean {
   if (lastTimestampMs <= 0) {
     return false;
   }
   if (autoLockMinutes <= 0) {
-    return true;
+    // Immediate mode only locks on background -> foreground transitions,
+    // never inside the foreground idle-activity timer loop.
+    return isBackgroundTransition;
   }
   const timeoutMs = autoLockMinutes * 60 * 1000;
   return nowMs - lastTimestampMs >= timeoutMs;
@@ -95,6 +98,7 @@ class AutoLockService {
           ? backgroundTs
           : this.lastActivityMs;
 
+    const wasBackgrounded = backgroundTs > 0;
     this.lastBackgroundMs = 0;
     try {
       AppStorage.setOrCreate<number>(STORAGE_KEY_LAST_BACKGROUND_MS, 0);
@@ -102,8 +106,11 @@ class AutoLockService {
       // Ignore in non-ArkUI test contexts.
     }
 
-    if (isUnlocked && shouldAutoLock(referenceTs, nowMs, autoLockMinutes)) {
+    if (isUnlocked && shouldAutoLock(referenceTs, nowMs, autoLockMinutes, wasBackgrounded)) {
       onLock();
+      if (this.isUnlockedProvider && this.onLockCallback) {
+        this.startIdleMonitor(this.isUnlockedProvider, this.onLockCallback);
+      }
       return true;
     }
 
@@ -129,7 +136,10 @@ class AutoLockService {
         return;
       }
       const autoLockMinutes = this.getConfiguredMinutes();
-      if (shouldAutoLock(this.lastActivityMs, Date.now(), autoLockMinutes)) {
+      if (autoLockMinutes <= 0) {
+        return;
+      }
+      if (shouldAutoLock(this.lastActivityMs, Date.now(), autoLockMinutes, false)) {
         this.onLockCallback();
       }
     }, IDLE_CHECK_INTERVAL_MS);

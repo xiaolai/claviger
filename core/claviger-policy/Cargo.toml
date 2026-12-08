@@ -1,0 +1,16 @@
+[package]
+name = "claviger-policy"
+version = "0.4.1"
+edition = "2021"
+publish = false
+description = "Shared cross-platform policy engine for Claviger (detail layout, quick actions, curated PSL origin matching, standard Vaultwarden PUT /api/ciphers builder)"
+license = "ISC"
+
+[lib]
+name = "claviger_policy"
+crate-type = ["rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = { version = "1.8", features = ["derive"] }

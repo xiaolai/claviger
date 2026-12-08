@@ -42,6 +42,26 @@ struct SettingsCategoryList: View {
             }
         }
         .listStyle(.inset)
+        .safeAreaInset(edge: .bottom, spacing: ClavigerMetrics.Spacing.none) {
+            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
+                Divider()
+                Button {
+                    selection = .about
+                } label: {
+                    Text(ClavigerBuildInfo.compactDisplayString)
+                        .font(ClavigerMetrics.Typography.captionCompactFont)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, ClavigerMetrics.Spacing.lg)
+                        .padding(.vertical, ClavigerMetrics.Spacing.sm)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(ClavigerBuildInfo.displayString)
+                .accessibilityIdentifier("SettingsSidebarVersionFooter")
+            }
+        }
     }
 }
 
@@ -51,6 +71,7 @@ struct SettingsDetailView: View {
     @Bindable private var prefs = ClavigerPreferences.shared
     @State private var startAtLogin = SMAppService.mainApp.status == .enabled
     @State private var confirmExport = false
+    @State private var exportPasswordProof = ""
     @State private var exportMessage: String?
     @State private var newFolderName = ""
     @State private var renamingFolder: VaultFolder?
@@ -58,7 +79,9 @@ struct SettingsDetailView: View {
     @State private var deletingFolder: VaultFolder?
     @State private var pinLengthChoice: PINLength = .six
     @State private var newPIN = ""
+    @State private var confirmPIN = ""
     @State private var settingPIN = false
+    @State private var copiedVersion = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
@@ -79,7 +102,10 @@ struct SettingsDetailView: View {
                             .font(.title2.bold())
                         Text(ClavigerBuildInfo.displayString)
                             .font(.subheadline)
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("SettingsAboutHeaderVersion")
                     }
                 }
                 .padding(.horizontal, ClavigerMetrics.Spacing.xl)
@@ -109,11 +135,18 @@ struct SettingsDetailView: View {
             startAtLogin = SMAppService.mainApp.status == .enabled
             if model.pinEnrolled { pinLengthChoice = model.pinLength }
         }
-        .confirmationDialog("Export Vault as JSON?", isPresented: $confirmExport) {
-            Button("Export JSON…") { exportVault() }
-            Button("Cancel", role: .cancel) {}
+        .alert("Export Encrypted Vault", isPresented: $confirmExport) {
+            SecureField("Master password", text: $exportPasswordProof)
+            Button("Export Encrypted (.claviger)…") {
+                let proof = exportPasswordProof
+                exportPasswordProof = ""
+                exportVault(masterPasswordProof: proof)
+            }
+            Button("Cancel", role: .cancel) {
+                exportPasswordProof = ""
+            }
         } message: {
-            Text("The exported file contains vault metadata and item summaries in JSON format. Store it securely.")
+            Text("Enter your master password to export a complete AES-256-GCM encrypted .claviger backup (0600 permissions) containing all items, secrets, passkeys, SSH keys, folders, and archived/trashed entries.")
         }
         .alert("Rename Folder", isPresented: Binding(
             get: { renamingFolder != nil },
@@ -216,8 +249,10 @@ struct SettingsDetailView: View {
                 if model.pinEnrolled && pinLengthChoice != model.pinLength {
                     settingPIN = true
                     newPIN = ""
+                    confirmPIN = ""
                 } else if settingPIN {
-                    newPIN = String(newPIN.prefix(pinLengthChoice.rawValue))
+                    newPIN = PINUnlockCrypto.filterDigits(newPIN, length: pinLengthChoice)
+                    confirmPIN = PINUnlockCrypto.filterDigits(confirmPIN, length: pinLengthChoice)
                 }
             }
 
@@ -226,36 +261,63 @@ struct SettingsDetailView: View {
                 set: { enabled in
                     if enabled {
                         newPIN = ""
+                        confirmPIN = ""
                         settingPIN = true
                     } else {
                         settingPIN = false
                         newPIN = ""
-                        model.disablePIN()
+                        confirmPIN = ""
+                        if model.pinEnrolled {
+                            model.disablePIN()
+                        }
                     }
                 }
             ))
             .disabled(model.pending)
 
             if settingPIN {
-                HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
                     SecureField("Enter \(pinLengthChoice.rawValue)-digit PIN", text: $newPIN)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: newPIN) {
-                            let filtered = String(newPIN.filter(\.isNumber).prefix(pinLengthChoice.rawValue))
+                            let filtered = PINUnlockCrypto.filterDigits(newPIN, length: pinLengthChoice)
                             if filtered != newPIN { newPIN = filtered }
                         }
-                    Button("Save PIN") {
-                        let candidate = newPIN
-                        newPIN = ""
-                        settingPIN = false
-                        model.enrollPIN(candidate, length: pinLengthChoice)
+                    SecureField("Confirm \(pinLengthChoice.rawValue)-digit PIN", text: $confirmPIN)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: confirmPIN) {
+                            let filtered = PINUnlockCrypto.filterDigits(confirmPIN, length: pinLengthChoice)
+                            if filtered != confirmPIN { confirmPIN = filtered }
+                        }
+                    HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                        Button("Save PIN") {
+                            let candidate = newPIN
+                            newPIN = ""
+                            confirmPIN = ""
+                            settingPIN = false
+                            model.enrollPIN(candidate, length: pinLengthChoice)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!PINUnlockCrypto.canSavePIN(pin: newPIN, confirm: confirmPIN, length: pinLengthChoice) || model.pending)
+                        Button("Cancel") {
+                            newPIN = ""
+                            confirmPIN = ""
+                            settingPIN = false
+                            if model.pinEnrolled { pinLengthChoice = model.pinLength }
+                        }
+                        .disabled(model.pending)
                     }
-                    .disabled(!PINUnlockCrypto.isValidPIN(newPIN, length: pinLengthChoice) || model.pending)
+                    if PINUnlockCrypto.hasConfirmationMismatch(pin: newPIN, confirm: confirmPIN, length: pinLengthChoice) {
+                        Text("PINs do not match.")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                 }
             } else if model.pinEnrolled {
                 Button("Change PIN") {
                     pinLengthChoice = model.pinLength
                     newPIN = ""
+                    confirmPIN = ""
                     settingPIN = true
                 }
                 .disabled(model.pending)
@@ -315,6 +377,8 @@ struct SettingsDetailView: View {
                             QuickAccessController.shared.syncHotkeyRegistration()
                         }
                     ))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(!prefs.quickAccessEnabled)
                     if prefs.quickAccessShortcut != .defaultShortcut {
                         Button("Reset (\(QuickAccessShortcut.defaultShortcut.displayString))") {
@@ -323,6 +387,8 @@ struct SettingsDetailView: View {
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
@@ -500,20 +566,22 @@ struct SettingsDetailView: View {
                         Text("\(count)")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
-                        Button("Rename", systemImage: "pencil") {
+                        ClavigerIconButton(
+                            title: "Rename Folder",
+                            systemName: "pencil",
+                            helpText: "Rename Folder"
+                        ) {
                             renameFolderText = folder.name
                             renamingFolder = folder
                         }
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .help("Rename Folder")
                         .disabled(model.pending)
-                        Button("Delete", systemImage: "trash", role: .destructive) {
+                        ClavigerIconButton(
+                            title: "Delete Folder",
+                            systemName: "trash",
+                            helpText: "Delete Folder"
+                        ) {
                             deletingFolder = folder
                         }
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .help("Delete Folder")
                         .disabled(model.pending)
                     }
                     .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
@@ -521,10 +589,15 @@ struct SettingsDetailView: View {
             }
         }
 
-        Section("Vault Export") {
-            Button("Export Vault Summary (JSON)…", systemImage: "square.and.arrow.up") {
+        Section("Vault Backup & Export") {
+            Button("Export Encrypted Vault (.claviger)…", systemImage: "lock.doc") {
+                exportPasswordProof = ""
                 confirmExport = true
             }
+            .accessibilityIdentifier("SettingsExportEncryptedVaultButton")
+            Text("Creates an authenticated AES-256-GCM encrypted backup with 0600 permissions preserving all secrets, URIs, TOTP, passkeys, SSH keys, folders, and archived/trashed items.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if let exportMessage {
                 Text(exportMessage)
                     .font(.caption)
@@ -535,6 +608,70 @@ struct SettingsDetailView: View {
 
     @ViewBuilder
     private var aboutPane: some View {
+        Section("Version & Build") {
+            LabeledContent("Version") {
+                Text(ClavigerBuildInfo.version)
+                    .monospacedDigit()
+                    .textSelection(.enabled)
+            }
+            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
+            .accessibilityIdentifier("SettingsAboutVersionRow")
+
+            LabeledContent("Build") {
+                Text(ClavigerBuildInfo.buildNumber)
+                    .monospacedDigit()
+                    .textSelection(.enabled)
+            }
+            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
+            .accessibilityIdentifier("SettingsAboutBuildRow")
+
+            if !ClavigerBuildInfo.gitSHA.isEmpty {
+                LabeledContent("Commit") {
+                    Text(ClavigerBuildInfo.gitSHA)
+                        .font(.body.monospaced())
+                        .textSelection(.enabled)
+                }
+                .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
+                .accessibilityIdentifier("SettingsAboutCommitRow")
+            }
+
+            Button(
+                copiedVersion ? "Copied Version Info" : "Copy Version Info",
+                systemImage: copiedVersion ? "checkmark" : "doc.on.doc"
+            ) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(ClavigerBuildInfo.copyableSummary, forType: .string)
+                copiedVersion = true
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    copiedVersion = false
+                }
+            }
+            .accessibilityIdentifier("SettingsCopyVersionButton")
+        }
+
+        Section("Author & Source") {
+            LabeledContent("Author") {
+                Link("\(ClavigerBuildInfo.authorHandle) (\(ClavigerBuildInfo.authorURLString))", destination: ClavigerBuildInfo.authorURL)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(ClavigerBuildInfo.authorURLString)
+                    .accessibilityIdentifier("SettingsAboutAuthorLink")
+            }
+            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
+            .accessibilityIdentifier("SettingsAboutAuthorRow")
+
+            LabeledContent("GitHub") {
+                Link(ClavigerBuildInfo.repositoryDisplayName, destination: ClavigerBuildInfo.repositoryURL)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(ClavigerBuildInfo.repositoryURLString)
+                    .accessibilityIdentifier("SettingsAboutGitHubLink")
+            }
+            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
+            .accessibilityIdentifier("SettingsAboutGitHubRow")
+        }
+
         Section("Engine & Capabilities") {
             LabeledContent("UI Shell", value: "Native SwiftUI / AppKit")
                 .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
@@ -545,31 +682,24 @@ struct SettingsDetailView: View {
         }
     }
 
-    private func exportVault() {
-        guard let vault = model.vault else { return }
+    private func exportVault(masterPasswordProof: String) {
+        guard model.vault != nil, !masterPasswordProof.isEmpty else {
+            exportMessage = "Master password is required to export your vault."
+            return
+        }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "claviger-export.json"
+        panel.allowedContentTypes = [.data]
+        panel.allowsOtherFileTypes = true
+        panel.nameFieldStringValue = "claviger-vault-backup.claviger"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let payload: [String: Any] = [
-            "exportedAt": ISO8601DateFormatter().string(from: .now),
-            "folders": vault.folders.map { ["id": $0.id.uuidString.lowercased(), "name": $0.name] },
-            "items": vault.items.map { item in
-                [
-                    "id": item.id.uuidString.lowercased(),
-                    "name": item.name,
-                    "kind": item.kind.rawValue,
-                    "favorite": item.favorite,
-                    "folderId": item.folderID?.uuidString.lowercased() as Any,
-                ]
-            },
-        ]
-        do {
-            let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: url, options: .atomic)
-            exportMessage = "Exported \(vault.items.count) items to \(url.lastPathComponent)."
-        } catch {
-            exportMessage = "Export failed: \(error.localizedDescription)"
+        exportMessage = "Encrypting vault backup…"
+        Task {
+            do {
+                let report = try await model.exportEncryptedVault(to: url, masterPasswordProof: masterPasswordProof)
+                exportMessage = "Exported \(report.activeCount) active, \(report.inactiveCount) archived/trashed items, and \(report.folderCount) folders to \(url.lastPathComponent) (encrypted, 0600)."
+            } catch {
+                exportMessage = "Export failed: \(error.localizedDescription)"
+            }
         }
     }
 }
@@ -584,6 +714,8 @@ private struct ShortcutRecorderButton: View {
             if recording { stopRecording() } else { startRecording() }
         }
         .font(.body.monospaced())
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
         .buttonStyle(.bordered)
         .onDisappear { stopRecording() }
     }

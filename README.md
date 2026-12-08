@@ -2,6 +2,8 @@
 
 Claviger is a native, cross-platform Bitwarden-compatible password manager for self-hosted [Vaultwarden](https://github.com/dani-garcia/vaultwarden) servers and standalone encrypted local vaults.
 
+**Author:** [@xiaolai](https://lixiaolai.com) · **GitHub:** [github.com/xiaolai/claviger](https://github.com/xiaolai/claviger)
+
 ## Supported Platforms
 
 | Platform | Path | Stack |
@@ -15,30 +17,40 @@ Claviger is a native, cross-platform Bitwarden-compatible password manager for s
 
 ## Quickstart
 
+### Install (macOS)
+
+- **DMG (Direct Download):** Download the notarized `Claviger-<version>.dmg` from [GitHub Releases](https://github.com/xiaolai/claviger/releases) and drag `Claviger.app` to `/Applications`.
+- **Homebrew Cask:** A Cask template is maintained at [`packaging/homebrew/claviger.rb`](packaging/homebrew/claviger.rb).
+
 ### Run Tests
 
 ```sh
 # macOS / shared Swift core
-swift test --package-path . -Xswiftc -DCLAVIGER_WRITE_BUILD
+CLAVIGER_FIXTURE_BUILD=1 CLAVIGER_WRITE_BUILD=1 swift test --package-path apple
 
 # iOS / iPadOS Swift package
 swift test --package-path apple/Mobile
 
 # Browser native messaging extension
-(cd browser-native && npm test)
+npm --prefix browser-native test
 
-# Android unit tests
-(cd android && ./gradlew testDebugUnitTest)
+# Android unit tests (requires JDK 21)
+JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
+  bash -c 'cd android && ./gradlew testDebugUnitTest'
 ```
 
-### Build Clients
+### Build & Release Clients
 
-- **macOS:** `scripts/build-native-app.sh` (outputs `.native-build/Claviger.app`; pass `--fixture` for fixture builds).
+- **macOS (local app):** `scripts/build-native-app.sh` (outputs `.native-build/Claviger.app`; pass `--fixture` for fixture builds).
+- **macOS (signed & notarized DMG):** `scripts/build-release-dmg.sh` (auto-detects Developer ID Application identity and `notarytool` Keychain profile, or pass `--no-notarize` for a local DMG; outputs `dist/Claviger-<version>.dmg` + `.sha256`).
 - **iOS / iPadOS:** `scripts/build-mobile-app.sh` (simulator by default; `--device` or `--provider-device` for device + AutoFill extension). See [`apple/Mobile/README.md`](apple/Mobile/README.md).
-- **Android:** `scripts/build-android-app.sh /tmp/claviger-android.apk`. See [`android/README.md`](android/README.md).
-- **Browser extensions:** `browser/build.sh <chrome|edge|firefox|safari> https://vault.example /path/to/bitwarden-clients /tmp/out`. See [`browser/README.md`](browser/README.md).
+- **Android (Jetpack Compose, `pro.claviger.android`, JDK 21 required):**
+  - Debug APK: `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home bash -c 'cd android && ./gradlew assembleDebug'`
+  - Release APK (env-driven keystore signing for GitHub Releases): set `CLAVIGER_ANDROID_KEYSTORE`, `CLAVIGER_ANDROID_KEYSTORE_PASSWORD`, `CLAVIGER_ANDROID_KEY_ALIAS`, and `CLAVIGER_ANDROID_KEY_PASSWORD`, then run `./gradlew assembleRelease` inside `android/`. See [`android/README.md`](android/README.md).
+- **Browser MV3 extension & zip:** `scripts/build-browser-ext.sh` (validates the MV3 bundle, builds the native messaging host, and outputs `dist/claviger-mv3-<version>.zip` + `.sha256`). For legacy multi-browser packaging, see [`browser/README.md`](browser/README.md).
 - **Web Vault:** See [`web/README.md`](web/README.md).
 - **CLI:** `scripts/build-cli.sh`. See [`cli/README.md`](cli/README.md).
+- **Clean release branch check:** `scripts/prepare-release-branch.sh --dry-run` verifies zero personal paths, UDIDs, Team IDs, or private host aliases before preparing a squashed `release/v<version>` branch.
 - **Windows / Linux & release packaging:** See `scripts/build-windows-app.sh`, `scripts/build-linux-app.sh`, `scripts/package-desktop.py`, and `scripts/release-checksums.py`.
 
 ## Security Model

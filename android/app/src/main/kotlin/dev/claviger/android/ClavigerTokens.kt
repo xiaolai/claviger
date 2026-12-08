@@ -55,6 +55,11 @@ object ClavigerTokens {
         val inspector: Dp = 44.dp
         val hero: Dp = 64.dp
         const val cornerRatio: Float = 0.24f
+        const val brandGlyphRatio: Float = 0.58f
+        const val brandBorderLightAlpha: Float = 0.10f
+        const val brandBorderDarkAlpha: Float = 0.16f
+        val brandDarkNeutralFill: Color = Color(0xFF2B303A)
+        val brandDarkInk: Color = Color(0xFF111827)
         val palette: List<Color> = listOf(
             Color(0xFF2563EB), // blue
             Color(0xFF0D9488), // teal
@@ -69,6 +74,12 @@ object ClavigerTokens {
             val index = ((hash % palette.size) + palette.size) % palette.size
             return palette[index]
         }
+
+        fun colorFromHexRgb(hexRgb: Int): Color = Color(
+            red = ((hexRgb ushr 16) and 0xFF) / 255f,
+            green = ((hexRgb ushr 8) and 0xFF) / 255f,
+            blue = (hexRgb and 0xFF) / 255f,
+        )
     }
 
     object Icon {

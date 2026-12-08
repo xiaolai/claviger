@@ -1,6 +1,6 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
-import { clavigerCore } from '../bridge/ClavigerCoreBridge';
+import { clavigerCore, ClavigerNativeModule } from '../bridge/ClavigerCoreBridge';
 import { autoLockService } from '../services/AutoLockService';
 import { biometricAuthService } from '../services/BiometricAuthService';
 import { foldPostureService } from '../services/FoldPostureService';
@@ -12,7 +12,20 @@ export default class EntryAbility extends UIAbility {
     foldPostureService.requestForceLock();
   }
 
+  private tryAttachNativeCore(): void {
+    try {
+      const hostGlobal = globalThis as Record<string, Object | undefined>;
+      const nativeMod = hostGlobal['claviger_ohos_napi'] as ClavigerNativeModule | undefined;
+      if (nativeMod && typeof nativeMod.unlockLocalVault === 'function') {
+        clavigerCore.attachNativeModule(nativeMod);
+      }
+    } catch {
+      // Native NAPI library not registered in this runtime; bridge stays fail-closed.
+    }
+  }
+
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    this.tryAttachNativeCore();
     foldPostureService.initStorageDefaults();
     biometricAuthService.initStorageDefaults();
     pinUnlockService.initStorageDefaults();

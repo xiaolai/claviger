@@ -58,6 +58,7 @@ final class NativeMessagingBridge {
             isLocalVault: model.isLocalVault,
             touchIDEnrolled: model.touchIDEnrolled,
             pinEnrolled: model.pinEnrolled,
+            pinLength: model.pinEnrolled ? model.pinLength.rawValue : nil,
             vaultLabel: label,
             activeTab: model.activeBrowserTab ?? server.currentActiveTab
         )
@@ -88,6 +89,18 @@ final class NativeMessagingBridge {
         }
     }
 
+    fileprivate func search(query: String, origin: URL?, tabTitle: String?, limit: Int) -> [NativeMessagingMatch] {
+        guard let model, model.phase == .open else { return [] }
+        return UniversalAutofillEngine.searchNativeMessagingMatches(
+            in: model.vault?.items ?? [],
+            query: query,
+            origin: origin,
+            tabTitle: tabTitle,
+            limit: limit,
+            omniSearch: model.omniSearch
+        )
+    }
+
     private func itemMatchesOrigin(id: UUID, origin: URL) -> Bool {
         guard let model, model.phase == .open else { return false }
         guard let item = model.vault?.items.first(where: { $0.id == id }) else { return false }
@@ -104,6 +117,9 @@ final class NativeMessagingBridge {
             return .failure(.invalidRequest("Origin does not match item"))
         }
         let result = await model.resolveLoginForAutofill(itemID: id)
+        if case .success = result {
+            model.recordSearchUse(itemID: id)
+        }
         guard model.phase == .open, model.revision == initialRevision else {
             return .failure(.locked)
         }
@@ -127,6 +143,9 @@ final class NativeMessagingBridge {
             return .failure(.invalidRequest("Origin does not match item"))
         }
         let result = await model.resolveLoginForAutofill(itemID: id)
+        if case .success = result {
+            model.recordSearchUse(itemID: id)
+        }
         guard model.phase == .open, model.revision == initialRevision else {
             return .failure(.locked)
         }
@@ -229,7 +248,7 @@ final class NativeMessagingBridge {
             guard model.touchIDEnrolled else { return false }
             return await model.unlockWithTouchIDAndAwait()
         case "pin":
-            guard model.pinEnrolled, let secret, !secret.isEmpty else { return false }
+            guard model.pinEnrolled, let secret, PINUnlockCrypto.isValidPIN(secret, length: model.pinLength) else { return false }
             return await model.unlockWithPINAndAwait(secret)
         case "password":
             guard let secret, !secret.isEmpty else { return false }
@@ -259,6 +278,12 @@ final class NativeMessagingBridge {
         func nativeMessagingMatches(for originURL: URL) async -> [NativeMessagingMatch] {
             await MainActor.run {
                 bridge?.matches(for: originURL) ?? []
+            }
+        }
+
+        func nativeMessagingSearch(query: String, origin: URL?, tabTitle: String?, limit: Int) async -> [NativeMessagingMatch] {
+            await MainActor.run {
+                bridge?.search(query: query, origin: origin, tabTitle: tabTitle, limit: limit) ?? []
             }
         }
 

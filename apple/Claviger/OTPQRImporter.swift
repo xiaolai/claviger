@@ -65,10 +65,12 @@ struct InlineGeneratorPopover: View {
             Toggle("Symbols", isOn: $options.symbols)
             Toggle("Avoid ambiguous (O, 0, I, l, 1)", isOn: $options.avoidAmbiguous)
             HStack {
-                Button("Regenerate", systemImage: "arrow.clockwise", action: regenerate)
-                    .labelStyle(.iconOnly)
-                    .help("Regenerate password")
-                    .accessibilityLabel("Regenerate password")
+                ClavigerIconButton(
+                    title: "Regenerate password",
+                    systemName: "arrow.clockwise",
+                    helpText: "Regenerate password",
+                    action: regenerate
+                )
                 Spacer()
                 Button("Use Password") {
                     password = preview
@@ -104,30 +106,27 @@ struct OTPFieldEditor: View {
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
                 TextField("Authenticator Key (TOTP)", text: $totp, prompt: Text("otpauth://… or Base32 secret"))
                     .font(.body.monospaced())
-                Button("Scan QR on Screen", systemImage: "qrcode.viewfinder") {
-                    scanFromScreen()
-                }
-                .buttonStyle(.borderless)
-                .labelStyle(.iconOnly)
-                .help("Scan QR Code on Screen")
-                .accessibilityLabel("Scan QR Code on Screen")
+                ClavigerIconButton(
+                    title: "Scan QR Code on Screen",
+                    systemName: "qrcode.viewfinder",
+                    helpText: "Scan QR Code on Screen",
+                    action: scanFromScreen
+                )
                 .disabled(scanning)
 
-                Button("Paste QR or Key", systemImage: "doc.on.clipboard") {
-                    pasteFromClipboard()
-                }
-                .buttonStyle(.borderless)
-                .labelStyle(.iconOnly)
-                .help("Paste QR Image or otpauth:// from Clipboard")
-                .accessibilityLabel("Paste QR Image or Key from Clipboard")
+                ClavigerIconButton(
+                    title: "Paste QR Image or Key from Clipboard",
+                    systemName: "doc.on.clipboard",
+                    helpText: "Paste QR Image or otpauth:// from Clipboard",
+                    action: pasteFromClipboard
+                )
 
-                Button("Import QR Image", systemImage: "photo") {
-                    importFromFile()
-                }
-                .buttonStyle(.borderless)
-                .labelStyle(.iconOnly)
-                .help("Import QR Code Image File")
-                .accessibilityLabel("Import QR Code Image File")
+                ClavigerIconButton(
+                    title: "Import QR Code Image File",
+                    systemName: "photo",
+                    helpText: "Import QR Code Image File",
+                    action: importFromFile
+                )
             }
 
             if let error = scanError {
@@ -159,13 +158,53 @@ struct OTPFieldEditor: View {
         }
     }
 
+    private static func secureRemoveTemporaryFile(at url: URL, privateDir: URL) {
+        if let handle = try? FileHandle(forWritingTo: url) {
+            let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            if fileSize > 0 {
+                let zeros = Data(count: min(fileSize, 65_536))
+                var remaining = fileSize
+                try? handle.seek(toOffset: 0)
+                while remaining > 0 {
+                    let chunk = remaining >= zeros.count ? zeros : Data(count: remaining)
+                    try? handle.write(contentsOf: chunk)
+                    remaining -= chunk.count
+                }
+                try? handle.synchronize()
+            }
+            try? handle.close()
+        }
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: privateDir)
+    }
+
     private func scanFromScreen() {
         scanError = nil
         scanning = true
-        let tmpURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("claviger-qr-\(UUID().uuidString).png")
+        let fm = FileManager.default
+        let privateDir = fm.temporaryDirectory
+            .appendingPathComponent("claviger-qr-\(UUID().uuidString)", isDirectory: true)
+        let tmpURL = privateDir.appendingPathComponent("capture.png")
         Task.detached(priority: .userInitiated) {
-            defer { try? FileManager.default.removeItem(at: tmpURL) }
+            defer { Self.secureRemoveTemporaryFile(at: tmpURL, privateDir: privateDir) }
+            do {
+                try fm.createDirectory(
+                    at: privateDir,
+                    withIntermediateDirectories: true,
+                    attributes: [.posixPermissions: 0o700]
+                )
+                fm.createFile(
+                    atPath: tmpURL.path,
+                    contents: nil,
+                    attributes: [.posixPermissions: 0o600]
+                )
+            } catch {
+                await MainActor.run {
+                    scanning = false
+                    scanError = "Could not prepare private capture location."
+                }
+                return
+            }
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             process.arguments = ["-i", "-x", tmpURL.path]

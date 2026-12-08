@@ -38,6 +38,7 @@ final class VaultClient {
         FEATURE_CONFIG("/api/config", "GET", null),
         PASSKEY_CREATE("/api/ciphers/claviger-create-v1", "POST", "application/json"),
         CREATE("/api/ciphers/claviger-create-v1", "POST", "application/json"),
+        IMPORT_CIPHERS("/api/ciphers/import", "POST", "application/json"),
         EDIT_READ("/api/ciphers/%s/claviger-edit-v1", "GET", null),
         EDIT_SAVE("/api/ciphers/%s/claviger-edit-v1", "PATCH", "application/json"),
         LIFECYCLE_READ("/api/ciphers/%s/claviger-lifecycle-v1", "GET", null),
@@ -539,20 +540,59 @@ final class VaultClient {
 
     private static boolean confirmed(EditBase base, EditBase after, JSONObject change) throws Exception {
         if (after == null || base.revision.equals(after.revision) || !base.keyId.equals(after.keyId)) return false;
-        switch (change.getString("field")) {
+        String changeField = change.getString("field");
+        switch (changeField) {
             case "clearNotes": return JSONObject.NULL.equals(field(after.cipher, "notes"));
+            case "clearTotp": {
+                JSONObject login = after.cipher.optJSONObject("login");
+                return login == null || JSONObject.NULL.equals(field(login, "totp"));
+            }
+            case "clearWebsite": {
+                JSONObject login = after.cipher.optJSONObject("login");
+                JSONArray uris = login == null ? null : login.optJSONArray("uris");
+                return uris == null || uris.length() == 0;
+            }
             case "removeFolder": return after.metadata && JSONObject.NULL.equals(field(after.cipher, "folderId"));
             case "moveFolder": return after.metadata && change.getString("value").equals(field(after.cipher, "folderId"));
             case "favorite": return after.metadata && change.get("value").equals(field(after.cipher, "favorite"));
             case "changePassword":
+            case "password": {
                 JSONObject login = after.cipher.optJSONObject("login");
                 return login != null && change.getString("value").equals(field(login, "password"));
-            default: return change.getString("value").equals(field(after.cipher, change.getString("field")));
+            }
+            case "username":
+            case "totp": {
+                JSONObject login = after.cipher.optJSONObject("login");
+                return login != null && change.getString("value").equals(field(login, changeField));
+            }
+            case "website": {
+                JSONObject login = after.cipher.optJSONObject("login");
+                JSONArray uris = login == null ? null : login.optJSONArray("uris");
+                if (uris == null) return false;
+                String expected = change.getString("value");
+                for (int i = 0; i < uris.length(); i++) {
+                    JSONObject entry = uris.optJSONObject(i);
+                    if (entry != null && expected.equals(entry.optString("uri"))) return true;
+                }
+                return false;
+            }
+            default:
+                if (changeField.startsWith("card.")) {
+                    JSONObject card = after.cipher.optJSONObject("card");
+                    return card != null && change.getString("value").equals(field(card, changeField.substring(5)));
+                }
+                if (changeField.startsWith("identity.")) {
+                    JSONObject identity = after.cipher.optJSONObject("identity");
+                    return identity != null && change.getString("value").equals(field(identity, changeField.substring(9)));
+                }
+                return change.getString("value").equals(field(after.cipher, changeField));
         }
     }
 
     private static JSONObject keyRequest(JSONObject snapshot, String password) throws Exception {
-        return new JSONObject().put("password", password).put("salt", snapshot.getString("email"))
+        String localSaltHex = snapshot.optString("localSaltHex", "");
+        String salt = localSaltHex.isEmpty() ? snapshot.getString("email") : localSaltHex;
+        return new JSONObject().put("password", password).put("salt", salt)
                 .put("kdf", snapshot.getJSONObject("kdf")).put("wrappedKey", snapshot.getString("wrappedKey"));
     }
 
@@ -597,6 +637,8 @@ final class VaultClient {
         private final String field;
         private final Object value;
         private EditChange(String field, Object value) { this.field = field; this.value = value; }
+        String fieldName() { return field; }
+        Object rawValue() { return value; }
         static EditChange text(boolean notes, String value) {
             if (notes && value.isEmpty()) return new EditChange("clearNotes", null);
             return new EditChange(notes ? "notes" : "name", notes ? value : value.trim());
@@ -609,6 +651,37 @@ final class VaultClient {
             if (value.isEmpty() || value.getBytes(StandardCharsets.UTF_8).length > 4096)
                 throw new IllegalArgumentException("Enter a new password of at most 4096 UTF-8 bytes.");
             return new EditChange("changePassword", value);
+        }
+        static EditChange username(String value) {
+            if (value.getBytes(StandardCharsets.UTF_8).length > 512)
+                throw new IllegalArgumentException("Enter a username of at most 512 UTF-8 bytes.");
+            return new EditChange("username", value);
+        }
+        static EditChange website(String value) {
+            String trimmed = value == null ? "" : value.trim();
+            if (trimmed.isEmpty()) return new EditChange("clearWebsite", null);
+            if (trimmed.getBytes(StandardCharsets.UTF_8).length > 2048)
+                throw new IllegalArgumentException("Enter a website of at most 2048 UTF-8 bytes.");
+            return new EditChange("website", trimmed);
+        }
+        static EditChange totp(String value) {
+            String trimmed = value == null ? "" : value.trim();
+            if (trimmed.isEmpty()) return new EditChange("clearTotp", null);
+            if (trimmed.getBytes(StandardCharsets.UTF_8).length > 1024)
+                throw new IllegalArgumentException("Enter a TOTP secret of at most 1024 UTF-8 bytes.");
+            return new EditChange("totp", trimmed);
+        }
+        static EditChange cardField(String key, String value) {
+            String text = value == null ? "" : value.trim();
+            if (text.getBytes(StandardCharsets.UTF_8).length > 512)
+                throw new IllegalArgumentException("Card field exceeds 512 UTF-8 bytes.");
+            return new EditChange("card." + key, text);
+        }
+        static EditChange identityField(String key, String value) {
+            String text = value == null ? "" : value.trim();
+            if (text.getBytes(StandardCharsets.UTF_8).length > 512)
+                throw new IllegalArgumentException("Identity field exceeds 512 UTF-8 bytes.");
+            return new EditChange("identity." + key, text);
         }
         private boolean metadata() {
             return "moveFolder".equals(field) || "removeFolder".equals(field) || "favorite".equals(field);

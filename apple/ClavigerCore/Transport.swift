@@ -7,7 +7,7 @@ import Network
 public enum PilotError: String, LocalizedError, Equatable, Sendable {
     case invalidServer, invalidCredentials, invalidInput, authenticationCode, unsupportedMFA, reauthenticate, signInRequired
     case wrongPassword, invalidSnapshot, unsupportedKey, unsupportedPolicy, storage, storeInUse, network, locked, unavailable
-    case touchIDUnavailable
+    case touchIDUnavailable, extensionMemoryLimit
     case duplicateCreate, createRejected, createHistoryUnavailable
     case editUnsupported, editConflict, editUncertain, editSavedNeedsSync
     case attachmentIntegrity, attachmentPending, attachmentUncertain
@@ -22,6 +22,7 @@ public enum PilotError: String, LocalizedError, Equatable, Sendable {
         case .reauthenticate, .signInRequired: "Sign in again to refresh this vault."
         case .wrongPassword: "The master password was not accepted."
         case .touchIDUnavailable: "Touch ID could not unlock this vault. Use your master password."
+        case .extensionMemoryLimit: "Master password unlock requires more memory than iOS AutoFill allows. Unlock with Face ID, Touch ID, PIN, or open the main Claviger app."
         case .invalidSnapshot: "Claviger could not validate the encrypted vault snapshot."
         case .unsupportedKey: "This account uses encryption settings outside the pilot’s supported range."
         case .unsupportedPolicy: "This vault has an account policy the pilot cannot apply."
@@ -80,6 +81,7 @@ public struct VaultEndpoint: Equatable, Sendable {
         case uploadStandardAttachmentData(UUID, String, StandardAttachmentData)
         case removeStandardAttachment(UUID, String)
         case createItem(EncryptedItem, account: UUID, keyID: String?)
+        case importCiphers(Data)
         case itemEditConfig
         case getItemEdit(UUID)
         case patchItemEdit(UUID, ConditionalItemEditRequest)
@@ -111,6 +113,7 @@ public struct VaultEndpoint: Equatable, Sendable {
             case .initStandardAttachment(let item, _):
                 "/api/ciphers/\(item.uuidString.lowercased())/attachment/v2"
             case .createItem: "/api/ciphers"
+            case .importCiphers: "/api/ciphers/import"
             case .getItemEdit(let id), .patchItemEdit(let id, _):
                 "/api/ciphers/\(id.uuidString.lowercased())/claviger-edit-v1"
             case .getStandardCipher(let id), .putStandardCipher(let id, _), .deleteStandardCipher(let id):
@@ -178,7 +181,7 @@ public struct VaultEndpoint: Equatable, Sendable {
             guard allowWebsitePasskey else { throw PilotError.unavailable }
             request.httpMethod = "GET"
             return request
-        case .sync, .attachment, .attachmentRevision, .uploadAttachment, .removeAttachment, .initStandardAttachment, .uploadStandardAttachmentData, .removeStandardAttachment, .createItem, .getItemEdit, .patchItemEdit, .getStandardCipher, .putStandardCipher, .deleteStandardCipher, .createFolder, .renameFolder, .deleteFolder, .getLifecycle, .patchLifecycle, .standardLifecycle, .saveWebsitePasskey:
+        case .sync, .attachment, .attachmentRevision, .uploadAttachment, .removeAttachment, .initStandardAttachment, .uploadStandardAttachmentData, .removeStandardAttachment, .createItem, .importCiphers, .getItemEdit, .patchItemEdit, .getStandardCipher, .putStandardCipher, .deleteStandardCipher, .createFolder, .renameFolder, .deleteFolder, .getLifecycle, .patchLifecycle, .standardLifecycle, .saveWebsitePasskey:
             guard let token, !token.isEmpty, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
                 throw PilotError.reauthenticate
             }
@@ -189,6 +192,13 @@ public struct VaultEndpoint: Equatable, Sendable {
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = try note.requestBody(account: account, keyID: keyID)
+                return request
+            }
+            if case .importCiphers(let body) = operation {
+                guard allowItemCreate, !body.isEmpty else { throw PilotError.unavailable }
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = body
                 return request
             }
             switch operation {
@@ -341,9 +351,9 @@ public struct VaultEndpoint: Equatable, Sendable {
 }
 
 protocol VaultTransport: Sendable {
-    func send(_ operation: VaultEndpoint.Operation, token: String?,
-              allowAttachmentWrite: Bool, allowItemCreate: Bool,
-              allowItemEdit: Bool, allowWebsitePasskey: Bool) async throws -> (Data, Int)
+    func performSend(_ operation: VaultEndpoint.Operation, token: String?,
+                     allowAttachmentWrite: Bool, allowItemCreate: Bool,
+                     allowItemEdit: Bool, allowWebsitePasskey: Bool) async throws -> (Data, Int)
     func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL
     func attachmentBytes(_ location: URL, size: Int) async throws -> Data
 }
@@ -352,9 +362,9 @@ extension VaultTransport {
     func send(_ operation: VaultEndpoint.Operation, token: String? = nil,
               allowAttachmentWrite: Bool = false, allowItemCreate: Bool = false,
               allowItemEdit: Bool = false, allowWebsitePasskey: Bool = false) async throws -> (Data, Int) {
-        try await send(operation, token: token,
-                       allowAttachmentWrite: allowAttachmentWrite, allowItemCreate: allowItemCreate,
-                       allowItemEdit: allowItemEdit, allowWebsitePasskey: allowWebsitePasskey)
+        try await performSend(operation, token: token,
+                              allowAttachmentWrite: allowAttachmentWrite, allowItemCreate: allowItemCreate,
+                              allowItemEdit: allowItemEdit, allowWebsitePasskey: allowWebsitePasskey)
     }
 }
 
@@ -442,8 +452,9 @@ final class ReadOnlyTransport: VaultTransport, Sendable {
         try await VaultNotifications.wait(using: socket)
     }
 
-    func send(_ operation: VaultEndpoint.Operation, token: String? = nil, allowItemCreate: Bool = false,
-              allowItemEdit: Bool = false, allowWebsitePasskey: Bool = false, allowAttachmentWrite: Bool = false) async throws -> (Data, Int) {
+    func performSend(_ operation: VaultEndpoint.Operation, token: String?,
+                     allowAttachmentWrite: Bool, allowItemCreate: Bool,
+                     allowItemEdit: Bool, allowWebsitePasskey: Bool) async throws -> (Data, Int) {
         var request = try endpoint.request(operation, token: token, allowItemCreate: allowItemCreate,
                                            allowItemEdit: allowItemEdit, allowWebsitePasskey: allowWebsitePasskey,
                                            allowAttachmentWrite: allowAttachmentWrite)

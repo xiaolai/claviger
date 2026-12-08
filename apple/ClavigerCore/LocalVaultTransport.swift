@@ -47,9 +47,9 @@ actor LocalVaultTransport: VaultTransport {
         return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     }
 
-    func send(_ operation: VaultEndpoint.Operation, token: String?,
-              allowAttachmentWrite: Bool, allowItemCreate: Bool,
-              allowItemEdit: Bool, allowWebsitePasskey: Bool) async throws -> (Data, Int) {
+    func performSend(_ operation: VaultEndpoint.Operation, token: String?,
+                     allowAttachmentWrite: Bool, allowItemCreate: Bool,
+                     allowItemEdit: Bool, allowWebsitePasskey: Bool) async throws -> (Data, Int) {
         switch operation {
         case .sync:
             try refreshFromDiskIfChanged()
@@ -82,6 +82,45 @@ actor LocalVaultTransport: VaultTransport {
             }
             let response = try JSONSerialization.data(withJSONObject: req, options: [.sortedKeys])
             return (response, 200)
+
+        case .importCiphers(let body):
+            guard allowItemCreate else { throw PilotError.unavailable }
+            guard let parsed = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                throw PilotError.invalidSnapshot
+            }
+            let incomingFolders = parsed["folders"] as? [[String: Any]] ?? []
+            let incomingCiphers = parsed["ciphers"] as? [[String: Any]] ?? []
+            let now = Self.timestamp()
+            try mutatePayload { root in
+                var folders = root["folders"] as? [[String: Any]] ?? []
+                for var folder in incomingFolders {
+                    if (folder["id"] as? String)?.isEmpty != false {
+                        folder["id"] = UUID().uuidString.lowercased()
+                    }
+                    folders.append(folder)
+                }
+                root["folders"] = folders
+
+                var ciphers = root["ciphers"] as? [[String: Any]] ?? []
+                for var cipher in incomingCiphers {
+                    if (cipher["id"] as? String)?.isEmpty != false {
+                        cipher["id"] = UUID().uuidString.lowercased()
+                    }
+                    cipher["revisionDate"] = cipher["revisionDate"] ?? now
+                    cipher["creationDate"] = cipher["creationDate"] ?? now
+                    cipher["deletedDate"] = cipher["deletedDate"] ?? NSNull()
+                    cipher["archivedDate"] = cipher["archivedDate"] ?? NSNull()
+                    cipher["organizationId"] = cipher["organizationId"] ?? NSNull()
+                    cipher["edit"] = true
+                    cipher["viewPassword"] = true
+                    cipher["permissions"] = ["delete": true, "restore": true]
+                    if cipher["favorite"] == nil { cipher["favorite"] = false }
+                    if cipher["reprompt"] == nil { cipher["reprompt"] = 0 }
+                    ciphers.append(cipher)
+                }
+                root["ciphers"] = ciphers
+            }
+            return (Data("{}".utf8), 200)
 
         case .getStandardCipher(let id):
             guard allowItemEdit else { throw PilotError.unavailable }
@@ -119,6 +158,8 @@ actor LocalVaultTransport: VaultTransport {
                     return
                 }
                 incoming.removeValue(forKey: "lastKnownRevisionDate")
+                incoming.removeValue(forKey: "encryptedFor")
+                incoming.removeValue(forKey: "encryptedByKeyId")
                 incoming["id"] = targetID
                 incoming["revisionDate"] = now
                 if incoming["creationDate"] == nil { incoming["creationDate"] = existing["creationDate"] ?? now }

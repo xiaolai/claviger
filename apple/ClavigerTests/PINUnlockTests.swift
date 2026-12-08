@@ -88,3 +88,18 @@ import Testing
     }
     #expect(try store.unlock(pin: "654321", accountKey: account) == secret)
 }
+
+@Test func pinSetupValidationSupportsFourAndSixDigitsWithConfirmStep() {
+    // 4-digit initial setup: filters non-digits, caps at 4, requires exact match
+    #expect(PINUnlockCrypto.filterDigits("12a3456", length: .four) == "1234")
+    #expect(PINUnlockCrypto.canSavePIN(pin: "1234", confirm: "1234", length: .four))
+    #expect(!PINUnlockCrypto.canSavePIN(pin: "1234", confirm: "4321", length: .four))
+    #expect(PINUnlockCrypto.hasConfirmationMismatch(pin: "1234", confirm: "4321", length: .four))
+    #expect(!PINUnlockCrypto.canSavePIN(pin: "123456", confirm: "123456", length: .four))
+
+    // 6-digit initial setup: rejects 4-digit input, accepts matching 6-digit input
+    #expect(PINUnlockCrypto.filterDigits("12a345678", length: .six) == "123456")
+    #expect(!PINUnlockCrypto.canSavePIN(pin: "1234", confirm: "1234", length: .six))
+    #expect(PINUnlockCrypto.canSavePIN(pin: "123456", confirm: "123456", length: .six))
+    #expect(PINUnlockCrypto.hasConfirmationMismatch(pin: "123456", confirm: "654321", length: .six))
+}

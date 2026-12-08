@@ -1,10 +1,12 @@
 import AppKit
 import ClavigerCore
 import Observation
+import os
 import SwiftUI
 
 @Observable @MainActor
 final class VaultModel {
+    private static let logger = Logger(subsystem: "pro.claviger.macos", category: "VaultModel")
     enum Phase { case starting, signedOut, locked, open }
     struct Verification: Identifiable {
         let id: UUID
@@ -13,7 +15,7 @@ final class VaultModel {
     }
 
     private let session: VaultSession
-    private let clipboard = ClipboardLease()
+    let clipboard = ClipboardLease()
     private(set) var revision: UInt64 = 0
     private var disclosureRevision: UInt64 = 0
     private var lastActivity = ContinuousClock.now
@@ -22,8 +24,10 @@ final class VaultModel {
 
     var phase = Phase.starting
     var pending = false
+    var syncing = false
     var alert: String?
     var status: String?
+    var copyToast: String?
     var lastSyncError: String?
     var attachmentUploadingName: String?
     var attachmentError: String?
@@ -50,6 +54,7 @@ final class VaultModel {
     var showAuthenticator = false
     var touchIDCanEnroll = false
     var touchIDEnrolled = false
+    var touchIDHardwareAvailable = false
     var pinEnrolled = false
     var pinLength: PINLength = .six
     var liveSync = UserDefaults.standard.bool(forKey: "vaultLiveSync") {
@@ -59,16 +64,28 @@ final class VaultModel {
         didSet { vaultGeneration &+= 1 }
     }
     private(set) var vaultGeneration = 0
+    private(set) var searchRecencyGeneration = 0
     var detail: ItemDetail?
     var verification: Verification?
-    var selection: UUID?
+    @ObservationIgnored private var _selection: UUID?
+    var selection: UUID? {
+        get {
+            access(keyPath: \.selection)
+            return _selection
+        }
+        set {
+            guard newValue != _selection else { return }
+            withMutation(keyPath: \.selection) {
+                _selection = newValue
+            }
+        }
+    }
     var revealed = [String: String]()
     var code: ItemCode?
     var generatedPassword = ""
     var searchFocusRequest = UUID()
     var openSettingsRequest = UUID()
     var touchIDSetupRequested = false
-    var searchPresented = false
     var verificationError: String?
     var healthFindingsCount = 0
     private(set) var cachedHealthReport: (generation: Int, report: VaultHealthReport)?
@@ -76,17 +93,29 @@ final class VaultModel {
     var quickAccessOpenItemRequest: (token: UUID, itemID: UUID)?
     var generatorOpen = false
     var newItemOpen = false
-    var editItemOpen = false
+    var editItemTarget: UUID?
     var archiveItemTarget: UUID?
+    var largeTypeItemTarget: UUID?
     var activeBrowserTab: NativeMessagingActiveTab?
 
     @ObservationIgnored var onPhaseChanged: ((Phase) -> Void)?
-    @ObservationIgnored private var selectionTask: Task<Void, Never>?
-    @ObservationIgnored private var loadedSelection: UUID?
+    @ObservationIgnored private var activeSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var selectionCoordinator: SelectionDetailCoordinator<ItemDetail>!
     @ObservationIgnored private var healthTask: Task<Void, Never>?
     @ObservationIgnored private var healthTaskGeneration: Int?
+    @ObservationIgnored private var copyToastTask: Task<Void, Never>?
 
-    init(stateDirectory: URL, fixtureCA: Data?) { session = VaultSession(stateDirectory: stateDirectory, fixtureCA: fixtureCA) }
+    init(stateDirectory: URL, fixtureCA: Data?) {
+        session = VaultSession(stateDirectory: stateDirectory, fixtureCA: fixtureCA)
+        selectionCoordinator = SelectionDetailCoordinator<ItemDetail> { [weak self] nextDetail in
+            self?.detail = nextDetail
+        }
+    }
+
+    private static func shortID(_ id: UUID?) -> String {
+        guard let id else { return "nil" }
+        return String(id.uuidString.prefix(8))
+    }
 
     func restore() async {
         guard phase == .starting else { return }
@@ -310,6 +339,7 @@ final class VaultModel {
 
     private func autoEnrollTouchIDIfAppropriate(password: String) async {
         guard !password.isEmpty, !UserDefaults.standard.bool(forKey: "pref.touchIDUserDisabled") else { return }
+        guard await session.hasBiometricHardware() else { return }
         let state = await session.touchIDState()
         guard state.canEnroll && !state.enrolled else { return }
         try? await session.enrollTouchID(password: password)
@@ -343,10 +373,12 @@ final class VaultModel {
     private func refreshTouchID() async {
         let current = revision
         let state = await session.touchIDState()
+        let hasBiometrics = await session.hasBiometricHardware()
         let pin = await session.pinState()
         guard current == revision else { return }
         touchIDCanEnroll = state.canEnroll
         touchIDEnrolled = state.enrolled
+        touchIDHardwareAvailable = hasBiometrics
         pinEnrolled = pin.enrolled
         if let length = pin.length { pinLength = length }
     }
@@ -412,7 +444,7 @@ final class VaultModel {
             do {
                 try await session.waitForVaultChange()
                 try await Task.sleep(for: .seconds(1))
-                while pending && current == revision {
+                while (pending || syncing) && current == revision {
                     try await Task.sleep(for: .milliseconds(250))
                 }
                 guard current == revision, liveSync, !Task.isCancelled else { return }
@@ -428,21 +460,30 @@ final class VaultModel {
     }
 
     private func beginSync(userInitiated: Bool) -> Task<Void, Never>? {
-        guard phase == .open, !pending else { return nil }
-        if userInitiated { activity() }
+        guard phase == .open, !syncing, !pending else { return nil }
+        if userInitiated {
+            activity()
+            dismissDisclosure()
+        }
         let current = revision
-        pending = true
-        alert = nil
-        status = nil
-        dismissDisclosure()
-        return Task {
-            defer { if current == revision { pending = false } }
+        syncing = true
+        if userInitiated {
+            alert = nil
+            status = nil
+        }
+        let task = Task {
+            defer {
+                if current == revision {
+                    syncing = false
+                    activeSyncTask = nil
+                }
+            }
             do {
                 let fresh = try await session.sync()
                 guard current == revision else { return }
                 lastSyncError = nil
                 present(fresh, userActivity: userInitiated)
-                await selectionTask?.value
+                await selectionCoordinator.awaitCurrentTask()
             } catch {
                 guard current == revision else { return }
                 lastSyncError = readable(error)
@@ -454,7 +495,7 @@ final class VaultModel {
                     guard current == revision else { return }
                     if let last {
                         present(last, userActivity: false)
-                        await selectionTask?.value
+                        await selectionCoordinator.awaitCurrentTask()
                     } else {
                         // Revocation closes the core even if local cleanup fails.
                         resetPresentation(next: .signedOut)
@@ -464,6 +505,8 @@ final class VaultModel {
                 }
             }
         }
+        activeSyncTask = task
+        return task
     }
 
     private(set) var activeInteractiveEditDraftID: UUID?
@@ -473,7 +516,18 @@ final class VaultModel {
     }
 
     func prepareItemEdit(_ item: UUID, password: String?) async throws -> ItemEditDraft {
-        guard phase == .open, !pending else { throw PilotError.unavailable }
+        guard phase == .open, !pending else {
+            Self.logger.warning("prepareItemEdit blocked: phase=\(String(describing: self.phase), privacy: .public) pending=\(self.pending, privacy: .public)")
+            throw PilotError.unavailable
+        }
+        if let syncTask = activeSyncTask {
+            Self.logger.debug("prepareItemEdit waiting for background sync")
+            await syncTask.value
+        }
+        guard phase == .open, !pending else {
+            Self.logger.warning("prepareItemEdit blocked after sync: phase=\(String(describing: self.phase), privacy: .public) pending=\(self.pending, privacy: .public)")
+            throw PilotError.unavailable
+        }
         activity()
         dismissDisclosure()
         let current = revision
@@ -493,6 +547,10 @@ final class VaultModel {
     }
 
     func saveItemEdits(_ draft: ItemEditDraft, changes: [ItemEdit], passwordProof: String? = nil) async throws {
+        if let syncTask = activeSyncTask {
+            Self.logger.debug("saveItemEdits waiting for background sync")
+            await syncTask.value
+        }
         guard phase == .open, !pending else { throw PilotError.unavailable }
         activity()
         let current = revision
@@ -504,7 +562,7 @@ final class VaultModel {
         }
         guard current == revision else { throw PilotError.locked }
         present(result)
-        await selectionTask?.value
+        await selectionCoordinator.awaitCurrentTask()
     }
 
     func refreshItemEdit(_ ticket: UUID) async {
@@ -630,6 +688,10 @@ final class VaultModel {
         }
     }
 
+    func exportEncryptedVault(to url: URL, masterPasswordProof: String) async throws -> VaultSession.VaultExportReport {
+        try await session.exportEncryptedLocalVault(to: url, masterPasswordProof: masterPasswordProof)
+    }
+
     func createItem(name: String, notes: String, details: NewItemDetails?,
                     totp: String? = nil, uris: [EditableURI] = [], customFields: [EditableCustomField] = [],
                     folderID: UUID? = nil, favorite: Bool = false, reprompt: Bool = false,
@@ -694,7 +756,10 @@ final class VaultModel {
                     if current == revision { present(updated) }
                 } catch {
                     partialFailure = true
-                    if current == revision { alert = "Item created, but extra fields could not be saved: \(readable(error))" }
+                    // Clean up partial item failure message with explicit recovery guidance (B-13).
+                    if current == revision {
+                        alert = "Item \"\(trimmedName)\" was created, but secondary fields (TOTP/URIs/custom fields/folder) failed to save: \(readable(error)). Open the item to retry."
+                    }
                 }
             }
             guard current == revision else { return false }
@@ -749,7 +814,7 @@ final class VaultModel {
     }
 
     func lock() {
-        guard phase == .open || pending else { return }
+        guard phase == .open || pending || syncing else { return }
         let next: Phase = phase == .signedOut ? .signedOut : .locked
         resetPresentation(next: next)
         let current = revision
@@ -807,7 +872,10 @@ final class VaultModel {
         healthReportFailed = false
         let current = revision
         healthTask = Task { [weak self] in
-            guard let self else { return }
+            if !force {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            guard let self, !Task.isCancelled else { return }
             do {
                 let report = try await self.session.healthReport()
                 guard !Task.isCancelled, current == self.revision, self.phase == .open, self.vaultGeneration == generation else { return }
@@ -855,45 +923,133 @@ final class VaultModel {
     func select(_ id: UUID?) {
         selection = id
         syncSelection(id)
+        if let id {
+            recordSearchUse(itemID: id)
+        }
     }
 
-    func syncSelection(_ id: UUID?) {
-        if id == loadedSelection, id == nil ? detail == nil : detail?.summary.id == id {
-            return
+    func syncSelection(_ id: UUID?, forceReload: Bool = false) {
+        let prevID = detail?.summary.id
+        let decision = selectionCoordinator.sync(
+            to: id,
+            forceReload: forceReload,
+            detailID: \.summary.id,
+            onClear: {
+                self.activity()
+                self.dismissDisclosure()
+                self.alert = nil
+                self.session.cancelDisclosureSync()
+            },
+            onStartLoad: { _ in
+                self.activity()
+                self.dismissDisclosure()
+                self.alert = nil
+                self.session.cancelDisclosureSync()
+            },
+            loadSync: { targetID in
+                self.reloadDetailSync(targetID)
+            }
+        )
+        let decisionLabel: String
+        switch decision {
+        case .noop: decisionLabel = "noop"
+        case .clear: decisionLabel = "clear"
+        case .load: decisionLabel = "load"
         }
-        loadedSelection = id
-        selectionTask?.cancel()
-        selectionTask = nil
-        activity()
-        dismissDisclosure()
-        alert = nil
-        detail = nil
-        let current = revision
-        let disclosure = disclosureRevision
-        selectionTask = Task {
-            await session.cancelDisclosure()
-            guard !Task.isCancelled else { return }
-            if let id { await reloadDetail(id, at: current, disclosure: disclosure) }
+        Self.logger.notice(
+            "syncSelection decision=\(decisionLabel, privacy: .public) id=\(Self.shortID(id), privacy: .public) prev=\(Self.shortID(prevID), privacy: .public) force=\(forceReload, privacy: .public)"
+        )
+    }
+
+    func omniSearch(_ request: OmniSearchRequest) -> OmniSearchResponse {
+        guard phase == .open else { return .empty }
+        return session.omniSearch(request)
+    }
+
+    func recordSearchUse(itemID: UUID, query: String = "") {
+        guard phase == .open else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.session.recordSearchUse(itemID: itemID, query: query)
+            self.searchRecencyGeneration &+= 1
         }
+    }
+
+    struct QuickAccessPeekDetail {
+        let nonSecretFields: [(label: String, value: String)]
+        let totpCode: String?
+        let passkeys: [PasskeySummary]
+        let isProtected: Bool
+    }
+
+    func quickAccessSelectedActions(for item: ItemSummary) -> QuickAccessSelectedActions {
+        guard phase == .open else {
+            return QuickAccessSelectedActions.resolve(for: item, detail: nil, liveTOTP: nil)
+        }
+        let detail = session.detailSync(for: item.id)
+        let hasTOTP = detail?.hasTOTP ?? item.hasTOTP
+        var liveTOTP: QuickAccessLiveTOTP?
+        if hasTOTP, !item.reprompt, let disclosure = try? session.requestSync(.copyTOTP, item: item.id) {
+            if case .rotating(let rotating, let leaseID) = disclosure {
+                liveTOTP = QuickAccessLiveTOTP(code: rotating.code, period: Int(rotating.period))
+                session.hideCodeSync(lease: leaseID)
+            } else if case .value(let code) = disclosure {
+                liveTOTP = QuickAccessLiveTOTP(code: code, period: 30)
+            }
+        }
+        return QuickAccessSelectedActions.resolve(for: item, detail: detail, liveTOTP: liveTOTP)
+    }
+
+    func peekDetail(for itemID: UUID) -> QuickAccessPeekDetail? {
+        guard phase == .open else { return nil }
+        guard let detail = session.detailSync(for: itemID) else { return nil }
+        if detail.summary.reprompt {
+            return QuickAccessPeekDetail(nonSecretFields: [], totpCode: nil, passkeys: [], isProtected: true)
+        }
+        let safeFields: [(label: String, value: String)] = detail.fields
+            .compactMap { field -> (label: String, value: String)? in
+                guard !field.secret, let val = field.value?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty else {
+                    return nil
+                }
+                return (label: field.label, value: val)
+            }
+            .prefix(4)
+            .map { $0 }
+        var liveCode: String?
+        if detail.hasTOTP, let disclosure = try? session.requestSync(.copyTOTP, item: itemID) {
+            if case .rotating(let code, let leaseID) = disclosure {
+                liveCode = code.code
+                session.hideCodeSync(lease: leaseID)
+            } else if case .value(let code) = disclosure {
+                liveCode = code
+            }
+        }
+        return QuickAccessPeekDetail(
+            nonSecretFields: safeFields,
+            totpCode: liveCode,
+            passkeys: detail.passkeys,
+            isProtected: false
+        )
     }
 
     func performCopy(_ operation: ItemOperation, item: UUID) async -> Bool {
         guard phase == .open else { return false }
         activity()
-        let current = revision
         do {
-            let result = try await session.request(operation, item: item)
-            guard current == revision else { return false }
-            return apply(result, item: item, operation: operation)
+            let result = try session.requestSync(operation, item: item)
+            let ok = apply(result, item: item, operation: operation)
+            if ok {
+                recordSearchUse(itemID: item)
+            }
+            return ok
         } catch {
-            if current == revision { alert = readable(error) }
+            alert = readable(error)
             return false
         }
     }
 
     func resolveLoginForAutofill(itemID: UUID) async -> Result<NativeMessagingFillPayload, NativeMessagingError> {
         guard phase == .open else { return .failure(.locked) }
-        let current = revision
         guard let summary = vault?.items.first(where: { $0.id == itemID }) else {
             return .failure(.notFound)
         }
@@ -905,52 +1061,54 @@ final class VaultModel {
         var password = ""
         var totp: String?
 
-        if let userDisclosure = try? await session.request(.copy(field: "username"), item: itemID) {
-            guard current == revision, phase == .open else { return .failure(.locked) }
+        if let userDisclosure = try? session.requestSync(.copy(field: "username"), item: itemID) {
             switch userDisclosure {
             case .value(let val): username = val
             case .prompt: return .failure(.repromptRequired)
             case .rotating: break
             }
         }
-        guard current == revision, phase == .open else { return .failure(.locked) }
         do {
-            let passDisclosure = try await session.request(.copy(field: "password"), item: itemID)
-            guard current == revision, phase == .open else { return .failure(.locked) }
+            let passDisclosure = try session.requestSync(.copy(field: "password"), item: itemID)
             switch passDisclosure {
             case .value(let val): password = val
             case .prompt: return .failure(.repromptRequired)
             case .rotating: break
             }
         } catch {
-            guard current == revision, phase == .open else { return .failure(.locked) }
             if username.isEmpty {
                 return .failure(.failed(readable(error)))
             }
         }
-        if summary.hasTOTP, let totpDisclosure = try? await session.request(.copyTOTP, item: itemID) {
-            guard current == revision, phase == .open else { return .failure(.locked) }
+        if summary.hasTOTP, let totpDisclosure = try? session.requestSync(.copyTOTP, item: itemID) {
             if case .value(let code) = totpDisclosure {
                 totp = code
             }
         }
-        guard current == revision, phase == .open else { return .failure(.locked) }
         return .success(NativeMessagingFillPayload(itemId: itemID, username: username, password: password, totp: totp))
     }
 
     func request(_ operation: ItemOperation, item: UUID) {
-        guard phase == .open, selection == item, !pending else { return }
+        let label = Self.copyLabel(for: operation)
+        let idPrefix = Self.shortID(item)
+        guard phase == .open else {
+            Self.logger.notice("request ignored: vault phase is \(String(describing: self.phase), privacy: .public) op=\(label, privacy: .public) item=\(idPrefix, privacy: .public)")
+            return
+        }
+        guard selection == item || detail?.summary.id == item else {
+            Self.logger.notice("request ignored: item mismatch for op=\(label, privacy: .public) item=\(idPrefix, privacy: .public)")
+            return
+        }
+        Self.logger.notice("request start op=\(label, privacy: .public) item=\(idPrefix, privacy: .public)")
         activity()
-        let current = revision
-        let requestedAt = disclosureRevision
-        Task {
-            do {
-                let result = try await session.request(operation, item: item)
-                guard current == revision, requestedAt == disclosureRevision, selection == item else { return }
-                apply(result, item: item, operation: operation)
-            } catch {
-                if current == revision, requestedAt == disclosureRevision, selection == item { alert = readable(error) }
-            }
+        do {
+            let result = try session.requestSync(operation, item: item)
+            apply(result, item: item, operation: operation)
+            Self.logger.notice("request ok op=\(label, privacy: .public) item=\(idPrefix, privacy: .public)")
+        } catch {
+            let errorCode = (error as? PilotError)?.rawValue ?? String(describing: type(of: error))
+            Self.logger.notice("request failed for op=\(label, privacy: .public) item=\(idPrefix, privacy: .public): \(errorCode, privacy: .public)")
+            alert = readable(error)
         }
     }
 
@@ -1001,9 +1159,11 @@ final class VaultModel {
             let receipt = try await session.changeAttachment(item: item, change: change, passwordProof: proof)
             guard current == revision, selectedAt == disclosureRevision, selection == item else { return false }
             vault = receipt.vault
-            let updated = try await session.detail(for: item)
-            guard current == revision, selectedAt == disclosureRevision, selection == item else { return false }
-            detail = updated
+            if let updated = session.detailSync(for: item) {
+                selectionCoordinator.applyExternalDetail(updated, id: item)
+            } else {
+                selectionCoordinator.reset()
+            }
             status = receipt.removed ? "Attachment removed." : "Attachment uploaded."
             return true
         } catch {
@@ -1041,7 +1201,7 @@ final class VaultModel {
             } catch {
                 guard current == revision, selection == verification.item, authorization == verification.id else { return }
                 let message = readable(error)
-                let retry = try? await session.request(verification.operation, item: verification.item)
+                let retry = try? session.requestSync(verification.operation, item: verification.item)
                 guard current == revision, selection == verification.item, authorization == verification.id else { return }
                 if case .prompt(let nextID) = retry {
                     authorization = nextID
@@ -1064,7 +1224,7 @@ final class VaultModel {
         verificationError = nil
         codeLease = nil
         code = nil
-        Task { await session.cancelDisclosure() }
+        session.cancelDisclosureSync()
     }
 
     func hide(_ field: String) { revealed[field] = nil }
@@ -1072,11 +1232,10 @@ final class VaultModel {
         guard let existing = codeLease else { return }
         codeLease = nil
         code = nil
-        Task { await session.hideCode(lease: existing) }
+        session.hideCodeSync(lease: existing)
     }
     func focusSearch() {
         activity()
-        searchPresented = true
         searchFocusRequest = UUID()
     }
     func activity() { lastActivity = ContinuousClock.now }
@@ -1093,9 +1252,11 @@ final class VaultModel {
         enforceIdleLock()
         guard phase == .open else { return }
         if let lease = codeLease {
-            let next = try? await session.currentCode(lease: lease)
+            let next = session.currentCodeSync(lease: lease)
             if lease == codeLease {
-                code = next
+                if code != next {
+                    code = next
+                }
                 if next == nil { codeLease = nil }
             }
         }
@@ -1107,19 +1268,27 @@ final class VaultModel {
         copy(generatedPassword)
     }
 
-    private func reloadDetail(_ id: UUID, at current: UInt64, disclosure: UInt64) async {
-        let result = try? await session.detail(for: id)
-        guard current == revision, disclosure == disclosureRevision, selection == id else { return }
-        detail = result
-        if result == nil {
-            loadedSelection = nil
+    private func reloadDetailSync(_ id: UUID) -> SelectionLoadOutcome<ItemDetail> {
+        let idPrefix = Self.shortID(id)
+        guard phase == .open else {
+            Self.logger.notice("reloadDetail stale id=\(idPrefix, privacy: .public)")
+            return .stale
         }
-        if let result, result.hasTOTP, !result.summary.reprompt {
-            if let totp = try? await session.request(.showTOTP, item: id),
-               current == revision, disclosure == disclosureRevision, selection == id {
+        guard let result = session.detailSync(for: id) else {
+            Self.logger.notice("reloadDetail missing id=\(idPrefix, privacy: .public)")
+            return .missing
+        }
+        Self.logger.notice("reloadDetail ok id=\(idPrefix, privacy: .public) fields=\(result.fields.count, privacy: .public) hasTOTP=\(result.hasTOTP, privacy: .public)")
+        if result.hasTOTP, !result.summary.reprompt {
+            do {
+                let totp = try session.requestSync(.showTOTP, item: id)
                 apply(totp, item: id, operation: .showTOTP)
+            } catch {
+                let errorCode = (error as? PilotError)?.rawValue ?? String(describing: type(of: error))
+                Self.logger.notice("reloadDetail totpError id=\(idPrefix, privacy: .public) code=\(errorCode, privacy: .public)")
             }
         }
+        return .loaded(result)
     }
 
     @discardableResult
@@ -1130,7 +1299,7 @@ final class VaultModel {
             verification = .init(id: id, item: item, operation: operation)
         case .value(let value):
             if case .reveal(let field) = operation { revealed[field] = value }
-            else { return copy(value) }
+            else { return copy(value, label: Self.copyLabel(for: operation)) }
         case .rotating(let code, let lease):
             self.code = code
             codeLease = lease
@@ -1138,20 +1307,77 @@ final class VaultModel {
         return false
     }
 
+    static func copyLabel(for operation: ItemOperation) -> String {
+        switch operation {
+        case .copy(let field):
+            switch field {
+            case "username": return "Username"
+            case "password": return "Password"
+            case "notes": return "Notes"
+            case "number": return "Card number"
+            case "email": return "Email"
+            default: return field.capitalized
+            }
+        case .copyTOTP:
+            return "One-time code"
+        case .reveal, .showTOTP:
+            return "Value"
+        }
+    }
+
     func copySecret(_ value: String) {
+        copySecret(value, label: nil)
+    }
+
+    func copySecret(_ value: String, label: String?) {
         activity()
-        copy(value)
+        if copy(value, label: label), let activeID = detail?.summary.id ?? selection {
+            recordSearchUse(itemID: activeID)
+        }
+    }
+
+    static func copyFeedback(label: String?, clearAfter seconds: Int) -> (toast: String, status: String) {
+        let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let subject = trimmed, !subject.isEmpty, subject.caseInsensitiveCompare("Copied") != .orderedSame {
+            let toast = seconds > 0 ? "\(subject) copied · clears in \(seconds)s" : "\(subject) copied"
+            let status = seconds > 0
+                ? "\(subject) copied. Clipboard clears in \(seconds) seconds."
+                : "\(subject) copied to clipboard."
+            return (toast, status)
+        } else {
+            let toast = seconds > 0 ? "Copied · clears in \(seconds)s" : "Copied to clipboard"
+            let status = seconds > 0
+                ? "Copied. Clipboard clears in \(seconds) seconds."
+                : "Copied to clipboard."
+            return (toast, status)
+        }
     }
 
     @discardableResult
-    private func copy(_ value: String) -> Bool {
+    private func copy(_ value: String, label: String? = nil) -> Bool {
         let seconds = ClavigerPreferences.shared.clipboardClearSeconds
+        let logSubject = label ?? "generic"
         if clipboard.copy(value, clearAfter: seconds) {
-            status = seconds > 0 ? "Copied. Clipboard clears in \(seconds) seconds." : "Copied to clipboard."
+            let feedback = Self.copyFeedback(label: label, clearAfter: seconds)
+            status = feedback.status
+            showCopyToast(feedback.toast)
+            Self.logger.notice("copy ok label=\(logSubject, privacy: .public) ttl=\(seconds, privacy: .public)s")
             return true
         } else {
             status = "Could not copy to the clipboard."
+            Self.logger.notice("copy failed label=\(logSubject, privacy: .public)")
             return false
+        }
+    }
+
+    private func showCopyToast(_ text: String) {
+        copyToastTask?.cancel()
+        copyToast = text
+        copyToastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ClavigerMetrics.HUD.vaultToastDuration))
+            if !Task.isCancelled {
+                self?.copyToast = nil
+            }
         }
     }
 
@@ -1164,8 +1390,7 @@ final class VaultModel {
             if !result.items.contains(where: { $0.id == selection }) {
                 select(nil)
             } else {
-                loadedSelection = nil
-                syncSelection(selection)
+                syncSelection(selection, forceReload: true)
             }
         }
         ensureHealthReport()
@@ -1182,15 +1407,16 @@ final class VaultModel {
 
     private func resetPresentation(next: Phase) {
         revision &+= 1
-        selectionTask?.cancel()
-        selectionTask = nil
-        loadedSelection = nil
+        session.invalidateReadSnapshotSync()
+        selectionCoordinator.reset()
         healthTask?.cancel()
         healthTask = nil
         healthTaskGeneration = nil
         cachedHealthReport = nil
         healthReportFailed = false
         pending = false
+        syncing = false
+        activeSyncTask = nil
         activeInteractiveEditDraftID = nil
         phase = next
         if next == .signedOut {
@@ -1202,16 +1428,19 @@ final class VaultModel {
         vault = nil
         detail = nil
         status = nil
+        copyToastTask?.cancel()
+        copyToastTask = nil
+        copyToast = nil
         alert = nil
         dismissDisclosure()
         generatedPassword = ""
-        searchPresented = false
         verificationError = nil
         healthFindingsCount = 0
         generatorOpen = false
         newItemOpen = false
-        editItemOpen = false
+        editItemTarget = nil
         archiveItemTarget = nil
+        largeTypeItemTarget = nil
         clipboard.clear()
         onPhaseChanged?(phase)
     }

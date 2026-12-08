@@ -2,6 +2,7 @@ import CClavigerSDK
 import CryptoKit
 import Darwin
 import Foundation
+import os
 
 public enum AttachmentWriteState: Equatable, Sendable {
     case unavailable, available, pending
@@ -138,8 +139,17 @@ struct AttachmentMutationReceipt: Sendable {
     }
 }
 
+#if CLAVIGER_FIXTURE_BUILD
+enum AttachmentWriteFixtureCounters {
+    static let snapshotDecodeCount = OSAllocatedUnfairLock(initialState: 0)
+}
+#endif
+
 extension Snapshot {
     func attachmentWriteCipher(_ id: UUID) throws -> AttachmentMutationReceipt.Cipher {
+        #if CLAVIGER_FIXTURE_BUILD
+        AttachmentWriteFixtureCounters.snapshotDecodeCount.withLock { $0 += 1 }
+        #endif
         struct Records: Decodable { let ciphers: [AttachmentMutationReceipt.Cipher] }
         let matches = try wireDecoder().decode(Records.self, from: payload).ciphers.filter { $0.id == id }
         guard matches.count == 1, let item = matches.first, item.eligible else { throw PilotError.unavailable }

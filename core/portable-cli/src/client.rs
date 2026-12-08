@@ -982,6 +982,62 @@ impl ConnectedVault {
         ))
     }
 
+    pub fn search(&self, query: &str) -> Result<Value, Failure> {
+        let items = self.items()?;
+        let mut folder_map = std::collections::HashMap::new();
+        if let Some(folders) = self.projection["folders"].as_array() {
+            for f in folders {
+                if let (Some(id), Some(name)) = (f["id"].as_str(), f["name"].as_str()) {
+                    folder_map.insert(id, name);
+                }
+            }
+        }
+        let mut raw_items = Vec::with_capacity(items.len());
+        for item in items {
+            raw_items.push(
+                claviger_native_sdk::search_ffi::raw_vault_item_from_decrypted_json(
+                    item,
+                    &folder_map,
+                    claviger_native_sdk::claviger_search::LifecycleState::Active,
+                ),
+            );
+        }
+        let mut index = claviger_native_sdk::claviger_search::SearchIndex::new();
+        index.rebuild_raw(&raw_items);
+        let req = claviger_native_sdk::claviger_search::SearchRequest {
+            query: query.to_owned(),
+            limit: 50,
+            ..Default::default()
+        };
+        let resp = index.search(&req);
+        let hits: Vec<Value> = resp
+            .hits
+            .iter()
+            .filter_map(|hit| {
+                let item = items
+                    .iter()
+                    .find(|i| i["id"].as_str() == Some(hit.id.as_str()))?;
+                Some(json!({
+                    "id": hit.id,
+                    "name": item["name"],
+                    "type": item["kind"],
+                    "score": hit.score,
+                    "matchReason": hit.match_reason.as_ref().map(|r| json!({
+                        "field": r.field,
+                        "snippet": r.snippet,
+                        "redacted": r.redacted,
+                    })),
+                }))
+            })
+            .collect();
+        index.clear_and_zeroize();
+        Ok(json!({
+            "hits": hits,
+            "buckets": resp.buckets,
+            "didYouMean": resp.did_you_mean,
+        }))
+    }
+
     pub fn health(&self) -> Result<Value, Failure> {
         Ok(claviger_native_sdk::password_health(self.items()?))
     }

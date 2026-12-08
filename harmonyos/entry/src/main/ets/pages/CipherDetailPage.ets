@@ -37,7 +37,7 @@ import {
 @Component
 export struct CipherDetailPage {
   @Prop darkMode: boolean = false;
-  @Prop cipher: CipherItem;
+  @Prop @Watch('onCipherChanged') cipher: CipherItem;
   onBack?: () => void;
   onEdit?: (item: CipherItem) => void;
   onDelete?: (id: string) => void;
@@ -50,7 +50,7 @@ export struct CipherDetailPage {
   @State revealCardCode: boolean = false;
   @State revealIdentitySecrets: boolean = false;
   @State revealedCustomFields: string[] = [];
-  @State repromptVerified: boolean = false;
+  @State repromptVerifiedCipherId: string = '';
   @State showRepromptDialog: boolean = false;
   @State repromptActionLabel: string = 'view this protected secret';
   @State showDeleteConfirm: boolean = false;
@@ -86,6 +86,14 @@ export struct CipherDetailPage {
     }
   }
 
+  private onCipherChanged(): void {
+    this.onMaskSecrets();
+    this.showRepromptDialog = false;
+    this.pendingProtectedAction = null;
+    this.showDeleteConfirm = false;
+    this.refreshTotp();
+  }
+
   private onMaskSecrets(): void {
     this.revealPassword = false;
     this.revealCardNumber = false;
@@ -93,7 +101,11 @@ export struct CipherDetailPage {
     this.revealIdentitySecrets = false;
     this.revealedCustomFields = [];
     this.showLargeType = false;
-    this.repromptVerified = false;
+    this.repromptVerifiedCipherId = '';
+  }
+
+  private isRepromptVerifiedForCurrent(): boolean {
+    return this.repromptVerifiedCipherId.length > 0 && this.repromptVerifiedCipherId === this.cipher.id;
   }
 
   private scheduleAutoMask(): void {
@@ -112,12 +124,26 @@ export struct CipherDetailPage {
 
   private refreshTotp(): void {
     if (this.cipher && this.cipher.totpUri) {
-      this.totp = generateTotp(this.cipher.totpUri);
+      try {
+        this.totp = generateTotp(this.cipher.totpUri);
+      } catch {
+        this.totp = { code: '', period: 30, remainingSeconds: 30 };
+      }
+    }
+  }
+
+  private handleRepromptVerified(): void {
+    this.repromptVerifiedCipherId = this.cipher.id;
+    this.showRepromptDialog = false;
+    if (this.pendingProtectedAction !== null) {
+      const fn = this.pendingProtectedAction;
+      this.pendingProtectedAction = null;
+      fn();
     }
   }
 
   private runWithRepromptGuard(actionLabel: string, action: () => void): void {
-    if (this.cipher.reprompt && !this.repromptVerified) {
+    if (this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()) {
       this.repromptActionLabel = actionLabel;
       this.pendingProtectedAction = action;
       this.showRepromptDialog = true;
@@ -143,7 +169,7 @@ export struct CipherDetailPage {
       }, 1200);
     };
 
-    if (sensitive && this.cipher.reprompt && !this.repromptVerified) {
+    if (sensitive && this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()) {
       this.runWithRepromptGuard(`copy ${label}`, doCopy);
       return;
     }
@@ -174,6 +200,9 @@ export struct CipherDetailPage {
   }
 
   private cipherSubtitle(): string {
+    if (this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()) {
+      return 'Protected item';
+    }
     if (this.cipher.uris.length > 0) {
       return this.cipher.uris[0].replace(/^https?:\/\//, '');
     }
@@ -211,7 +240,7 @@ export struct CipherDetailPage {
       : $r('sys.symbol.doc_on_doc');
   }
 
-  private copyTintFor(fieldKey: string): string {
+  private copyTintFor(fieldKey: string): ResourceColor {
     const colors = getClavigerColors(this.darkMode);
     return this.copiedFieldKey === fieldKey ? colors.statusSuccess : colors.textPrimary;
   }
@@ -246,10 +275,18 @@ export struct CipherDetailPage {
         Text(label)
           .fontSize(ClavigerTypography.captionCompact)
           .fontColor(getClavigerColors(this.darkMode).textSecondary)
-        Text(value)
+        Text(
+          sensitive && this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()
+            ? '••••••••••••'
+            : value
+        )
           .fontSize(ClavigerTypography.body)
           .fontColor(getClavigerColors(this.darkMode).textPrimary)
-          .copyOption(CopyOptions.LocalDevice)
+          .copyOption(
+            sensitive && this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()
+              ? CopyOptions.None
+              : CopyOptions.LocalDevice
+          )
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
@@ -298,7 +335,11 @@ export struct CipherDetailPage {
               labelText: 'Edit item',
               onAction: () => {
                 if (this.onEdit) {
-                  this.onEdit(this.cipher);
+                  this.runWithRepromptGuard('edit this protected item', () => {
+                    if (this.onEdit) {
+                      this.onEdit(this.cipher);
+                    }
+                  });
                 }
               }
             })
@@ -310,7 +351,9 @@ export struct CipherDetailPage {
               bgColor: getClavigerColors(this.darkMode).statusDanger,
               labelText: 'Delete item',
               onAction: () => {
-                this.showDeleteConfirm = true;
+                this.runWithRepromptGuard('delete this protected item', () => {
+                  this.showDeleteConfirm = true;
+                });
               }
             })
           }
@@ -321,6 +364,7 @@ export struct CipherDetailPage {
             ItemBadge({
               darkMode: this.darkMode,
               title: this.cipher.name,
+              host: this.cipher.uris.length > 0 ? this.cipher.uris[0] : '',
               itemType: this.cipher.type,
               badgeSize: ClavigerLayout.badgeInspector
             })
@@ -374,6 +418,36 @@ export struct CipherDetailPage {
           .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
           .borderRadius(ClavigerRadius.row)
 
+          if (this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()) {
+            Column({ space: ClavigerSpacing.md }) {
+              SymbolGlyph($r('sys.symbol.lock_shield_fill'))
+                .fontSize(ClavigerIconSize.xl)
+                .fontColor([getClavigerColors(this.darkMode).accentPrimary])
+              Text('Master Password Required')
+                .fontSize(ClavigerTypography.sectionTitle)
+                .fontWeight(FontWeight.SemiBold)
+                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              Text('Verify your master password to view or copy details of this protected item.')
+                .fontSize(ClavigerTypography.rowSubtitle)
+                .fontColor(getClavigerColors(this.darkMode).textSecondary)
+                .textAlign(TextAlign.Center)
+              Button('Unlock Protected Item')
+                .height(ClavigerLayout.controlHeight)
+                .borderRadius(ClavigerRadius.pill)
+                .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+                .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+                .onClick(() => {
+                  this.runWithRepromptGuard('view this protected item', () => {
+                    this.repromptVerifiedCipherId = this.cipher.id;
+                  });
+                })
+            }
+            .width('100%')
+            .padding(ClavigerSpacing.xl)
+            .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+            .borderRadius(ClavigerRadius.card)
+            .alignItems(HorizontalAlign.Center)
+          } else {
           if (this.copiedBanner.length > 0) {
             Row({ space: ClavigerSpacing.xs }) {
               SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
@@ -477,7 +551,7 @@ export struct CipherDetailPage {
                   .fontSize(ClavigerTypography.captionCompact)
                   .fontColor(getClavigerColors(this.darkMode).textSecondary)
                 Text(
-                  this.cipher.reprompt && !this.repromptVerified
+                  this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()
                     ? '••• •••'
                     : this.formatTotpDisplay(this.totp.code)
                 )
@@ -489,14 +563,14 @@ export struct CipherDetailPage {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
 
-              if (this.cipher.reprompt && !this.repromptVerified) {
+              if (this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()) {
                 SymbolIconButton({
                   darkMode: this.darkMode,
                   symbol: $r('sys.symbol.eye'),
                   labelText: 'Reveal verification code',
                   onAction: () => {
                     this.runWithRepromptGuard('reveal verification code', () => {
-                      this.repromptVerified = true;
+                      this.repromptVerifiedCipherId = this.cipher.id;
                     });
                   }
                 })
@@ -768,11 +842,24 @@ export struct CipherDetailPage {
           // Notes
           if (this.cipher.notes && this.cipher.notes.trim().length > 0) {
             Column({ space: ClavigerSpacing.xs }) {
-              Row() {
+              Row({ space: ClavigerSpacing.xs }) {
                 Text('Notes')
                   .fontSize(ClavigerTypography.captionCompact)
                   .fontColor(getClavigerColors(this.darkMode).textSecondary)
                   .layoutWeight(1)
+
+                if (this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()) {
+                  SymbolIconButton({
+                    darkMode: this.darkMode,
+                    symbol: $r('sys.symbol.eye'),
+                    labelText: 'Reveal notes',
+                    onAction: () => {
+                      this.runWithRepromptGuard('view protected notes', () => {
+                        this.repromptVerifiedCipherId = this.cipher.id;
+                      });
+                    }
+                  })
+                }
 
                 SymbolIconButton({
                   darkMode: this.darkMode,
@@ -784,10 +871,18 @@ export struct CipherDetailPage {
               }
               .width('100%')
 
-              Text(this.cipher.notes)
+              Text(
+                this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()
+                  ? '••••••••••••'
+                  : this.cipher.notes
+              )
                 .fontSize(ClavigerTypography.body)
                 .fontColor(getClavigerColors(this.darkMode).textPrimary)
-                .copyOption(CopyOptions.LocalDevice)
+                .copyOption(
+                  this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()
+                    ? CopyOptions.None
+                    : CopyOptions.LocalDevice
+                )
                 .width('100%')
             }
             .width('100%')
@@ -852,6 +947,7 @@ export struct CipherDetailPage {
             .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
             .borderRadius(ClavigerRadius.row)
           }
+          }
         }
         .padding(ClavigerSpacing.lg)
       }
@@ -875,15 +971,7 @@ export struct CipherDetailPage {
         RepromptDialog({
           darkMode: this.darkMode,
           actionLabel: this.repromptActionLabel,
-          onVerified: () => {
-            this.repromptVerified = true;
-            this.showRepromptDialog = false;
-            if (this.pendingProtectedAction !== null) {
-              const fn = this.pendingProtectedAction;
-              this.pendingProtectedAction = null;
-              fn();
-            }
-          },
+          onVerified: () => this.handleRepromptVerified(),
           onCancel: () => {
             this.showRepromptDialog = false;
             this.pendingProtectedAction = null;

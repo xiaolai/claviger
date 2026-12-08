@@ -10,7 +10,7 @@ import tempfile
 
 
 BUILD_TOOLS = "36.1.0"
-PACKAGE = "dev.claviger.android"
+PACKAGE = "pro.claviger.android"
 STORE_PASSWORD = "CLAVIGER_ANDROID_STORE_PASSWORD"
 KEY_PASSWORD = "CLAVIGER_ANDROID_KEY_PASSWORD"
 

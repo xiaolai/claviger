@@ -3,7 +3,11 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 mode=desktop
 flags=()
-version=0.1.2
+version=0.4.1
+if [[ -f "$root/contracts/app-metadata.json" ]] && command -v python3 >/dev/null 2>&1; then
+  contract_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$root/contracts/app-metadata.json" 2>/dev/null || true)
+  if [[ -n "$contract_version" ]]; then version=$contract_version; fi
+fi
 usage() {
   printf '%s\n' 'Usage: build-windows-app.sh [--fixture] [--version MAJOR.MINOR.PATCH] <new Claviger.exe>' >&2
   exit 2
@@ -25,7 +29,8 @@ archive=$(CLAVIGER_NATIVE_TARGET=x86_64-pc-windows-gnu CLAVIGER_RUST_TARGET_DIR=
   "$root/scripts/build-native-sdk.sh" "$mode")
 resource=$(mktemp "${TMPDIR:-/tmp}/claviger-resource.XXXXXX")
 trap 'rm -- "$resource"' EXIT
-x86_64-w64-mingw32-windres -O coff -I "$root/desktop/windows" -D "CLAVIGER_MAJOR=$major" -D "CLAVIGER_MINOR=$minor" \
+x86_64-w64-mingw32-windres -O coff -I "$root/desktop/windows" -I "$root/desktop/include" \
+  -D "CLAVIGER_MAJOR=$major" -D "CLAVIGER_MINOR=$minor" \
   -D "CLAVIGER_PATCH=$patch" "$root/desktop/windows/Claviger.rc" "$resource"
 x86_64-w64-mingw32-gcc -std=c17 -O2 -s -Wall -Wextra -Werror -municode -mwindows \
   "-ffile-prefix-map=$root=/claviger" -Wl,--no-insert-timestamp \

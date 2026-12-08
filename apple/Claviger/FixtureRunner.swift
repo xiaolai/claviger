@@ -3,6 +3,7 @@ import AppKit
 import ClavigerCore
 import CryptoKit
 import Foundation
+import os
 
 struct FixtureArguments: Sendable {
     func value(_ option: String) -> String? {
@@ -865,6 +866,452 @@ enum FixtureRunner {
 
     private static func require(_ condition: Bool) throws {
         if !condition { throw PilotError.invalidSnapshot }
+    }
+}
+
+enum FixtureSoakNotification {
+    static let setUIState = Notification.Name("pro.claviger.fixture.setUIState")
+}
+
+@MainActor
+enum FixtureLocalSoak {
+    private static let logger = Logger(subsystem: "pro.claviger.macos", category: "Soak")
+
+    private static func lockAndRelock(_ model: VaultModel, password: String) async -> (ok: Bool, error: String) {
+        model.lock()
+        for _ in 0..<80 {
+            if model.phase == .locked && !model.pending { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard model.phase == .locked, !model.pending else {
+            return (false, "lock_timeout phase=\(model.phase) pending=\(model.pending) alert=\(model.alert ?? "")")
+        }
+        let unlocked = await model.unlockAndAwait(password)
+        for _ in 0..<250 {
+            if model.phase == .open, (model.vault?.items.count ?? 0) >= 500 {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if unlocked && model.phase == .open && (model.vault?.items.count ?? 0) >= 500 {
+            return (true, "")
+        }
+        return (false, "unlock_failed unlocked=\(unlocked) phase=\(model.phase) count=\(model.vault?.items.count ?? 0) alert=\(model.alert ?? "")")
+    }
+
+    static func seedVault(at vaultURL: URL, password: String) async throws {
+        guard !FileManager.default.fileExists(atPath: vaultURL.path) else { return }
+        let seedDir = vaultURL.deletingLastPathComponent().appendingPathComponent("seed-state", isDirectory: true)
+        try? FileManager.default.createDirectory(at: seedDir, withIntermediateDirectories: true)
+        let seeder = VaultSession(stateDirectory: seedDir)
+        let realisticNotePadding = String(
+            repeating: "Production service metadata, recovery hints, and rotation log entry for soak verification. ",
+            count: 25
+        )
+        _ = try await seeder.createLocalVault(at: vaultURL, password: password)
+        var firstItemID: UUID?
+        for index in 1...520 {
+            let isNote = index > 510
+            let presentation = try await seeder.createItem(
+                name: isNote ? String(format: "Soak Note %04d", index - 510) : String(format: "Soak Login %04d", index),
+                notes: "Soak item \(index) notes\n\(realisticNotePadding)",
+                details: isNote ? nil : .login(NewLogin(
+                    username: "soak-user-\(index)@claviger.invalid",
+                    password: "soak-pass-\(index)-secret",
+                    website: "https://soak-\(index).claviger.invalid"
+                ))
+            )
+            if index == 1 {
+                firstItemID = presentation.items.first(where: { $0.name == "Soak Login 0001" })?.id
+            }
+        }
+        if let firstItemID {
+            let draft = try await seeder.prepareItemEdit(item: firstItemID)
+            _ = try await seeder.saveItemEdits(draft.id, changes: [
+                .totp("JBSWY3DPEHPK3PXP"),
+                .favorite(true),
+                .customFields([
+                    EditableCustomField(name: "commit", value: "soak-commit-a1b2c3d4", type: 0),
+                    EditableCustomField(name: "recovery-token", value: "soak-hidden-token-9999", type: 1),
+                ]),
+            ])
+        }
+        await seeder.lock()
+    }
+
+    private static let soakPassphrase = "soak-test-master-password-2026"
+
+    static func seedAndExit(vaultURL: URL, password: String = soakPassphrase) async {
+        do {
+            try await seedVault(at: vaultURL, password: password)
+            exit(EXIT_SUCCESS)
+        } catch {
+            FileHandle.standardError.write(Data("Seed failure: \(error)\n".utf8))
+            exit(EXIT_FAILURE)
+        }
+    }
+
+    static func run(model: VaultModel, vaultURL: URL, password: String = soakPassphrase, resultURL: URL?) async {
+        // Seed 520 items (~2.7 MB vault: 510 logins + 10 notes) into a local vault if not already pre-seeded.
+        do {
+            try await seedVault(at: vaultURL, password: password)
+        } catch {
+            writeResult(resultURL, payload: ["status": "seed_failed", "error": "\(error)"])
+            return
+        }
+
+        let vaultBytes = (try? FileManager.default.attributesOfItem(atPath: vaultURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+
+        // 1. Auth & Lifecycle: Open 520-item vault -> Lock -> Re-unlock cleanly.
+        model.openLocalVault(at: vaultURL, password: password)
+        for _ in 0..<250 {
+            if model.phase == .open, (model.vault?.items.count ?? 0) >= 500 {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard model.phase == .open, let initialItems = model.vault?.items, initialItems.count >= 500 else {
+            writeResult(resultURL, payload: ["status": "open_failed", "itemCount": model.vault?.items.count ?? 0, "alert": model.alert ?? ""])
+            return
+        }
+        let initialRelock = await lockAndRelock(model, password: password)
+        let authLifecycleOK = initialRelock.ok
+        logger.notice("SOAK_AUTH_LIFECYCLE ok=\(authLifecycleOK, privacy: .public) err=\(initialRelock.error, privacy: .public)")
+
+        guard let items = model.vault?.items, items.count >= 500 else {
+            writeResult(resultURL, payload: [
+                "status": "relock_failed",
+                "authLifecycleOk": false,
+                "authLifecycleError": initialRelock.error,
+                "itemCount": model.vault?.items.count ?? 0,
+                "vaultBytes": vaultBytes,
+            ])
+            return
+        }
+
+        // 2a. Full CRUD — Create a new login item (username, password, URL, TOTP, notes) + persist across relock.
+        let createdTitle = "Soak Created Login"
+        let createdUser = "created-user@claviger.invalid"
+        let createdPass = "created-pass-9876"
+        let createdNotes = "Created during live soak"
+        let createSubmitted = await model.createItem(
+            name: createdTitle,
+            notes: createdNotes,
+            details: .login(NewLogin(username: createdUser, password: createdPass, website: "https://created.claviger.invalid")),
+            totp: "JBSWY3DPEHPK3PXP",
+            uris: [EditableURI(uri: "https://created.claviger.invalid", match: nil)],
+            favorite: true
+        )
+        let createdItemID = model.vault?.items.first(where: { $0.name == createdTitle })?.id
+        var createPersistedAfterRelock = false
+        var createError = ""
+        if createSubmitted, let cid = createdItemID {
+            let relockAfterCreate = await lockAndRelock(model, password: password)
+            if relockAfterCreate.ok, model.vault?.items.contains(where: { $0.id == cid && $0.name == createdTitle }) == true {
+                model.select(cid)
+                try? await Task.sleep(for: .milliseconds(300))
+                let detailUser = model.detail?.fields.first(where: { $0.id == "username" })?.value ?? ""
+                model.request(.copy(field: "notes"), item: cid)
+                try? await Task.sleep(for: .milliseconds(250))
+                let detailNotes = NSPasteboard.general.string(forType: .string) ?? ""
+                createPersistedAfterRelock = (detailUser == createdUser && detailNotes == createdNotes)
+                if !createPersistedAfterRelock {
+                    createError = "detail_mismatch user=\(detailUser) notes=\(detailNotes)"
+                }
+            } else {
+                createError = relockAfterCreate.error.isEmpty ? "created_item_missing_after_relock" : relockAfterCreate.error
+            }
+        } else {
+            createError = "create_failed submitted=\(createSubmitted) alert=\(model.alert ?? "")"
+        }
+        let createOK = createSubmitted && createdItemID != nil && createPersistedAfterRelock
+        logger.notice("SOAK_CREATE ok=\(createOK, privacy: .public) err=\(createError, privacy: .public)")
+
+        // 2b. Full CRUD — Archive -> Unarchive -> Trash -> Restore -> Permanent Delete on the created item!
+        var archiveOK = false
+        var unarchiveOK = false
+        var trashOK = false
+        var restoreOK = false
+        var permanentDeleteOK = false
+        var lifecycleError = ""
+        if let cid = createdItemID {
+            do {
+                try await model.changeItemLifecycle(cid, action: .archive, password: password)
+                archiveOK = (model.vault?.inactive.contains(where: { $0.id == cid && $0.state == .archived }) == true)
+                    && (model.vault?.items.contains(where: { $0.id == cid }) == false)
+
+                try await model.changeItemLifecycle(cid, action: .unarchive, password: password)
+                unarchiveOK = (model.vault?.items.contains(where: { $0.id == cid }) == true)
+                    && (model.vault?.inactive.contains(where: { $0.id == cid }) == false)
+
+                try await model.changeItemLifecycle(cid, action: .trash, password: password)
+                trashOK = (model.vault?.inactive.contains(where: { $0.id == cid && $0.state == .trash }) == true)
+                    && (model.vault?.items.contains(where: { $0.id == cid }) == false)
+
+                try await model.changeItemLifecycle(cid, action: .restore, password: password)
+                restoreOK = (model.vault?.items.contains(where: { $0.id == cid }) == true)
+                    && (model.vault?.inactive.contains(where: { $0.id == cid }) == false)
+
+                try await model.changeItemLifecycle(cid, action: .trash, password: password)
+                model.permanentDelete(cid)
+                for _ in 0..<50 {
+                    if !model.pending,
+                       model.vault?.items.contains(where: { $0.id == cid }) == false,
+                       model.vault?.inactive.contains(where: { $0.id == cid }) == false {
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                permanentDeleteOK = (model.vault?.items.contains(where: { $0.id == cid }) == false)
+                    && (model.vault?.inactive.contains(where: { $0.id == cid }) == false)
+            } catch {
+                lifecycleError = "\(error)"
+            }
+        } else {
+            lifecycleError = "no_created_item"
+        }
+        let lifecycleCrudOK = archiveOK && unarchiveOK && trashOK && restoreOK && permanentDeleteOK
+        logger.notice("SOAK_LIFECYCLE_CRUD ok=\(lifecycleCrudOK, privacy: .public) err=\(lifecycleError, privacy: .public)")
+
+        // 3. Sync-Concurrent Copy (Username, Password, TOTP) + Sync-Concurrent Edit (name, username, password, notes) + Relock persistence!
+        let targetItem = (model.vault?.items ?? items).first(where: { $0.name.hasPrefix("Soak Login 0001") }) ?? items[0]
+        model.select(targetItem.id)
+        try? await Task.sleep(for: .milliseconds(200))
+
+        // Kick off background sync and immediately run Copy + Edit concurrently!
+        model.sync()
+
+        model.request(.copy(field: "username"), item: targetItem.id)
+        try? await Task.sleep(for: .milliseconds(300))
+        let copiedUsername = NSPasteboard.general.string(forType: .string) ?? ""
+
+        model.request(.copy(field: "password"), item: targetItem.id)
+        try? await Task.sleep(for: .milliseconds(300))
+        let copiedPassword = NSPasteboard.general.string(forType: .string) ?? ""
+
+        model.request(.copyTOTP, item: targetItem.id)
+        try? await Task.sleep(for: .milliseconds(300))
+        let copiedTotp = NSPasteboard.general.string(forType: .string) ?? ""
+        let copiedTotpMatch = copiedTotp.count == 6 && copiedTotp.allSatisfy(\.isNumber)
+
+        var editSaved = false
+        var editPersistedAfterRelock = false
+        var editedName = ""
+        var editError = ""
+        let baseName = targetItem.name.replacingOccurrences(of: " [Edited]", with: "")
+        let updatedTitle = "\(baseName) [Edited]"
+        let updatedUser = "soak-user-1-edited@claviger.invalid"
+        let updatedPass = "soak-pass-1-edited-secret"
+        let updatedNotes = "Edited during live soak"
+        do {
+            let draft = try await model.prepareItemEdit(targetItem.id, password: nil)
+            try await model.saveItemEdits(draft, changes: [
+                .name(updatedTitle),
+                .username(updatedUser),
+                .password(updatedPass),
+                .notes(updatedNotes),
+            ])
+            editedName = model.vault?.items.first(where: { $0.id == targetItem.id })?.name ?? ""
+            editSaved = (editedName == updatedTitle)
+        } catch {
+            editedName = "error:\(error)"
+            editError = "\(error)"
+        }
+
+        if editSaved {
+            let relockAfterEdit = await lockAndRelock(model, password: password)
+            if relockAfterEdit.ok {
+                let persistedName = model.vault?.items.first(where: { $0.id == targetItem.id })?.name ?? ""
+                model.select(targetItem.id)
+                try? await Task.sleep(for: .milliseconds(300))
+                let persistedUser = model.detail?.fields.first(where: { $0.id == "username" })?.value ?? ""
+                model.request(.copy(field: "notes"), item: targetItem.id)
+                try? await Task.sleep(for: .milliseconds(250))
+                let persistedNotes = NSPasteboard.general.string(forType: .string) ?? ""
+                model.request(.copy(field: "password"), item: targetItem.id)
+                try? await Task.sleep(for: .milliseconds(300))
+                let persistedPass = NSPasteboard.general.string(forType: .string) ?? ""
+                editPersistedAfterRelock = (
+                    persistedName == updatedTitle
+                    && persistedUser == updatedUser
+                    && persistedPass == updatedPass
+                    && persistedNotes == updatedNotes
+                )
+                if !editPersistedAfterRelock {
+                    editError = "field_mismatch name=\(persistedName) user=\(persistedUser) notes=\(persistedNotes)"
+                }
+            } else {
+                editError = relockAfterEdit.error
+            }
+        }
+        logger.notice("SOAK_EDIT saved=\(editSaved, privacy: .public) persisted=\(editPersistedAfterRelock, privacy: .public) err=\(editError, privacy: .public)")
+
+        // 4. Clipboard Lease Security: auto-clear after TTL AND preserve external overwrite!
+        var clipboardAutoClearOK = false
+        var clipboardExternalOverwritePreserved = false
+        if model.clipboard.copy("soak-ephemeral-secret", clearAfter: 2) {
+            try? await Task.sleep(for: .milliseconds(2500))
+            let afterClear = NSPasteboard.general.string(forType: .string) ?? ""
+            clipboardAutoClearOK = afterClear.isEmpty
+        }
+        if model.clipboard.copy("soak-overwritten-secret", clearAfter: 2) {
+            try? await Task.sleep(for: .milliseconds(300))
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString("external-user-overwrite-preserved", forType: .string)
+            try? await Task.sleep(for: .milliseconds(2500))
+            let afterExternal = NSPasteboard.general.string(forType: .string) ?? ""
+            clipboardExternalOverwritePreserved = (afterExternal == "external-user-overwrite-preserved")
+        }
+        let clipboardLeaseOK = clipboardAutoClearOK && clipboardExternalOverwritePreserved
+        logger.notice("SOAK_CLIPBOARD_LEASE autoClear=\(clipboardAutoClearOK, privacy: .public) extPreserved=\(clipboardExternalOverwritePreserved, privacy: .public)")
+
+        // 5. 500-Item UI Stress: Sidebar category switching, search/filter across 520 items, selection sweeps, and window resizing.
+        let categories = ["all", "favorites", "logins", "notes", "archive", "trash", "all"]
+        for cat in categories {
+            NotificationCenter.default.post(name: FixtureSoakNotification.setUIState, object: nil, userInfo: ["sidebar": cat, "search": ""])
+            try? await Task.sleep(for: .milliseconds(160))
+        }
+        for query in ["Soak Login 042", "Soak Note 0005", "nonexistent-soak-query", ""] {
+            NotificationCenter.default.post(name: FixtureSoakNotification.setUIState, object: nil, userInfo: ["search": query])
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        logger.notice("SOAK_INTERACTIVE_BEGIN")
+        let currentItems = model.vault?.items ?? items
+        for idx in [0, 10, 100, 250, 499, 0] {
+            if idx < currentItems.count {
+                model.select(currentItems[idx].id)
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+        }
+        var windowResizedOK = false
+        if let mainWin = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
+            let orig = mainWin.frame
+            mainWin.setFrame(NSRect(x: orig.origin.x, y: orig.origin.y, width: 860, height: 620), display: true, animate: false)
+            try? await Task.sleep(for: .milliseconds(150))
+            mainWin.setFrame(NSRect(x: orig.origin.x, y: orig.origin.y, width: 1240, height: 820), display: true, animate: false)
+            try? await Task.sleep(for: .milliseconds(150))
+            mainWin.setFrame(orig, display: true, animate: false)
+            try? await Task.sleep(for: .milliseconds(150))
+            windowResizedOK = true
+        }
+        model.select(targetItem.id)
+        try? await Task.sleep(for: .milliseconds(200))
+
+        // 6. 5 consecutive Quick Access focus & Esc-dismiss cycles!
+        var quickAccessCyclesPassed = 0
+        var quickAccessEscDismissPassed = 0
+        #if !CLAVIGER_NSH_BUILD
+        for cycle in 1...5 {
+            QuickAccessController.shared.show()
+            try? await Task.sleep(for: .milliseconds(450))
+            let probe = "qa\(cycle)"
+            var received = ""
+            if let keyWin = NSApp.keyWindow {
+                for ch in probe {
+                    let s = String(ch)
+                    if let ev = NSEvent.keyEvent(
+                        with: .keyDown,
+                        location: .zero,
+                        modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: keyWin.windowNumber,
+                        context: nil,
+                        characters: s,
+                        charactersIgnoringModifiers: s,
+                        isARepeat: false,
+                        keyCode: 0
+                    ) {
+                        NSApp.sendEvent(ev)
+                    }
+                    try? await Task.sleep(for: .milliseconds(30))
+                }
+                try? await Task.sleep(for: .milliseconds(150))
+                if let textView = keyWin.firstResponder as? NSText {
+                    received = textView.string
+                }
+                // Dismiss via real Escape key event (keyCode 53):
+                // 2-stage Esc clears non-empty search query first, then dismisses on the next Esc.
+                let postEsc: () -> Void = {
+                    if let esc = NSEvent.keyEvent(
+                        with: .keyDown,
+                        location: .zero,
+                        modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: keyWin.windowNumber,
+                        context: nil,
+                        characters: "\u{1B}",
+                        charactersIgnoringModifiers: "\u{1B}",
+                        isARepeat: false,
+                        keyCode: 53
+                    ) {
+                        NSApp.sendEvent(esc)
+                    }
+                }
+                postEsc()
+                try? await Task.sleep(for: .milliseconds(150))
+                if keyWin.isVisible {
+                    postEsc()
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                if !keyWin.isVisible {
+                    quickAccessEscDismissPassed += 1
+                }
+            }
+            if received.contains(probe) {
+                quickAccessCyclesPassed += 1
+            }
+            logger.notice("SOAK_QA_CYCLE cycle=\(cycle, privacy: .public) received=\(received, privacy: .public)")
+            QuickAccessController.shared.dismiss(reactivatePrevious: false)
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        #endif
+
+        // Leave known username marker in system clipboard for external pbpaste verification.
+        model.request(.copy(field: "username"), item: targetItem.id)
+        try? await Task.sleep(for: .milliseconds(300))
+
+        // Reset UI to cold user state (All Items, empty search, selection == nil) so Gate 2b tests cold clicks.
+        NotificationCenter.default.post(name: FixtureSoakNotification.setUIState, object: nil, userInfo: ["sidebar": "all", "search": ""])
+        model.select(nil)
+        try? await Task.sleep(for: .milliseconds(250))
+
+        writeResult(resultURL, payload: [
+            "status": "ready",
+            "itemCount": currentItems.count,
+            "vaultBytes": vaultBytes,
+            "authLifecycleOk": authLifecycleOK,
+            "authLifecycleError": initialRelock.error,
+            "createOk": createOK,
+            "createError": createError,
+            "lifecycleCrudOk": lifecycleCrudOK,
+            "archiveOk": archiveOK,
+            "unarchiveOk": unarchiveOK,
+            "trashOk": trashOK,
+            "restoreOk": restoreOK,
+            "permanentDeleteOk": permanentDeleteOK,
+            "lifecycleError": lifecycleError,
+            "copiedUsernameMatch": copiedUsername.hasPrefix("soak-user-") && copiedUsername.hasSuffix("@claviger.invalid"),
+            "copiedPasswordMatch": copiedPassword.hasPrefix("soak-pass-") && copiedPassword.hasSuffix("-secret"),
+            "copiedTotpMatch": copiedTotpMatch,
+            "clipboardAutoClearOk": clipboardAutoClearOK,
+            "clipboardExternalOverwritePreserved": clipboardExternalOverwritePreserved,
+            "clipboardLeaseOk": clipboardLeaseOK,
+            "editSaved": editSaved,
+            "editPersistedAfterRelock": editPersistedAfterRelock,
+            "editedName": editedName,
+            "editError": editError,
+            "uiStressOk": windowResizedOK,
+            "quickAccessCycles": quickAccessCyclesPassed,
+            "quickAccessEscDismiss": quickAccessEscDismissPassed,
+        ])
+    }
+
+    private static func writeResult(_ url: URL?, payload: [String: Any]) {
+        guard let url, let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else {
+            return
+        }
+        try? data.write(to: url, options: .atomic)
     }
 }
 #endif

@@ -98,6 +98,11 @@ class PinUnlockService {
   }
 
   public setPreferredPinLength(length: PinLength): void {
+    // Do not overwrite the active PIN length while a PIN blob is already enrolled;
+    // enrollPin() updates STORAGE_KEY_PIN_LENGTH atomically once the new PIN is confirmed.
+    if (this.wrappedBlob !== null) {
+      return;
+    }
     AppStorage.setOrCreate<number>(STORAGE_KEY_PIN_LENGTH, length);
   }
 

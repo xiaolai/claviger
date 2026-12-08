@@ -3,6 +3,7 @@
 #include <string.h>
 #include "ClavigerDesktop.h"
 #include "ClavigerDesktopCache.h"
+#include "ClavigerMetadata.h"
 
 #define CLAVIGER_APPLICATION_ID "org.claviger.Claviger"
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
@@ -235,6 +236,14 @@ static void clear_detail(App *app) {
         gtk_box_remove(GTK_BOX(app->detail), child);
 }
 
+static int detail_primary_rank(const char *key) {
+    if (!key) return 10;
+    if (g_ascii_strcasecmp(key, "Username") == 0) return 0;
+    if (g_ascii_strcasecmp(key, "Password") == 0) return 1;
+    if (detail_field_is_totp(key)) return 2;
+    return 10;
+}
+
 static void output(App *app, const char *value) {
     shred(app->detail_text);
     app->detail_text = g_strdup(value ? value : "");
@@ -252,17 +261,21 @@ static void output(App *app, const char *value) {
     GPtrArray *vals = g_ptr_array_new_with_free_func((GDestroyNotify)shred);
     for (size_t i = 0; lines[i]; ++i) {
         const char *line = lines[i];
-        const char *sep = strstr(line, ": ");
-        size_t klen = sep ? (size_t)(sep - line) : 0;
+        size_t llen = strlen(line);
+        while (llen > 0 && line[llen - 1] == '\r') --llen;
+        char *clean = g_strndup(line, llen);
+        const char *sep = strstr(clean, ": ");
+        size_t klen = sep ? (size_t)(sep - clean) : 0;
         if (sep && klen > 0 && klen <= 32) {
-            g_ptr_array_add(keys, g_strndup(line, klen));
+            g_ptr_array_add(keys, g_strndup(clean, klen));
             g_ptr_array_add(vals, g_strdup(sep + 2));
-        } else if (keys->len > 0) {
+        } else if (keys->len > 0 && llen > 0) {
             char *prev = g_ptr_array_index(vals, vals->len - 1);
-            char *joined = g_strconcat(prev, "\n", line, NULL);
+            char *joined = g_strconcat(prev, "\n", clean, NULL);
             shred(prev);
             g_ptr_array_index(vals, vals->len - 1) = joined;
         }
+        shred(clean);
     }
     g_strfreev(lines);
 
@@ -277,8 +290,21 @@ static void output(App *app, const char *value) {
         gtk_widget_set_margin_end(empty, 12);
         gtk_box_append(GTK_BOX(app->detail), empty);
     } else {
+        /* Canonical claviger-policy top-3 order: Username -> Password -> Verification code first. */
+        guint rendered = 0;
+        for (int rank = 0; rank <= 2; ++rank) {
+            for (guint i = 0; i < keys->len; ++i) {
+                if (detail_primary_rank(g_ptr_array_index(keys, i)) == rank) {
+                    append_detail_row(app, g_ptr_array_index(keys, i), g_ptr_array_index(vals, i), rendered > 0);
+                    ++rendered;
+                }
+            }
+        }
         for (guint i = 0; i < keys->len; ++i) {
-            append_detail_row(app, g_ptr_array_index(keys, i), g_ptr_array_index(vals, i), i > 0);
+            if (detail_primary_rank(g_ptr_array_index(keys, i)) > 2) {
+                append_detail_row(app, g_ptr_array_index(keys, i), g_ptr_array_index(vals, i), rendered > 0);
+                ++rendered;
+            }
         }
     }
     g_ptr_array_free(keys, TRUE);
@@ -463,7 +489,7 @@ static void describe(App *app) {
     gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
     size_t index = selection(app);
     update_attachments(app, index);
-    char *value = index == SIZE_MAX ? NULL : claviger_desktop_describe(app->vault, index, NULL);
+    char *value = index == SIZE_MAX ? NULL : claviger_desktop_detail_layout(app->vault, index, NULL);
     output(app, value ? value : "Select a vault item.");
     claviger_desktop_free(value);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
@@ -488,10 +514,23 @@ static void describe(App *app) {
 #endif
 }
 
+static void append_vault_row(App *app, size_t index, const char *title) {
+    GtkWidget *row = gtk_list_box_row_new();
+    GtkWidget *label = gtk_label_new(title);
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_label_set_wrap(GTK_LABEL(label), TRUE);
+    gtk_widget_set_margin_top(label, 7);
+    gtk_widget_set_margin_bottom(label, 7);
+    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+    g_object_set_data(G_OBJECT(row), "vault-index", GSIZE_TO_POINTER(index + 1));
+    gtk_list_box_append(GTK_LIST_BOX(app->rows), row);
+}
+
 static void populate(App *app) {
     clear_rows(app);
     if (!app->vault) return;
-    char *query = g_utf8_casefold(gtk_editable_get_text(GTK_EDITABLE(app->search)), -1);
+    const char *raw_query = gtk_editable_get_text(GTK_EDITABLE(app->search));
+    char *query = g_utf8_casefold(raw_query, -1);
     size_t count = claviger_desktop_count(app->vault);
     guint choice = gtk_drop_down_get_selected(GTK_DROP_DOWN(app->filter));
     int type = (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(app->types));
@@ -503,30 +542,50 @@ static void populate(App *app) {
     gtk_widget_set_sensitive(app->filter, state == VAULT_ACTIVE);
     if (state != VAULT_ACTIVE) filter = VAULT_FILTER_ALL;
 #endif
-    for (size_t i = 0; i < count; ++i) {
-        if (!claviger_desktop_matches_filter(app->vault, i, filter, folder) ||
-            !claviger_desktop_matches_type(app->vault, i, type)) continue;
+    gboolean used_omni_search = FALSE;
+    if (raw_query && raw_query[0] != '\0'
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-        if (claviger_desktop_lifecycle_state(app->vault, i) != state) continue;
-        char *value = claviger_desktop_lifecycle_title(app->vault, i);
-#else
-        char *value = claviger_desktop_title(app->vault, i);
+        && state == VAULT_ACTIVE
 #endif
-        if (!value) continue;
-        char *name = g_utf8_casefold(value, -1);
-        if (!query[0] || strstr(name, query)) {
-            GtkWidget *row = gtk_list_box_row_new();
-            GtkWidget *label = gtk_label_new(value);
-            gtk_label_set_xalign(GTK_LABEL(label), 0);
-            gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-            gtk_widget_set_margin_top(label, 7);
-            gtk_widget_set_margin_bottom(label, 7);
-            gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
-            g_object_set_data(G_OBJECT(row), "vault-index", GSIZE_TO_POINTER(i + 1));
-            gtk_list_box_append(GTK_LIST_BOX(app->rows), row);
+    ) {
+        ClavigerDesktopSearch *hits = claviger_desktop_search(app->vault, raw_query);
+        if (hits) {
+            used_omni_search = TRUE;
+            size_t hit_count = claviger_desktop_search_count(hits);
+            for (size_t h = 0; h < hit_count; ++h) {
+                size_t i = claviger_desktop_search_item(hits, h);
+                if (i >= count) continue;
+                if (!claviger_desktop_matches_filter(app->vault, i, filter, folder) ||
+                    !claviger_desktop_matches_type(app->vault, i, type)) continue;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+                if (claviger_desktop_lifecycle_state(app->vault, i) != state) continue;
+                char *value = claviger_desktop_lifecycle_title(app->vault, i);
+#else
+                char *value = claviger_desktop_title(app->vault, i);
+#endif
+                if (!value) continue;
+                append_vault_row(app, i, value);
+                claviger_desktop_free(value);
+            }
+            claviger_desktop_search_free(hits);
         }
-        g_free(name);
-        claviger_desktop_free(value);
+    }
+    if (!used_omni_search) {
+        for (size_t i = 0; i < count; ++i) {
+            if (!claviger_desktop_matches_filter(app->vault, i, filter, folder) ||
+                !claviger_desktop_matches_type(app->vault, i, type)) continue;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+            if (claviger_desktop_lifecycle_state(app->vault, i) != state) continue;
+            char *value = claviger_desktop_lifecycle_title(app->vault, i);
+#else
+            char *value = claviger_desktop_title(app->vault, i);
+#endif
+            if (!value) continue;
+            char *name = g_utf8_casefold(value, -1);
+            if (!query[0] || strstr(name, query)) append_vault_row(app, i, value);
+            g_free(name);
+            claviger_desktop_free(value);
+        }
     }
     g_free(query);
     describe(app);
@@ -929,7 +988,7 @@ static void forget_offline(GtkWidget *button, gpointer data) {
 static gboolean hide_values(gpointer data) {
     App *app = data;
     app->hidden_fields = 0;
-    char *value = claviger_desktop_describe(app->vault, selection(app), NULL);
+    char *value = claviger_desktop_detail_layout(app->vault, selection(app), NULL);
     output(app, value ? value : "Select a vault item.");
     claviger_desktop_free(value);
     return G_SOURCE_REMOVE;
@@ -942,7 +1001,7 @@ static void disclose(GtkWidget *button, gpointer data) {
     char *password = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
     char *value = g_object_get_data(G_OBJECT(button), "totp-action") ?
         claviger_desktop_code(app->vault, index, password) :
-        claviger_desktop_describe(app->vault, index, password);
+        claviger_desktop_detail_layout(app->vault, index, password);
     shred(password);
     gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
     if (value) {
@@ -2134,6 +2193,26 @@ static void install_css(void) {
 }
 G_GNUC_END_IGNORE_DEPRECATIONS
 
+static void show_about(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    App *app = data;
+    if (app->smoke) return;
+    const char *authors[] = {
+        CLAVIGER_AUTHOR_HANDLE " (" CLAVIGER_AUTHOR_URL ")",
+        NULL,
+    };
+    gtk_show_about_dialog(
+        GTK_WINDOW(app->window),
+        "program-name", "Claviger",
+        "version", CLAVIGER_VERSION_STRING,
+        "website", CLAVIGER_REPO_URL,
+        "website-label", "GitHub — " CLAVIGER_REPO_URL,
+        "authors", authors,
+        "license", CLAVIGER_LICENSE,
+        "comments", "Zero-knowledge password manager",
+        NULL);
+}
+
 static void activate(GtkApplication *application, gpointer data) {
     App *app = data;
     install_css();
@@ -2161,6 +2240,7 @@ static void activate(GtkApplication *application, gpointer data) {
     app->sync = button(top, "Sync now", G_CALLBACK(begin_sync), app);
     app->health = button(top, "Vault Health", G_CALLBACK(show_health), app);
     app->lock = button(top, "Lock vault", G_CALLBACK(lock_clicked), app);
+    button(top, "About", G_CALLBACK(show_about), app);
     app->login = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_box_append(GTK_BOX(root), app->login);
     app->server = entry("HTTPS server", FALSE);

@@ -16,4 +16,7 @@ android/build/
 android/libs/
 apple/Mobile/.build/
 core/ohos-napi/Cargo.lock
+core/ohos-napi/target/
 scripts/deploy-personal.sh
+.e2e-receipts/
+dist/

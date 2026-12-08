@@ -9,6 +9,30 @@ public struct LocalVaultKDF: Codable, Equatable, Sendable {
     public let parallelism: UInt32?
 
     public static let defaultArgon2id = LocalVaultKDF(type: 1, iterations: 3, memory: 64, parallelism: 4)
+    public static let extensionMaxArgon2MemoryMiB: UInt32 = 24
+
+    public static var isRunningInIOSAppExtension: Bool {
+        #if os(iOS)
+        return Bundle.main.bundlePath.hasSuffix(".appex")
+        #else
+        return false
+        #endif
+    }
+
+    public static func validateExtensionMemoryLimit(
+        kdfType: UInt32,
+        memoryMiB: UInt32?,
+        inExtension: Bool = isRunningInIOSAppExtension
+    ) throws {
+        guard inExtension else { return }
+        if kdfType == 1, let memoryMiB, memoryMiB > extensionMaxArgon2MemoryMiB {
+            throw PilotError.extensionMemoryLimit
+        }
+    }
+
+    public func validateExtensionMemoryLimit(inExtension: Bool = Self.isRunningInIOSAppExtension) throws {
+        try Self.validateExtensionMemoryLimit(kdfType: type, memoryMiB: memory, inExtension: inExtension)
+    }
 
     public init(type: UInt32, iterations: UInt32, memory: UInt32? = nil, parallelism: UInt32? = nil) {
         self.type = type
@@ -32,6 +56,7 @@ public struct LocalVaultKDF: Codable, Equatable, Sendable {
 public struct LocalVaultEnvelope: Codable, Equatable, Sendable {
     public static let expectedMagic = "CLAVIGER_VAULT"
     public static let expectedVersion = 1
+    public static let maximumEnvelopeBytes = 32 * 1024 * 1024
 
     public let magic: String
     public let version: Int
@@ -104,8 +129,19 @@ public struct LocalVaultEnvelope: Codable, Equatable, Sendable {
         return try encoder.encode(envelope)
     }
 
+    public static func stripUTF8BOM(from data: Data) -> Data {
+        if data.count >= 3, data[data.startIndex] == 0xEF,
+           data[data.index(data.startIndex, offsetBy: 1)] == 0xBB,
+           data[data.index(data.startIndex, offsetBy: 2)] == 0xBF {
+            return data.dropFirst(3)
+        }
+        return data
+    }
+
     public static func parseHeader(from data: Data) throws -> LocalVaultEnvelope {
-        let envelope = try JSONDecoder().decode(LocalVaultEnvelope.self, from: data)
+        guard data.count <= maximumEnvelopeBytes else { throw PilotError.invalidSnapshot }
+        let cleaned = stripUTF8BOM(from: data)
+        let envelope = try JSONDecoder().decode(LocalVaultEnvelope.self, from: cleaned)
         guard envelope.magic == expectedMagic, envelope.version == expectedVersion else {
             throw PilotError.invalidSnapshot
         }
@@ -243,6 +279,7 @@ public struct LocalVaultEnvelope: Codable, Equatable, Sendable {
                 } else {
                     try fm.moveItem(at: tempURL, to: coordinatedURL)
                 }
+                _ = Darwin.chmod(coordinatedURL.path, S_IRUSR | S_IWUSR)
             }
         }
         if let coordinatorError { throw coordinatorError }

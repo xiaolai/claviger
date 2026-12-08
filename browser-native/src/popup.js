@@ -4,8 +4,27 @@
  * and Password/Passphrase Generator Tab
  */
 
+import { renderBrandBadge } from "./brand-icons.js";
+
 export const CLIPBOARD_CLEAR_MS = 30_000;
 const TOTP_RING_CIRCUMFERENCE = 2 * Math.PI * 9; // r=9 -> ~56.55
+
+export function formatExtensionVersion(manifest) {
+  const raw = typeof manifest?.version === "string" ? manifest.version.trim() : "";
+  if (!raw) return "";
+  return `Version ${raw}`;
+}
+
+export function getExtensionVersion(runtime = globalThis.chrome?.runtime) {
+  try {
+    if (typeof runtime?.getManifest === "function") {
+      return formatExtensionVersion(runtime.getManifest());
+    }
+  } catch {
+    // Ignore runtime lookup failures in non-extension contexts.
+  }
+  return "";
+}
 
 const MEMORABLE_WORDS = [
   "amber", "anchor", "apricot", "atlas", "aurora", "badger", "bamboo", "beacon",
@@ -195,24 +214,90 @@ export function monogramFor(item) {
   return (match ? match[0] : "C").toUpperCase();
 }
 
-export function partitionVaultItems(siteItems = [], allItems = [], query = "") {
-  const q = String(query ?? "").trim().toLowerCase();
-  const matchesQuery = (item) =>
-    !q ||
-    (item.name || "").toLowerCase().includes(q) ||
-    (item.username || "").toLowerCase().includes(q) ||
-    (item.host || "").toLowerCase().includes(q);
+export function buildQuickActionState(item, { otpCode = "", totpProgress = null } = {}) {
+  if (!item || !item.id) {
+    return {
+      visible: false,
+      itemId: "",
+      label: "",
+      hasOtp: false,
+      reprompt: false,
+      otpDisplay: "••• •••",
+      otpRemainingSec: 30,
+      otpWarn: false,
+      canCopyUser: false,
+      canCopyPass: false,
+      canOpen: false,
+    };
+  }
+  const reprompt = Boolean(item.reprompt);
+  const hasOtp = Boolean(item.hasTOTP);
+  const progress = totpProgress || computeTotpProgress();
+  return {
+    visible: true,
+    itemId: String(item.id),
+    label: String(item.name || item.username || item.host || "Login"),
+    hasOtp,
+    reprompt,
+    otpDisplay: hasOtp ? (reprompt ? "••• •••" : formatTotpCode(otpCode)) : "",
+    otpRemainingSec: progress.remainingSec,
+    otpWarn: Boolean(progress.warn),
+    canCopyUser: true,
+    canCopyPass: true,
+    canOpen: true,
+  };
+}
+
+export function partitionVaultItems(siteItems = [], allItems = [], query = "", options = {}) {
+  const tokens = String(query ?? "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const trustServerResults = Boolean(options?.trustServerResults);
+
+  const matchesQuery = (item) => {
+    if (tokens.length === 0) return true;
+    const name = String(item?.name || "").toLowerCase();
+    // Respect reprompt redaction: never match username or host for reprompt items
+    const username = item?.reprompt ? "" : String(item?.username || "").toLowerCase();
+    const host = item?.reprompt ? "" : String(item?.host || "").toLowerCase();
+    return tokens.every((tok) => name.includes(tok) || username.includes(tok) || host.includes(tok));
+  };
 
   const suggested = siteItems.filter(matchesQuery);
-  const suggestedIds = new Set(siteItems.map((i) => i.id));
-  const others = allItems.filter((item) => !suggestedIds.has(item.id) && matchesQuery(item));
+  const suggestedIds = new Set(suggested.map((i) => i.id));
+  const others = allItems.filter(
+    (item) => !suggestedIds.has(item.id) && (trustServerResults || matchesQuery(item)),
+  );
   return { suggested, others };
+}
+
+export function normalizePinLength(value) {
+  const n = Number(value);
+  return n === 4 || n === 6 ? n : null;
+}
+
+export function validatePinInput(secret, pinLength = null) {
+  const str = String(secret ?? "");
+  const expected = normalizePinLength(pinLength);
+  if (expected !== null) {
+    if (!new RegExp(`^\\d{${expected}}$`).test(str)) {
+      return { ok: false, error: `Enter a ${expected}-digit numeric PIN.` };
+    }
+    return { ok: true, pin: str };
+  }
+  if (!/^\d{4}$|^\d{6}$/.test(str)) {
+    return { ok: false, error: "Enter a 4- or 6-digit numeric PIN." };
+  }
+  return { ok: true, pin: str };
 }
 
 const $ = (id) => document.getElementById(id);
 
 let currentContext = {
   tabId: null,
+  tabTitle: "",
   origin: null,
   items: [],
   allItems: [],
@@ -225,10 +310,17 @@ let revealedPassword = "";
 let detailTotpCode = "";
 let detailTotpStep = -1;
 let detailTotpTimer = null;
+let renderedItems = [];
+let qaTotpTimer = null;
+let qaTotpItemId = null;
+let qaTotpCode = "";
+let qaTotpStep = -1;
 let fallbackMethod = "password";
 let genMode = "password";
 let currentGenerated = "";
 let searchTimer = null;
+let searchRequestSeq = 0;
+let lastServerSearchQuery = null;
 
 const clipboardAutoClear = createClipboardAutoClear();
 
@@ -263,6 +355,7 @@ async function copySecretWithAutoClear(value) {
 }
 
 function wipeSensitiveUI() {
+  stopQuickActionTotpTimer();
   closeDetailView();
   clipboardAutoClear.cancel();
   currentGenerated = "";
@@ -306,6 +399,110 @@ function stopTotpTimer() {
   detailTotpStep = -1;
 }
 
+function stopQuickActionTotpTimer() {
+  if (qaTotpTimer !== null) {
+    clearInterval(qaTotpTimer);
+    qaTotpTimer = null;
+  }
+  qaTotpItemId = null;
+  qaTotpCode = "";
+  qaTotpStep = -1;
+}
+
+async function fetchQuickActionTotp(item) {
+  if (!item?.id || item.reprompt) return;
+  const res = await safeSendMessage({
+    type: "popup:copyField",
+    allowCrossOriginRead: true,
+    itemId: item.id,
+    userAction: "copyTOTP",
+  });
+  if (qaTotpItemId !== item.id) return;
+  if (res?.ok && res.value) {
+    qaTotpCode = res.value;
+    const codeEl = $("qaOtpCode");
+    if (codeEl) codeEl.textContent = formatTotpCode(qaTotpCode);
+  }
+}
+
+function updateQuickActionBar() {
+  const bar = $("quickActionBar");
+  if (!bar) return;
+  const activeItem = renderedItems[activeRowIndex] || null;
+  const detailOpen = Boolean($("detailView") && !$("detailView").hidden);
+  if (!activeItem || detailOpen || activeTabName !== "vault") {
+    bar.hidden = true;
+    stopQuickActionTotpTimer();
+    return;
+  }
+
+  const progress = computeTotpProgress();
+  const isSameOtpItem = qaTotpItemId === activeItem.id;
+  const qa = buildQuickActionState(activeItem, {
+    otpCode: isSameOtpItem ? qaTotpCode : "",
+    totpProgress: progress,
+  });
+
+  bar.hidden = !qa.visible;
+  bar.dataset.itemId = qa.itemId;
+  renderBrandBadge($("qaTargetBadge"), activeItem, monogramFor(activeItem));
+  const nameEl = $("qaTargetName");
+  if (nameEl) nameEl.textContent = qa.label;
+
+  const otpBtn = $("qaOtpBtn");
+  const otpCodeEl = $("qaOtpCode");
+  const otpSecsEl = $("qaOtpSecs");
+  if (otpBtn) {
+    otpBtn.hidden = !qa.hasOtp;
+    otpBtn.classList.toggle("warn", qa.hasOtp && !qa.reprompt && qa.otpWarn);
+    otpBtn.title = qa.reprompt ? "Copy protected one-time code" : "Copy one-time code";
+  }
+  if (otpCodeEl && qa.hasOtp) otpCodeEl.textContent = qa.otpDisplay;
+  if (otpSecsEl && qa.hasOtp) otpSecsEl.textContent = qa.reprompt ? "Locked" : `${qa.otpRemainingSec}s`;
+
+  if (!qa.hasOtp || qa.reprompt) {
+    stopQuickActionTotpTimer();
+    return;
+  }
+
+  if (!isSameOtpItem || qaTotpTimer === null) {
+    stopQuickActionTotpTimer();
+    qaTotpItemId = activeItem.id;
+    qaTotpStep = progress.step;
+    void fetchQuickActionTotp(activeItem);
+    qaTotpTimer = setInterval(() => {
+      const cur = renderedItems[activeRowIndex] || null;
+      const isDetailOpen = Boolean($("detailView") && !$("detailView").hidden);
+      if (!cur || cur.id !== activeItem.id || isDetailOpen || activeTabName !== "vault") {
+        stopQuickActionTotpTimer();
+        return;
+      }
+      const p = computeTotpProgress();
+      const sEl = $("qaOtpSecs");
+      const bEl = $("qaOtpBtn");
+      if (sEl) sEl.textContent = `${p.remainingSec}s`;
+      if (bEl) bEl.classList.toggle("warn", p.warn);
+      if (p.step !== qaTotpStep) {
+        qaTotpStep = p.step;
+        void fetchQuickActionTotp(activeItem);
+      }
+    }, 250);
+  }
+}
+
+function setActiveRow(index, { scroll = false } = {}) {
+  const rows = Array.from(document.querySelectorAll("#listContainer li.item"));
+  if (rows.length === 0) {
+    activeRowIndex = 0;
+    updateQuickActionBar();
+    return;
+  }
+  activeRowIndex = Math.max(0, Math.min(index, rows.length - 1));
+  rows.forEach((row, idx) => row.classList.toggle("active", idx === activeRowIndex));
+  if (scroll) rows[activeRowIndex]?.scrollIntoView({ block: "nearest" });
+  updateQuickActionBar();
+}
+
 function closeDetailView() {
   stopTotpTimer();
   selectedItem = null;
@@ -313,6 +510,7 @@ function closeDetailView() {
   detailTotpCode = "";
   $("detailView").hidden = true;
   $("listContainer").hidden = false;
+  updateQuickActionBar();
 }
 
 function updateTotpRingVisual(progress) {
@@ -377,11 +575,12 @@ function startDetailTotpLoop(item) {
 }
 
 function openDetailView(item) {
+  stopQuickActionTotpTimer();
   selectedItem = item;
   revealedPassword = "";
   detailTotpCode = "";
 
-  $("detailMonogram").textContent = monogramFor(item);
+  renderBrandBadge($("detailMonogram"), item, monogramFor(item));
   $("detailName").textContent = item.name || item.username || "Login";
   $("detailHost").textContent = item.host || (currentContext.origin ? new URL(currentContext.origin).host : "Vault item");
   $("detailUsername").textContent = item.username || "—";
@@ -443,8 +642,10 @@ function renderBanner(offer) {
   const banner = $("saveBanner");
   if (!offer || offer.remainingMs <= 0) {
     banner.hidden = true;
+    delete banner.dataset.offerId;
     return;
   }
+  banner.dataset.offerId = offer.offerId != null ? String(offer.offerId) : "";
   const secs = Math.ceil(offer.remainingMs / 1000);
   const host = (() => {
     try {
@@ -462,9 +663,64 @@ function renderBanner(offer) {
   banner.hidden = false;
 }
 
+/**
+ * Splits `text` into plain/highlighted segments using UTF-16 code unit spans returned by `claviger-search`.
+ * Safe for Hanzi Pinyin highlights (e.g. `zgyh` -> highlight `中国银行` inside `中国银行信用卡`).
+ */
+export function buildHighlightedSegments(text, ranges) {
+  const str = String(text || "");
+  if (!str || !Array.isArray(ranges) || ranges.length === 0) {
+    return [{ text: str, mark: false }];
+  }
+  const normalized = ranges
+    .map((r) => ({
+      start: Math.max(0, Math.min(str.length, Number(r.utf16_start ?? r.utf16Start ?? 0))),
+      end: Math.max(0, Math.min(str.length, Number(r.utf16_end ?? r.utf16End ?? 0))),
+    }))
+    .filter((r) => r.end > r.start)
+    .sort((a, b) => a.start - b.start);
+  if (normalized.length === 0) {
+    return [{ text: str, mark: false }];
+  }
+  const segments = [];
+  let cursor = 0;
+  for (const r of normalized) {
+    if (r.start > cursor) {
+      segments.push({ text: str.slice(cursor, r.start), mark: false });
+    }
+    const segStart = Math.max(cursor, r.start);
+    if (r.end > segStart) {
+      segments.push({ text: str.slice(segStart, r.end), mark: true });
+      cursor = r.end;
+    }
+  }
+  if (cursor < str.length) {
+    segments.push({ text: str.slice(cursor), mark: false });
+  }
+  return segments;
+}
+
+function appendHighlightedText(el, text, ranges) {
+  el.textContent = "";
+  for (const seg of buildHighlightedSegments(text, ranges)) {
+    if (seg.mark) {
+      const m = document.createElement("mark");
+      m.className = "match-hl";
+      m.textContent = seg.text;
+      el.appendChild(m);
+    } else {
+      el.appendChild(document.createTextNode(seg.text));
+    }
+  }
+}
+
+let activeRowIndex = 0;
+
 function createItemRow(item, canFill) {
   const li = document.createElement("li");
   li.className = "item";
+  li.dataset.itemId = item.id || "";
+  li.dataset.canFill = canFill ? "1" : "0";
 
   const selectBtn = document.createElement("button");
   selectBtn.type = "button";
@@ -474,19 +730,28 @@ function createItemRow(item, canFill) {
   const badge = document.createElement("span");
   badge.className = "monogram";
   badge.setAttribute("aria-hidden", "true");
-  badge.textContent = monogramFor(item);
+  renderBrandBadge(badge, item, monogramFor(item));
 
   const meta = document.createElement("span");
   meta.className = "meta";
   const name = document.createElement("span");
   name.className = "name";
   name.style.display = "block";
-  name.textContent = item.name || item.username || "Login";
+  appendHighlightedText(name, item.name || item.username || "Login", item.titleRanges);
   const user = document.createElement("span");
   user.className = "user";
   user.style.display = "block";
-  user.textContent = item.username || item.host || "";
+  const subText = item.reprompt ? "Protected" : (item.username || item.host || "");
+  appendHighlightedText(user, subText, item.reprompt ? [] : item.subtitleRanges);
   meta.append(name, user);
+
+  if (!item.reprompt && item.matchReason && item.matchReason.field !== "title" && item.matchReason.snippet) {
+    const reason = document.createElement("span");
+    reason.className = item.matchReason.redacted ? "reason redacted" : "reason";
+    reason.style.display = "block";
+    reason.textContent = item.matchReason.snippet;
+    meta.appendChild(reason);
+  }
 
   selectBtn.append(badge, meta);
 
@@ -569,28 +834,44 @@ function renderItems(filter = "") {
   suggestedList.textContent = "";
   allList.textContent = "";
 
-  const { suggested, others } = partitionVaultItems(currentContext.items, currentContext.allItems, filter);
+  const trimmedFilter = String(filter ?? "").trim();
+  const trustServerResults = lastServerSearchQuery !== null && lastServerSearchQuery === trimmedFilter;
+  const { suggested, others } = partitionVaultItems(
+    currentContext.items,
+    currentContext.allItems,
+    filter,
+    { trustServerResults },
+  );
   const canFill = Boolean(currentContext.origin && currentContext.tabId !== null);
+  renderedItems = [...suggested, ...others];
 
-  for (const item of suggested) {
-    suggestedList.appendChild(createItemRow(item, canFill));
-  }
+  suggested.forEach((item, idx) => {
+    const li = createItemRow(item, canFill);
+    li.addEventListener("pointerenter", () => setActiveRow(idx));
+    li.addEventListener("focusin", () => setActiveRow(idx));
+    suggestedList.appendChild(li);
+  });
   suggestedSection.hidden = suggested.length === 0;
 
-  for (const item of others) {
-    allList.appendChild(createItemRow(item, canFill));
-  }
+  others.forEach((item, idx) => {
+    const rowIdx = suggested.length + idx;
+    const li = createItemRow(item, canFill);
+    li.addEventListener("pointerenter", () => setActiveRow(rowIdx));
+    li.addEventListener("focusin", () => setActiveRow(rowIdx));
+    allList.appendChild(li);
+  });
   allSection.hidden = others.length === 0;
 
-  const total = suggested.length + others.length;
+  const total = renderedItems.length;
   empty.hidden = total > 0;
   if (total === 0) {
-    empty.textContent = filter.trim()
-      ? `No logins matching "${filter.trim()}". Try entering a domain (e.g. github.com).`
+    empty.textContent = trimmedFilter
+      ? `No logins matching "${trimmedFilter}".`
       : currentContext.origin
-        ? "No logins match this site yet."
-        : "Type a site domain (e.g. github.com) to search your vault.";
+        ? "No logins match this site yet. Type to search your vault."
+        : "Type to search your vault.";
   }
+  setActiveRow(Math.min(activeRowIndex, Math.max(0, total - 1)));
 }
 
 function setActiveTab(name) {
@@ -602,10 +883,13 @@ function setActiveTab(name) {
   $("generatorView").hidden = isVault;
   if (!isVault) {
     stopTotpTimer();
+    stopQuickActionTotpTimer();
     if (!currentGenerated) {
       void regeneratePassword(true);
     }
     $("genFillBtn").disabled = !currentContext.origin || currentContext.tabId === null;
+  } else {
+    updateQuickActionBar();
   }
 }
 
@@ -658,6 +942,7 @@ async function regeneratePassword(preferNative = false) {
 function setFallbackMode(method) {
   fallbackMethod = method === "pin" ? "pin" : "password";
   const isPin = fallbackMethod === "pin";
+  const expectedPinLength = normalizePinLength(currentContext.state?.pinLength);
   $("modePinBtn").setAttribute("aria-pressed", String(isPin));
   $("modePwdBtn").setAttribute("aria-pressed", String(!isPin));
 
@@ -665,7 +950,15 @@ function setFallbackMode(method) {
   input.value = "";
   input.type = "password";
   input.inputMode = isPin ? "numeric" : "text";
-  input.placeholder = isPin ? "Enter quick PIN" : "Enter master password";
+  if (isPin) {
+    input.maxLength = expectedPinLength ?? 6;
+    input.pattern = expectedPinLength ? `\\d{${expectedPinLength}}` : "\\d{4}|\\d{6}";
+    input.placeholder = expectedPinLength ? `Enter ${expectedPinLength}-digit PIN` : "Enter quick PIN";
+  } else {
+    input.removeAttribute("maxlength");
+    input.removeAttribute("pattern");
+    input.placeholder = "Enter master password";
+  }
   input.autocomplete = isPin ? "one-time-code" : "current-password";
   $("fallbackEyeBtn").textContent = "Show";
   $("fallbackEyeBtn").setAttribute("aria-pressed", "false");
@@ -673,12 +966,21 @@ function setFallbackMode(method) {
   $("fallbackError").hidden = true;
 }
 
+async function safeSendMessage(message) {
+  try {
+    return await chrome.runtime.sendMessage(message);
+  } catch {
+    return { ok: false, error: "Extension service worker unavailable" };
+  }
+}
+
 async function refresh() {
-  const res = await chrome.runtime.sendMessage({ type: "popup:init" });
+  const res = await safeSendMessage({ type: "popup:init" });
   if (!res?.ok) return;
 
   currentContext = {
     tabId: res.tabId,
+    tabTitle: res.tabTitle || "",
     origin: res.origin,
     documentId: res.documentId || null,
     items: res.items || [],
@@ -686,6 +988,7 @@ async function refresh() {
     pendingOffer: res.pendingOffer,
     state: res.state || null,
   };
+  lastServerSearchQuery = "";
   renderBanner(res.pendingOffer);
 
   const isOpen = Boolean(res.state?.connected && res.state?.phase === "open");
@@ -815,7 +1118,7 @@ if (
   });
 } else if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.runtime) {
   $("unlockBtn").addEventListener("click", async () => {
-    const res = await chrome.runtime.sendMessage({ type: "popup:unlockTouchID" });
+    const res = await safeSendMessage({ type: "popup:unlockTouchID" });
     if (res?.ok) await refresh();
   });
 
@@ -857,7 +1160,16 @@ if (
     const input = $("fallbackSecretInput");
     const secret = input.value;
     const errEl = $("fallbackError");
-    if (!secret) return;
+    if (fallbackMethod === "pin") {
+      const check = validatePinInput(secret, currentContext.state?.pinLength);
+      if (!check.ok) {
+        errEl.textContent = check.error;
+        errEl.hidden = false;
+        return;
+      }
+    } else if (!secret) {
+      return;
+    }
 
     $("fallbackSubmitBtn").disabled = true;
     errEl.hidden = true;
@@ -881,7 +1193,7 @@ if (
 
   $("lockBtn").addEventListener("click", async () => {
     wipeSensitiveUI();
-    await chrome.runtime.sendMessage({ type: "popup:lock" });
+    await safeSendMessage({ type: "popup:lock" });
     await refresh();
   });
 
@@ -890,17 +1202,127 @@ if (
 
   $("filterInput").addEventListener("input", (e) => {
     const val = e.target.value;
+    const trimmed = val.trim();
+    activeRowIndex = 0;
+    lastServerSearchQuery = null;
     renderItems(val);
     if (searchTimer !== null) clearTimeout(searchTimer);
-    if (val.trim().includes(".")) {
-      searchTimer = setTimeout(async () => {
-        const res = await chrome.runtime.sendMessage({ type: "popup:searchVault", query: val.trim() });
-        if (res?.ok && Array.isArray(res.allItems)) {
-          currentContext.allItems = res.allItems;
-          renderItems($("filterInput").value);
-        }
-      }, 220);
+    const reqSeq = ++searchRequestSeq;
+    searchTimer = setTimeout(async () => {
+      const res = await safeSendMessage({
+        type: "popup:searchVault",
+        query: trimmed,
+        origin: currentContext.origin,
+        tabTitle: currentContext.tabTitle,
+        limit: 50,
+      });
+      if (reqSeq !== searchRequestSeq) return;
+      if (res?.ok && Array.isArray(res.allItems)) {
+        currentContext.allItems = res.allItems;
+        lastServerSearchQuery = trimmed;
+        activeRowIndex = 0;
+        renderItems($("filterInput").value);
+      }
+    }, 60);
+  });
+
+  // Full keyboard navigation (↑ / ↓ / ↩ / ⌘C / Esc) across MV3 popup search results
+  document.addEventListener("keydown", (e) => {
+    const detailOpen = $("detailView") && !$("detailView").hidden;
+    if (e.key === "Escape") {
+      if (detailOpen) {
+        e.preventDefault();
+        closeDetailView();
+        $("filterInput")?.focus();
+        return;
+      }
+      const input = $("filterInput");
+      if (input && input.value.trim()) {
+        e.preventDefault();
+        input.value = "";
+        activeRowIndex = 0;
+        renderItems("");
+        return;
+      }
+      window.close();
+      return;
     }
+    if (detailOpen) return;
+
+    const rows = Array.from(document.querySelectorAll("#listContainer li.item"));
+    if (rows.length === 0) return;
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const nextIdx = e.key === "ArrowDown"
+        ? Math.min(activeRowIndex + 1, rows.length - 1)
+        : Math.max(activeRowIndex - 1, 0);
+      setActiveRow(nextIdx, { scroll: true });
+      return;
+    }
+
+    if (e.key === "Enter") {
+      const row = rows[Math.min(activeRowIndex, rows.length - 1)];
+      if (!row) return;
+      e.preventDefault();
+      const fillBtn = row.querySelector(".btn.primary");
+      if (fillBtn) {
+        fillBtn.click();
+      } else {
+        row.querySelector(".item-select")?.click();
+      }
+      return;
+    }
+
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
+      const sel = window.getSelection()?.toString() || "";
+      if (!sel) {
+        const row = rows[Math.min(activeRowIndex, rows.length - 1)];
+        const copyBtn = row?.querySelector(".acts .btn.ghost");
+        if (copyBtn) {
+          e.preventDefault();
+          copyBtn.click();
+        }
+      }
+    }
+  });
+
+  // Inline Quick Action Bar (User / Pass / live OTP / Open) for selected search row
+  $("qaUserBtn")?.addEventListener("click", async () => {
+    const item = renderedItems[activeRowIndex];
+    if (!item) return;
+    const val = (await resolveItemSecret(item, "copyUsername")) || item.username || "";
+    if (val) {
+      await navigator.clipboard.writeText(val);
+      showFooterToast("Username copied");
+    }
+  });
+
+  $("qaPassBtn")?.addEventListener("click", async () => {
+    const item = renderedItems[activeRowIndex];
+    if (!item) return;
+    const val = await resolveItemSecret(item, "copyPassword");
+    if (val) {
+      const copied = await copySecretWithAutoClear(val);
+      if (copied) showFooterToast("Password copied (clears in 30s)");
+    }
+  });
+
+  $("qaOtpBtn")?.addEventListener("click", async () => {
+    const item = renderedItems[activeRowIndex];
+    if (!item || !item.hasTOTP) return;
+    const code = (!item.reprompt && qaTotpItemId === item.id && qaTotpCode)
+      ? qaTotpCode
+      : (await resolveItemSecret(item, "copyTOTP"));
+    if (code) {
+      const copied = await copySecretWithAutoClear(code);
+      if (copied) showFooterToast("TOTP copied (clears in 30s)");
+    }
+  });
+
+  $("qaOpenBtn")?.addEventListener("click", () => {
+    const item = renderedItems[activeRowIndex];
+    if (item) openDetailView(item);
   });
 
   // Detail View actions
@@ -908,7 +1330,7 @@ if (
 
   $("detailFillBtn").addEventListener("click", async () => {
     if (!selectedItem) return;
-    const res = await chrome.runtime.sendMessage({
+    const res = await safeSendMessage({
       type: "popup:fillInTab",
       tabId: currentContext.tabId,
       origin: currentContext.origin,
@@ -1041,7 +1463,7 @@ if (
 
   $("genFillBtn").addEventListener("click", async () => {
     if (!currentGenerated || currentContext.tabId === null || !currentContext.origin) return;
-    const res = await chrome.runtime.sendMessage({
+    const res = await safeSendMessage({
       type: "popup:fillGeneratedPassword",
       tabId: currentContext.tabId,
       origin: currentContext.origin,
@@ -1057,16 +1479,47 @@ if (
   });
 
   $("saveAcceptBtn").addEventListener("click", async () => {
-    await chrome.runtime.sendMessage({ type: "popup:commitSaveOffer", tabId: currentContext.tabId });
-    showFooterToast("Saved to Claviger");
+    const rawOfferId = $("saveBanner").dataset.offerId;
+    const offerId = rawOfferId ? Number(rawOfferId) : null;
+    const res = await safeSendMessage({
+      type: "popup:commitSaveOffer",
+      tabId: currentContext.tabId,
+      offerId,
+    });
+    if (res?.ok && res.saved && res.saved.ok !== false && res.saved.saved !== false) {
+      showFooterToast("Saved to Claviger");
+    } else {
+      showFooterToast(res?.error || res?.saved?.error || "Could not save to Claviger");
+    }
     await refresh();
   });
 
   $("saveDismissBtn").addEventListener("click", async () => {
-    await chrome.runtime.sendMessage({ type: "popup:dismissSaveOffer", tabId: currentContext.tabId });
+    await safeSendMessage({ type: "popup:dismissSaveOffer", tabId: currentContext.tabId });
     await refresh();
   });
 
-  window.addEventListener("unload", () => stopTotpTimer());
+  const versionText = getExtensionVersion();
+  const extVersionEl = $("extVersion");
+  const copyVersionBtn = $("copyVersionBtn");
+  if (extVersionEl) {
+    extVersionEl.textContent = versionText ? `Claviger · ${versionText}` : "Claviger";
+  }
+  if (copyVersionBtn && versionText) {
+    copyVersionBtn.hidden = false;
+    copyVersionBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(`Claviger ${versionText}`);
+        showFooterToast("Version copied");
+      } catch {
+        showFooterToast("Could not copy version");
+      }
+    });
+  }
+
+  window.addEventListener("pagehide", () => {
+    stopTotpTimer();
+    stopQuickActionTotpTimer();
+  });
   void refresh();
 }

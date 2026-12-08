@@ -17,14 +17,26 @@ public struct NewLogin: Sendable {
         self.website = website
     }
 
+    private static let allowedImportSchemes: Set<String> = [
+        "https", "http", "ssh", "sftp", "ftp", "ftps",
+        "androidapp", "iosapp", "app", "rdp", "vnc",
+        "postgres", "postgresql", "mysql", "mongodb",
+    ]
+
     public var isValid: Bool {
-        guard username.utf8.count <= 256, !password.isEmpty, password.utf8.count <= 1024,
-              website.utf8.count <= 1024 else { return false }
+        guard username.utf8.count <= 2048, password.utf8.count <= 16_384,
+              website.utf8.count <= 8192 else { return false }
+        // Allow empty passwords for passkey-only / SSO logins as long as username or website is present.
+        guard !password.isEmpty || !username.isEmpty || !website.isEmpty else { return false }
         if website.isEmpty { return true }
         guard !website.contains(where: { $0.isWhitespace || $0 == "\\" }),
-              let url = URLComponents(string: website) else { return false }
-        return url.scheme?.lowercased() == "https" && url.host?.isEmpty == false
-            && url.user == nil && url.password == nil && url.fragment == nil
+              let url = URLComponents(string: website),
+              let scheme = url.scheme?.lowercased(),
+              Self.allowedImportSchemes.contains(scheme) else { return false }
+        if scheme == "androidapp" || scheme == "iosapp" || scheme == "app" {
+            return !(url.host ?? "").isEmpty || !url.path.isEmpty
+        }
+        return url.host?.isEmpty == false
     }
 }
 
@@ -72,12 +84,15 @@ public struct NewPersonalDetails: Sendable {
 
     public var isValid: Bool {
         guard !fields.isEmpty, kind.allowedKeys.isSuperset(of: fields.keys),
-              fields.values.allSatisfy({ $0.utf8.count <= 512 }) else { return false }
+              fields.values.allSatisfy({ $0.utf8.count <= 8192 }) else { return false }
         if kind == .identity { return true }
-        if let number = fields["number"], !digits(number, 12...19) { return false }
+        if let number = fields["number"] {
+            let cleaned = number.filter { $0 != " " && $0 != "-" }
+            if !digits(cleaned, 8...23) { return false }
+        }
         if let month = fields["expMonth"], !digits(month, 1...2) || !(1...12).contains(Int(month) ?? 0) { return false }
-        if let year = fields["expYear"], !digits(year, 4...4) { return false }
-        if let code = fields["code"], !digits(code, 3...4) { return false }
+        if let year = fields["expYear"], !(digits(year, 2...2) || digits(year, 4...4)) { return false }
+        if let code = fields["code"], !digits(code, 3...6) { return false }
         return true
     }
 
@@ -156,7 +171,7 @@ struct EncryptedItem: Codable, Sendable {
         guard let envelope = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
               let ciphers = value("ciphers", in: envelope) as? [[String: Any]] else { throw PilotError.invalidSnapshot }
         return ciphers.compactMap { cipher in
-            guard let type = value("type", in: cipher) as? Int, (1...4).contains(type),
+            guard let type = value("type", in: cipher) as? Int, (1...5).contains(type),
                   null(value("organizationId", in: cipher)),
                   let id = (value("id", in: cipher) as? String).flatMap(UUID.init(uuidString:)),
                   let name = value("name", in: cipher) as? String,

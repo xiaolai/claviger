@@ -1,4 +1,4 @@
-import { deleteCipher, generateTotp, listCiphers, saveCipher } from '../bridge/ClavigerCoreBridge';
+import { deleteCipher, generateTotp, listCiphers, saveCipher, searchCiphers } from '../bridge/ClavigerCoreBridge';
 import {
   copySecretWithFeedback,
   ItemBadge,
@@ -70,7 +70,8 @@ export struct VaultListPage {
   @State viewportWidthVp: number = 390;
   @State viewportHeightVp: number = 844;
   @State tabletopRevealPassword: boolean = false;
-  @State tabletopRepromptVerified: boolean = false;
+  @State repromptVerifiedCipherId: string = '';
+  private pendingRepromptCipherId: string = '';
   @State showRepromptDialog: boolean = false;
   @State repromptActionLabel: string = 'access this protected item';
   @State tabletopBanner: string = '';
@@ -100,13 +101,34 @@ export struct VaultListPage {
 
   private onMaskSecrets(): void {
     this.tabletopRevealPassword = false;
-    this.tabletopRepromptVerified = false;
+    this.repromptVerifiedCipherId = '';
+  }
+
+  private isRepromptVerifiedFor(item: CipherItem | null): boolean {
+    return item !== null && item.id.length > 0 && this.repromptVerifiedCipherId === item.id;
   }
 
   private refreshTabletopTotp(): void {
     const active = this.selectedCipher();
     if (active && active.totpUri) {
-      this.tabletopTotp = generateTotp(active.totpUri);
+      try {
+        this.tabletopTotp = generateTotp(active.totpUri);
+      } catch {
+        this.tabletopTotp = { code: '', period: 30, remainingSeconds: 30 };
+      }
+    } else {
+      this.tabletopTotp = { code: '', period: 30, remainingSeconds: 30 };
+    }
+  }
+
+  private handleRepromptVerified(): void {
+    this.repromptVerifiedCipherId = this.pendingRepromptCipherId;
+    this.pendingRepromptCipherId = '';
+    this.showRepromptDialog = false;
+    if (this.pendingProtectedAction !== null) {
+      const fn = this.pendingProtectedAction;
+      this.pendingProtectedAction = null;
+      fn();
     }
   }
 
@@ -114,8 +136,9 @@ export struct VaultListPage {
     if (!item) {
       return;
     }
-    if (item.reprompt && !this.tabletopRepromptVerified) {
+    if (item.reprompt && !this.isRepromptVerifiedFor(item)) {
       this.repromptActionLabel = actionLabel;
+      this.pendingRepromptCipherId = item.id;
       this.pendingProtectedAction = action;
       this.showRepromptDialog = true;
       return;
@@ -165,7 +188,7 @@ export struct VaultListPage {
 
   private filteredCiphers(): CipherItem[] {
     const q = this.searchQuery.trim().toLowerCase();
-    return this.ciphers.filter((item: CipherItem) => {
+    const matchesCategory = (item: CipherItem): boolean => {
       if (this.selectedCategory === 'favorites' && !item.favorite) {
         return false;
       }
@@ -181,8 +204,40 @@ export struct VaultListPage {
       if (this.selectedCategory === 'identity' && item.type !== CipherType.Identity) {
         return false;
       }
+      return true;
+    };
+
+    if (q.length > 0) {
+      const nativeIds = searchCiphers(this.searchQuery.trim());
+      if (nativeIds !== null) {
+        const byId = new Map<string, CipherItem>();
+        for (let i = 0; i < this.ciphers.length; i++) {
+          const item = this.ciphers[i];
+          if (matchesCategory(item)) {
+            byId.set(item.id, item);
+          }
+        }
+        const ranked: CipherItem[] = [];
+        for (let i = 0; i < nativeIds.length; i++) {
+          const hit = byId.get(nativeIds[i]);
+          if (hit !== undefined) {
+            ranked.push(hit);
+          }
+        }
+        return ranked;
+      }
+    }
+
+    return this.ciphers.filter((item: CipherItem) => {
+      if (!matchesCategory(item)) {
+        return false;
+      }
       if (q.length === 0) {
         return true;
+      }
+      // Never search secret/protected fields (notes, username, email, URIs) on reprompt items.
+      if (item.reprompt) {
+        return item.name.toLowerCase().includes(q);
       }
       return (
         item.name.toLowerCase().includes(q) ||
@@ -259,7 +314,7 @@ export struct VaultListPage {
           tintColor: getClavigerColors(this.darkMode).textOnAccent,
           bgColor: getClavigerColors(this.darkMode).badgeIndigo,
           labelText: 'Copy username',
-          onAction: () => this.copyQuick(item, 'Username', item.username || '', false)
+          onAction: () => this.copyQuick(item, 'Username', item.username || '', item.reprompt === true)
         })
       }
       if (item.password) {
@@ -406,6 +461,7 @@ export struct VaultListPage {
               ItemBadge({
                 darkMode: this.darkMode,
                 title: item.name,
+                host: item.uris.length > 0 ? item.uris[0] : '',
                 itemType: item.type,
                 badgeSize: ClavigerLayout.badgeRow
               })
@@ -462,7 +518,7 @@ export struct VaultListPage {
               this.editingCipher = null;
               this.showSettings = false;
               this.tabletopRevealPassword = false;
-              this.tabletopRepromptVerified = false;
+              this.repromptVerifiedCipherId = '';
               this.refreshTabletopTotp();
             })
           }
@@ -511,6 +567,7 @@ export struct VaultListPage {
         CipherEditPage({
           darkMode: this.darkMode,
           initialCipher: this.editingCipher,
+          repromptVerified: this.editingCipher.id.length > 0,
           onSave: (saved: CipherItem) => this.handleSaveCipher(saved),
           onCancel: () => {
             this.editingCipher = null;
@@ -546,6 +603,7 @@ export struct VaultListPage {
             ItemBadge({
               darkMode: this.darkMode,
               title: (this.selectedCipher() as CipherItem).name,
+              host: (this.selectedCipher() as CipherItem).uris.length > 0 ? (this.selectedCipher() as CipherItem).uris[0] : '',
               itemType: (this.selectedCipher() as CipherItem).type,
               badgeSize: ClavigerLayout.badgeInspector
             })
@@ -557,7 +615,11 @@ export struct VaultListPage {
                 .fontColor(getClavigerColors(this.darkMode).textPrimary)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text((this.selectedCipher() as CipherItem).username || 'Read-only tabletop stage')
+              Text(
+                (this.selectedCipher() as CipherItem).reprompt && !this.isRepromptVerifiedFor(this.selectedCipher())
+                  ? 'Protected item'
+                  : ((this.selectedCipher() as CipherItem).username || 'Read-only tabletop stage')
+              )
                 .fontSize(ClavigerTypography.rowSubtitle)
                 .fontColor(getClavigerColors(this.darkMode).textSecondary)
                 .maxLines(1)
@@ -572,7 +634,7 @@ export struct VaultListPage {
             if ((this.selectedCipher() as CipherItem).totpUri) {
               Row({ space: ClavigerSpacing.md }) {
                 Text(
-                  (this.selectedCipher() as CipherItem).reprompt && !this.tabletopRepromptVerified
+                  (this.selectedCipher() as CipherItem).reprompt && !this.isRepromptVerifiedFor(this.selectedCipher())
                     ? '••• •••'
                     : `${this.tabletopTotp.code.slice(0, 3)} ${this.tabletopTotp.code.slice(3)}`
                 )
@@ -600,7 +662,7 @@ export struct VaultListPage {
                 .fontColor(getClavigerColors(this.darkMode).textTertiary)
               Text(
                 this.tabletopRevealPassword &&
-                  (!(this.selectedCipher() as CipherItem).reprompt || this.tabletopRepromptVerified)
+                  (!(this.selectedCipher() as CipherItem).reprompt || this.isRepromptVerifiedFor(this.selectedCipher()))
                   ? ((this.selectedCipher() as CipherItem).password || '—')
                   : '••••••••••••'
               )
@@ -651,7 +713,7 @@ export struct VaultListPage {
                 .onClick(() => {
                   this.selectedCipherId = item.id;
                   this.tabletopRevealPassword = false;
-                  this.tabletopRepromptVerified = false;
+                  this.repromptVerifiedCipherId = '';
                   this.refreshTabletopTotp();
                 })
             }, (item: CipherItem) => item.id)
@@ -665,7 +727,10 @@ export struct VaultListPage {
             darkMode: this.darkMode,
             symbol: $r('sys.symbol.person'),
             labelText: 'Copy username',
-            onAction: () => this.copyQuick(this.selectedCipher(), 'Username', this.selectedCipher()?.username || '', false)
+            onAction: () => {
+              const active = this.selectedCipher();
+              this.copyQuick(active, 'Username', active?.username || '', active?.reprompt === true);
+            }
           })
 
           SymbolIconButton({
@@ -679,7 +744,14 @@ export struct VaultListPage {
             darkMode: this.darkMode,
             symbol: $r('sys.symbol.clock'),
             labelText: 'Copy TOTP code',
-            onAction: () => this.copyQuick(this.selectedCipher(), 'Verification code', this.tabletopTotp.code, true)
+            onAction: () => {
+              const active = this.selectedCipher();
+              if (!active || !active.totpUri) {
+                return;
+              }
+              this.refreshTabletopTotp();
+              this.copyQuick(active, 'Verification code', this.tabletopTotp.code, true);
+            }
           })
 
           SymbolIconButton({
@@ -777,6 +849,7 @@ export struct VaultListPage {
             CipherEditPage({
               darkMode: this.darkMode,
               initialCipher: this.editingCipher,
+              repromptVerified: this.editingCipher.id.length > 0,
               onSave: (saved: CipherItem) => this.handleSaveCipher(saved),
               onCancel: () => {
                 this.editingCipher = null;
@@ -811,17 +884,10 @@ export struct VaultListPage {
         RepromptDialog({
           darkMode: this.darkMode,
           actionLabel: this.repromptActionLabel,
-          onVerified: () => {
-            this.tabletopRepromptVerified = true;
-            this.showRepromptDialog = false;
-            if (this.pendingProtectedAction !== null) {
-              const fn = this.pendingProtectedAction;
-              this.pendingProtectedAction = null;
-              fn();
-            }
-          },
+          onVerified: () => this.handleRepromptVerified(),
           onCancel: () => {
             this.showRepromptDialog = false;
+            this.pendingRepromptCipherId = '';
             this.pendingProtectedAction = null;
           }
         })

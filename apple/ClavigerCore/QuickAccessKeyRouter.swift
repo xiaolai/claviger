@@ -18,10 +18,19 @@ public enum QuickAccessKeyAction: Equatable, Sendable {
     case moveDown
     case moveUp
     case submit
-    case copyPrimary
     case copyUsername
+    case copyPassword
     case copyOTP
     case openInMainWindow
+    case togglePeek
+    case focusSearch
+    case selectRow(Int)
+}
+
+public enum VaultWindowShortcutAction: Equatable, Sendable {
+    case copyUsername
+    case copyPassword
+    case copyOTP
 }
 
 public enum QuickAccessKeyRouter {
@@ -33,6 +42,8 @@ public enum QuickAccessKeyRouter {
     public static let keyCodeUpArrow: UInt16 = 126
     public static let keyCodeC: UInt16 = 8
     public static let keyCodeO: UInt16 = 31
+    public static let keyCodeK: UInt16 = 40
+    public static let keyCodeTab: UInt16 = 48
 
     public static func action(
         keyCode: UInt16,
@@ -53,6 +64,8 @@ public enum QuickAccessKeyRouter {
                 return .moveUp
             case keyCodeReturn, keyCodeKeypadEnter:
                 return .submit
+            case keyCodeTab where !modifiers.contains(.shift):
+                return .togglePeek
             default:
                 break
             }
@@ -61,16 +74,30 @@ public enum QuickAccessKeyRouter {
         let lower = charactersIgnoringModifiers?.lowercased()
         let isC = lower == "c" || keyCode == keyCodeC
         let isO = lower == "o" || keyCode == keyCodeO
+        let isK = lower == "k" || keyCode == keyCodeK
+
+        if isK, modifiers == [.command] {
+            return .focusSearch
+        }
+
+        // ⌘1..9 direct row actions
+        if modifiers == [.command],
+           let ch = charactersIgnoringModifiers,
+           ch.count == 1,
+           let digit = Int(ch),
+           (1...9).contains(digit) {
+            return .selectRow(digit - 1)
+        }
 
         if isC {
             if modifiers == [.command, .shift] {
-                return .copyUsername
+                return .copyPassword
             }
             if modifiers == [.command, .option] {
                 return .copyOTP
             }
             if modifiers == [.command] {
-                return hasTextSelection ? nil : .copyPrimary
+                return hasTextSelection ? nil : .copyUsername
             }
         }
 
@@ -78,6 +105,32 @@ public enum QuickAccessKeyRouter {
             return .openInMainWindow
         }
 
+        return nil
+    }
+
+    public static func vaultWindowAction(
+        keyCode: UInt16,
+        charactersIgnoringModifiers: String?,
+        modifiers: QuickAccessKeyModifiers,
+        isEditingText: Bool,
+        hasTextSelection: Bool
+    ) -> VaultWindowShortcutAction? {
+        let lower = charactersIgnoringModifiers?.lowercased()
+        let isC = lower == "c" || keyCode == keyCodeC
+        guard isC else { return nil }
+
+        if modifiers == [.command] {
+            guard !isEditingText, !hasTextSelection else { return nil }
+            return .copyUsername
+        }
+        if modifiers == [.command, .shift] {
+            guard !isEditingText else { return nil }
+            return .copyPassword
+        }
+        if modifiers == [.command, .option] {
+            guard !isEditingText else { return nil }
+            return .copyOTP
+        }
         return nil
     }
 }

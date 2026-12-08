@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import ClavigerCore
@@ -145,9 +146,13 @@ import Testing
             "fido2Credentials": [["credentialId": "cred-1"]],
         ],
     ]
-    VaultSession.prepareStandardCipherPayload(&record)
+    let accountID = try #require(UUID(uuidString: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"))
+    record["permissions"] = ["delete": true, "restore": true]
+    VaultSession.prepareStandardCipherPayload(&record, encryptedFor: accountID, encryptedByKeyID: "user-key-1")
     #expect(record["lastKnownRevisionDate"] as? String == "2026-11-30T10:00:00.000Z")
-    #expect(record["revisionDate"] == nil && record["object"] == nil && record["attachments"] == nil && record["data"] == nil)
+    #expect(record["encryptedFor"] as? String == accountID.uuidString.lowercased())
+    #expect(record["encryptedByKeyId"] as? String == "user-key-1")
+    #expect(record["revisionDate"] == nil && record["object"] == nil && record["attachments"] == nil && record["data"] == nil && record["permissions"] == nil)
     #expect((record["fields"] as? [[String: Any]])?.count == 2)
     #expect((record["passwordHistory"] as? [[String: Any]])?.count == 1)
     #expect(record["reprompt"] as? Int == 1)
@@ -156,6 +161,81 @@ import Testing
     let login = try #require(record["login"] as? [String: Any])
     #expect((login["uris"] as? [[String: Any]])?.count == 3)
     #expect((login["fido2Credentials"] as? [[String: Any]])?.count == 1)
+}
+
+@Test(arguments: [nil as String?, ""])
+func standardCipherPayloadOmitsAbsentOrEmptyKeyID(keyID: String?) throws {
+    let accountID = try #require(UUID(uuidString: "A1B2C3D4-ABCD-ABCD-ABCD-ABCDEF123456"))
+    var record: [String: Any] = ["name": "2.fixture"]
+    VaultSession.prepareStandardCipherPayload(&record, encryptedFor: accountID, encryptedByKeyID: keyID)
+
+    let body = try JSONSerialization.data(withJSONObject: record)
+    let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
+    #expect(payload == ["name": "2.fixture", "encryptedFor": "a1b2c3d4-abcd-abcd-abcd-abcdef123456"])
+}
+
+@Test func localVaultStandardCipherRoundtripStripsRequestEncryptionMetadata() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let fileURL = directory.appendingPathComponent("Transport.claviger")
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let id = UUID()
+    let accountID = UUID()
+    let original: [String: Any] = [
+        "id": id.uuidString.lowercased(),
+        "name": "2.original",
+        "type": 2,
+        "revisionDate": "2026-11-30T10:00:00.000Z",
+    ]
+    let empty = try LocalVaultTransport.emptySyncPayload(accountID: accountID, email: "fixture", wrappedKey: "fixture")
+    var root = try #require(JSONSerialization.jsonObject(with: empty) as? [String: Any])
+    root["ciphers"] = [original]
+    let payload = try JSONSerialization.data(withJSONObject: root)
+    let key = SymmetricKey(size: .bits256)
+    let kdf = LocalVaultKDF.defaultArgon2id
+    let salt = Data(repeating: 0, count: 32).base64EncodedString()
+    let sealed = try LocalVaultEnvelope.seal(plaintext: payload, key: key, kdf: kdf, saltB64: salt)
+    try LocalVaultEnvelope.coordinatedAtomicWrite(sealed, to: fileURL)
+    let transport: any VaultTransport = LocalVaultTransport(
+        fileURL: fileURL, envelopeKey: key, kdf: kdf, saltB64: salt,
+        payload: payload, diskHash: Data(SHA256.hash(data: sealed))
+    )
+
+    var updated = original
+    updated["name"] = "2.updated"
+    VaultSession.prepareStandardCipherPayload(&updated, encryptedFor: accountID, encryptedByKeyID: "user-key-1")
+    #expect(updated["encryptedFor"] as? String == accountID.uuidString.lowercased())
+    #expect(updated["encryptedByKeyId"] as? String == "user-key-1")
+    let body = try JSONSerialization.data(withJSONObject: updated)
+    let (putResponse, putStatus) = try await transport.send(.putStandardCipher(id, body), allowItemEdit: true)
+    #expect(putStatus == 200)
+    let (getResponse, getStatus) = try await transport.send(.getStandardCipher(id), allowItemEdit: true)
+    #expect(getStatus == 200)
+
+    let disk = try LocalVaultEnvelope.coordinatedRead(at: fileURL)
+    let (_, clear) = try LocalVaultEnvelope.open(envelopeData: disk, key: key)
+    let savedRoot = try #require(JSONSerialization.jsonObject(with: clear) as? [String: Any])
+    let savedCiphers = try #require(savedRoot["ciphers"] as? [[String: Any]])
+    #expect(savedCiphers.count == 1)
+    let saved = try #require(savedCiphers.first)
+    let put = try #require(JSONSerialization.jsonObject(with: putResponse) as? [String: Any])
+    let get = try #require(JSONSerialization.jsonObject(with: getResponse) as? [String: Any])
+    for record in [put, get, saved] {
+        #expect(record["id"] as? String == id.uuidString.lowercased())
+        #expect(record["name"] as? String == "2.updated")
+        #expect(record["encryptedFor"] == nil)
+        #expect(record["encryptedByKeyId"] == nil)
+    }
+}
+
+@Test func standardCipherPutStatusMaps422And428AccuratelyInsteadOfNetwork() {
+    #expect(VaultSession.standardCipherPutError(forStatus: 200) == nil)
+    #expect(VaultSession.standardCipherPutError(forStatus: 401) == .reauthenticate)
+    #expect(VaultSession.standardCipherPutError(forStatus: 409) == .editConflict)
+    #expect(VaultSession.standardCipherPutError(forStatus: 428) == .editConflict)
+    #expect(VaultSession.standardCipherPutError(forStatus: 400) == .createRejected)
+    #expect(VaultSession.standardCipherPutError(forStatus: 422) == .createRejected)
+    #expect(VaultSession.standardCipherPutError(forStatus: 503) == .network)
 }
 
 @Test func standardLifecycleFallbackUsesStockVaultwardenRoutes() throws {
@@ -287,4 +367,34 @@ import Testing
     #expect(post.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("multipart/form-data; boundary=") == true)
     #expect(post.httpBody?.range(of: bytes) != nil)
     #expect(!server.allows(post))
+}
+
+@Test func readOnlyTransportExistentialSendDispatchesWithoutWitnessRecursion() async throws {
+    // Regression test for P0 protocol-witness infinite async recursion:
+    // ReadOnlyTransport previously declared send(...) with a different parameter order than
+    // protocol VaultTransport, causing calls via `any VaultTransport` (createItem, prepareItemEdit,
+    // saveItemEdit, probeAttachmentWriteConfig) to recurse infinitely inside extension VaultTransport.send
+    // until macOS Jetsam killed the app.
+    let endpoint = try VaultEndpoint("https://localhost:1")
+    let transport: any VaultTransport = try ReadOnlyTransport(endpoint: endpoint, fixtureCA: nil)
+    let itemID = UUID()
+
+    // 1. Disallowed opt-in flags must hit ReadOnlyTransport.performSend -> endpoint.request and fail immediately.
+    await #expect(throws: PilotError.unavailable) {
+        _ = try await transport.send(.attachmentWriteConfig)
+    }
+    await #expect(throws: PilotError.unavailable) {
+        _ = try await transport.send(.getItemEdit(itemID), token: "fixture")
+    }
+    await #expect(throws: PilotError.unavailable) {
+        _ = try await transport.send(.getStandardCipher(itemID), token: "fixture")
+    }
+
+    // 2. Allowed opt-in flags must reach URLSession on the closed loopback port and fail cleanly with .network.
+    await #expect(throws: PilotError.network) {
+        _ = try await transport.send(.attachmentWriteConfig, allowAttachmentWrite: true)
+    }
+    await #expect(throws: PilotError.network) {
+        _ = try await transport.send(.getItemEdit(itemID), token: "fixture", allowItemEdit: true)
+    }
 }

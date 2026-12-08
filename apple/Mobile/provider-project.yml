@@ -15,6 +15,7 @@ targets:
     platform: iOS
     sources:
       - PasswordProvider.swift
+      - MobileMetrics.swift
       - CredentialIdentityIndexer.swift
       - ../ClavigerCore
     info:
