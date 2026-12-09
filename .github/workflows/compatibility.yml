@@ -21,7 +21,7 @@ jobs:
       - name: Read the pinned Node version
         id: node-toolchain
         run: |
-          source browser/pin.env
+          source extensions/legacy-bitwarden/pin.env
           printf 'node-version=%s\n' "${CLAVIGER_NODE_VERSION#v}" >>"$GITHUB_OUTPUT"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Cross-platform parity and golden contract gate
         run: |
           node scripts/verify-parity.mjs --wave all
-          node harmonyos/scripts/verify-harmonyos.mjs
+          node apps/harmonyos/scripts/verify-harmonyos.mjs
       - name: Rust core workspace and ohos-napi tests
         run: |
           cargo test --manifest-path core/Cargo.toml --workspace
@@ -55,7 +55,7 @@ jobs:
           persist-credentials: false
       - name: Native Safari attachment broker and recovery store
         run: |
-          swiftc browser/safari-native/SafariVaultTransport.swift \
+          swiftc extensions/legacy-bitwarden/safari-native/SafariVaultTransport.swift \
             tests/browser/safari-attachment-broker.swift -o "$RUNNER_TEMP/safari-attachment-broker"
           "$RUNNER_TEMP/safari-attachment-broker"
       - name: Locked Rust SDK and Swift vault suite
@@ -77,7 +77,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Run Android unit tests
-        working-directory: android
+        working-directory: apps/android
         run: ./gradlew testDebugUnitTest --no-daemon
 
   web-and-mv3:
@@ -91,7 +91,7 @@ jobs:
       - name: Read the pinned Node version
         id: browser-toolchain
         run: |
-          source browser/pin.env
+          source extensions/legacy-bitwarden/pin.env
           printf 'node-version=%s\n' "${CLAVIGER_NODE_VERSION#v}" >>"$GITHUB_OUTPUT"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -99,7 +99,7 @@ jobs:
       - name: Cross-platform parity gate and MV3 test suite
         run: |
           node scripts/verify-parity.mjs --wave all
-          npm --prefix browser-native test
+          npm --prefix extensions/mv3 test
       - name: Browser attachment, Safari runtime, and fixture OTP contracts
         run: >-
           node --test tests/browser/attachment-protocol.test.mjs
@@ -108,16 +108,16 @@ jobs:
           tests/fixtures/totp.test.mjs
       - name: Browser patch stacks on the pinned upstream commit
         run: |
-          source browser/pin.env
+          source extensions/legacy-bitwarden/pin.env
           upstream="$RUNNER_TEMP/bitwarden-clients"
           git init --quiet "$upstream"
           git -C "$upstream" fetch --quiet --depth=1 https://github.com/bitwarden/clients.git "$CLAVIGER_CLIENTS_REVISION"
           for target in chrome firefox safari; do
             CLAVIGER_BROWSER_PASSKEY_USE=1 \
-              browser/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
+              extensions/legacy-bitwarden/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
             CLAVIGER_BROWSER_WRITES=1 CLAVIGER_BROWSER_CREATES=1 CLAVIGER_BROWSER_ATTACHMENT_WRITES=1 \
               CLAVIGER_BROWSER_PASSKEY_WRITES=1 CLAVIGER_SAFARI_EXPERIMENTAL_FILL=1 \
-              browser/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
+              extensions/legacy-bitwarden/build.sh --check-patches "$target" https://localhost:19443 "$upstream"
           done
 
   linux-gtk4:

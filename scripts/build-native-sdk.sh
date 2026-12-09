@@ -324,8 +324,8 @@ if [[ -n "${CLAVIGER_DEPENDENCY_INVENTORY:-}${CLAVIGER_DEPENDENCY_NOTICES:-}" ]]
         notice_args=(--notices "$CLAVIGER_DEPENDENCY_NOTICES" --build-mode "${1:-build}")
         supplement=
         case "$platform" in
-            aarch64-linux-android) supplement="$root/third-party-notices/android-cargo/notice-sources.json" ;;
-            wasm32-unknown-unknown) supplement="$root/third-party-notices/web-cargo/notice-sources.json" ;;
+            aarch64-linux-android) supplement="$root/docs/third-party-notices/android-cargo/notice-sources.json" ;;
+            wasm32-unknown-unknown) supplement="$root/docs/third-party-notices/web-cargo/notice-sources.json" ;;
         esac
         if [[ -n "$supplement" && -f "$supplement" ]]; then
             notice_args+=(--supplements "$supplement")

@@ -93,7 +93,6 @@ ALLOWLIST_PATH_PATTERNS = {
     "core/native-messaging/src/lib.rs": [r"/Users/example"],
     "tests/compat/test_desktop_build_paths.py": [r"/Users/fixture"],
     "scripts/package-desktop.py": [r'"/Users/"'],
-    "scripts/build-nsh-app.sh": [r'b"/Users/"'],
     "scripts/prepare-release-branch.sh": None,  # Self-reference to regex definitions
 }
 

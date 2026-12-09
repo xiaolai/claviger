@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-const patch = readFileSync(new URL("../../browser/safari-site-save-lease.patch", import.meta.url), "utf8");
+const patch = readFileSync(new URL("../../extensions/legacy-bitwarden/safari-site-save-lease.patch", import.meta.url), "utf8");
 const start = patch.indexOf("+function watchSiteSaveHeartbeat(");
 const end = patch.indexOf("\n+}", start);
 assert.ok(start >= 0 && end > start, "the Safari writer injects a heartbeat into the armed document");

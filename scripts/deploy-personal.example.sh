@@ -144,7 +144,7 @@ deploy_ios() {
         log "[dry-run] Would build iOS app (team=$APPLE_TEAM_ID, bundle=$IOS_BUNDLE_ID) for $IOS_DEVICE_NAME"
         return 0
     fi
-    local mobile="$ROOT/apple/Mobile"
+    local mobile="$ROOT/apps/apple/Mobile"
     local output="$ROOT/.native-build/mobile-personal-device"
     mkdir -p "$output"
 

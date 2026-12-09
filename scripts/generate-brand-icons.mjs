@@ -4,9 +4,9 @@
  * Zero network calls at build or runtime.
  *
  * Outputs:
- *   - apple/ClavigerCore/BrandIconCatalogData.swift
- *   - android/app/src/main/kotlin/dev/claviger/android/BrandIconCatalogData.kt
- *   - browser-native/src/brand-icons.js
+ *   - apps/apple/ClavigerCore/BrandIconCatalogData.swift
+ *   - apps/android/app/src/main/kotlin/dev/claviger/android/BrandIconCatalogData.kt
+ *   - extensions/mv3/src/brand-icons.js
  */
 
 import fs from "node:fs";
@@ -99,7 +99,7 @@ function chunk(arr, size) {
   lines.push("}");
   lines.push("");
 
-  const swiftOut = path.join(repoRoot, "apple/ClavigerCore/BrandIconCatalogData.swift");
+  const swiftOut = path.join(repoRoot, "apps/apple/ClavigerCore/BrandIconCatalogData.swift");
   fs.writeFileSync(swiftOut, lines.join("\n"), "utf8");
   console.log(`Generated ${swiftOut} (${catalog.icons.length} icons)`);
 }
@@ -140,12 +140,12 @@ function chunk(arr, size) {
   lines.push("}");
   lines.push("");
 
-  const kotlinOut = path.join(repoRoot, "android/app/src/main/kotlin/dev/claviger/android/BrandIconCatalogData.kt");
+  const kotlinOut = path.join(repoRoot, "apps/android/app/src/main/kotlin/dev/claviger/android/BrandIconCatalogData.kt");
   fs.writeFileSync(kotlinOut, lines.join("\n"), "utf8");
   console.log(`Generated ${kotlinOut} (${catalog.icons.length} icons)`);
 }
 
-// 3. Generate Chrome MV3 ES module (browser-native/src/brand-icons.js)
+// 3. Generate Chrome MV3 ES module (extensions/mv3/src/brand-icons.js)
 {
   const compact = catalog.icons.map((ic) => [
     ic.id,
@@ -386,7 +386,7 @@ export function renderBrandBadge(el, item, fallbackMonogram) {
 }
 `;
 
-  const jsOut = path.join(repoRoot, "browser-native/src/brand-icons.js");
+  const jsOut = path.join(repoRoot, "extensions/mv3/src/brand-icons.js");
   fs.writeFileSync(jsOut, jsCode, "utf8");
   console.log(`Generated ${jsOut} (${catalog.icons.length} icons, ${(fs.statSync(jsOut).size / 1024).toFixed(1)} KB)`);
 }

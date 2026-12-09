@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   applyAttachmentChange, attachmentEndpoint, attachmentRecoveryScope, attachmentWritesAdvertised,
   prepareAttachmentRecovery, requestAttachmentRevision, safariAttachmentRecovery, submitAttachmentRecovery,
-} from "../../browser/attachment-protocol.ts";
+} from "../../extensions/legacy-bitwarden/attachment-protocol.ts";
 
 const context = {
   origin: "https://localhost:19590",

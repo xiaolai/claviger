@@ -6,7 +6,7 @@ import {
   detectLoginForms,
   fillDetectedForm,
   matchCredentialsForOrigin,
-} from "../../browser/inline-autofill.ts";
+} from "../../extensions/legacy-bitwarden/inline-autofill.ts";
 
 function makeFakeElement(tagName, props = {}) {
   const attrs = new Map();

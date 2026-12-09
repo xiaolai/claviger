@@ -57,13 +57,13 @@ PLIST
 icon_plist="$scratch/icon-info.plist"
 xcrun --sdk macosx actool --compile "$app/Contents/Resources" --platform macosx \
     --minimum-deployment-target "$deployment_target" --app-icon Claviger \
-    --output-partial-info-plist "$icon_plist" "$root/apple/Support/Claviger.icon" >&2
+    --output-partial-info-plist "$icon_plist" "$root/apps/apple/Support/Claviger.icon" >&2
 for key in CFBundleIconFile CFBundleIconName; do
     icon_value=$(plutil -extract "$key" raw -o - "$icon_plist")
     plutil -insert "$key" -string "$icon_value" "$app/Contents/Info.plist"
 done
-install -m 644 "$root/browser/icons/icon18_safari.png" "$app/Contents/Resources/MenuBarIcon.png"
-install -m 644 "$root/browser/icons/icon18_safari@2x.png" "$app/Contents/Resources/MenuBarIcon@2x.png"
+install -m 644 "$root/apps/apple/Support/icon18_safari.png" "$app/Contents/Resources/MenuBarIcon.png"
+install -m 644 "$root/apps/apple/Support/icon18_safari@2x.png" "$app/Contents/Resources/MenuBarIcon@2x.png"
 
 appex_dest="$app/Contents/PlugIns/ClavigerPasswordProvider.appex"
 rm -rf "$appex_dest"
@@ -72,7 +72,7 @@ if [ -z "${1:-}" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
         appex_work=$(mktemp -d "${TMPDIR:-/tmp}/claviger-appex.XXXXXXXX")
         trap 'rm -rf -- "$appex_work"' EXIT
         for area in CredentialProvider ClavigerCore Support; do
-            cp -R "$root/apple/$area" "$appex_work/"
+            cp -R "$root/apps/apple/$area" "$appex_work/"
         done
         appex_proj="$appex_work/CredentialProvider"
         xcodegen generate --quiet --spec "$appex_proj/project.yml" --project "$appex_proj" >&2
@@ -111,8 +111,8 @@ if [ -d "$appex_dest" ]; then
         if [ -f "$CLAVIGER_HOST_PROFILE" ]; then
             cp "$CLAVIGER_HOST_PROFILE" "$app/Contents/embedded.provisionprofile"
         fi
-        codesign "${sign_opts[@]}" --entitlements "$root/apple/CredentialProvider/Support/Provider.entitlements" "$appex_dest" >&2
-        codesign "${sign_opts[@]}" --entitlements "$root/apple/CredentialProvider/Support/Host.entitlements" "$app" >&2
+        codesign "${sign_opts[@]}" --entitlements "$root/apps/apple/CredentialProvider/Support/Provider.entitlements" "$appex_dest" >&2
+        codesign "${sign_opts[@]}" --entitlements "$root/apps/apple/CredentialProvider/Support/Host.entitlements" "$app" >&2
     else
         codesign "${sign_opts[@]}" "$appex_dest" >&2
         codesign "${sign_opts[@]}" "$app" >&2

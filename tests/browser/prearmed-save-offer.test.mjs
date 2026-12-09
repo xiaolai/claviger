@@ -4,8 +4,8 @@ import test from "node:test";
 import {
   PREARMED_SAVE_TTL_MS,
   PreArmedSaveOfferManager,
-} from "../../browser/prearmed-save-offer.ts";
-import { buildSaveOfferBannerViewModel } from "../../browser/popup-save-offer-banner.ts";
+} from "../../extensions/legacy-bitwarden/prearmed-save-offer.ts";
+import { buildSaveOfferBannerViewModel } from "../../extensions/legacy-bitwarden/popup-save-offer-banner.ts";
 
 function makeFakeClock() {
   let now = 1_000_000;

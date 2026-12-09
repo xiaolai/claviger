@@ -185,7 +185,7 @@ for nested_root in "$BUNDLE/Contents/Helpers" "$BUNDLE/Contents/Frameworks" "$BU
     while IFS= read -r item; do
       [[ -n "$item" ]] || continue
       if [[ "$PROVISIONED_AUTOFILL" -eq 1 && "$item" == "$APPEX_PATH" ]]; then
-        codesign "${SIGN_ARGS[@]}" --entitlements "$REPO_ROOT/apple/CredentialProvider/Support/Provider.entitlements" "$item"
+        codesign "${SIGN_ARGS[@]}" --entitlements "$REPO_ROOT/apps/apple/CredentialProvider/Support/Provider.entitlements" "$item"
       else
         codesign "${SIGN_ARGS[@]}" "$item"
       fi
@@ -199,7 +199,7 @@ for nested_root in "$BUNDLE/Contents/Helpers" "$BUNDLE/Contents/Frameworks" "$BU
 done
 
 if [[ "$PROVISIONED_AUTOFILL" -eq 1 ]]; then
-  codesign "${SIGN_ARGS[@]}" --entitlements "$REPO_ROOT/apple/CredentialProvider/Support/Host.entitlements" "$BUNDLE"
+  codesign "${SIGN_ARGS[@]}" --entitlements "$REPO_ROOT/apps/apple/CredentialProvider/Support/Host.entitlements" "$BUNDLE"
 else
   codesign "${SIGN_ARGS[@]}" "$BUNDLE"
   if [[ -d "$APPEX_PATH" ]]; then

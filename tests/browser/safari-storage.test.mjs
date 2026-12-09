@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-const patch = readFileSync(new URL("../../browser/safari-storage.patch", import.meta.url), "utf8");
+const patch = readFileSync(new URL("../../extensions/legacy-bitwarden/safari-storage.patch", import.meta.url), "utf8");
 const additions = patch.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++"))
   .map((line) => line.slice(1)).join("\n");
 const implementation = additions.split("\nasync function performTransaction")[0];

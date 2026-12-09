@@ -8,7 +8,7 @@ import vm from 'node:vm';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..', '..');
-const webAppJsPath = path.join(repoRoot, 'web', 'app.js');
+const webAppJsPath = path.join(repoRoot, 'apps', 'web', 'app.js');
 
 function loadVisibilityHarness() {
   const source = fs.readFileSync(webAppJsPath, 'utf8');

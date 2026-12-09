@@ -17,7 +17,7 @@ import tempfile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 
-LINUX_ICONS = Path(__file__).resolve().parents[1] / "desktop/linux/icons"
+LINUX_ICONS = Path(__file__).resolve().parents[1] / "apps/desktop/linux/icons"
 ENTRY = b"""[Desktop Entry]
 Type=Application
 Name=Claviger

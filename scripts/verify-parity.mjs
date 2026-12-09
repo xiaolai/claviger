@@ -52,16 +52,16 @@ check("contracts", 1, "repoUrl", meta.repoUrl === "https://github.com/xiaolai/cl
 check("contracts", 1, "license", meta.license === "ISC", String(meta.license || ""));
 
 // --- Wave 1: Apple (existing baseline) ---
-const swiftMeta = readText("apple/ClavigerCore/ClavigerBuildInfo.swift") || "";
+const swiftMeta = readText("apps/apple/ClavigerCore/ClavigerBuildInfo.swift") || "";
 check("apple", 1, "author handle", swiftMeta.includes(meta.author));
 check("apple", 1, "authorUrl", swiftMeta.includes(meta.authorUrl));
 check("apple", 1, "repoUrl", swiftMeta.includes(meta.repoUrl));
 
-// --- Wave 1: Web Vault (web/) ---
-const webHtml = readText("web/index.html") || "";
-const webJs = readText("web/app.js") || "";
-const webIcons = readText("web/brand-icons.js");
-const mv3Icons = readText("browser-native/src/brand-icons.js");
+// --- Wave 1: Web Vault (apps/web/) ---
+const webHtml = readText("apps/web/index.html") || "";
+const webJs = readText("apps/web/app.js") || "";
+const webIcons = readText("apps/web/brand-icons.js");
+const mv3Icons = readText("extensions/mv3/src/brand-icons.js");
 
 check("web", 1, "version matches contract", webHtml.includes(meta.version) && webJs.includes(`"${meta.version}"`), meta.version);
 check("web", 1, "About author link", webHtml.includes(meta.author) && webHtml.includes(meta.authorUrl));
@@ -69,11 +69,11 @@ check("web", 1, "About GitHub repo link", webHtml.includes(meta.repoUrl));
 check("web", 1, "top-3 detail order (Username -> Password -> OTP)", /function\s+partitionDetailFields\b/.test(webJs) && webJs.includes("detail-card-primary"));
 check("web", 1, "offline brand icons wired & synced with MV3", webIcons !== null && mv3Icons !== null && webIcons === mv3Icons && webJs.includes("renderBrandBadge"));
 
-// --- Wave 1: Browser MV3 (browser-native/) ---
-const mv3Manifest = readJson("browser-native/manifest.json") || {};
-const mv3Pkg = readJson("browser-native/package.json") || {};
-const mv3Html = readText("browser-native/src/popup.html") || "";
-const mv3Js = readText("browser-native/src/popup.js") || "";
+// --- Wave 1: Browser MV3 (extensions/mv3/) ---
+const mv3Manifest = readJson("extensions/mv3/manifest.json") || {};
+const mv3Pkg = readJson("extensions/mv3/package.json") || {};
+const mv3Html = readText("extensions/mv3/src/popup.html") || "";
+const mv3Js = readText("extensions/mv3/src/popup.js") || "";
 
 check("browser-native", 1, "manifest version matches contract", mv3Manifest.version === meta.version, String(mv3Manifest.version || ""));
 check("browser-native", 1, "package.json version matches contract", mv3Pkg.version === meta.version, String(mv3Pkg.version || ""));
@@ -92,9 +92,9 @@ check(
 );
 
 // --- Wave 1B / Wave 2 targets (enforced under --wave 2 and --wave all) ---
-const androidGradle = readText("android/app/build.gradle.kts") || "";
-const androidMeta = readText("android/app/src/main/kotlin/dev/claviger/android/AppVersionInfo.kt") || "";
-const androidScreen = readText("android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt") || "";
+const androidGradle = readText("apps/android/app/build.gradle.kts") || "";
+const androidMeta = readText("apps/android/app/src/main/kotlin/dev/claviger/android/AppVersionInfo.kt") || "";
+const androidScreen = readText("apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt") || "";
 check("android", 2, "version matches contract", androidGradle.includes(meta.version));
 check(
   "android",
@@ -107,10 +107,10 @@ check(
     androidScreen.includes("AppVersionInfo.REPOSITORY_URL"),
 );
 
-const hmosApp = readText("harmonyos/AppScope/app.json5") || "";
-const hmosMeta = readText("harmonyos/entry/src/main/ets/model/AppMetadata.ets") || "";
-const hmosSettings = readText("harmonyos/entry/src/main/ets/pages/SettingsPage.ets") || "";
-const hmosBridge = readText("harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets") || "";
+const hmosApp = readText("apps/harmonyos/AppScope/app.json5") || "";
+const hmosMeta = readText("apps/harmonyos/entry/src/main/ets/model/AppMetadata.ets") || "";
+const hmosSettings = readText("apps/harmonyos/entry/src/main/ets/pages/SettingsPage.ets") || "";
+const hmosBridge = readText("apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets") || "";
 check("harmonyos", 2, "version matches contract", hmosApp.includes(meta.version) && hmosMeta.includes(meta.version));
 check(
   "harmonyos",
@@ -206,11 +206,11 @@ check(
     ohosLib.includes("pub fn build_standard_cipher_put_payload"),
 );
 
-const mv3GoldenTest = readText("browser-native/tests/parity-golden.test.mjs") || "";
+const mv3GoldenTest = readText("extensions/mv3/tests/parity-golden.test.mjs") || "";
 check("browser-native", 2, "parity-golden cross-platform test wired", mv3GoldenTest.includes("parity-golden.json"));
 
 // --- Wave 3: Desktop (Windows Win32 & Linux GTK4) + Shared Desktop FFI + 6-Job CI Matrix ---
-const desktopMeta = readText("desktop/include/ClavigerMetadata.h") || "";
+const desktopMeta = readText("apps/desktop/include/ClavigerMetadata.h") || "";
 check(
   "desktop-metadata",
   3,
@@ -222,7 +222,7 @@ check(
     desktopMeta.includes(`CLAVIGER_LICENSE "${meta.license}"`),
 );
 
-const desktopHeader = readText("desktop/include/ClavigerDesktop.h") || "";
+const desktopHeader = readText("apps/desktop/include/ClavigerDesktop.h") || "";
 const desktopRs = readText("core/portable-cli/src/desktop.rs") || "";
 check(
   "desktop-core",
@@ -235,8 +235,8 @@ check(
 );
 
 const winBuild = readText("scripts/build-windows-app.sh") || "";
-const winRc = readText("desktop/windows/Claviger.rc") || "";
-const winMain = readText("desktop/windows/main.c") || "";
+const winRc = readText("apps/desktop/windows/Claviger.rc") || "";
+const winMain = readText("apps/desktop/windows/main.c") || "";
 check(
   "desktop-windows",
   3,
@@ -262,7 +262,7 @@ check(
     winMain.includes("claviger_desktop_detail_layout("),
 );
 
-const linuxMain = readText("desktop/linux/main.c") || "";
+const linuxMain = readText("apps/desktop/linux/main.c") || "";
 check(
   "desktop-linux",
   3,

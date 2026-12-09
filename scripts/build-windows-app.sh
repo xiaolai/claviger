@@ -29,12 +29,12 @@ archive=$(CLAVIGER_NATIVE_TARGET=x86_64-pc-windows-gnu CLAVIGER_RUST_TARGET_DIR=
   "$root/scripts/build-native-sdk.sh" "$mode")
 resource=$(mktemp "${TMPDIR:-/tmp}/claviger-resource.XXXXXX")
 trap 'rm -- "$resource"' EXIT
-x86_64-w64-mingw32-windres -O coff -I "$root/desktop/windows" -I "$root/desktop/include" \
+x86_64-w64-mingw32-windres -O coff -I "$root/apps/desktop/windows" -I "$root/apps/desktop/include" \
   -D "CLAVIGER_MAJOR=$major" -D "CLAVIGER_MINOR=$minor" \
-  -D "CLAVIGER_PATCH=$patch" "$root/desktop/windows/Claviger.rc" "$resource"
+  -D "CLAVIGER_PATCH=$patch" "$root/apps/desktop/windows/Claviger.rc" "$resource"
 x86_64-w64-mingw32-gcc -std=c17 -O2 -s -Wall -Wextra -Werror -municode -mwindows \
   "-ffile-prefix-map=$root=/claviger" -Wl,--no-insert-timestamp \
-  ${flags[@]+"${flags[@]}"} -I "$root/desktop/include" "$root/desktop/windows/main.c" "$root/desktop/windows/cache.c" "$archive" "$resource" \
+  ${flags[@]+"${flags[@]}"} -I "$root/apps/desktop/include" "$root/apps/desktop/windows/main.c" "$root/apps/desktop/windows/cache.c" "$archive" "$resource" \
   -lbcrypt -lws2_32 -lcrypt32 -luserenv -lntdll -liphlpapi -ladvapi32 -lole32 -luser32 -lgdi32 -lwtsapi32 -lcomctl32 -lcomdlg32 -lshell32 \
   -o "$out"
 printf '%s\n' "$out"

@@ -42,16 +42,16 @@ LOCAL_INPUTS = (
     "core/portable-cli/src/lib.rs",
     "core/portable-cli/src/main.rs",
     "core/portable-cli/src/snapshot.rs",
-    "desktop/include/ClavigerDesktop.h",
-    "desktop/include/ClavigerDesktopCache.h",
-    "desktop/include/ClavigerDesktopFixture.h",
-    "desktop/linux/cache.c",
-    "desktop/linux/main.c",
-    "desktop/windows/Claviger.rc",
-    "desktop/windows/Claviger.ico",
-    "desktop/windows/cache.c",
-    "desktop/windows/main.c",
-    "desktop/windows/resource.h",
+    "apps/desktop/include/ClavigerDesktop.h",
+    "apps/desktop/include/ClavigerDesktopCache.h",
+    "apps/desktop/include/ClavigerDesktopFixture.h",
+    "apps/desktop/linux/cache.c",
+    "apps/desktop/linux/main.c",
+    "apps/desktop/windows/Claviger.rc",
+    "apps/desktop/windows/Claviger.ico",
+    "apps/desktop/windows/cache.c",
+    "apps/desktop/windows/main.c",
+    "apps/desktop/windows/resource.h",
     "scripts/build-linux-app.sh",
     "scripts/build-native-sdk.sh",
     "scripts/build-windows-app.sh",
@@ -59,76 +59,73 @@ LOCAL_INPUTS = (
     "scripts/package-desktop.py",
     "scripts/release-checksums.py",
     "scripts/package-native-source.py",
-    "third-party-notices/uniffi-rs/LICENSE",
+    "docs/third-party-notices/uniffi-rs/LICENSE",
 )
 MACOS_INPUTS = (
     "Package.swift",
-    "apple/CredentialProvider/project.yml",
-    "apple/CredentialProvider/Support/Core.modulemap",
-    "apple/CredentialProvider/Support/Host.entitlements",
-    "apple/CredentialProvider/Support/Provider.entitlements",
-    "apple/README.md",
-    "nsh-shell/Cargo.toml",
-    "nsh-shell/Cargo.lock",
-    "nsh-shell/README.md",
-    "scripts/build-nsh-app.sh",
+    "apps/apple/CredentialProvider/project.yml",
+    "apps/apple/CredentialProvider/Support/Core.modulemap",
+    "apps/apple/CredentialProvider/Support/Host.entitlements",
+    "apps/apple/CredentialProvider/Support/Provider.entitlements",
+    "apps/apple/README.md",
+    "scripts/build-native-app.sh",
     "scripts/build-macos-credential-provider.sh",
     "scripts/sign-macos-touch-id.py",
 )
 MACOS_SOURCE_DIRECTORIES = (
-    "apple/Claviger", "apple/ClavigerCore", "apple/ClavigerNSH", "apple/ClavigerTests",
-    "apple/CredentialProvider", "apple/Support", "apple/NSHSupport", "cli/Sources", "nsh-shell/src",
+    "apps/apple/Claviger", "apps/apple/ClavigerCore", "apps/apple/ClavigerTests",
+    "apps/apple/CredentialProvider", "apps/apple/Support", "apps/cli/Sources",
 )
 APPLE_ICON_INPUTS = (
-    "apple/Support/Claviger.icon/icon.json",
-    "apple/Support/Claviger.icon/Assets/keyhole.svg",
+    "apps/apple/Support/Claviger.icon/icon.json",
+    "apps/apple/Support/Claviger.icon/Assets/keyhole.svg",
 )
 MOBILE_INPUTS = (
-    "android/AndroidManifest.xml",
-    "android/README.md",
-    "apple/Mobile/README.md",
-    "apple/Mobile/project.yml",
-    "apple/Mobile/provider-project.yml",
-    "apple/Mobile/Support/module.modulemap",
-    "apple/Mobile/Support/PasswordProvider.entitlements",
-    "apple/Mobile/Support/Simulator.entitlements",
-    "apple/Support/include/ClavigerNativeSDK.h",
+    "apps/android/AndroidManifest.xml",
+    "apps/android/README.md",
+    "apps/apple/Mobile/README.md",
+    "apps/apple/Mobile/project.yml",
+    "apps/apple/Mobile/provider-project.yml",
+    "apps/apple/Mobile/Support/module.modulemap",
+    "apps/apple/Mobile/Support/PasswordProvider.entitlements",
+    "apps/apple/Mobile/Support/Simulator.entitlements",
+    "apps/apple/Support/include/ClavigerNativeSDK.h",
     "scripts/build-android-app.sh",
     "scripts/sign-android-release.py",
     "scripts/build-mobile-app.sh",
     "scripts/sign-mobile-development.py",
 )
 MOBILE_SOURCE_DIRECTORIES = {
-    "android/native": {".c", ".h"},
-    "android/res": {".xml", ".png"},
-    "android/src": {".java"},
-    "android/tests": {".java"},
-    "apple/ClavigerCore": {".swift"},
-    "apple/Mobile": {".swift"},
-    "third-party-notices/android-cargo": {"", ".json"},
+    "apps/android/native": {".c", ".h"},
+    "apps/android/res": {".xml", ".png"},
+    "apps/android/src": {".java"},
+    "apps/android/tests": {".java"},
+    "apps/apple/ClavigerCore": {".swift"},
+    "apps/apple/Mobile": {".swift"},
+    "docs/third-party-notices/android-cargo": {"", ".json"},
 }
 WEB_INPUTS = (
     "core/web-crypto/Cargo.toml",
     "core/web-crypto/src/lib.rs",
     "scripts/build-web-vault.sh",
-    "web/README.md",
-    "web/app.css",
-    "web/app.js",
-    "web/attachment-recovery.js",
-    "web/index.html",
-    "web/nginx.conf.in",
-    "web/render-nginx.py",
-    "web/icons/apple-touch-icon.png",
-    "web/icons/favicon.ico",
-    "web/icons/favicon.svg",
-    "web/icons/icon-192.png",
-    "web/icons/icon-512.png",
-    "web/icons/icon-maskable-192.png",
-    "web/icons/icon-maskable-512.png",
-    "web/icons/site.webmanifest",
-    "third-party-notices/web-cargo/notice-sources.json",
-    "third-party-notices/web-cargo/gloo/LICENSE-APACHE",
-    "third-party-notices/web-cargo/gloo/LICENSE-MIT",
+    "apps/web/README.md",
+    "apps/web/app.css",
+    "apps/web/app.js",
+    "apps/web/attachment-recovery.js",
+    "apps/web/index.html",
+    "apps/web/nginx.conf.in",
+    "apps/web/render-nginx.py",
+    "apps/web/icons/apple-touch-icon.png",
+    "apps/web/icons/favicon.ico",
+    "apps/web/icons/favicon.svg",
+    "apps/web/icons/icon-192.png",
+    "apps/web/icons/icon-512.png",
+    "apps/web/icons/icon-maskable-192.png",
+    "apps/web/icons/icon-maskable-512.png",
+    "apps/web/icons/site.webmanifest",
+    "docs/third-party-notices/web-cargo/notice-sources.json",
+    "docs/third-party-notices/web-cargo/gloo/LICENSE-APACHE",
+    "docs/third-party-notices/web-cargo/gloo/LICENSE-MIT",
 )
 BUILD_INSTRUCTIONS = b"""# Claviger native source bundle
 
@@ -169,14 +166,14 @@ build commands to include the same lifecycle actions in the app.
 
 
 MACOS_INSTRUCTIONS = b"""
-## macOS NSH app
+## macOS native app
 
-Install Xcode and the Rust toolchain selected by scripts/build-nsh-app.sh.
+Install Xcode and the Rust toolchain selected by scripts/build-native-sdk.sh.
 From the extracted archive, run:
 
-    CARGO_NET_OFFLINE=true scripts/build-nsh-app.sh
+    CARGO_NET_OFFLINE=true scripts/build-native-app.sh
 
-The script builds the native SDK and NSH shell from their separate locked
+The script builds the native SDK and SwiftUI/AppKit macOS app from locked
 vendored sources and prints the path to the signed local app. Distribution and
 Touch ID signatures use separately provisioned identities and profiles.
 
@@ -188,7 +185,7 @@ password provider:
     CARGO_NET_OFFLINE=true scripts/build-macos-credential-provider.sh ClavigerCredentialHost.app
 
 This builds an unsigned host and extension. System AutoFill requires a signed
-build with capability-enabled provisioning for each bundle. See apple/README.md.
+build with capability-enabled provisioning for each bundle. See apps/apple/README.md.
 """
 
 
@@ -229,7 +226,7 @@ wasm-bindgen 0.2.114 before working offline. Use a new output directory.
     cd web-package
     shasum -a 256 -c manifest.sha256
 
-See web/README.md for the gateway configuration and deployment paths.
+See apps/web/README.md for the gateway configuration and deployment paths.
 """
 
 
@@ -286,7 +283,7 @@ def add_vendor_files(files, stage, vendor):
             files[path.relative_to(stage).as_posix()] = path
 
 
-def package_source(destination, offline, macos_nsh, mobile, web):
+def package_source(destination, offline, macos, mobile, web):
     with tempfile.TemporaryDirectory(prefix=".claviger-source-", dir=destination.parent) as stage_name:
         stage = Path(stage_name).resolve()
         prepared = stage / "prepared"
@@ -298,17 +295,17 @@ def package_source(destination, offline, macos_nsh, mobile, web):
                        cwd=ROOT, check=True)
         config = vendored_config(prepared, vendor, offline)
         files = {name: ROOT / name for name in LOCAL_INPUTS}
-        for icon in (ROOT / "desktop/linux/icons").glob("hicolor/*/apps/org.claviger.Claviger.*"):
+        for icon in (ROOT / "apps/desktop/linux/icons").glob("hicolor/*/apps/org.claviger.Claviger.*"):
             files[icon.relative_to(ROOT).as_posix()] = icon
         files.update({
-            "BUILD.md": BUILD_INSTRUCTIONS + (MACOS_INSTRUCTIONS if macos_nsh else b"")
+            "BUILD.md": BUILD_INSTRUCTIONS + (MACOS_INSTRUCTIONS if macos else b"")
             + (MOBILE_INSTRUCTIONS if mobile else b"") + (WEB_INSTRUCTIONS if web else b""),
             ".cargo/config.toml": config,
             f".native-build/{sdk.name}": sdk,
             "upstream/native.Cargo.lock": prepared / "Cargo.lock",
         })
         add_vendor_files(files, stage, vendor)
-        if macos_nsh or mobile:
+        if macos or mobile:
             files.update({name: ROOT / name for name in APPLE_ICON_INPUTS})
         if mobile:
             files.update({name: ROOT / name for name in MOBILE_INPUTS})
@@ -316,21 +313,15 @@ def package_source(destination, offline, macos_nsh, mobile, web):
                 for path in (ROOT / folder).rglob("*"):
                     if path.is_file() and path.suffix in suffixes:
                         files[path.relative_to(ROOT).as_posix()] = path
-        if macos_nsh:
+        if macos:
             files.update({name: ROOT / name for name in MACOS_INPUTS})
-            for path in (ROOT / "third-party-notices/macos-cargo").rglob("*"):
+            for path in (ROOT / "docs/third-party-notices/macos-cargo").rglob("*"):
                 if path.is_file() and path.suffix in {"", ".json", ".md"}:
                     files[path.relative_to(ROOT).as_posix()] = path
             for folder in MACOS_SOURCE_DIRECTORIES:
                 for path in (ROOT / folder).rglob("*"):
                     if path.suffix in {".swift", ".rs", ".c", ".h"}:
                         files[path.relative_to(ROOT).as_posix()] = path
-            nsh_vendor = stage / "nsh-shell/vendor"
-            nsh_vendor.parent.mkdir()
-            files["nsh-shell/.cargo/config.toml"] = vendored_config(
-                ROOT / "nsh-shell", nsh_vendor, offline, "1.99.0",
-            )
-            add_vendor_files(files, stage, nsh_vendor)
         if web:
             prepared_web = stage / "prepared-web"
             subprocess.run([ROOT / "scripts/build-native-sdk.sh", "prepare-web-source", prepared_web],
@@ -375,7 +366,7 @@ def main():
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--verify", action="store_true")
     options.add_argument("--offline", action="store_true", help="Use only cached Cargo source during creation")
-    parser.add_argument("--macos-nsh", action="store_true", help="Also include the macOS NSH app sources")
+    parser.add_argument("--macos", action="store_true", help="Also include the macOS app sources")
     parser.add_argument("--mobile", action="store_true", help="Also include the iOS, iPadOS, and Android sources")
     parser.add_argument("--web", action="store_true", help="Also include the Web Vault sources")
     parser.add_argument("archive", type=Path)
@@ -386,7 +377,7 @@ def main():
         else:
             if args.archive.exists() or args.archive.is_symlink():
                 parser.error("Choose a new source archive path.")
-            package_source(args.archive, args.offline, args.macos_nsh, args.mobile, args.web)
+            package_source(args.archive, args.offline, args.macos, args.mobile, args.web)
             print(args.archive)
     except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

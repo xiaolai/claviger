@@ -29,7 +29,7 @@ mkdir -p "$stage/classes" "$stage/lib/arm64-v8a"
 archive=$(CLAVIGER_NATIVE_TARGET=aarch64-linux-android \
   CLAVIGER_RUST_TARGET_DIR="$root/.native-build/android" "$root/scripts/build-native-sdk.sh")
 "$ndk_bin/aarch64-linux-android28-clang" \
-  -shared -O2 -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL -I "$root/apple/Support/include" "$root/android/native/bridge.c" \
+  -shared -O2 -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL -I "$root/apps/apple/Support/include" "$root/apps/android/native/bridge.c" \
   "$archive" -ldl -llog -lm -o "$stage/lib/arm64-v8a/libclaviger.so"
 "$ndk_bin/llvm-strip" --strip-debug "$stage/lib/arm64-v8a/libclaviger.so"
 sources=()
@@ -40,15 +40,15 @@ final class VaultWriteMode {
 }
 JAVA
 sources+=("$stage/VaultWriteMode.java")
-for source in "$root/android/src/dev/claviger/android/"*.java; do
+for source in "$root/apps/android/src/dev/claviger/android/"*.java; do
   if $fixture && [[ $source == */VaultBuild.java ]]; then continue; fi
   sources+=("$source")
 done
-manifest="$root/android/AndroidManifest.xml"
+manifest="$root/apps/android/AndroidManifest.xml"
 if $fixture; then
-  sources+=("$root/android/tests/dev/claviger/android/"*.java)
+  sources+=("$root/apps/android/tests/dev/claviger/android/"*.java)
   manifest="$stage/AndroidManifest.xml"
-  python3 - "$root/android/AndroidManifest.xml" "$manifest" <<'PYXML'
+  python3 - "$root/apps/android/AndroidManifest.xml" "$manifest" <<'PYXML'
 from pathlib import Path
 import sys
 original = Path(sys.argv[1]).read_text()
@@ -66,8 +66,8 @@ PYXML
 fi
 classpath="$platform"
 dex_inputs=("$stage/classes.jar")
-if [[ -d "$root/android/libs" ]]; then
-  for lib in "$root/android/libs/"*.jar; do
+if [[ -d "$root/apps/android/libs" ]]; then
+  for lib in "$root/apps/android/libs/"*.jar; do
     [[ -f $lib ]] || continue
     classpath="$classpath:$lib"
     dex_inputs+=("$lib")
@@ -76,7 +76,7 @@ fi
 javac --release 11 -classpath "$classpath" -d "$stage/classes" "${sources[@]}"
 jar cf "$stage/classes.jar" -C "$stage/classes" .
 "$tools/d8" --min-api 28 --lib "$platform" --output "$stage" "${dex_inputs[@]}"
-"$tools/aapt2" compile --dir "$root/android/res" -o "$stage/resources.zip"
+"$tools/aapt2" compile --dir "$root/apps/android/res" -o "$stage/resources.zip"
 "$tools/aapt2" link --auto-add-overlay -I "$platform" --manifest "$manifest" \
   --version-code "$version_code" --version-name "$version_name" -R "$stage/resources.zip" -o "$stage/base.apk"
 (

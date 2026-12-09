@@ -89,8 +89,8 @@ trap 'rm -f -- "$tmp_output"' EXIT
     -shared -O2 \
     -Wl,-z,max-page-size=16384 \
     -Wl,--exclude-libs,ALL \
-    -I "$root/apple/Support/include" \
-    "$root/android/native/bridge.c" \
+    -I "$root/apps/apple/Support/include" \
+    "$root/apps/android/native/bridge.c" \
     "$archive" \
     -ldl -llog -lm \
     -o "$tmp_output"

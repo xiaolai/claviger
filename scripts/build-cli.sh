@@ -16,7 +16,7 @@ mkdir -p "$build"
 umask 077
 candidate=$(mktemp -d "$build/$variant.XXXXXX")
 
-unset CLAVIGER_NATIVE_TARGET CLAVIGER_NSH_ARCHIVE
+unset CLAVIGER_NATIVE_TARGET
 export MACOSX_DEPLOYMENT_TARGET=14.0
 archive=$("$root/scripts/build-native-sdk.sh")
 cp "$archive" "$candidate/libclaviger_native_sdk.a"

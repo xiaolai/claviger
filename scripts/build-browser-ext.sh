@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC_DIR="${REPO_ROOT}/browser-native"
+SRC_DIR="${REPO_ROOT}/extensions/mv3"
 OUT_DIR="${REPO_ROOT}/.browser-build/chrome-mv3/extension"
 HOST_DIR="${REPO_ROOT}/core/native-messaging"
 BUILD_HOST=1

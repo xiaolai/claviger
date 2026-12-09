@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 
-MODULE = Path(__file__).resolve().parents[2] / "browser" / "package-source.py"
+MODULE = Path(__file__).resolve().parents[2] / "extensions" / "legacy-bitwarden" / "package-source.py"
 SPEC = importlib.util.spec_from_file_location("browser_source", MODULE)
 browser_source = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(browser_source)
@@ -43,12 +43,16 @@ class BrowserSourceTests(unittest.TestCase):
             with tarfile.open(output) as source:
                 for name in (
                     "browser/package-notices.py",
-                    "third-party-notices/aspnetcore/LICENSE.txt",
-                    "third-party-notices/ng-select/LICENSE",
+                    "docs/third-party-notices/aspnetcore/LICENSE.txt",
+                    "docs/third-party-notices/ng-select/LICENSE",
                 ):
                     with self.subTest(path=name):
                         bundled = source.extractfile(browser_source.ROOT + name).read()
-                        self.assertEqual(bundled, (MODULE.parents[1] / name).read_bytes())
+                        if name.startswith("browser/"):
+                            expected = (MODULE.parent / name.removeprefix("browser/")).read_bytes()
+                        else:
+                            expected = (MODULE.parents[2] / name).read_bytes()
+                        self.assertEqual(bundled, expected)
 
     def test_verify_checks_cache_bytes_and_members_against_the_pinned_lockfile(self):
         packages, blobs = {}, {}

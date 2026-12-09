@@ -23,7 +23,7 @@ fi
 [[ $# -eq 0 ]] || usage
 work=$(mktemp -d "${TMPDIR:-/tmp}/claviger-credential-provider.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-for area in CredentialProvider ClavigerCore Support; do cp -R "$root/apple/$area" "$work/"; done
+for area in CredentialProvider ClavigerCore Support; do cp -R "$root/apps/apple/$area" "$work/"; done
 archive=$("$root/scripts/build-native-sdk.sh")
 project="$work/CredentialProvider"
 xcodegen generate --quiet --spec "$project/project.yml" --project "$project"

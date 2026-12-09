@@ -7,7 +7,7 @@ const digest = "0123456789abcdefabcd";
 const wasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]).buffer;
 
 function makeLoader(patchName, root, publicPath = "/", responseUrl) {
-  const patch = readFileSync(new URL(`../../browser/${patchName}`, import.meta.url), "utf8");
+  const patch = readFileSync(new URL(`../../extensions/legacy-bitwarden/${patchName}`, import.meta.url), "utf8");
   const wasmPatch = patch.split("+++ b/apps/browser/webpack/claviger-safari-wasm.js\n")[1];
   assert.ok(wasmPatch, "Safari patch adds a packaged SDK loader");
   const source = wasmPatch.split("\ndiff --git ")[0].split("\n")

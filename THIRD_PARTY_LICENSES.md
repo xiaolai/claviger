@@ -23,4 +23,4 @@ All brand icons and trademarks remain the property of their respective owners an
 
 ## Other Third-Party Notices
 
-Additional Rust/Cargo, Android, macOS, and web dependency notices are maintained under [`third-party-notices/`](third-party-notices/).
+Additional Rust/Cargo, Android, macOS, and web dependency notices are maintained under [`docs/third-party-notices/`](docs/third-party-notices/).

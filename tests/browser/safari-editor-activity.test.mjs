@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-const patch = readFileSync(new URL("../../browser/safari-writer.patch", import.meta.url), "utf8");
+const patch = readFileSync(new URL("../../extensions/legacy-bitwarden/safari-writer.patch", import.meta.url), "utf8");
 const identityPatch = patch.split("+++ b/apps/browser/src/pilot/safari-popup-identity.ts\n")[1];
 assert.ok(identityPatch, "the writer includes the Safari popup runtime");
 const source = identityPatch.split("\ndiff --git ")[0].split("\n")

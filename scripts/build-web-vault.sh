@@ -10,11 +10,11 @@ trap 'rm -rf -- "$work"' EXIT
 wasm=$(CLAVIGER_NATIVE_TARGET=wasm32-unknown-unknown CLAVIGER_RUST_TARGET_DIR="$root/.native-build/web" \
     "$root/scripts/build-native-sdk.sh" web-crypto)
 "$bindgen" --target web --no-typescript --out-dir "$work" "$wasm"
-cp "$root/web/index.html" "$root/web/app.css" "$root/web/app.js" \
-  "$root/web/attachment-recovery.js" "$root/web/nginx.conf.in" "$root/web/render-nginx.py" "$work"
+cp "$root/apps/web/index.html" "$root/apps/web/app.css" "$root/apps/web/app.js" \
+  "$root/apps/web/attachment-recovery.js" "$root/apps/web/nginx.conf.in" "$root/apps/web/render-nginx.py" "$work"
 icons=(favicon.ico favicon.svg apple-touch-icon.png site.webmanifest
        icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png)
-(cd "$root/web/icons" && cp "${icons[@]}" "$work/")
+(cd "$root/apps/web/icons" && cp "${icons[@]}" "$work/")
 (
     cd "$work"
     shasum -a 256 index.html app.css app.js claviger_web_crypto.js claviger_web_crypto_bg.wasm \

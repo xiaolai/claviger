@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
-mobile="$root/apple/Mobile"
+mobile="$root/apps/apple/Mobile"
 output="$root/.native-build/mobile"
 options=(ARCHS=arm64)
 sdk=iphonesimulator

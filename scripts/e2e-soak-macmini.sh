@@ -111,8 +111,8 @@ resolve_apk() {
         return 0
     fi
     for candidate in \
-        "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" \
-        "$ROOT/android/app/build/outputs/apk/release/app-release.apk" \
+        "$ROOT/apps/android/app/build/outputs/apk/debug/app-debug.apk" \
+        "$ROOT/apps/android/app/build/outputs/apk/release/app-release.apk" \
         "$ROOT/.native-build/claviger-android.apk"
     do
         if [[ -f "$candidate" ]]; then
@@ -242,28 +242,26 @@ if [[ $ON_TEST_HOST -eq 0 && ( $IS_TEST_HOST -eq 0 || -n "$HOST" ) ]]; then
         log "Verifying Android APK locally: $LOCAL_APK"
         verify_android_apk "$LOCAL_APK"
     else
-        log "FAIL: No built Android APK found for Gate 5 (checked android/app/build/outputs/apk/debug/app-debug.apk)."
+        log "FAIL: No built Android APK found for Gate 5 (checked apps/android/app/build/outputs/apk/debug/app-debug.apk)."
         exit 1
     fi
 
     # 4. Sync repo checkout + signed Fixture app + APK to remote test Mac
     REMOTE_ABS="$(ssh -o BatchMode=yes "$HOST" "python3 -c 'import os, sys; p = sys.argv[1]; print(p if os.path.isabs(p) else os.path.join(os.path.expanduser(\"~\"), p))' $(printf '%q' "$REMOTE_DIR")")"
     log "Syncing checkout to ${HOST}:${REMOTE_ABS} (preserving clean git/HEAD)..."
-    ssh -o BatchMode=yes "$HOST" "mkdir -p $(printf '%q' "$REMOTE_ABS/.native-build") $(printf '%q' "$REMOTE_ABS/android/app/build/outputs/apk/debug")"
+    ssh -o BatchMode=yes "$HOST" "mkdir -p $(printf '%q' "$REMOTE_ABS/.native-build") $(printf '%q' "$REMOTE_ABS/apps/android/app/build/outputs/apk/debug")"
 
     rsync -az --delete \
         --exclude '.native-build/' \
         --exclude '.build/' \
         --exclude '.browser-build/' \
-        --exclude '.nsh-build/' \
         --exclude '.wt/' \
         --exclude '.e2e-receipts/' \
         --exclude '.env' \
-        --exclude 'android/.gradle/' \
-        --exclude 'android/app/build/' \
-        --exclude 'android/build/' \
+        --exclude 'apps/android/.gradle/' \
+        --exclude 'apps/android/app/build/' \
+        --exclude 'apps/android/build/' \
         --exclude 'core/ohos-napi/target/' \
-        --exclude 'nsh-shell/target/' \
         --exclude '__pycache__/' \
         "$ROOT/" "${HOST}:${REMOTE_ABS}/"
 
@@ -271,7 +269,7 @@ if [[ $ON_TEST_HOST -eq 0 && ( $IS_TEST_HOST -eq 0 || -n "$HOST" ) ]]; then
     rsync -az --delete "$FIXTURE_APP/" "${HOST}:${REMOTE_ABS}/.native-build/Claviger\\ Fixture.app/"
 
     log "Syncing verified Android APK to ${HOST}..."
-    rsync -az "$LOCAL_APK" "${HOST}:${REMOTE_ABS}/android/app/build/outputs/apk/debug/app-debug.apk"
+    rsync -az "$LOCAL_APK" "${HOST}:${REMOTE_ABS}/apps/android/app/build/outputs/apk/debug/app-debug.apk"
 
     # 5. Execute on remote test Mac
     log "Running hostile E2E & soak gates on $HOST..."

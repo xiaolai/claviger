@@ -152,7 +152,7 @@ def collect_notices(packages, workspace, supplements):
             for path in notice_files(roots[identity]):
                 candidates[path] = f"texts/upstream-{revision[:12]}"
         if not candidates and identity == (UNIFFI_REPOSITORY, UNIFFI_REVISION, "MPL-2.0"):
-            path = Path(__file__).resolve().parents[1] / "third-party-notices/uniffi-rs/LICENSE"
+            path = Path(__file__).resolve().parents[1] / "docs/third-party-notices/uniffi-rs/LICENSE"
             if hashlib.sha256(path.read_bytes()).hexdigest() != UNIFFI_LICENSE_SHA256:
                 raise ValueError("The pinned UniFFI license checksum did not match.")
             candidates[path] = f"texts/upstream-{UNIFFI_REVISION[:12]}"
