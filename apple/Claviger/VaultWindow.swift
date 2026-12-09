@@ -591,6 +591,24 @@ struct VaultWindow: View {
     }
 
     private var vaultPane: some View {
+        vaultSplitView
+            .onKeyPress(.downArrow, action: handleDownArrowKey)
+            .onKeyPress(.upArrow, action: handleUpArrowKey)
+            .onKeyPress(.escape, action: handleEscapeKey)
+            .onAppear(perform: handleVaultAppear)
+            .onChange(of: model.vaultGeneration) { handleVaultDataChanged() }
+            .onChange(of: model.searchRecencyGeneration) { handleVaultDataChanged() }
+            .onChange(of: model.searchFocusRequest) { handleSearchFocusRequest() }
+            .onChange(of: model.quickAccessOpenItemRequest?.token) { handleQuickAccessOpenRequest() }
+            .onChange(of: search) { handleSearchChange() }
+            .onChange(of: model.selection) { _, newID in handleSelectionChange(newID) }
+            .onChange(of: model.openSettingsRequest) { handleOpenSettingsRequest() }
+            .onChange(of: sidebarSelection) { _, newValue in handleSidebarSelectionChange(newValue) }
+            .onChange(of: sidebar) { handleSidebarChange() }
+            .toolbar { vaultToolbarContent }
+    }
+
+    private var vaultSplitView: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebarColumn
                 .navigationSplitViewColumnWidth(
@@ -613,23 +631,6 @@ struct VaultWindow: View {
                 )
         }
         .searchable(text: $search, isPresented: $searchPresented, placement: .toolbar, prompt: "Search vault (Pinyin, typos, type:, has:totp)")
-        .onKeyPress(.downArrow) {
-            guard sidebar != .settings && sidebar != .vaultHealth && sidebar != .archive && sidebar != .trash else { return .ignored }
-            stepSelection(by: 1)
-            return .handled
-        }
-        .onKeyPress(.upArrow) {
-            guard sidebar != .settings && sidebar != .vaultHealth && sidebar != .archive && sidebar != .trash else { return .ignored }
-            stepSelection(by: -1)
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            if !search.isEmpty {
-                search = ""
-                return .handled
-            }
-            return .ignored
-        }
         .overlay(alignment: .bottom) {
             if let toast = model.copyToast {
                 VaultCopyToastView(message: toast)
@@ -637,108 +638,142 @@ struct VaultWindow: View {
                     .allowsHitTesting(false)
             }
         }
-        .onAppear {
-            if filteredItems.isEmpty, !(model.vault?.items.isEmpty ?? true) {
-                recomputeFilteredItems()
+    }
+
+    @ToolbarContentBuilder
+    private var vaultToolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("New Item", systemImage: "plus") {
+                model.activity()
+                model.newItemOpen = true
             }
-        }
-        .onChange(of: model.vaultGeneration) {
-            Task { @MainActor in
-                recomputeFilteredItems()
+            .labelStyle(.iconOnly)
+            .help("New Item (⌘N)")
+            .accessibilityLabel("New Item")
+            .disabled(model.pending || model.vault?.itemCreation != .available)
+
+            Button("Sync", systemImage: "arrow.clockwise", action: model.sync)
+                .labelStyle(.iconOnly)
+                .help("Sync Vault (⌘R)")
+                .accessibilityLabel("Sync Vault")
+                .disabled(model.pending || model.syncing)
+
+            Button("Password Generator", systemImage: "dice") {
+                model.activity()
+                model.generatorOpen = true
             }
+            .labelStyle(.iconOnly)
+            .help("Password Generator (⌘G)")
+            .accessibilityLabel("Password Generator")
+
+            Button("Lock", systemImage: "lock", action: model.lock)
+                .labelStyle(.iconOnly)
+                .help("Lock Vault (⌘L)")
+                .accessibilityLabel("Lock Vault")
         }
-        .onChange(of: model.searchRecencyGeneration) {
-            Task { @MainActor in
-                recomputeFilteredItems()
-            }
-        }
-        .onChange(of: model.searchFocusRequest) {
-            if model.phase == .open, !searchPresented {
-                searchPresented = true
-            }
-        }
-        .onChange(of: model.quickAccessOpenItemRequest?.token) {
-            guard let request = model.quickAccessOpenItemRequest else { return }
-            sidebar = .all
-            sidebarSelection = .all
+    }
+
+    private var supportsItemArrowNavigation: Bool {
+        sidebar != .settings && sidebar != .vaultHealth && sidebar != .archive && sidebar != .trash
+    }
+
+    private func handleDownArrowKey() -> KeyPress.Result {
+        guard supportsItemArrowNavigation else { return .ignored }
+        stepSelection(by: 1)
+        return .handled
+    }
+
+    private func handleUpArrowKey() -> KeyPress.Result {
+        guard supportsItemArrowNavigation else { return .ignored }
+        stepSelection(by: -1)
+        return .handled
+    }
+
+    private func handleEscapeKey() -> KeyPress.Result {
+        if !search.isEmpty {
             search = ""
-            Task { @MainActor in
-                recomputeFilteredItems()
-                model.select(request.itemID)
-            }
+            return .handled
         }
-        .onChange(of: search) {
-            model.activity()
-            var tx = Transaction()
-            tx.disablesAnimations = true
-            tx.animation = nil
-            withTransaction(tx) {
-                recomputeFilteredItems()
-            }
-        }
-        .onChange(of: model.selection) { _, newID in
-            if pendingLargeTypeItemID != newID {
-                pendingLargeTypeItemID = nil
-            }
-            Task { @MainActor in
-                model.syncSelection(newID)
-            }
-        }
-        .onChange(of: model.openSettingsRequest) {
-            if model.phase == .open {
-                sidebar = .settings
-                sidebarSelection = .settings
-            }
-        }
-        .onChange(of: sidebarSelection) { _, newValue in
-            let resolved = newValue ?? .all
-            guard resolved != sidebar else { return }
-            Task { @MainActor in
-                sidebar = resolved
-            }
-        }
-        .onChange(of: sidebar) {
-            model.activity()
-            Task { @MainActor in
-                selectedInactive = nil
-                recomputeFilteredItems()
-                if sidebar == .archive || sidebar == .trash || sidebar == .settings {
-                    model.select(nil)
-                } else if sidebar != .vaultHealth, let selection = model.selection,
-                          !filteredItems.contains(where: { $0.id == selection }) {
-                    model.select(nil)
-                }
-            }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("New Item", systemImage: "plus") {
-                    model.activity()
-                    model.newItemOpen = true
-                }
-                .labelStyle(.iconOnly)
-                .help("New Item (⌘N)")
-                .accessibilityLabel("New Item")
-                .disabled(model.pending || model.vault?.itemCreation != .available)
+        return .ignored
+    }
 
-                Button("Sync", systemImage: "arrow.clockwise", action: model.sync)
-                    .labelStyle(.iconOnly)
-                    .help("Sync Vault (⌘R)")
-                    .accessibilityLabel("Sync Vault")
-                    .disabled(model.pending || model.syncing)
+    private func handleVaultAppear() {
+        if filteredItems.isEmpty, !(model.vault?.items.isEmpty ?? true) {
+            recomputeFilteredItems()
+        }
+    }
 
-                Button("Password Generator", systemImage: "dice") {
-                    model.activity()
-                    model.generatorOpen = true
-                }
-                .labelStyle(.iconOnly)
-                .help("Password Generator (⌘G)")
-                .accessibilityLabel("Password Generator")
+    private func handleVaultDataChanged() {
+        Task { @MainActor in
+            recomputeFilteredItems()
+        }
+    }
 
-                Button("Lock", systemImage: "lock", action: model.lock)
-                    .labelStyle(.iconOnly)
-                    .help("Lock Vault (⌘L)")
-                    .accessibilityLabel("Lock Vault")
+    private func handleSearchFocusRequest() {
+        if model.phase == .open, !searchPresented {
+            searchPresented = true
+        }
+    }
+
+    private func handleQuickAccessOpenRequest() {
+        guard let request = model.quickAccessOpenItemRequest else { return }
+        sidebar = .all
+        sidebarSelection = .all
+        search = ""
+        Task { @MainActor in
+            recomputeFilteredItems()
+            model.select(request.itemID)
+        }
+    }
+
+    private func handleSearchChange() {
+        model.activity()
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        tx.animation = nil
+        withTransaction(tx) {
+            recomputeFilteredItems()
+        }
+    }
+
+    private func handleSelectionChange(_ newID: UUID?) {
+        if pendingLargeTypeItemID != newID {
+            pendingLargeTypeItemID = nil
+        }
+        Task { @MainActor in
+            model.syncSelection(newID)
+        }
+    }
+
+    private func handleOpenSettingsRequest() {
+        if model.phase == .open {
+            sidebar = .settings
+            sidebarSelection = .settings
+        }
+    }
+
+    private func handleSidebarSelectionChange(_ newValue: SidebarDestination?) {
+        let resolved = newValue ?? .all
+        guard resolved != sidebar else { return }
+        Task { @MainActor in
+            sidebar = resolved
+        }
+    }
+
+    private func handleSidebarChange() {
+        model.activity()
+        Task { @MainActor in
+            selectedInactive = nil
+            recomputeFilteredItems()
+            let hidesActiveSelection = sidebar == .archive || sidebar == .trash || sidebar == .settings
+            if hidesActiveSelection {
+                model.select(nil)
+                return
+            }
+            guard sidebar != .vaultHealth, let selection = model.selection else { return }
+            let stillVisible = filteredItems.contains { $0.id == selection }
+            if !stillVisible {
+                model.select(nil)
             }
         }
     }

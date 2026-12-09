@@ -377,4 +377,59 @@ mod tests {
         }
         assert_eq!(read_frame(&mut cursor).unwrap(), None);
     }
+
+    #[test]
+    fn passkey_contract_b_rpc_frames_relay_bidirectionally_and_enforce_size_limit() {
+        let sock_path = unique_tmp_sock("passkey-rpc");
+        let listener = UnixListener::bind(&sock_path).unwrap();
+        fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let requests: Vec<&[u8]> = vec![
+            br#"{"type":"passkey_query","requestId":"pk_1","origin":"https://github.com","rpId":"github.com","allowedCredentialIds":["cred_abc"]}"#,
+            br#"{"type":"passkey_assert","requestId":"pk_2","origin":"https://github.com","rpId":"github.com","itemId":"00000000-0000-0000-0000-000000000001","credentialId":"cred_abc","allowedCredentialIds":["cred_abc"],"clientDataJSON":"{\"type\":\"webauthn.get\",\"challenge\":\"abc\",\"origin\":\"https://github.com\"}"}"#,
+            br#"{"type":"passkey_create","requestId":"pk_3","origin":"https://github.com","rpId":"github.com","rpName":"GitHub","userHandle":"dXNlcg","userName":"alice@example.com","userDisplayName":"Alice","excludedCredentialIds":[],"clientDataJSON":"{\"type\":\"webauthn.create\",\"challenge\":\"def\",\"origin\":\"https://github.com\"}"}"#,
+        ];
+        let responses: Vec<&[u8]> = vec![
+            br#"{"type":"passkey_query_result","requestId":"pk_1","ok":true,"candidates":[{"itemId":"00000000-0000-0000-0000-000000000001","title":"GitHub","credentialId":"cred_abc","userName":"alice@example.com","userHandle":"dXNlcg","requiresPassword":false}]}"#,
+            br#"{"type":"passkey_assert_result","requestId":"pk_2","ok":true,"credentialId":"cred_abc","userHandle":"dXNlcg","authenticatorData":"SZYN5Yg","signature":"MEUCIQ"}"#,
+            br#"{"type":"passkey_create_result","requestId":"pk_3","ok":true,"credentialId":"cred_new","attestationObject":"o2NmbXRkbm9uZQ","authenticatorData":"SZYN5Yg","publicKey":"MFkwEw","publicKeyAlgorithm":-7}"#,
+        ];
+
+        let expected_reqs: Vec<Vec<u8>> = requests.iter().map(|r| r.to_vec()).collect();
+        let reply_frames: Vec<Vec<u8>> = responses.iter().map(|r| r.to_vec()).collect();
+
+        let server = thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            for (expected, reply) in expected_reqs.iter().zip(reply_frames.iter()) {
+                let got = read_frame(&mut conn).unwrap().unwrap();
+                assert_eq!(&got, expected);
+                write_frame(&mut conn, reply).unwrap();
+            }
+        });
+
+        let stream = connect_verified_socket(&sock_path).unwrap();
+        let mut wire_in = Vec::new();
+        for req in &requests {
+            write_frame(&mut wire_in, req).unwrap();
+        }
+        let (pipe_tx, mut pipe_rx) = UnixStream::pair().unwrap();
+        let relay = thread::spawn(move || {
+            relay_bidirectional(Cursor::new(wire_in), pipe_tx, stream).unwrap();
+        });
+
+        for expected_resp in &responses {
+            let got = read_frame(&mut pipe_rx).unwrap().unwrap();
+            assert_eq!(got.as_slice(), *expected_resp);
+        }
+        assert_eq!(read_frame(&mut pipe_rx).unwrap(), None);
+
+        relay.join().unwrap();
+        server.join().unwrap();
+        let _ = fs::remove_file(&sock_path);
+
+        // Oversized passkey payload > 1 MiB must be refused cleanly
+        let huge = vec![b'a'; MAX_FRAME_BYTES + 1];
+        let mut out = Vec::new();
+        assert_eq!(write_frame(&mut out, &huge).unwrap_err().kind(), ErrorKind::InvalidInput);
+    }
 }

@@ -26,6 +26,7 @@ cp "${SRC_DIR}/src/popup.html" "${OUT_DIR}/popup.html"
 cp "${SRC_DIR}/src/popup.css" "${OUT_DIR}/popup.css"
 cp "${SRC_DIR}/src/brand-icons.js" "${OUT_DIR}/brand-icons.js"
 cp "${SRC_DIR}/src/popup.js" "${OUT_DIR}/popup.js"
+cp "${SRC_DIR}/src/webauthn-inject.js" "${OUT_DIR}/webauthn-inject.js"
 cp "${SRC_DIR}/icons/claviger.svg" "${OUT_DIR}/icons/claviger.svg"
 
 # 2. Bundle classic-script content.js (IIFE combining origin.js + dom-autofill.js + content.js)
@@ -69,9 +70,11 @@ for (const rel of required) {
     throw new Error(`Missing built extension asset: ${rel}`);
   }
 }
-const contentJs = readFileSync(join(outDir, "content.js"), "utf8");
-if (/^\s*(import|export)\s/m.test(contentJs)) {
-  throw new Error("content.js still contains ES module import/export syntax");
+for (const scriptName of ["content.js", "webauthn-inject.js"]) {
+  const scriptSrc = readFileSync(join(outDir, scriptName), "utf8");
+  if (/^\s*(import|export)\s/m.test(scriptSrc)) {
+    throw new Error(`${scriptName} still contains ES module import/export syntax`);
+  }
 }
 console.log(`Validated MV3 extension bundle in ${outDir} (${required.length} assets verified)`);
 NODE

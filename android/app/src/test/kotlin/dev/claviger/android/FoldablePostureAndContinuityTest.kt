@@ -284,7 +284,10 @@ class FoldablePostureAndContinuityTest {
         assertFalse(initial.totpCode!!.contains("otpauth://"))
 
         fakeEpoch = 60L
-        Thread.sleep(60L)
+        val totpDeadline = System.nanoTime() + 1_000_000_000L
+        while (vm.uiState.value.items.first().totpRemainingSec != 30 && System.nanoTime() < totpDeadline) {
+            Thread.sleep(15L)
+        }
         val updated = vm.uiState.value.items.first()
         assertEquals(30, updated.totpRemainingSec)
         assertTrue(updated.totpCode != "287 082")
@@ -293,9 +296,9 @@ class FoldablePostureAndContinuityTest {
 
     @Test
     fun vaultViewModel_clipboardClearTimerFiresAndToastFormatsCorrectly() {
-        var cleared = false
+        val cleared = java.util.concurrent.atomic.AtomicBoolean(false)
         val vm = VaultViewModel(clipboardTickDelayMs = 15L)
-        vm.setClipboardClearCallback { cleared = true }
+        vm.setClipboardClearCallback { cleared.set(true) }
         vm.setClipboardClearSeconds(2)
         vm.attachSessionHandle(FakeSessionHandle(), emptyList(), unlockKey = "master-pass".toByteArray())
 
@@ -304,10 +307,13 @@ class FoldablePostureAndContinuityTest {
 
         vm.notifyCopied("Password")
         assertEquals("Password copied · Auto-clears after 2s when Claviger is active", vm.uiState.value.copiedToastMessage)
-        assertFalse(cleared)
+        assertFalse(cleared.get())
 
-        Thread.sleep(80L)
-        assertTrue(cleared)
+        val clearDeadline = System.nanoTime() + 1_000_000_000L
+        while (!cleared.get() && System.nanoTime() < clearDeadline) {
+            Thread.sleep(15L)
+        }
+        assertTrue(cleared.get())
 
         vm.clearCopiedToast()
         assertNull(vm.uiState.value.copiedToastMessage)

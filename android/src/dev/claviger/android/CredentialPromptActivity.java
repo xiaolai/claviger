@@ -148,10 +148,15 @@ public final class CredentialPromptActivity extends Activity {
                     JSONObject cached = storage.read();
                     if (cached == null) throw new SecurityException("No enrolled vault.");
                     VaultClient client = VaultBuild.client(this);
-                    opened = client.signIn(cached.getString("server"), cached.getString("email"), password, code, storage.device());
-                    if (!cached.getString("account").equals(opened.snapshot.getString("account")) ||
-                            !cached.getString("wrappedKey").equals(opened.snapshot.getString("wrappedKey"))) {
-                        throw new SecurityException("The enrolled vault changed.");
+                    String server = cached.getString("server");
+                    if (VaultClient.isLocalOrigin(server)) {
+                        opened = client.unlock(cached, password);
+                    } else {
+                        opened = client.signIn(server, cached.getString("email"), password, code, storage.device());
+                        if (!cached.getString("account").equals(opened.snapshot.getString("account")) ||
+                                !cached.getString("wrappedKey").equals(opened.snapshot.getString("wrappedKey"))) {
+                            throw new SecurityException("The enrolled vault changed.");
+                        }
                     }
                     VaultClient.RegistrationTargets targets = client.registrationTargets(opened, registration, storage, current);
                     VaultClient.Session accepted = opened;
@@ -212,8 +217,10 @@ public final class CredentialPromptActivity extends Activity {
                 try {
                     VaultClient client = VaultBuild.client(this);
                     Bundle answer = registration.response(client.registerWebsitePasskey(selected, registration, item, password, storage, current));
-                    boolean refreshed = false;
-                    try { client.refresh(selected); refreshed = true; } catch (Exception ignored) { }
+                    boolean refreshed = VaultClient.isLocalOrigin(selected.snapshot.optString("server"));
+                    if (!refreshed) {
+                        try { client.refresh(selected); refreshed = true; } catch (Exception ignored) { }
+                    }
                     boolean persist = refreshed;
                     runOnUiThread(() -> {
                         synchronized (VaultStore.class) {

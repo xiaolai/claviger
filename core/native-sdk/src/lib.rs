@@ -76,6 +76,10 @@ pub unsafe extern "C" fn claviger_sdk_invoke(
                     passkeys::registration_targets(&value, unlocked.ok_or("password")?)
                 }
                 #[cfg(not(target_arch = "wasm32"))]
+                Some("list-passkey-identities") => {
+                    passkeys::list_identities(&value, unlocked.ok_or("password")?)
+                }
+                #[cfg(not(target_arch = "wasm32"))]
                 Some("seal-passkey-registration" | "seal-attachment-recovery" | "seal-frecency") => {
                     let body = text(&value["body"])?;
                     if body.len() > 256 * 1024 { return Err("invalid"); }

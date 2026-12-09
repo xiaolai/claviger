@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 #if os(macOS)
 import Darwin
@@ -132,6 +133,130 @@ public struct NativeMessagingSaveResult: Codable, Sendable, Equatable {
     }
 }
 
+public struct NativeMessagingPasskeyCandidate: Codable, Sendable, Equatable {
+    public let itemId: UUID
+    public let title: String
+    public let credentialId: String
+    public let userName: String?
+    public let userHandle: String?
+    public let requiresPassword: Bool
+
+    public init(
+        itemId: UUID,
+        title: String,
+        credentialId: String,
+        userName: String? = nil,
+        userHandle: String? = nil,
+        requiresPassword: Bool = false
+    ) {
+        self.itemId = itemId
+        self.title = title
+        self.credentialId = credentialId
+        self.userName = userName
+        self.userHandle = userHandle
+        self.requiresPassword = requiresPassword
+    }
+}
+
+public struct NativeMessagingPasskeyAssertionResult: Codable, Sendable, Equatable {
+    public let credentialId: String
+    public let userHandle: String?
+    public let authenticatorData: String
+    public let signature: String
+
+    public init(credentialId: String, userHandle: String?, authenticatorData: String, signature: String) {
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.authenticatorData = authenticatorData
+        self.signature = signature
+    }
+}
+
+public struct NativeMessagingPasskeyCreateResult: Codable, Sendable, Equatable {
+    public let credentialId: String
+    public let attestationObject: String
+    public let authenticatorData: String
+    public let publicKey: String
+    public let publicKeyAlgorithm: Int
+
+    public init(
+        credentialId: String,
+        attestationObject: String,
+        authenticatorData: String,
+        publicKey: String,
+        publicKeyAlgorithm: Int = -7
+    ) {
+        self.credentialId = credentialId
+        self.attestationObject = attestationObject
+        self.authenticatorData = authenticatorData
+        self.publicKey = publicKey
+        self.publicKeyAlgorithm = publicKeyAlgorithm
+    }
+}
+
+/// Validates WebAuthn origin/RP ID binding and `clientDataJSON` natively inside ClavigerCore
+/// before invoking passkey query, assertion, or registration.
+public enum NativeMessagingWebAuthnPolicy {
+    public static func normalizedHTTPSOrigin(_ rawOrigin: String, matchingRPID rpId: String) -> String? {
+        let trimmedRP = rpId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard isValidRPID(trimmedRP),
+              let url = URL(string: rawOrigin.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https",
+              url.user == nil,
+              url.password == nil,
+              let host = url.host?.lowercased(),
+              !host.isEmpty,
+              url.query == nil,
+              url.fragment == nil,
+              (url.path.isEmpty || url.path == "/") else {
+            return nil
+        }
+        guard hostMatchesRPID(host: host, rpId: trimmedRP) else {
+            return nil
+        }
+        if let port = url.port {
+            return "https://\(host):\(port)"
+        }
+        return "https://\(host)"
+    }
+
+    public static func validateClientDataJSON(
+        _ rawJSON: String,
+        expectedType: String,
+        expectedOrigin: String
+    ) -> Data? {
+        guard !rawJSON.isEmpty, rawJSON.utf8.count <= 16_384 else { return nil }
+        let rawBytes = Data(rawJSON.utf8)
+        guard let object = try? JSONSerialization.jsonObject(with: rawBytes) as? [String: Any],
+              let type = object["type"] as? String, type == expectedType,
+              let origin = object["origin"] as? String,
+              let parsedClient = URL(string: origin),
+              let parsedExpected = URL(string: expectedOrigin),
+              parsedClient.scheme?.lowercased() == "https",
+              parsedClient.scheme?.lowercased() == parsedExpected.scheme?.lowercased(),
+              parsedClient.host?.lowercased() == parsedExpected.host?.lowercased(),
+              parsedClient.port == parsedExpected.port,
+              parsedClient.user == nil,
+              parsedClient.password == nil else {
+            return nil
+        }
+        return Data(SHA256.hash(data: rawBytes))
+    }
+
+    public static func isValidRPID(_ rpId: String) -> Bool {
+        guard !rpId.isEmpty, rpId.utf8.count <= 253 else { return false }
+        return rpId.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+            !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-" &&
+                label.utf8.allSatisfy { ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 45 }
+        }
+    }
+
+    private static func hostMatchesRPID(host: String, rpId: String) -> Bool {
+        if host == rpId { return true }
+        return rpId.contains(".") && host.hasSuffix(".\(rpId)")
+    }
+}
+
 public enum NativeMessagingError: Error, Sendable, Equatable {
     case locked
     case notFound
@@ -168,6 +293,15 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
     public let query: String?
     public let tabTitle: String?
     public let limit: Int?
+    public let rpId: String?
+    public let rpName: String?
+    public let credentialId: String?
+    public let userHandle: String?
+    public let userName: String?
+    public let userDisplayName: String?
+    public let allowedCredentialIds: [String]?
+    public let excludedCredentialIds: [String]?
+    public let clientDataJSON: String?
     public let isJsonRpc: Bool
 
     private struct ParamsPayload: Codable, Sendable, Equatable {
@@ -186,12 +320,23 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         let query: String?
         let tabTitle: String?
         let limit: Int?
+        let rpId: String?
+        let rpName: String?
+        let credentialId: String?
+        let userHandle: String?
+        let userName: String?
+        let userDisplayName: String?
+        let allowedCredentialIds: [String]?
+        let excludedCredentialIds: [String]?
+        let clientDataJSON: String?
     }
 
     private enum CodingKeys: String, CodingKey {
         case type, action, methodName = "op", requestId, params
         case origin, url, title, id, itemId, username, password, name, method
         case mode, userAction, tabId, query, tabTitle, limit
+        case rpId, rpName, credentialId, userHandle, userName, userDisplayName
+        case allowedCredentialIds, excludedCredentialIds, clientDataJSON
     }
 
     public init(
@@ -212,6 +357,15 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         query: String? = nil,
         tabTitle: String? = nil,
         limit: Int? = nil,
+        rpId: String? = nil,
+        rpName: String? = nil,
+        credentialId: String? = nil,
+        userHandle: String? = nil,
+        userName: String? = nil,
+        userDisplayName: String? = nil,
+        allowedCredentialIds: [String]? = nil,
+        excludedCredentialIds: [String]? = nil,
+        clientDataJSON: String? = nil,
         isJsonRpc: Bool = false
     ) {
         self.type = type
@@ -231,6 +385,15 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         self.query = query
         self.tabTitle = tabTitle
         self.limit = limit
+        self.rpId = rpId
+        self.rpName = rpName
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.userName = userName
+        self.userDisplayName = userDisplayName
+        self.allowedCredentialIds = allowedCredentialIds
+        self.excludedCredentialIds = excludedCredentialIds
+        self.clientDataJSON = clientDataJSON
         self.isJsonRpc = isJsonRpc
     }
 
@@ -280,6 +443,15 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         self.query = try params?.query ?? container.decodeIfPresent(String.self, forKey: .query)
         self.tabTitle = try params?.tabTitle ?? container.decodeIfPresent(String.self, forKey: .tabTitle)
         self.limit = try params?.limit ?? container.decodeIfPresent(Int.self, forKey: .limit)
+        self.rpId = try params?.rpId ?? container.decodeIfPresent(String.self, forKey: .rpId)
+        self.rpName = try params?.rpName ?? container.decodeIfPresent(String.self, forKey: .rpName)
+        self.credentialId = try params?.credentialId ?? container.decodeIfPresent(String.self, forKey: .credentialId)
+        self.userHandle = try params?.userHandle ?? container.decodeIfPresent(String.self, forKey: .userHandle)
+        self.userName = try params?.userName ?? container.decodeIfPresent(String.self, forKey: .userName)
+        self.userDisplayName = try params?.userDisplayName ?? container.decodeIfPresent(String.self, forKey: .userDisplayName)
+        self.allowedCredentialIds = try params?.allowedCredentialIds ?? container.decodeIfPresent([String].self, forKey: .allowedCredentialIds)
+        self.excludedCredentialIds = try params?.excludedCredentialIds ?? container.decodeIfPresent([String].self, forKey: .excludedCredentialIds)
+        self.clientDataJSON = try params?.clientDataJSON ?? container.decodeIfPresent(String.self, forKey: .clientDataJSON)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -302,7 +474,16 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
                 tabId: tabId,
                 query: query,
                 tabTitle: tabTitle,
-                limit: limit
+                limit: limit,
+                rpId: rpId,
+                rpName: rpName,
+                credentialId: credentialId,
+                userHandle: userHandle,
+                userName: userName,
+                userDisplayName: userDisplayName,
+                allowedCredentialIds: allowedCredentialIds,
+                excludedCredentialIds: excludedCredentialIds,
+                clientDataJSON: clientDataJSON
             )
             try container.encode(params, forKey: .params)
         } else {
@@ -323,6 +504,15 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
             try container.encodeIfPresent(query, forKey: .query)
             try container.encodeIfPresent(tabTitle, forKey: .tabTitle)
             try container.encodeIfPresent(limit, forKey: .limit)
+            try container.encodeIfPresent(rpId, forKey: .rpId)
+            try container.encodeIfPresent(rpName, forKey: .rpName)
+            try container.encodeIfPresent(credentialId, forKey: .credentialId)
+            try container.encodeIfPresent(userHandle, forKey: .userHandle)
+            try container.encodeIfPresent(userName, forKey: .userName)
+            try container.encodeIfPresent(userDisplayName, forKey: .userDisplayName)
+            try container.encodeIfPresent(allowedCredentialIds, forKey: .allowedCredentialIds)
+            try container.encodeIfPresent(excludedCredentialIds, forKey: .excludedCredentialIds)
+            try container.encodeIfPresent(clientDataJSON, forKey: .clientDataJSON)
         }
     }
 
@@ -379,6 +569,14 @@ public struct NativeMessagingResult: Codable, Sendable, Equatable {
     public let saved: Bool?
     public let updated: Bool?
     public let acknowledged: Bool?
+    public let candidates: [NativeMessagingPasskeyCandidate]?
+    public let credentialId: String?
+    public let userHandle: String?
+    public let authenticatorData: String?
+    public let signature: String?
+    public let attestationObject: String?
+    public let publicKey: String?
+    public let publicKeyAlgorithm: Int?
 
     public init(
         unlocked: Bool? = nil,
@@ -401,7 +599,15 @@ public struct NativeMessagingResult: Codable, Sendable, Equatable {
         mode: String? = nil,
         saved: Bool? = nil,
         updated: Bool? = nil,
-        acknowledged: Bool? = nil
+        acknowledged: Bool? = nil,
+        candidates: [NativeMessagingPasskeyCandidate]? = nil,
+        credentialId: String? = nil,
+        userHandle: String? = nil,
+        authenticatorData: String? = nil,
+        signature: String? = nil,
+        attestationObject: String? = nil,
+        publicKey: String? = nil,
+        publicKeyAlgorithm: Int? = nil
     ) {
         self.unlocked = unlocked
         self.phase = phase
@@ -424,6 +630,14 @@ public struct NativeMessagingResult: Codable, Sendable, Equatable {
         self.saved = saved
         self.updated = updated
         self.acknowledged = acknowledged
+        self.candidates = candidates
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.authenticatorData = authenticatorData
+        self.signature = signature
+        self.attestationObject = attestationObject
+        self.publicKey = publicKey
+        self.publicKeyAlgorithm = publicKeyAlgorithm
     }
 }
 
@@ -455,6 +669,14 @@ public struct NativeMessagingResponse: Codable, Sendable, Equatable {
     public let saved: Bool?
     public let updated: Bool?
     public let acknowledged: Bool?
+    public let candidates: [NativeMessagingPasskeyCandidate]?
+    public let credentialId: String?
+    public let userHandle: String?
+    public let authenticatorData: String?
+    public let signature: String?
+    public let attestationObject: String?
+    public let publicKey: String?
+    public let publicKeyAlgorithm: Int?
 
     public init(
         ok: Bool,
@@ -480,7 +702,15 @@ public struct NativeMessagingResponse: Codable, Sendable, Equatable {
         mode: String? = nil,
         saved: Bool? = nil,
         updated: Bool? = nil,
-        acknowledged: Bool? = nil
+        acknowledged: Bool? = nil,
+        candidates: [NativeMessagingPasskeyCandidate]? = nil,
+        credentialId: String? = nil,
+        userHandle: String? = nil,
+        authenticatorData: String? = nil,
+        signature: String? = nil,
+        attestationObject: String? = nil,
+        publicKey: String? = nil,
+        publicKeyAlgorithm: Int? = nil
     ) {
         self.ok = ok
         self.type = type
@@ -508,6 +738,14 @@ public struct NativeMessagingResponse: Codable, Sendable, Equatable {
         self.saved = saved
         self.updated = updated
         self.acknowledged = acknowledged
+        self.candidates = candidates
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.authenticatorData = authenticatorData
+        self.signature = signature
+        self.attestationObject = attestationObject
+        self.publicKey = publicKey
+        self.publicKeyAlgorithm = publicKeyAlgorithm
         self.result = ok ? NativeMessagingResult(
             unlocked: unlocked,
             phase: phase,
@@ -529,7 +767,15 @@ public struct NativeMessagingResponse: Codable, Sendable, Equatable {
             mode: mode,
             saved: saved,
             updated: updated,
-            acknowledged: acknowledged
+            acknowledged: acknowledged,
+            candidates: candidates,
+            credentialId: credentialId,
+            userHandle: userHandle,
+            authenticatorData: authenticatorData,
+            signature: signature,
+            attestationObject: attestationObject,
+            publicKey: publicKey,
+            publicKeyAlgorithm: publicKeyAlgorithm
         ) : nil
     }
 
@@ -583,9 +829,65 @@ public protocol NativeMessagingVaultDelegate: Sendable {
     func nativeMessagingActiveTabUpdated(_ tab: NativeMessagingActiveTab) async
     func nativeMessagingRequestUnlock(method: String, secret: String?) async -> Bool
     func nativeMessagingRequestLock() async
+    func nativeMessagingPasskeyQuery(
+        origin: String,
+        rpId: String,
+        allowedCredentialIds: [Data]
+    ) async -> Result<[NativeMessagingPasskeyCandidate], NativeMessagingError>
+    func nativeMessagingPasskeyAssert(
+        origin: String,
+        rpId: String,
+        itemId: UUID,
+        credentialId: Data,
+        allowedCredentialIds: [Data],
+        clientDataHash: Data
+    ) async -> Result<NativeMessagingPasskeyAssertionResult, NativeMessagingError>
+    func nativeMessagingPasskeyCreate(
+        origin: String,
+        rpId: String,
+        rpName: String?,
+        userHandle: Data,
+        userName: String,
+        userDisplayName: String,
+        excludedCredentialIds: [Data],
+        clientDataHash: Data,
+        itemId: UUID?
+    ) async -> Result<NativeMessagingPasskeyCreateResult, NativeMessagingError>
 }
 
 public extension NativeMessagingVaultDelegate {
+    func nativeMessagingPasskeyQuery(
+        origin: String,
+        rpId: String,
+        allowedCredentialIds: [Data]
+    ) async -> Result<[NativeMessagingPasskeyCandidate], NativeMessagingError> {
+        .failure(.failed("Passkey query not supported"))
+    }
+
+    func nativeMessagingPasskeyAssert(
+        origin: String,
+        rpId: String,
+        itemId: UUID,
+        credentialId: Data,
+        allowedCredentialIds: [Data],
+        clientDataHash: Data
+    ) async -> Result<NativeMessagingPasskeyAssertionResult, NativeMessagingError> {
+        .failure(.failed("Passkey assertion not supported"))
+    }
+
+    func nativeMessagingPasskeyCreate(
+        origin: String,
+        rpId: String,
+        rpName: String?,
+        userHandle: Data,
+        userName: String,
+        userDisplayName: String,
+        excludedCredentialIds: [Data],
+        clientDataHash: Data,
+        itemId: UUID?
+    ) async -> Result<NativeMessagingPasskeyCreateResult, NativeMessagingError> {
+        .failure(.failed("Passkey creation not supported"))
+    }
     func nativeMessagingSearch(query: String, origin: URL?, tabTitle: String?, limit: Int) async -> [NativeMessagingMatch] {
         []
     }
@@ -1235,6 +1537,170 @@ public final class NativeMessagingServer: @unchecked Sendable {
                 phase: "locked",
                 acknowledged: true
             )
+
+        case "passkey_query", "vault.passkeyQuery":
+            let responseType = "passkey_query_result"
+            guard let rawOrigin = request.origin,
+                  let rawRP = request.rpId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                  let normalizedOrigin = NativeMessagingWebAuthnPolicy.normalizedHTTPSOrigin(rawOrigin, matchingRPID: rawRP) else {
+                return .failure(type: responseType, requestId: request.requestId, error: "invalid_origin")
+            }
+            let st = await currentDelegate.nativeMessagingStatus()
+            guard st.unlocked else {
+                return .failure(type: responseType, requestId: request.requestId, error: "locked")
+            }
+            var allowed: [Data] = []
+            for encoded in request.allowedCredentialIds ?? [] {
+                guard let decoded = WebsitePasskeyEncoding.decode(encoded) else {
+                    return .failure(type: responseType, requestId: request.requestId, error: "invalid_credential_id")
+                }
+                allowed.append(decoded)
+            }
+            let result = await currentDelegate.nativeMessagingPasskeyQuery(
+                origin: normalizedOrigin,
+                rpId: rawRP,
+                allowedCredentialIds: allowed
+            )
+            switch result {
+            case .success(let candidates):
+                return NativeMessagingResponse(
+                    ok: true,
+                    type: responseType,
+                    requestId: request.requestId,
+                    candidates: candidates
+                )
+            case .failure(let err):
+                let code = err == .locked ? "locked" : err.message
+                return .failure(type: responseType, requestId: request.requestId, error: code)
+            }
+
+        case "passkey_assert", "vault.passkeyAssert":
+            let responseType = "passkey_assert_result"
+            guard let rawOrigin = request.origin,
+                  let rawRP = request.rpId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                  let normalizedOrigin = NativeMessagingWebAuthnPolicy.normalizedHTTPSOrigin(rawOrigin, matchingRPID: rawRP) else {
+                return .failure(type: responseType, requestId: request.requestId, error: "invalid_origin")
+            }
+            guard let clientDataJSON = request.clientDataJSON,
+                  let clientDataHash = NativeMessagingWebAuthnPolicy.validateClientDataJSON(
+                      clientDataJSON,
+                      expectedType: "webauthn.get",
+                      expectedOrigin: normalizedOrigin
+                  ) else {
+                return .failure(type: responseType, requestId: request.requestId, error: "invalid_client_data")
+            }
+            guard let itemUUID = request.resolvedItemUUID,
+                  let rawCredID = request.credentialId,
+                  let credID = WebsitePasskeyEncoding.decode(rawCredID) else {
+                return .failure(type: responseType, requestId: request.requestId, error: "invalid_request")
+            }
+            let st = await currentDelegate.nativeMessagingStatus()
+            guard st.unlocked else {
+                return .failure(type: responseType, requestId: request.requestId, error: "locked")
+            }
+            var allowed: [Data] = []
+            for encoded in request.allowedCredentialIds ?? [] {
+                guard let decoded = WebsitePasskeyEncoding.decode(encoded) else {
+                    return .failure(type: responseType, requestId: request.requestId, error: "invalid_credential_id")
+                }
+                allowed.append(decoded)
+            }
+            let result = await currentDelegate.nativeMessagingPasskeyAssert(
+                origin: normalizedOrigin,
+                rpId: rawRP,
+                itemId: itemUUID,
+                credentialId: credID,
+                allowedCredentialIds: allowed,
+                clientDataHash: clientDataHash
+            )
+            switch result {
+            case .success(let payload):
+                return NativeMessagingResponse(
+                    ok: true,
+                    type: responseType,
+                    requestId: request.requestId,
+                    credentialId: payload.credentialId,
+                    userHandle: payload.userHandle,
+                    authenticatorData: payload.authenticatorData,
+                    signature: payload.signature
+                )
+            case .failure(let err):
+                let code: String
+                switch err {
+                case .locked: code = "locked"
+                case .repromptRequired: code = "reprompt_required"
+                default: code = err.message
+                }
+                return .failure(type: responseType, requestId: request.requestId, error: code)
+            }
+
+        case "passkey_create", "vault.passkeyCreate":
+            let responseType = "passkey_create_result"
+            guard let rawOrigin = request.origin,
+                  let rawRP = request.rpId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                  let normalizedOrigin = NativeMessagingWebAuthnPolicy.normalizedHTTPSOrigin(rawOrigin, matchingRPID: rawRP) else {
+                return .failure(type: responseType, requestId: request.requestId, error: "invalid_origin")
+            }
+            guard let clientDataJSON = request.clientDataJSON,
+                  let clientDataHash = NativeMessagingWebAuthnPolicy.validateClientDataJSON(
+                      clientDataJSON,
+                      expectedType: "webauthn.create",
+                      expectedOrigin: normalizedOrigin
+                  ) else {
+                return .failure(type: responseType, requestId: request.requestId, error: "invalid_client_data")
+            }
+            guard let rawHandle = request.userHandle,
+                  let userHandle = WebsitePasskeyEncoding.decode(rawHandle),
+                  let userName = request.userName else {
+                return .failure(type: responseType, requestId: request.requestId, error: "invalid_request")
+            }
+            let st = await currentDelegate.nativeMessagingStatus()
+            guard st.unlocked else {
+                return .failure(type: responseType, requestId: request.requestId, error: "locked")
+            }
+            var excluded: [Data] = []
+            for encoded in request.excludedCredentialIds ?? [] {
+                guard let decoded = WebsitePasskeyEncoding.decode(encoded) else {
+                    return .failure(type: responseType, requestId: request.requestId, error: "invalid_credential_id")
+                }
+                excluded.append(decoded)
+            }
+            let targetItemUUID: UUID?
+            if let rawItemId = request.itemId, !rawItemId.isEmpty {
+                guard let parsed = UUID(uuidString: rawItemId) else {
+                    return .failure(type: responseType, requestId: request.requestId, error: "invalid_item_id")
+                }
+                targetItemUUID = parsed
+            } else {
+                targetItemUUID = nil
+            }
+            let result = await currentDelegate.nativeMessagingPasskeyCreate(
+                origin: normalizedOrigin,
+                rpId: rawRP,
+                rpName: request.rpName,
+                userHandle: userHandle,
+                userName: userName,
+                userDisplayName: request.userDisplayName ?? userName,
+                excludedCredentialIds: excluded,
+                clientDataHash: clientDataHash,
+                itemId: targetItemUUID
+            )
+            switch result {
+            case .success(let created):
+                return NativeMessagingResponse(
+                    ok: true,
+                    type: responseType,
+                    requestId: request.requestId,
+                    credentialId: created.credentialId,
+                    authenticatorData: created.authenticatorData,
+                    attestationObject: created.attestationObject,
+                    publicKey: created.publicKey,
+                    publicKeyAlgorithm: created.publicKeyAlgorithm
+                )
+            case .failure(let err):
+                let code = err == .locked ? "locked" : err.message
+                return .failure(type: responseType, requestId: request.requestId, error: code)
+            }
 
         default:
             return .failure(type: request.type, requestId: request.requestId, error: "Unsupported message type: \(request.type)")

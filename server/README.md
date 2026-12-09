@@ -1,6 +1,10 @@
-# Vaultwarden conditional edits
+# Vaultwarden compatibility & optional conditional-edit patches
 
-The Claviger test server patch applies to Vaultwarden 1.37.5 at commit `6ed6921cc2b0e03b4d74189574d2a5e71c512e97`. Build that revision with the SQLite feature enabled. The patch adds a versioned route and leaves the database schema intact.
+> **Stock Vaultwarden works out of the box:** Claviger sync, writes, and **Passkeys Everywhere** (up to 10 passkeys per login) work directly against **unmodified stock Vaultwarden** via the standard Bitwarden-compatible `/api/ciphers` API (`POST /api/ciphers` and `PUT /api/ciphers/{id}` with `login.fido2Credentials[]` and `lastKnownRevisionDate`), as well as standalone encrypted local `.claviger` vaults.
+>
+> The SQLite patches documented below are **optional / historical** server extensions for specialized transactional-receipt and fault-injection replay testing. You do **not** need to patch Vaultwarden to use Claviger or passkeys.
+
+The optional Claviger test server patch applies to Vaultwarden 1.37.5 at commit `6ed6921cc2b0e03b4d74189574d2a5e71c512e97`. Build that revision with the SQLite feature enabled. The patch adds a versioned route and leaves the database schema intact.
 
 Apply and build from the pinned Vaultwarden checkout.
 
@@ -88,7 +92,9 @@ For an active personal Login with an existing password, send `PATCH /api/ciphers
 
 Run `conditional-edit.mjs FIXTURE_CONFIG --password-change RECEIPT_PATH` against a disposable copy. Reopen that SQLite database under stock 1.37.5 and run the same driver with `--password-change-rollback RECEIPT_PATH` to verify official-client readback. Reinstall cas10 on the same disposable database and run `--password-change-reinstall RECEIPT_PATH` to verify that replay returns the original revision and preserves history. The private fixture receipt includes the encrypted request for exact replay.
 
-## Conditional website passkey saves
+## Conditional website passkey saves (optional / legacy)
+
+> **Note:** Stock Vaultwarden already supports Claviger passkey creation and updates out of the box via the standard `/api/ciphers` API (`POST /api/ciphers` and `PUT /api/ciphers/{id}` with `login.fido2Credentials[]`). This `cas8` SQLite patch (`claviger-passkey-write`) is optional and retained only for backward compatibility with transactional operation-receipt replay fixtures.
 
 Apply the passkey-write patch after the edit receipt patch. Set `CLAVIGER_SERVER_PASSKEY_WRITES=1` to package all eight patches as `1.37.5+claviger.cas8`. The SQLite build advertises `featureStates["claviger-passkey-write"]` at `GET /api/config`. [Passkey-write patch](vaultwarden-1.37.5-passkey-write.patch)
 

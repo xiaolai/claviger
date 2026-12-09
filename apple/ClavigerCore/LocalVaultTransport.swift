@@ -83,6 +83,35 @@ actor LocalVaultTransport: VaultTransport {
             let response = try JSONSerialization.data(withJSONObject: req, options: [.sortedKeys])
             return (response, 200)
 
+        case .createStandardCipher(let body):
+            guard allowItemCreate || allowWebsitePasskey else { throw PilotError.unavailable }
+            guard var req = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                throw PilotError.invalidSnapshot
+            }
+            let now = Self.timestamp()
+            let newID = UUID().uuidString.lowercased()
+            req.removeValue(forKey: "encryptedFor")
+            req.removeValue(forKey: "encryptedByKeyId")
+            req["id"] = newID
+            req["revisionDate"] = now
+            req["creationDate"] = now
+            req["deletedDate"] = NSNull()
+            req["archivedDate"] = NSNull()
+            req["organizationId"] = NSNull()
+            req["edit"] = true
+            req["viewPassword"] = true
+            req["permissions"] = ["delete": true, "restore": true]
+            if req["favorite"] == nil { req["favorite"] = false }
+            if req["reprompt"] == nil { req["reprompt"] = 0 }
+
+            try mutatePayload { root in
+                var ciphers = root["ciphers"] as? [[String: Any]] ?? []
+                ciphers.append(req)
+                root["ciphers"] = ciphers
+            }
+            let response = try JSONSerialization.data(withJSONObject: req, options: [.sortedKeys])
+            return (response, 200)
+
         case .importCiphers(let body):
             guard allowItemCreate else { throw PilotError.unavailable }
             guard let parsed = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
@@ -123,7 +152,7 @@ actor LocalVaultTransport: VaultTransport {
             return (Data("{}".utf8), 200)
 
         case .getStandardCipher(let id):
-            guard allowItemEdit else { throw PilotError.unavailable }
+            guard allowItemEdit || allowWebsitePasskey else { throw PilotError.unavailable }
             try refreshFromDiskIfChanged()
             guard let root = try JSONSerialization.jsonObject(with: currentPayload) as? [String: Any],
                   let ciphers = root["ciphers"] as? [[String: Any]],
@@ -134,7 +163,7 @@ actor LocalVaultTransport: VaultTransport {
             return (data, 200)
 
         case .putStandardCipher(let id, let body):
-            guard allowItemEdit else { throw PilotError.unavailable }
+            guard allowItemEdit || allowWebsitePasskey else { throw PilotError.unavailable }
             guard var incoming = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
                 throw PilotError.invalidSnapshot
             }

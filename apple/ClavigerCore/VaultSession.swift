@@ -412,7 +412,20 @@ public actor VaultSession {
         localVaultPath ?? storage.resolveLocalVaultBookmark()
     }
 
+    private var testTransportOverride: (any VaultTransport)?
+
+    func setTestTransportOverride(_ transport: (any VaultTransport)?) {
+        testTransportOverride = transport
+    }
+
+    func currentSnapshotPayloadForTest() -> Data? {
+        stored?.snapshot.payload
+    }
+
     private func makeTransport(for snapshot: Snapshot) throws -> any VaultTransport {
+        if let testTransportOverride {
+            return testTransportOverride
+        }
         if snapshot.account.isLocal {
             guard let localTransport else { throw PilotError.locked }
             return localTransport
@@ -2653,6 +2666,13 @@ public actor VaultSession {
         public let isShared: Bool
     }
 
+    /// Collects secret-free discoverable passkey identities via `list-passkey-identities` FFI
+    /// for macOS/iOS QuickType (`ASCredentialIdentityStore`) indexing. Never exposes `keyValue`.
+    public func passkeyIndexMetadata() throws -> [PasskeyIdentityIndexEntry] {
+        guard let opened, let snapshot = stored?.snapshot else { throw PilotError.locked }
+        return try NativeSDK.listPasskeyIdentities(snapshot: snapshot, key: opened.key)
+    }
+
     /// Collects secret-free login metadata in a single O(N) pass for AutoFill identity indexing.
     public func credentialIndexMetadata() throws -> [CredentialIndexMetadata] {
         guard let opened else { throw PilotError.locked }
@@ -2734,90 +2754,209 @@ public actor VaultSession {
 
     func websitePasskeyRegistrationTargets(for request: WebsitePasskeyRegistrationRequest)
         async throws -> PasskeyRegistrationDestinations {
-        #if CLAVIGER_WRITE_BUILD
         let operation = try begin()
         defer { finish(operation) }
-        guard let current = opened, current.access != nil, let snapshot = stored?.snapshot else {
-            throw PilotError.signInRequired
+        guard let current = opened, let snapshot = stored?.snapshot else {
+            throw PilotError.locked
         }
-        let transport = try ReadOnlyTransport(endpoint: VaultEndpoint(snapshot.account.server), fixtureCA: fixtureCA)
-        try await requirePasskeyWrites(using: transport, operation: operation)
-        let keyID = try SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId
-        let journal = try PasskeyRegistrationJournal(directory: storage.directory, account: snapshot.account, request: request)
-        if let pending = try journal.read(key: current.key, keyID: keyID) { return .resume(pending.item) }
-        return .available(try NativeSDK.passkeyRegistrationTargets(origin: request.origin,
-            snapshot: snapshot, key: current.key))
-        #else
-        throw PilotError.unavailable
-        #endif
+        let local = isLocalVault()
+        if !local {
+            guard current.access != nil else { throw PilotError.signInRequired }
+            let transport = try makeTransport(for: snapshot)
+            if await supportsPatchedPasskeyWrites(using: transport, operation: operation) {
+                let keyID = try SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId
+                let journal = try PasskeyRegistrationJournal(directory: storage.directory, account: snapshot.account, request: request)
+                if let pending = try journal.read(key: current.key, keyID: keyID) { return .resume(pending.item) }
+            }
+        }
+        return .available(try NativeSDK.passkeyRegistrationTargets(
+            origin: request.origin,
+            relyingPartyID: request.relyingPartyID,
+            snapshot: snapshot,
+            key: current.key
+        ))
     }
 
-    /// A trusted system provider supplies the registration request and selected personal login.
+    /// A trusted system provider or unlocked desktop bridge supplies the registration request and
+    /// optional existing personal login. Supports local `.claviger` vaults, stock Vaultwarden
+    /// (`POST /api/ciphers` & `PUT /api/ciphers/{id}` via `standardCipher`), and patched Vaultwarden.
     public func registerWebsitePasskey(_ request: WebsitePasskeyRegistrationRequest, item: UUID?,
                                       passwordProof: String, biometricVerified: Bool = false) async throws -> WebsitePasskeyRegistration {
-        #if CLAVIGER_WRITE_BUILD
         if !biometricVerified {
             guard !passwordProof.isEmpty else { throw PilotError.wrongPassword }
         }
         let revisionAtStart = revision
         _ = try await sync()
         try checked(revisionAtStart)
-        let running = try begin()
-        defer { finish(running) }
-        guard let current = opened, let token = current.access, let snapshot = stored?.snapshot else { throw PilotError.signInRequired }
-        let key: LocalVaultKey
-        if biometricVerified {
-            key = current.key
-        } else {
-            key = try await verifyMasterPassword(passwordProof, snapshot: snapshot)
-        }
-        try checked(running)
-        let transport = try ReadOnlyTransport(endpoint: VaultEndpoint(snapshot.account.server), fixtureCA: fixtureCA)
-        try await requirePasskeyWrites(using: transport, operation: running)
-        let keyID = try SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId
-        let journal = try PasskeyRegistrationJournal(directory: storage.directory, account: snapshot.account, request: request)
-        let entry: PasskeyRegistrationJournal.Entry
-        if let pending = try journal.read(key: key, keyID: keyID) {
-            guard pending.item == item else { throw PilotError.editConflict }
-            entry = pending
-        } else {
-            entry = try await stagePasskeyRegistration(request, item: item, snapshot: snapshot, key: key,
-                keyID: keyID, token: token, transport: transport, journal: journal, operation: running)
-        }
-        let attestation = try entry.response.value()
-        let save = VaultEndpoint.Operation.saveWebsitePasskey(item, entry.mutation)
-        var reply = try? await transport.send(save, token: token, allowWebsitePasskey: true)
-        try checked(running)
-        if reply == nil || (reply?.1 ?? 0) >= 500 {
-            reply = try? await transport.send(save, token: token, allowWebsitePasskey: true)
+
+        let attestation: WebsitePasskeyRegistration
+        let shouldResyncAfterWrite: Bool
+        do {
+            let running = try begin()
+            defer { finish(running) }
+            guard let current = opened, let snapshot = stored?.snapshot else { throw PilotError.locked }
+            let local = isLocalVault()
+            if !local {
+                guard current.access != nil else { throw PilotError.signInRequired }
+            }
+            let key: LocalVaultKey
+            if biometricVerified {
+                key = current.key
+            } else {
+                key = try await verifyMasterPassword(passwordProof, snapshot: snapshot)
+            }
             try checked(running)
+            let transport = try makeTransport(for: snapshot)
+
+            if local {
+                attestation = try await registerStandardCipherPasskey(
+                    request,
+                    item: item,
+                    snapshot: snapshot,
+                    key: key,
+                    keyID: nil,
+                    token: nil,
+                    includeOwnerMetadata: false,
+                    transport: transport,
+                    operation: running
+                )
+                shouldResyncAfterWrite = true
+            } else {
+                guard let token = current.access else { throw PilotError.signInRequired }
+                let keyID = try SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId
+                if await supportsPatchedPasskeyWrites(using: transport, operation: running) {
+                    let journal = try PasskeyRegistrationJournal(directory: storage.directory, account: snapshot.account, request: request)
+                    let entry: PasskeyRegistrationJournal.Entry
+                    if let pending = try journal.read(key: key, keyID: keyID) {
+                        guard pending.item == item else { throw PilotError.editConflict }
+                        entry = pending
+                    } else {
+                        entry = try await stagePasskeyRegistration(
+                            request, item: item, snapshot: snapshot, key: key,
+                            keyID: keyID, token: token, transport: transport, journal: journal, operation: running
+                        )
+                    }
+                    attestation = try entry.response.value()
+                    let save = VaultEndpoint.Operation.saveWebsitePasskey(item, entry.mutation)
+                    var reply = try? await transport.send(save, token: token, allowWebsitePasskey: true)
+                    try checked(running)
+                    if reply == nil || (reply?.1 ?? 0) >= 500 {
+                        reply = try? await transport.send(save, token: token, allowWebsitePasskey: true)
+                        try checked(running)
+                    }
+                    guard let (payload, status) = reply else { throw PilotError.network }
+                    if status == 409 { throw PilotError.editConflict }
+                    guard status == 200 else { throw PilotError.createRejected }
+                    if let item {
+                        let receipt = try ConditionalItemSnapshot(payload, for: item)
+                        let record = try receipt.record()
+                        let login = record["login"] as? [String: Any]
+                        let credentials = login?["fido2Credentials"] as? [[String: Any]]
+                        guard let baseRevision = entry.baseRevision, let encryptedID = entry.encryptedCredentialID,
+                              receipt.keyID == keyID, receipt.revision != baseRevision,
+                              credentials?.contains(where: { ($0["credentialId"] as? String) == encryptedID }) == true else {
+                            throw PilotError.invalidSnapshot
+                        }
+                    } else {
+                        guard let response = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
+                              (response["id"] as? String).flatMap(UUID.init(uuidString:)) != nil else { throw PilotError.invalidSnapshot }
+                    }
+                    shouldResyncAfterWrite = false
+                } else {
+                    attestation = try await registerStandardCipherPasskey(
+                        request,
+                        item: item,
+                        snapshot: snapshot,
+                        key: key,
+                        keyID: keyID,
+                        token: token,
+                        includeOwnerMetadata: true,
+                        transport: transport,
+                        operation: running
+                    )
+                    shouldResyncAfterWrite = true
+                }
+            }
         }
-        guard let (payload, status) = reply else { throw PilotError.network }
-        if status == 409 { throw PilotError.editConflict }
-        guard status == 200 else { throw PilotError.createRejected }
+        if shouldResyncAfterWrite {
+            _ = try? await sync()
+        }
+        return attestation
+    }
+
+    private func registerStandardCipherPasskey(
+        _ request: WebsitePasskeyRegistrationRequest,
+        item: UUID?,
+        snapshot: Snapshot,
+        key: LocalVaultKey,
+        keyID: String?,
+        token: String?,
+        includeOwnerMetadata: Bool,
+        transport: any VaultTransport,
+        operation: UInt64
+    ) async throws -> WebsitePasskeyRegistration {
+        var baseCipher: [String: Any]?
         if let item {
-            let receipt = try ConditionalItemSnapshot(payload, for: item)
-            let record = try receipt.record()
-            let login = record["login"] as? [String: Any]
-            let credentials = login?["fido2Credentials"] as? [[String: Any]]
-            guard let baseRevision = entry.baseRevision, let encryptedID = entry.encryptedCredentialID,
-                  receipt.keyID == keyID, receipt.revision != baseRevision, credentials?.count == 1,
-                  credentials?.first?["credentialId"] as? String == encryptedID else {
+            let (payload, status) = try await transport.send(.getStandardCipher(item), token: token, allowWebsitePasskey: true)
+            try checked(operation)
+            if status == 401 { throw PilotError.reauthenticate }
+            guard status == 200,
+                  let dict = try JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
+                throw PilotError.unavailable
+            }
+            baseCipher = dict
+        }
+
+        let prepared = try NativeSDK.preparePasskey(
+            request,
+            base: nil,
+            baseCipher: baseCipher,
+            snapshot: snapshot,
+            key: key
+        )
+        guard let sc = prepared.standardCipher else { throw PilotError.invalidSnapshot }
+        let attestation = try prepared.response.value()
+        let body = try sc.requestBody(
+            account: snapshot.account.id,
+            keyID: keyID,
+            includeOwnerMetadata: includeOwnerMetadata
+        )
+
+        if let item {
+            guard sc.mode == "update", sc.itemId == item else { throw PilotError.invalidSnapshot }
+            let (payload, status) = try await transport.send(.putStandardCipher(item, body), token: token, allowWebsitePasskey: true)
+            try checked(operation)
+            if status == 401 { throw PilotError.reauthenticate }
+            if status == 409 || status == 428 { throw PilotError.editConflict }
+            guard status == 200 else { throw PilotError.createRejected }
+            guard let response = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
+                  let login = (response["login"] ?? response["Login"]) as? [String: Any],
+                  let credentials = (login["fido2Credentials"] ?? login["Fido2Credentials"]) as? [[String: Any]],
+                  credentials.contains(where: { (($0["credentialId"] ?? $0["CredentialId"]) as? String) == sc.encryptedCredentialId }) else {
                 throw PilotError.invalidSnapshot
             }
         } else {
+            guard sc.mode == "create", sc.itemId == nil else { throw PilotError.invalidSnapshot }
+            var reply = try? await transport.send(.createStandardCipher(body), token: token, allowWebsitePasskey: true)
+            try checked(operation)
+            if reply == nil || (reply?.1 ?? 0) >= 500 {
+                reply = try? await transport.send(.createStandardCipher(body), token: token, allowWebsitePasskey: true)
+                try checked(operation)
+            }
+            guard let (payload, status) = reply else { throw PilotError.network }
+            if status == 401 { throw PilotError.reauthenticate }
+            guard status == 200 else { throw PilotError.createRejected }
             guard let response = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
-                  (response["id"] as? String).flatMap(UUID.init(uuidString:)) != nil else { throw PilotError.invalidSnapshot }
+                  ((response["id"] ?? response["Id"]) as? String).flatMap(UUID.init(uuidString:)) != nil else {
+                throw PilotError.invalidSnapshot
+            }
         }
+
         return attestation
-        #else
-        throw PilotError.unavailable
-        #endif
     }
 
-    #if CLAVIGER_WRITE_BUILD
     private func stagePasskeyRegistration(_ request: WebsitePasskeyRegistrationRequest, item: UUID?,
-        snapshot: Snapshot, key: LocalVaultKey, keyID: String?, token: String, transport: ReadOnlyTransport,
+        snapshot: Snapshot, key: LocalVaultKey, keyID: String?, token: String, transport: any VaultTransport,
         journal: PasskeyRegistrationJournal, operation: UInt64) async throws -> PasskeyRegistrationJournal.Entry {
         var base: ConditionalItemSnapshot?
         if let item {
@@ -2839,14 +2978,16 @@ public actor VaultSession {
         return entry
     }
 
-    private func requirePasskeyWrites(using transport: ReadOnlyTransport, operation: UInt64) async throws {
-        let (data, status) = try await transport.send(.websitePasskeyConfig, allowWebsitePasskey: true)
-        try checked(operation)
-        guard status == 200, let config = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let features = config["featureStates"] as? [String: Bool],
-              features["claviger-passkey-write"] == true else { throw PilotError.unavailable }
+    private func supportsPatchedPasskeyWrites(using transport: any VaultTransport, operation: UInt64) async -> Bool {
+        guard let (data, status) = try? await transport.send(.websitePasskeyConfig, allowWebsitePasskey: true),
+              (try? checked(operation)) != nil,
+              status == 200,
+              let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let features = config["featureStates"] as? [String: Bool] else {
+            return false
+        }
+        return features["claviger-passkey-write"] == true
     }
-    #endif
 
     public func credential(
         item id: UUID, for target: CredentialTarget, passwordProof: String?, biometricVerified: Bool = false

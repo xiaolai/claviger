@@ -38,6 +38,9 @@ final class VaultClient {
         FEATURE_CONFIG("/api/config", "GET", null),
         PASSKEY_CREATE("/api/ciphers/claviger-create-v1", "POST", "application/json"),
         CREATE("/api/ciphers/claviger-create-v1", "POST", "application/json"),
+        STANDARD_CIPHER_CREATE("/api/ciphers", "POST", "application/json"),
+        STANDARD_CIPHER_GET("/api/ciphers/%s", "GET", null),
+        STANDARD_CIPHER_UPDATE("/api/ciphers/%s", "PUT", "application/json"),
         IMPORT_CIPHERS("/api/ciphers/import", "POST", "application/json"),
         EDIT_READ("/api/ciphers/%s/claviger-edit-v1", "GET", null),
         EDIT_SAVE("/api/ciphers/%s/claviger-edit-v1", "PATCH", "application/json"),
@@ -791,9 +794,19 @@ final class VaultClient {
         }
     }
 
+    private static final class PasskeyWriteTarget {
+        final PasskeyWriteSupport.Mode mode;
+        final URI server;
+
+        PasskeyWriteTarget(PasskeyWriteSupport.Mode mode, URI server) {
+            this.mode = mode;
+            this.server = server;
+        }
+    }
+
     RegistrationTargets registrationTargets(Session session, WebsitePasskeyRegistration request, VaultStore storage,
                                              BooleanSupplier current) throws Exception {
-        requirePasskeyWrites(session, current);
+        resolvePasskeyWriteTarget(session, current);
         JSONObject pending = storage.pendingPasskey(session, request);
         if (pending != null) {
             requirePasskeyKey(pending, VaultCreate.keyId(session));
@@ -807,7 +820,7 @@ final class VaultClient {
 
     JSONObject registerWebsitePasskey(Session session, WebsitePasskeyRegistration request, UUID destination,
                                       String password, VaultStore storage, BooleanSupplier current) throws Exception {
-        URI server = requirePasskeyWrites(session, current);
+        PasskeyWriteTarget target = resolvePasskeyWriteTarget(session, current);
         NativeSdk.Key proof;
         try {
             proof = NativeSdk.unlock(keyRequest(session.snapshot, password));
@@ -815,28 +828,70 @@ final class VaultClient {
             throw new PasskeyProofRequired();
         }
         try (NativeSdk.Key verified = proof) {
-            session.vault = refresh(session);
+            if (target.mode != PasskeyWriteSupport.Mode.LOCAL) {
+                session.vault = refresh(session);
+            }
             VaultAttachment.requireCurrent(current);
             Object keyID = VaultCreate.keyId(session);
             JSONObject entry = storage.pendingPasskey(session, request);
             if (entry == null) {
-                JSONObject prepared = preparePasskey(session, request, destination, server, keyID, verified);
+                JSONObject prepared = preparePasskey(session, request, destination, target, keyID, verified);
                 entry = storage.stagePasskey(session, request, prepared, current);
             }
             requirePasskeyKey(entry, keyID);
             if (!java.util.Objects.equals(passkeyDestination(entry), destination)) {
                 throw new SecurityException("The pending passkey belongs to a different destination.");
             }
+            PasskeyWriteSupport.Mode entryMode = entry.has("writeMode")
+                    ? PasskeyWriteSupport.Mode.fromWireName(entry.optString("writeMode", "patched"))
+                    : target.mode;
             String serialized = entry.getString("body");
+
+            if (entryMode == PasskeyWriteSupport.Mode.LOCAL) {
+                VaultAttachment.requireCurrent(current);
+                PasskeyWriteSupport.LocalMutationResult updated = PasskeyWriteSupport.applyStandardCipherToSnapshot(
+                        session.snapshot,
+                        new JSONObject(serialized),
+                        destination,
+                        entry.optString("encryptedCredentialId", ""),
+                        java.time.Instant.now());
+                JSONObject updatedSync = updated.updatedSnapshot.getJSONObject("sync");
+                session.snapshot.put("sync", updatedSync);
+                session.vault = decrypt(updatedSync, verified, false);
+                sealLocalEnvelopeIfConfigured(session.snapshot, password, storage);
+                storage.clearPendingPasskey(session, request);
+                return entry.getJSONObject("response");
+            }
+
+            if (entryMode == PasskeyWriteSupport.Mode.STANDARD) {
+                Route route = destination == null ? Route.STANDARD_CIPHER_CREATE : Route.STANDARD_CIPHER_UPDATE;
+                VaultAttachment.requireCurrent(current);
+                JSONObject receipt;
+                try {
+                    receipt = call(target.server, route, serialized, null, session.access, destination);
+                } catch (Exception error) {
+                    if (error instanceof HttpFailure && ((HttpFailure)error).status < 500) throw error;
+                    VaultAttachment.requireCurrent(current);
+                    receipt = call(target.server, route, serialized, null, session.access, destination);
+                }
+                VaultAttachment.requireCurrent(current);
+                PasskeyWriteSupport.verifyStandardReceipt(
+                        receipt,
+                        destination,
+                        entry.optString("encryptedCredentialId", ""));
+                storage.clearPendingPasskey(session, request);
+                return entry.getJSONObject("response");
+            }
+
             Route route = destination == null ? Route.PASSKEY_CREATE : Route.EDIT_SAVE;
             VaultAttachment.requireCurrent(current);
             JSONObject receipt;
             try {
-                receipt = call(server, route, serialized, null, session.access, destination);
+                receipt = call(target.server, route, serialized, null, session.access, destination);
             } catch (Exception error) {
                 if (error instanceof HttpFailure && ((HttpFailure)error).status < 500) throw error;
                 VaultAttachment.requireCurrent(current);
-                receipt = call(server, route, serialized, null, session.access, destination);
+                receipt = call(target.server, route, serialized, null, session.access, destination);
             }
             VaultAttachment.requireCurrent(current);
             if (destination == null) {
@@ -844,41 +899,80 @@ final class VaultClient {
             } else {
                 EditBase saved = editBase(session, destination, receipt);
                 JSONObject login = saved.cipher.getJSONObject("login");
-                JSONArray credentials = login.getJSONArray("fido2Credentials");
-                if (entry.getString("revision").equals(saved.revision) || credentials.length() != 1 ||
-                        !entry.getString("encryptedCredentialId").equals(credentials.getJSONObject(0).getString("credentialId"))) {
+                if (entry.getString("revision").equals(saved.revision) ||
+                        !PasskeyWriteSupport.containsEncryptedCredentialId(login, entry.getString("encryptedCredentialId"))) {
                     throw new SecurityException("Vaultwarden returned an invalid passkey receipt.");
                 }
             }
+            storage.clearPendingPasskey(session, request);
             return entry.getJSONObject("response");
         }
     }
 
     private JSONObject preparePasskey(Session session, WebsitePasskeyRegistration request, UUID destination,
-                                      URI server, Object keyID, NativeSdk.Key verified) throws Exception {
-        EditBase base = null;
-        if (destination != null) {
-            JSONObject wire = call(server, Route.EDIT_READ, null, null, session.access, destination);
-            if (!Boolean.TRUE.equals(field(wire, "editReceipt"))) throw new SecurityException("Item edit receipts are unavailable.");
-            base = editBase(session, destination, wire);
-        }
+                                      PasskeyWriteTarget target, Object keyID, NativeSdk.Key verified) throws Exception {
+        JSONObject baseCipher = null;
+        String baseRevision = null;
         JSONObject snapshot = session.snapshot.getJSONObject("sync");
-        JSONObject prepared = (JSONObject)NativeSdk.execute(
-                request.nativeRequest(array(snapshot, "ciphers", true), base == null ? null : base.cipher), verified);
-        JSONObject mutation = prepared.getJSONObject("mutation");
-        JSONObject entry = new JSONObject().put("keyId", keyID).put("response", prepared.getJSONObject("response"));
-        JSONObject body;
-        if (base == null) {
-            body = mutation.put("encryptedFor", session.snapshot.getString("account")).put("encryptedByKeyId", keyID);
-        } else {
-            if (!destination.toString().equals(mutation.getString("itemId"))) throw new SecurityException("The selected login changed.");
-            JSONObject change = mutation.getJSONObject("change");
-            body = new JSONObject().put("operation", mutation.getString("operation")).put("revision", base.revision)
-                    .put("encryptedByKeyId", keyID).put("change", change);
-            entry.put("destination", destination.toString()).put("revision", base.revision)
-                    .put("encryptedCredentialId", change.getJSONObject("value").getString("credentialId"));
+        JSONArray ciphers = array(snapshot, "ciphers", true);
+
+        if (destination != null) {
+            if (target.mode == PasskeyWriteSupport.Mode.LOCAL) {
+                baseCipher = byId(ciphers, destination.toString());
+                baseRevision = baseCipher.optString("revisionDate", baseCipher.optString("RevisionDate", ""));
+            } else if (target.mode == PasskeyWriteSupport.Mode.STANDARD) {
+                baseCipher = call(target.server, Route.STANDARD_CIPHER_GET, null, null, session.access, destination);
+                baseRevision = baseCipher.optString("revisionDate", baseCipher.optString("RevisionDate", ""));
+            } else {
+                JSONObject wire = call(target.server, Route.EDIT_READ, null, null, session.access, destination);
+                if (!Boolean.TRUE.equals(field(wire, "editReceipt"))) throw new SecurityException("Item edit receipts are unavailable.");
+                EditBase base = editBase(session, destination, wire);
+                baseCipher = base.cipher;
+                baseRevision = base.revision;
+            }
         }
-        return entry.put("body", body.toString());
+
+        JSONObject prepared = (JSONObject)NativeSdk.execute(
+                request.nativeRequest(ciphers, baseCipher), verified);
+        return PasskeyWriteSupport.buildStagedEntry(
+                target.mode,
+                prepared,
+                destination,
+                session.snapshot.getString("account"),
+                keyID,
+                baseRevision);
+    }
+
+    private static void sealLocalEnvelopeIfConfigured(JSONObject snapshot, String password, VaultStore storage) {
+        if (storage == null || snapshot == null || password == null || password.isEmpty()) return;
+        JSONObject kdfObj = snapshot.optJSONObject("kdf");
+        if (kdfObj == null) return;
+        try {
+            LocalVaultKdf kdf = new LocalVaultKdf(
+                    kdfObj.optInt("type", 0),
+                    kdfObj.optInt("iterations", 600_000),
+                    kdfObj.isNull("memory") ? null : kdfObj.optInt("memory"),
+                    kdfObj.isNull("parallelism") ? null : kdfObj.optInt("parallelism"));
+            String saltB64 = null;
+            String saltHex = snapshot.optString("localSaltHex", "");
+            if (saltHex.length() == 64) {
+                byte[] saltBytes = new byte[32];
+                for (int i = 0; i < 32; i++) {
+                    saltBytes[i] = (byte) Integer.parseInt(saltHex.substring(i * 2, i * 2 + 2), 16);
+                }
+                saltB64 = java.util.Base64.getEncoder().encodeToString(saltBytes);
+            }
+            byte[] sealed = LocalVaultImport.INSTANCE.sealEnvelope(
+                    snapshot.getJSONObject("sync").toString(),
+                    password,
+                    kdf,
+                    saltB64,
+                    null,
+                    (pw, effSalt, k) -> LocalVaultImport.INSTANCE.deriveLocalKeysViaNativeSdk(pw, effSalt, k));
+            LocalVaultImport.INSTANCE.writeEnvelopeAtomic0600(storage.localEnvelopeFile(), sealed);
+        } catch (Exception ignored) {
+            // Snapshot persistence in VaultStore (Android Keystore AES-GCM) remains authoritative.
+        }
     }
 
     private static UUID passkeyDestination(JSONObject entry) throws Exception {
@@ -891,17 +985,24 @@ final class VaultClient {
 
     static final class PasskeyProofRequired extends Exception { }
 
-    private URI requirePasskeyWrites(Session session, BooleanSupplier current) throws Exception {
-        if (!VaultWriteMode.ENABLED || session.access == null) throw new SecurityException("Passkey writing is unavailable.");
+    private PasskeyWriteTarget resolvePasskeyWriteTarget(Session session, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED) throw new SecurityException("Passkey writing is unavailable.");
         VaultAttachment.requireCurrent(current);
-        URI server = origin(session.snapshot.getString("server"));
+        String rawServer = session.snapshot.getString("server");
+        if (isLocalOrigin(rawServer)) {
+            return new PasskeyWriteTarget(PasskeyWriteSupport.Mode.LOCAL, null);
+        }
+        if (session.access == null) throw new SecurityException("Passkey writing is unavailable.");
+        URI server = origin(rawServer);
         if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
-        JSONObject config = call(server, Route.FEATURE_CONFIG, null, null, null);
-        if (!Boolean.TRUE.equals(config.getJSONObject("featureStates").opt("claviger-passkey-write"))) {
-            throw new SecurityException("This server does not support passkey writes.");
+        JSONObject config = null;
+        try {
+            config = call(server, Route.FEATURE_CONFIG, null, null, null);
+        } catch (Exception ignored) {
+            // Stock Vaultwarden / older servers may omit or reject /api/config; fall back to STANDARD.
         }
         VaultAttachment.requireCurrent(current);
-        return server;
+        return new PasskeyWriteTarget(PasskeyWriteSupport.resolveRemoteWriteMode(config), server);
     }
 
     static final class PickerContinuation {
@@ -1267,10 +1368,13 @@ final class VaultClient {
 
     private JSONObject call(URI origin, Route route, String body, String email, String token, UUID id) throws Exception {
         boolean itemRoute = route == Route.EDIT_READ || route == Route.EDIT_SAVE ||
-                route == Route.LIFECYCLE_READ || route == Route.LIFECYCLE_SAVE;
-        boolean writerRoute = itemRoute || route == Route.CREATE || route == Route.PASSKEY_CREATE;
+                route == Route.LIFECYCLE_READ || route == Route.LIFECYCLE_SAVE ||
+                route == Route.STANDARD_CIPHER_GET || route == Route.STANDARD_CIPHER_UPDATE;
+        boolean writerRoute = itemRoute || route == Route.CREATE || route == Route.PASSKEY_CREATE ||
+                route == Route.STANDARD_CIPHER_CREATE;
         if (itemRoute != (id != null) || (writerRoute && (!VaultWriteMode.ENABLED || token == null)) ||
-                ((route == Route.CREATE || route == Route.PASSKEY_CREATE) && body == null)) {
+                ((route == Route.CREATE || route == Route.PASSKEY_CREATE || route == Route.STANDARD_CIPHER_CREATE ||
+                        route == Route.STANDARD_CIPHER_UPDATE) && body == null)) {
             throw new SecurityException("This request is outside the vault transport policy.");
         }
         String path = itemRoute ? String.format(Locale.ROOT, route.path, id) : route.path;

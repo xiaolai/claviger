@@ -31,12 +31,8 @@ if [[ ${CLAVIGER_BROWSER_ATTACHMENT_WRITES:-0} == 1 && ${CLAVIGER_BROWSER_WRITES
   printf '%s\n' 'Attachment changes require the opt-in writer.' >&2
   exit 2
 fi
-if [[ ${CLAVIGER_BROWSER_PASSKEY_USE:-0} == 1 ]]; then
-  if [[ ${CLAVIGER_BROWSER_WRITES:-0} == 1 ]]; then
-    printf '%s\n' 'Website passkey use requires the read-only build.' >&2
-    exit 2
-  fi
-fi
+# Enable FIDO2 passkey sign-in by default (still allowing explicit CLAVIGER_BROWSER_PASSKEY_USE=0 opt-out).
+CLAVIGER_BROWSER_PASSKEY_USE=${CLAVIGER_BROWSER_PASSKEY_USE:-1}
 if [[ ${CLAVIGER_BROWSER_PASSKEY_WRITES:-0} == 1 ]]; then
   if [[ ${CLAVIGER_BROWSER_CREATES:-0} != 1 ]]; then
     printf '%s\n' 'Website passkey registration requires the writer with creation enabled.' >&2
@@ -192,7 +188,7 @@ if [[ $target == safari ]]; then
   git -C "$scratch" apply --check "$scratch/claviger-safari-storage.patch"
   git -C "$scratch" apply "$scratch/claviger-safari-storage.patch"
 fi
-if [[ ${CLAVIGER_BROWSER_PASSKEY_USE:-0} == 1 || ${CLAVIGER_BROWSER_PASSKEY_WRITES:-0} == 1 ]]; then
+if [[ ${CLAVIGER_BROWSER_PASSKEY_USE:-1} == 1 || ${CLAVIGER_BROWSER_PASSKEY_WRITES:-0} == 1 ]]; then
   cp "$here/website-passkey-use.patch" "$scratch/claviger-website-passkey-use.patch"
   git -C "$scratch" apply --check "$scratch/claviger-website-passkey-use.patch"
   git -C "$scratch" apply "$scratch/claviger-website-passkey-use.patch"

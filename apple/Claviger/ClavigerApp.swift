@@ -31,6 +31,7 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        QuickAccessController.shared.shutdown()
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
@@ -66,6 +67,17 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
         if flags.contains(.shift) { modifiers.insert(.shift) }
         if flags.contains(.option) { modifiers.insert(.option) }
         if flags.contains(.control) { modifiers.insert(.control) }
+
+        // Yield to Carbon RegisterEventHotKey if the in-app keyDown matches the active Quick Access shortcut
+        // so local monitors never double-fire or interfere with the global hotkey.
+        if ClavigerPreferences.shared.quickAccessEnabled,
+           QuickAccessHotKeyDescriptor.matches(
+               keyCode: event.keyCode,
+               modifiers: modifiers,
+               descriptor: ClavigerPreferences.shared.quickAccessShortcut.hotKeyDescriptor
+           ) {
+            return false
+        }
 
         let textView = window.firstResponder as? NSTextView
         let isEditingText = textView?.isEditable == true || (window.firstResponder is NSTextField)

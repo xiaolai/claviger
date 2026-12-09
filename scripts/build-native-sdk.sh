@@ -178,6 +178,13 @@ if [[ "${1:-}" == prepare-source || "${1:-}" == prepare-web-source ]]; then
     exit
 fi
 cd "$source"
+# Ensure cross-compilation targets are installed for the pinned SDK rust-toolchain.toml
+# (not just the host's default rustup toolchain).
+if [[ -n "${CLAVIGER_NATIVE_TARGET:-}" ]] && command -v rustup >/dev/null 2>&1; then
+    if ! rustup target list --installed | grep -qx "$CLAVIGER_NATIVE_TARGET"; then
+        rustup target add "$CLAVIGER_NATIVE_TARGET" >&2
+    fi
+fi
 export CARGO_TARGET_DIR="${CLAVIGER_RUST_TARGET_DIR:-$build/rust}"
 target_args=()
 builder=(cargo build)

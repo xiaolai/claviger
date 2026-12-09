@@ -17,6 +17,69 @@ use super::{
     BitwardenLegacyKeyBytes, EncString, HashSet, KeyEncryptable, Outcome, SymmetricCryptoKey,
     Value, decrypt_optional, json, member, text, unambiguous, unwrap_item_key,
 };
+use claviger_policy::READ_ONLY_PUT_KEYS;
+
+const MAX_PASSKEYS_PER_LOGIN: usize = 10;
+const ANDROID_APK_KEY_HASH_PREFIX: &str = "android:apk-key-hash:";
+
+enum RegistrationOrigin<'a> {
+    Https(Url),
+    AndroidApkKeyHash(&'a str),
+}
+
+impl<'a> RegistrationOrigin<'a> {
+    fn parse(raw: &'a str, rp_id: &str) -> Outcome<Self> {
+        if let Some(hash) = raw.strip_prefix(ANDROID_APK_KEY_HASH_PREFIX) {
+            if hash.len() != 43 || decode(hash, 32)?.len() != 32 {
+                return Err("invalid");
+            }
+            return Ok(Self::AndroidApkKeyHash(raw));
+        }
+        let origin = Url::parse(raw).map_err(|_| "invalid")?;
+        let host = origin.domain().ok_or("invalid")?;
+        if origin.scheme() != "https"
+            || !origin.username().is_empty()
+            || origin.password().is_some()
+            || origin.path() != "/"
+            || origin.query().is_some()
+            || origin.fragment().is_some()
+            || !host_matches_rp_id(host, rp_id)
+        {
+            return Err("invalid");
+        }
+        Ok(Self::Https(origin))
+    }
+
+    fn parse_for_targets(raw: &'a str, rp_id: Option<&str>) -> Outcome<Self> {
+        if let Some(rp_id) = rp_id {
+            valid_relying_party(rp_id)?;
+            return Self::parse(raw, rp_id);
+        }
+        if let Some(hash) = raw.strip_prefix(ANDROID_APK_KEY_HASH_PREFIX) {
+            if hash.len() != 43 || decode(hash, 32)?.len() != 32 {
+                return Err("invalid");
+            }
+            return Ok(Self::AndroidApkKeyHash(raw));
+        }
+        let origin = Url::parse(raw).map_err(|_| "invalid")?;
+        if origin.scheme() != "https" {
+            return Err("invalid");
+        }
+        Ok(Self::Https(origin))
+    }
+
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Https(url) => url.as_str(),
+            Self::AndroidApkKeyHash(raw) => raw,
+        }
+    }
+}
+
+fn host_matches_rp_id(host: &str, rp_id: &str) -> bool {
+    host == rp_id
+        || (rp_id.contains('.') && host.strip_suffix(rp_id).is_some_and(|x| x.ends_with('.')))
+}
 
 struct Request<'a> {
     rp_id: &'a str,
@@ -243,34 +306,105 @@ pub(super) fn assertion(input: &Value, user_key: &SymmetricCryptoKey) -> Outcome
     }))
 }
 
+/// Lists secret-free discoverable passkey identities across active, non-shared, non-reprompt
+/// personal login ciphers for OS QuickType / AutoFill indexing (e.g. `ASCredentialIdentityStore`).
+/// Never decrypts or exports `keyValue`.
+pub(super) fn list_identities(input: &Value, user_key: &SymmetricCryptoKey) -> Outcome<Value> {
+    let items = input["ciphers"].as_array().ok_or("invalid")?;
+    let mut identities = Vec::new();
+    for item in items {
+        let Ok(record) = Record::open(item, user_key) else {
+            continue;
+        };
+        if record.reprompt {
+            continue;
+        }
+        let key = record.key.as_ref().unwrap_or(user_key);
+        let mut parsed = Vec::new();
+        for wire in record.credentials {
+            let Ok(rp_id) = clear(wire, "rpId", key) else {
+                continue;
+            };
+            if valid_relying_party(&rp_id).is_err() {
+                continue;
+            }
+            let Ok(id) = clear(wire, "credentialId", key).and_then(|raw| stored_id(&raw)) else {
+                continue;
+            };
+            if clear(wire, "discoverable", key).ok().as_deref() != Some("true")
+                || clear(wire, "keyType", key).ok().as_deref() != Some("public-key")
+                || clear(wire, "keyAlgorithm", key).ok().as_deref() != Some("ECDSA")
+                || clear(wire, "keyCurve", key).ok().as_deref() != Some("P-256")
+                || clear(wire, "counter", key).ok().as_deref() != Some("0")
+            {
+                continue;
+            }
+            let Ok(Some(user_handle)) = decrypt_optional(member(wire, "userHandle"), key) else {
+                continue;
+            };
+            if decode(&user_handle, 64).is_err() {
+                continue;
+            }
+            let user_name = decrypt_optional(member(wire, "userName"), key)
+                .ok()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    decrypt_optional(member(wire, "userDisplayName"), key)
+                        .ok()
+                        .flatten()
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or_default();
+            parsed.push((rp_id, id, user_handle, user_name));
+        }
+        let mut seen = HashSet::new();
+        let duplicates: HashSet<String> = parsed
+            .iter()
+            .map(|(_, id, _, _)| id.clone())
+            .filter(|id| !seen.insert(id.clone()))
+            .collect();
+        for (rp_id, credential_id, user_handle, user_name) in parsed {
+            if duplicates.contains(&credential_id) {
+                continue;
+            }
+            identities.push(json!({
+                "itemId": record.id.to_string(),
+                "rpId": rp_id,
+                "userName": user_name,
+                "credentialId": credential_id,
+                "userHandle": user_handle,
+                "reprompt": false,
+            }));
+        }
+    }
+    Ok(Value::Array(identities))
+}
+
 fn clear(wire: &Value, field: &str, key: &SymmetricCryptoKey) -> Outcome<String> {
     decrypt_optional(member(wire, field), key)?.ok_or("ciphertext")
 }
 
-/// Prepares the exact encrypted mutation and its public registration response.
-/// A provider returns the response only after the vault has acknowledged the mutation.
+/// Prepares the exact encrypted mutation, standard Bitwarden/Vaultwarden cipher payload,
+/// and public registration response. A provider returns the response only after the vault
+/// has acknowledged the mutation or standard cipher write.
 pub(super) fn registration(input: &Value, user_key: &SymmetricCryptoKey) -> Outcome<Value> {
     let rp_id = text(&input["rpId"])?;
     valid_relying_party(rp_id)?;
-    let origin = Url::parse(text(&input["origin"])?).map_err(|_| "invalid")?;
-    let host = origin.domain().ok_or("invalid")?;
-    if origin.scheme() != "https"
-        || !origin.username().is_empty()
-        || origin.password().is_some()
-        || origin.path() != "/"
-        || origin.query().is_some()
-        || origin.fragment().is_some()
-        || (host != rp_id
-            && !(rp_id.contains('.') && host.strip_suffix(rp_id).is_some_and(|x| x.ends_with('.'))))
-        || decode(text(&input["clientDataHash"])?, 32)?.len() != 32
-    {
+    let origin = RegistrationOrigin::parse(text(&input["origin"])?, rp_id)?;
+    if decode(text(&input["clientDataHash"])?, 32)?.len() != 32 {
         return Err("invalid");
     }
     let handle = text(&input["userHandle"])?;
     decode(handle, 64)?;
     let username = text(&input["userName"])?;
     let display = input["userDisplayName"].as_str().unwrap_or(username);
-    if username.len() > 256 || display.len() > 256 {
+    let rp_name = input["rpName"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(rp_id);
+    if username.len() > 256 || display.len() > 256 || rp_name.len() > 256 {
         return Err("invalid");
     }
     let records = input["ciphers"].as_array().ok_or("invalid")?;
@@ -297,7 +431,7 @@ pub(super) fn registration(input: &Value, user_key: &SymmetricCryptoKey) -> Outc
         Value::Null => None,
         item => {
             let record = Record::open(item, user_key)?;
-            if !can_append(&record, user_key, &origin)? {
+            if !can_append(&record, user_key, &origin, Some(rp_id))? {
                 return Err("permission");
             }
             Some(record)
@@ -314,43 +448,165 @@ pub(super) fn registration(input: &Value, user_key: &SymmetricCryptoKey) -> Outc
     let passkey = |key: &SymmetricCryptoKey| -> Outcome<Value> {
         Ok(json!({
             "credentialId": seal(&id.to_string(), key)?,
-            "keyType": seal("public-key", key)?, "keyAlgorithm": seal("ECDSA", key)?,
-            "keyCurve": seal("P-256", key)?, "keyValue": seal(&private, key)?,
-            "rpId": seal(rp_id, key)?, "userHandle": seal(handle, key)?,
-            "userName": seal(username, key)?, "userDisplayName": seal(display, key)?,
-            "counter": seal("0", key)?, "discoverable": seal("true", key)?,
+            "keyType": seal("public-key", key)?,
+            "keyAlgorithm": seal("ECDSA", key)?,
+            "keyCurve": seal("P-256", key)?,
+            "keyValue": seal(&private, key)?,
+            "rpId": seal(rp_id, key)?,
+            "rpName": seal(rp_name, key)?,
+            "userHandle": seal(handle, key)?,
+            "userName": seal(username, key)?,
+            "userDisplayName": seal(display, key)?,
+            "counter": seal("0", key)?,
+            "discoverable": seal("true", key)?,
             "creationDate": super::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         }))
     };
-    let mutation = if let Some(record) = selected {
-        json!({"operation":operation, "itemId":record.id.to_string(),
-            "change":{"field":"addPasskey","value":passkey(record.key.as_ref().unwrap_or(user_key))?}})
+
+    let (mutation, standard_cipher) = if let Some(record) = selected {
+        let key = record.key.as_ref().unwrap_or(user_key);
+        let passkey_wire = passkey(key)?;
+        let encrypted_credential_id = passkey_wire["credentialId"].clone();
+        let mutation = json!({
+            "operation": operation,
+            "itemId": record.id.to_string(),
+            "change": {"field": "addPasskey", "value": passkey_wire.clone()}
+        });
+        let standard_cipher = build_standard_cipher_update(&record, passkey_wire, encrypted_credential_id)?;
+        (mutation, standard_cipher)
     } else {
         let item_key = BitwardenLegacyKeyBytes::from(rand::random::<[u8; 64]>().to_vec());
         let key = SymmetricCryptoKey::try_from(&item_key).map_err(|_| "internal")?;
         let wrapped: EncString = item_key
             .encrypt_with_key(user_key)
             .map_err(|_| "ciphertext")?;
+        let wrapped_str = wrapped.to_string();
+        let encrypted_name = seal(rp_id, &key)?;
+        let encrypted_username = seal(username, &key)?;
         let uri = origin.as_str();
-        json!({"operation":operation, "key":wrapped.to_string(), "name":seal(rp_id, &key)?,
-            "item":{"type":"passkeyLogin","fields":{
-                "username":seal(username, &key)?,
-                "website":{"uri":seal(uri, &key)?, "uriChecksum":seal(&STANDARD.encode(Sha256::digest(uri.as_bytes())), &key)?},
-                "passkey":passkey(&key)?,
-        }}})
+        let encrypted_uri = seal(uri, &key)?;
+        let encrypted_uri_checksum = seal(&STANDARD.encode(Sha256::digest(uri.as_bytes())), &key)?;
+        let passkey_wire = passkey(&key)?;
+        let encrypted_credential_id = passkey_wire["credentialId"].clone();
+
+        let mutation = json!({
+            "operation": operation,
+            "key": wrapped_str,
+            "name": encrypted_name,
+            "item": {
+                "type": "passkeyLogin",
+                "fields": {
+                    "username": encrypted_username,
+                    "website": {"uri": encrypted_uri, "uriChecksum": encrypted_uri_checksum},
+                    "passkey": passkey_wire,
+                }
+            }
+        });
+        let standard_cipher = json!({
+            "mode": "create",
+            "itemId": Value::Null,
+            "lastKnownRevisionDate": Value::Null,
+            "encryptedCredentialId": encrypted_credential_id,
+            "body": {
+                "type": 1,
+                "name": encrypted_name,
+                "key": wrapped_str,
+                "folderId": Value::Null,
+                "favorite": false,
+                "reprompt": 0,
+                "login": {
+                    "username": encrypted_username,
+                    "uris": [{
+                        "uri": encrypted_uri,
+                        "uriChecksum": encrypted_uri_checksum,
+                        "match": 3,
+                    }],
+                    "fido2Credentials": [passkey_wire],
+                }
+            }
+        });
+        (mutation, standard_cipher)
     };
-    Ok(json!({"response": response, "mutation": mutation}))
+    Ok(json!({"response": response, "mutation": mutation, "standardCipher": standard_cipher}))
+}
+
+fn build_standard_cipher_update(
+    record: &Record<'_>,
+    passkey_wire: Value,
+    encrypted_credential_id: Value,
+) -> Outcome<Value> {
+    let mut body = record.item.as_object().ok_or("invalid")?.clone();
+    let last_known_revision = member(record.item, "revisionDate")
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+
+    if let Some(ref rev) = last_known_revision {
+        body.insert("lastKnownRevisionDate".to_owned(), Value::String(rev.clone()));
+    }
+
+    // Normalize login section and append new passkey while preserving existing credentials & fields.
+    let login_key = if body.contains_key("login") {
+        "login"
+    } else if body.contains_key("Login") {
+        "Login"
+    } else {
+        return Err("invalid");
+    };
+    let mut login = body
+        .remove(login_key)
+        .and_then(|v| match v {
+            Value::Object(map) => Some(map),
+            _ => None,
+        })
+        .ok_or("invalid")?;
+    let creds_key = if login.contains_key("fido2Credentials") {
+        "fido2Credentials"
+    } else if login.contains_key("Fido2Credentials") {
+        "Fido2Credentials"
+    } else {
+        "fido2Credentials"
+    };
+    let mut creds = match login.remove(creds_key) {
+        Some(Value::Array(arr)) => arr,
+        Some(Value::Null) | None => Vec::new(),
+        _ => return Err("invalid"),
+    };
+    creds.push(passkey_wire);
+    login.insert("fido2Credentials".to_owned(), Value::Array(creds));
+    body.insert("login".to_owned(), Value::Object(login));
+
+    for &ro_key in READ_ONLY_PUT_KEYS {
+        body.remove(ro_key);
+        // Also strip PascalCase equivalent if present on legacy fixtures.
+        if let Some(first) = ro_key.chars().next() {
+            let mut pascal = String::with_capacity(ro_key.len());
+            pascal.extend(first.to_uppercase());
+            pascal.push_str(&ro_key[first.len_utf8()..]);
+            body.remove(&pascal);
+        }
+    }
+
+    Ok(json!({
+        "mode": "update",
+        "itemId": record.id.to_string(),
+        "lastKnownRevisionDate": last_known_revision,
+        "encryptedCredentialId": encrypted_credential_id,
+        "body": Value::Object(body),
+    }))
 }
 
 pub(super) fn registration_targets(input: &Value, user_key: &SymmetricCryptoKey) -> Outcome<Value> {
-    let origin = Url::parse(text(&input["origin"])?).map_err(|_| "invalid")?;
+    let rp_id = input["rpId"].as_str();
+    let origin = RegistrationOrigin::parse_for_targets(text(&input["origin"])?, rp_id)?;
     let items = input["ciphers"].as_array().ok_or("invalid")?;
     let mut choices = Vec::new();
     for item in items {
         let Ok(record) = Record::open(item, user_key) else {
             continue;
         };
-        if !matches!(can_append(&record, user_key, &origin), Ok(true)) {
+        if !matches!(can_append(&record, user_key, &origin, rp_id), Ok(true)) {
             continue;
         }
         let key = record.key.as_ref().unwrap_or(user_key);
@@ -362,14 +618,33 @@ pub(super) fn registration_targets(input: &Value, user_key: &SymmetricCryptoKey)
     Ok(Value::Array(choices))
 }
 
-fn can_append(record: &Record<'_>, user_key: &SymmetricCryptoKey, origin: &Url) -> Outcome<bool> {
-    if origin.scheme() != "https"
-        || member(record.item, "edit").as_bool() != Some(true)
-        || !record.credentials.is_empty()
+fn can_append(
+    record: &Record<'_>,
+    user_key: &SymmetricCryptoKey,
+    origin: &RegistrationOrigin<'_>,
+    rp_id: Option<&str>,
+) -> Outcome<bool> {
+    if member(record.item, "edit").as_bool() != Some(true)
+        || record.credentials.len() >= MAX_PASSKEYS_PER_LOGIN
     {
         return Ok(false);
     }
-    has_origin(record.item, record.key.as_ref().unwrap_or(user_key), origin)
+    let key = record.key.as_ref().unwrap_or(user_key);
+    // Refuse appending to a login that already contains duplicate credentialIds.
+    let mut seen_ids = HashSet::new();
+    for wire in record.credentials {
+        if let Ok(cred_id) = clear(wire, "credentialId", key).and_then(|raw| stored_id(&raw)) {
+            if !seen_ids.insert(cred_id) {
+                return Ok(false);
+            }
+        }
+    }
+    match origin {
+        RegistrationOrigin::Https(url) => has_origin(record.item, key, url),
+        RegistrationOrigin::AndroidApkKeyHash(raw) => {
+            has_android_origin(record.item, key, raw, rp_id)
+        }
+    }
 }
 
 fn has_origin(item: &Value, key: &SymmetricCryptoKey, expected: &Url) -> Outcome<bool> {
@@ -386,6 +661,37 @@ fn has_origin(item: &Value, key: &SymmetricCryptoKey, expected: &Url) -> Outcome
                 && url.password().is_none()
             {
                 return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn has_android_origin(
+    item: &Value,
+    key: &SymmetricCryptoKey,
+    expected_raw: &str,
+    rp_id: Option<&str>,
+) -> Outcome<bool> {
+    let uris = member(member(item, "login"), "uris")
+        .as_array()
+        .ok_or("permission")?;
+    for entry in uris {
+        let Some(uri) = decrypt_optional(member(entry, "uri"), key)? else {
+            continue;
+        };
+        if uri == expected_raw {
+            return Ok(true);
+        }
+        if let Some(rp_id) = rp_id {
+            if let Ok(url) = Url::parse(&uri) {
+                if url.scheme() == "https"
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.domain().is_some_and(|host| host_matches_rp_id(host, rp_id))
+                {
+                    return Ok(true);
+                }
             }
         }
     }
@@ -414,6 +720,7 @@ fn registration_response(signer: &SigningKey, rp_id: &str, id: Uuid) -> Outcome<
     auth_data.extend_from_slice(&16_u16.to_be_bytes());
     auth_data.extend_from_slice(id.as_bytes());
     auth_data.extend(cose);
+    let auth_data_b64 = URL_SAFE_NO_PAD.encode(&auth_data);
     let attestation = Cbor::Map(vec![
         (Cbor::Text("fmt".into()), Cbor::Text("none".into())),
         (Cbor::Text("attStmt".into()), Cbor::Map(vec![])),
@@ -422,8 +729,12 @@ fn registration_response(signer: &SigningKey, rp_id: &str, id: Uuid) -> Outcome<
     let mut object = Vec::new();
     ciborium::into_writer(&attestation, &mut object).map_err(|_| "internal")?;
     let spki = public.to_public_key_der().map_err(|_| "internal")?;
-    Ok(json!({"credentialId":URL_SAFE_NO_PAD.encode(id.as_bytes()),
-        "attestationObject":URL_SAFE_NO_PAD.encode(object), "publicKey":URL_SAFE_NO_PAD.encode(spki.as_bytes())}))
+    Ok(json!({
+        "credentialId": URL_SAFE_NO_PAD.encode(id.as_bytes()),
+        "attestationObject": URL_SAFE_NO_PAD.encode(object),
+        "authenticatorData": auth_data_b64,
+        "publicKey": URL_SAFE_NO_PAD.encode(spki.as_bytes()),
+    }))
 }
 
 pub(crate) fn registration_authenticator_data(input: &Value) -> Outcome<Value> {
@@ -682,5 +993,349 @@ mod tests {
         assert!(clear(credential, "keyValue", &user).is_err());
         request["origin"] = json!("https://login.example.test:19427/");
         assert_eq!(registration(&request, &user), Err("permission"));
+    }
+
+    #[test]
+    fn standard_cipher_create_and_update_roundtrip_to_assertion_and_preserves_fields() {
+        use p256::{ecdsa::VerifyingKey, pkcs8::DecodePublicKey};
+        let (user, item_key, existing_signer, mut record) = fixture();
+        let hash = URL_SAFE_NO_PAD.encode([11_u8; 32]);
+
+        // 1. Create mode (item == null) -> stock Vaultwarden POST /api/ciphers body
+        let create_req = json!({
+            "rpId": RP,
+            "rpName": "Example Corp",
+            "origin": "https://login.example.test/",
+            "clientDataHash": hash,
+            "userHandle": "BAUG",
+            "userName": "alice@example.test",
+            "userDisplayName": "Alice",
+            "excludedCredentialIds": [],
+            "ciphers": [],
+            "item": null
+        });
+        let created = registration(&create_req, &user).unwrap();
+        let resp = &created["response"];
+        let sc = &created["standardCipher"];
+        assert_eq!(sc["mode"], "create");
+        assert!(sc["itemId"].is_null());
+        assert!(sc["lastKnownRevisionDate"].is_null());
+        assert!(sc["encryptedCredentialId"].is_string());
+        assert_eq!(
+            resp["authenticatorData"],
+            registration_authenticator_data(resp).unwrap()
+        );
+
+        let body = &sc["body"];
+        assert_eq!(body["type"], 1);
+        assert!(body["key"].is_string());
+        assert!(body["name"].is_string());
+        assert_eq!(body["reprompt"], 0);
+        assert_eq!(body["favorite"], false);
+        assert!(body["folderId"].is_null());
+        assert_eq!(body["login"]["uris"][0]["match"], 3);
+        assert_eq!(body["login"]["fido2Credentials"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            body["login"]["fido2Credentials"][0]["credentialId"],
+            sc["encryptedCredentialId"]
+        );
+
+        // Simulate server assigning an ID & returning the created standard cipher -> assertion() must verify!
+        let mut stored_created = body.clone();
+        stored_created["id"] = json!(RECORD_ID);
+        stored_created["viewPassword"] = json!(true);
+        stored_created["permissions"] = json!({"delete": true, "restore": true});
+        let new_id = resp["credentialId"].as_str().unwrap();
+        let ans = assertion(
+            &json!({
+                "rpId": RP,
+                "allowedCredentialIds": [new_id],
+                "credentialId": new_id,
+                "clientDataHash": hash,
+                "item": stored_created,
+            }),
+            &user,
+        )
+        .unwrap();
+        let pub_key = VerifyingKey::from_public_key_der(
+            &decode(resp["publicKey"].as_str().unwrap(), 128).unwrap(),
+        )
+        .unwrap();
+        let sig = Signature::from_der(&decode(ans["signature"].as_str().unwrap(), 72).unwrap()).unwrap();
+        let auth_data = decode(ans["authenticatorData"].as_str().unwrap(), 37).unwrap();
+        assert!(pub_key.verify(&[auth_data, vec![11; 32]].concat(), &sig).is_ok());
+
+        // 2. Update mode (existing login with 1 passkey + password + totp + notes + revisionDate + encryptedFor)
+        record["edit"] = json!(true);
+        record["revisionDate"] = json!("2026-12-08T10:15:30.000Z");
+        record["encryptedFor"] = json!("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        record["notes"] = encrypt("Keep this note", &item_key);
+        record["login"]["password"] = encrypt("s3cr3t!", &item_key);
+        record["login"]["totp"] = encrypt("JBSWY3DPEHPK3PXP", &item_key);
+        record["login"]["uris"] = json!([{"uri": encrypt("https://login.example.test/signin", &item_key), "match": 0}]);
+        record["object"] = json!("cipher");
+        record["creationDate"] = json!("2026-01-01T00:00:00.000Z");
+
+        let update_req = json!({
+            "rpId": RP,
+            "rpName": "Example Corp",
+            "origin": "https://login.example.test/",
+            "clientDataHash": hash,
+            "userHandle": "BwgJ",
+            "userName": "bob@example.test",
+            "userDisplayName": "Bob",
+            "excludedCredentialIds": [],
+            "ciphers": [record.clone()],
+            "item": record.clone()
+        });
+        let updated = registration(&update_req, &user).unwrap();
+        let usc = &updated["standardCipher"];
+        assert_eq!(usc["mode"], "update");
+        assert_eq!(usc["itemId"], RECORD_ID);
+        assert_eq!(usc["lastKnownRevisionDate"], "2026-12-08T10:15:30.000Z");
+        let ubody = &usc["body"];
+        assert_eq!(ubody["lastKnownRevisionDate"], "2026-12-08T10:15:30.000Z");
+        assert_eq!(ubody["encryptedFor"], "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        assert_eq!(clear(ubody, "notes", &item_key).unwrap(), "Keep this note");
+        assert_eq!(clear(&ubody["login"], "password", &item_key).unwrap(), "s3cr3t!");
+        assert_eq!(clear(&ubody["login"], "totp", &item_key).unwrap(), "JBSWY3DPEHPK3PXP");
+        // Read-only keys must be stripped for PUT /api/ciphers/{id}
+        for ro in ["object", "revisionDate", "creationDate", "edit", "viewPassword", "permissions"] {
+            assert!(ubody.get(ro).is_none(), "read-only key {ro} leaked into standardCipher.body");
+        }
+        // Existing credential preserved + new credential appended = 2
+        let creds = ubody["login"]["fido2Credentials"].as_array().unwrap();
+        assert_eq!(creds.len(), 2);
+        assert_eq!(clear(&creds[1], "rpName", &item_key).unwrap(), "Example Corp");
+
+        // Both original and newly appended passkeys assert cleanly on the updated cipher
+        let mut stored_updated = ubody.clone();
+        stored_updated["viewPassword"] = json!(true);
+        stored_updated["permissions"] = json!({"delete": true, "restore": true});
+        let orig_id = stored_id(CREDENTIAL_ID).unwrap();
+        let orig_ans = assertion(
+            &json!({"rpId": RP, "allowedCredentialIds": [orig_id], "credentialId": orig_id, "clientDataHash": hash, "item": stored_updated}),
+            &user,
+        )
+        .unwrap();
+        let orig_sig = Signature::from_der(&decode(orig_ans["signature"].as_str().unwrap(), 72).unwrap()).unwrap();
+        let orig_auth = decode(orig_ans["authenticatorData"].as_str().unwrap(), 37).unwrap();
+        assert!(existing_signer.verifying_key().verify(&[orig_auth, vec![11; 32]].concat(), &orig_sig).is_ok());
+
+        let second_id = updated["response"]["credentialId"].as_str().unwrap();
+        let second_ans = assertion(
+            &json!({"rpId": RP, "allowedCredentialIds": [second_id], "credentialId": second_id, "clientDataHash": hash, "item": stored_updated}),
+            &user,
+        )
+        .unwrap();
+        let second_pub = VerifyingKey::from_public_key_der(
+            &decode(updated["response"]["publicKey"].as_str().unwrap(), 128).unwrap(),
+        )
+        .unwrap();
+        let second_sig = Signature::from_der(&decode(second_ans["signature"].as_str().unwrap(), 72).unwrap()).unwrap();
+        let second_auth = decode(second_ans["authenticatorData"].as_str().unwrap(), 37).unwrap();
+        assert!(second_pub.verify(&[second_auth, vec![11; 32]].concat(), &second_sig).is_ok());
+    }
+
+    #[test]
+    fn registration_allows_up_to_ten_passkeys_per_login_and_rejects_eleventh_and_duplicates() {
+        let (user, item_key, _, mut record) = fixture();
+        record["edit"] = json!(true);
+        record["login"]["uris"] = json!([{"uri": encrypt("https://login.example.test/", &item_key)}]);
+        let hash = URL_SAFE_NO_PAD.encode([5_u8; 32]);
+
+        // Start with 1 credential, append 9 more -> reaches 10
+        for expected_count in 2..=10 {
+            let req = json!({
+                "rpId": RP,
+                "origin": "https://login.example.test/",
+                "clientDataHash": hash,
+                "userHandle": "AQID",
+                "userName": format!("user{expected_count}"),
+                "excludedCredentialIds": [],
+                "ciphers": [record.clone()],
+                "item": record.clone(),
+            });
+            let out = registration(&req, &user).unwrap();
+            let creds = out["standardCipher"]["body"]["login"]["fido2Credentials"]
+                .as_array()
+                .unwrap();
+            assert_eq!(creds.len(), expected_count);
+            record["login"]["fido2Credentials"] = Value::Array(creds.clone());
+        }
+        assert_eq!(record["login"]["fido2Credentials"].as_array().unwrap().len(), 10);
+
+        // 11th must be rejected with permission
+        let req_11 = json!({
+            "rpId": RP,
+            "origin": "https://login.example.test/",
+            "clientDataHash": hash,
+            "userHandle": "AQID",
+            "userName": "user11",
+            "excludedCredentialIds": [],
+            "ciphers": [record.clone()],
+            "item": record.clone(),
+        });
+        assert_eq!(registration(&req_11, &user), Err("permission"));
+
+        // registration_targets also excludes logins already at 10 passkeys
+        let targets = registration_targets(
+            &json!({"origin": "https://login.example.test/", "ciphers": [record.clone()]}),
+            &user,
+        )
+        .unwrap();
+        assert_eq!(targets, json!([]));
+
+        // Duplicate credentialId on record (even with < 10 entries) is refused
+        let mut dup_record = fixture().3;
+        dup_record["edit"] = json!(true);
+        dup_record["login"]["uris"] = json!([{"uri": encrypt("https://login.example.test/", &item_key)}]);
+        let cloned = dup_record["login"]["fido2Credentials"][0].clone();
+        dup_record["login"]["fido2Credentials"].as_array_mut().unwrap().push(cloned);
+        let dup_req = json!({
+            "rpId": RP,
+            "origin": "https://login.example.test/",
+            "clientDataHash": hash,
+            "userHandle": "AQID",
+            "userName": "dup",
+            "excludedCredentialIds": [],
+            "ciphers": [dup_record.clone()],
+            "item": dup_record,
+        });
+        assert_eq!(registration(&dup_req, &user), Err("permission"));
+    }
+
+    #[test]
+    fn registration_accepts_android_apk_key_hash_origin_and_rejects_malformed() {
+        let (user, item_key, _, mut record) = fixture();
+        let hash = URL_SAFE_NO_PAD.encode([12_u8; 32]);
+        let apk_hash = URL_SAFE_NO_PAD.encode([0xAB_u8; 32]);
+        assert_eq!(apk_hash.len(), 43);
+        let android_origin = format!("android:apk-key-hash:{apk_hash}");
+
+        // Create mode with android:apk-key-hash: origin
+        let create_req = json!({
+            "rpId": RP,
+            "origin": android_origin,
+            "clientDataHash": hash,
+            "userHandle": "AQID",
+            "userName": "android-user",
+            "excludedCredentialIds": [],
+            "ciphers": [],
+            "item": null,
+        });
+        let created = registration(&create_req, &user).unwrap();
+        assert_eq!(created["standardCipher"]["mode"], "create");
+        let created_key = unwrap_item_key(&created["standardCipher"]["body"], &user).unwrap().unwrap();
+        let stored_uri = clear(&created["standardCipher"]["body"]["login"]["uris"][0], "uri", &created_key).unwrap();
+        assert_eq!(stored_uri, android_origin);
+
+        // Update mode matching an existing login with https://login.example.test/ URI
+        record["edit"] = json!(true);
+        record["login"]["uris"] = json!([{"uri": encrypt("https://login.example.test/", &item_key)}]);
+        let update_req = json!({
+            "rpId": RP,
+            "origin": android_origin,
+            "clientDataHash": hash,
+            "userHandle": "AQID",
+            "userName": "android-user",
+            "excludedCredentialIds": [],
+            "ciphers": [record.clone()],
+            "item": record.clone(),
+        });
+        let updated = registration(&update_req, &user).unwrap();
+        assert_eq!(updated["standardCipher"]["mode"], "update");
+        assert_eq!(updated["standardCipher"]["body"]["login"]["fido2Credentials"].as_array().unwrap().len(), 2);
+
+        // registration_targets with android origin + rpId finds the login
+        let targets = registration_targets(
+            &json!({"origin": android_origin, "rpId": RP, "ciphers": [record]}),
+            &user,
+        )
+        .unwrap();
+        assert_eq!(targets.as_array().unwrap().len(), 1);
+
+        // Malformed android origins must be rejected
+        for bad in [
+            "android:apk-key-hash:",
+            "android:apk-key-hash:too-short",
+            &format!("android:apk-key-hash:{apk_hash}="),
+            "android:apk-key-hash:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!",
+            "http://login.example.test/",
+        ] {
+            let mut bad_req = create_req.clone();
+            bad_req["origin"] = json!(bad);
+            assert_eq!(registration(&bad_req, &user), Err("invalid"), "origin {bad} should fail");
+        }
+    }
+
+    #[test]
+    fn list_identities_returns_secret_free_personal_discoverable_identities_and_never_leaks_private_key() {
+        let (user, item_key, signer, mut record) = fixture();
+        // Fixture starts with reprompt: 1 -> must be skipped by list_identities!
+        let reprompt_record = record.clone();
+
+        // Active non-reprompt record -> must be returned
+        record["reprompt"] = json!(0);
+
+        // Skipped variants: archived, deleted, shared org, non-discoverable, invalid counter, duplicate credentialId
+        let mut archived = record.clone();
+        archived["archivedDate"] = json!("2026-12-01T00:00:00Z");
+        let mut deleted = record.clone();
+        deleted["deletedDate"] = json!("2026-12-01T00:00:00Z");
+        let mut shared = record.clone();
+        shared["organizationId"] = json!("11111111-2222-4333-8444-555555555555");
+        let mut non_disc = record.clone();
+        non_disc["login"]["fido2Credentials"][0]["discoverable"] = encrypt("false", &item_key);
+        let mut bad_counter = record.clone();
+        bad_counter["login"]["fido2Credentials"][0]["counter"] = encrypt("2", &item_key);
+        let mut duplicate = record.clone();
+        let dup_cred = duplicate["login"]["fido2Credentials"][0].clone();
+        duplicate["login"]["fido2Credentials"].as_array_mut().unwrap().push(dup_cred);
+
+        let ciphers = json!([reprompt_record, archived, deleted, shared, non_disc, bad_counter, duplicate, record]);
+        let result = list_identities(&json!({"ciphers": ciphers}), &user).unwrap();
+        let expected_id = stored_id(CREDENTIAL_ID).unwrap();
+        assert_eq!(
+            result,
+            json!([{
+                "itemId": RECORD_ID,
+                "rpId": RP,
+                "userName": "demo",
+                "credentialId": expected_id,
+                "userHandle": "AQID",
+                "reprompt": false,
+            }])
+        );
+
+        // Assert zero private key exposure in serialized JSON
+        let serialized = result.to_string();
+        let private_der_b64 = URL_SAFE_NO_PAD.encode(signer.to_pkcs8_der().unwrap().as_bytes());
+        assert!(!serialized.contains("keyValue"));
+        assert!(!serialized.contains(&private_der_b64));
+
+        // Verify FFI op "list-passkey-identities" through claviger_sdk_invoke
+        let req_bytes = serde_json::to_vec(&json!({
+            "op": "list-passkey-identities",
+            "ciphers": ciphers,
+        }))
+        .unwrap();
+        let mut out_len = 0usize;
+        let ptr = unsafe {
+            crate::claviger_sdk_invoke(
+                req_bytes.as_ptr(),
+                req_bytes.len(),
+                &mut out_len,
+                &user as *const SymmetricCryptoKey,
+            )
+        };
+        assert!(!ptr.is_null());
+        let resp: Value = unsafe {
+            let slice = std::slice::from_raw_parts(ptr, out_len);
+            let parsed = serde_json::from_slice(slice).unwrap();
+            crate::claviger_sdk_release(ptr, out_len);
+            parsed
+        };
+        assert_eq!(resp["result"], result);
     }
 }

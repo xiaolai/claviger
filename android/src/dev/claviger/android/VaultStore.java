@@ -206,6 +206,21 @@ final class VaultStore {
         return scopedFile("create-", createScope(session));
     }
 
+    File localEnvelopeFile() {
+        return new File(directory, "local-vault.claviger");
+    }
+
+    void clearPendingPasskey(VaultClient.Session session, WebsitePasskeyRegistration request) {
+        synchronized (VaultStore.class) {
+            try {
+                byte[] scope = passkeyScope(session, request);
+                scopedFile("passkey-registration-", scope).delete();
+            } catch (Exception ignored) {
+                // Best-effort cleanup of completed staging file.
+            }
+        }
+    }
+
     JSONObject pendingPasskey(VaultClient.Session session, WebsitePasskeyRegistration request) throws Exception {
         synchronized (VaultStore.class) {
             byte[] scope = passkeyScope(session, request);

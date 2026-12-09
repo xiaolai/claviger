@@ -262,6 +262,56 @@ final class NativeMessagingBridge {
         model?.lock()
     }
 
+    fileprivate func passkeyQuery(
+        rpId: String,
+        allowedCredentialIds: [Data]
+    ) async -> Result<[NativeMessagingPasskeyCandidate], NativeMessagingError> {
+        guard let model, model.phase == .open else { return .failure(.locked) }
+        return await model.queryWebsitePasskeys(rpId: rpId, allowedCredentialIds: allowedCredentialIds)
+    }
+
+    fileprivate func passkeyAssert(
+        rpId: String,
+        itemId: UUID,
+        credentialId: Data,
+        allowedCredentialIds: [Data],
+        clientDataHash: Data
+    ) async -> Result<NativeMessagingPasskeyAssertionResult, NativeMessagingError> {
+        guard let model, model.phase == .open else { return .failure(.locked) }
+        return await model.assertWebsitePasskey(
+            rpId: rpId,
+            itemId: itemId,
+            credentialId: credentialId,
+            allowedCredentialIds: allowedCredentialIds,
+            clientDataHash: clientDataHash
+        )
+    }
+
+    fileprivate func passkeyCreate(
+        origin: String,
+        rpId: String,
+        rpName: String?,
+        userHandle: Data,
+        userName: String,
+        userDisplayName: String,
+        excludedCredentialIds: [Data],
+        clientDataHash: Data,
+        itemId: UUID?
+    ) async -> Result<NativeMessagingPasskeyCreateResult, NativeMessagingError> {
+        guard let model, model.phase == .open else { return .failure(.locked) }
+        return await model.createWebsitePasskey(
+            origin: origin,
+            rpId: rpId,
+            rpName: rpName,
+            userHandle: userHandle,
+            userName: userName,
+            userDisplayName: userDisplayName,
+            excludedCredentialIds: excludedCredentialIds,
+            clientDataHash: clientDataHash,
+            itemId: itemId
+        )
+    }
+
     private final class DelegateAdapter: NativeMessagingVaultDelegate, @unchecked Sendable {
         private weak var bridge: NativeMessagingBridge?
 
@@ -341,6 +391,58 @@ final class NativeMessagingBridge {
             await MainActor.run {
                 bridge?.requestLock()
             }
+        }
+
+        func nativeMessagingPasskeyQuery(
+            origin: String,
+            rpId: String,
+            allowedCredentialIds: [Data]
+        ) async -> Result<[NativeMessagingPasskeyCandidate], NativeMessagingError> {
+            guard let bridge else { return .failure(.locked) }
+            return await bridge.passkeyQuery(rpId: rpId, allowedCredentialIds: allowedCredentialIds)
+        }
+
+        func nativeMessagingPasskeyAssert(
+            origin: String,
+            rpId: String,
+            itemId: UUID,
+            credentialId: Data,
+            allowedCredentialIds: [Data],
+            clientDataHash: Data
+        ) async -> Result<NativeMessagingPasskeyAssertionResult, NativeMessagingError> {
+            guard let bridge else { return .failure(.locked) }
+            return await bridge.passkeyAssert(
+                rpId: rpId,
+                itemId: itemId,
+                credentialId: credentialId,
+                allowedCredentialIds: allowedCredentialIds,
+                clientDataHash: clientDataHash
+            )
+        }
+
+        func nativeMessagingPasskeyCreate(
+            origin: String,
+            rpId: String,
+            rpName: String?,
+            userHandle: Data,
+            userName: String,
+            userDisplayName: String,
+            excludedCredentialIds: [Data],
+            clientDataHash: Data,
+            itemId: UUID?
+        ) async -> Result<NativeMessagingPasskeyCreateResult, NativeMessagingError> {
+            guard let bridge else { return .failure(.locked) }
+            return await bridge.passkeyCreate(
+                origin: origin,
+                rpId: rpId,
+                rpName: rpName,
+                userHandle: userHandle,
+                userName: userName,
+                userDisplayName: userDisplayName,
+                excludedCredentialIds: excludedCredentialIds,
+                clientDataHash: clientDataHash,
+                itemId: itemId
+            )
         }
     }
 }

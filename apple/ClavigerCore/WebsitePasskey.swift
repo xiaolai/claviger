@@ -137,8 +137,37 @@ public struct WebsitePasskeyAssertion: Sendable {
     public let signature: Data
 }
 
+public struct PasskeyIdentityIndexEntry: Codable, Hashable, Sendable {
+    public let itemId: UUID
+    public let rpId: String
+    public let userName: String
+    public let credentialId: String
+    public let userHandle: String
+    public let reprompt: Bool
+
+    public init(
+        itemId: UUID,
+        rpId: String,
+        userName: String,
+        credentialId: String,
+        userHandle: String,
+        reprompt: Bool = false
+    ) {
+        self.itemId = itemId
+        self.rpId = rpId
+        self.userName = userName
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.reprompt = reprompt
+    }
+
+    public var credentialIDData: Data? { WebsitePasskeyEncoding.decode(credentialId) }
+    public var userHandleData: Data? { WebsitePasskeyEncoding.decode(userHandle) }
+}
+
 public struct WebsitePasskeyRegistrationRequest: Sendable {
     public let relyingPartyID: String
+    public let relyingPartyName: String?
     public let origin: String
     public let clientDataHash: Data
     public let userHandle: Data
@@ -146,9 +175,10 @@ public struct WebsitePasskeyRegistrationRequest: Sendable {
     public let userDisplayName: String
     public let excludedCredentialIDs: [Data]
 
-    public init(relyingPartyID: String, origin: String, clientDataHash: Data, userHandle: Data,
-                userName: String, userDisplayName: String, excludedCredentialIDs: [Data]) {
+    public init(relyingPartyID: String, relyingPartyName: String? = nil, origin: String, clientDataHash: Data,
+                userHandle: Data, userName: String, userDisplayName: String, excludedCredentialIDs: [Data]) {
         self.relyingPartyID = relyingPartyID
+        self.relyingPartyName = relyingPartyName
         self.origin = origin
         self.clientDataHash = clientDataHash
         self.userHandle = userHandle
@@ -161,20 +191,67 @@ public struct WebsitePasskeyRegistrationRequest: Sendable {
 public struct WebsitePasskeyRegistration: Sendable {
     public let credentialID: Data
     public let attestationObject: Data
+    public let authenticatorData: Data
     public let publicKey: Data
+
+    public init(credentialID: Data, attestationObject: Data, authenticatorData: Data = Data(), publicKey: Data) {
+        self.credentialID = credentialID
+        self.attestationObject = attestationObject
+        self.authenticatorData = authenticatorData
+        self.publicKey = publicKey
+    }
 }
 
-struct PasskeyPreparation: Decodable, Sendable {
+struct PasskeyPreparation: Sendable {
     struct Response: Codable, Sendable {
         let credentialId: String
         let attestationObject: String
+        let authenticatorData: String?
         let publicKey: String
 
         func value() throws -> WebsitePasskeyRegistration {
             guard let id = WebsitePasskeyEncoding.decode(credentialId), id.count == 16,
                   let object = WebsitePasskeyEncoding.decode(attestationObject),
                   let key = WebsitePasskeyEncoding.decode(publicKey) else { throw PilotError.invalidSnapshot }
-            return WebsitePasskeyRegistration(credentialID: id, attestationObject: object, publicKey: key)
+            let authData: Data
+            if let encodedAuth = authenticatorData {
+                guard let decoded = WebsitePasskeyEncoding.decode(encodedAuth) else { throw PilotError.invalidSnapshot }
+                authData = decoded
+            } else {
+                authData = Data()
+            }
+            return WebsitePasskeyRegistration(
+                credentialID: id,
+                attestationObject: object,
+                authenticatorData: authData,
+                publicKey: key
+            )
+        }
+    }
+
+    struct StandardCipher: Sendable {
+        let mode: String
+        let itemId: UUID?
+        let lastKnownRevisionDate: String?
+        let encryptedCredentialId: String
+        let bodyData: Data
+
+        func requestBody(account: UUID, keyID: String?, includeOwnerMetadata: Bool) throws -> Data {
+            guard var object = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any] else {
+                throw PilotError.invalidSnapshot
+            }
+            if includeOwnerMetadata {
+                object["encryptedFor"] = account.uuidString.lowercased()
+                if let keyID, !keyID.isEmpty {
+                    object["encryptedByKeyId"] = keyID
+                } else {
+                    object.removeValue(forKey: "encryptedByKeyId")
+                }
+            }
+            if let rev = lastKnownRevisionDate, !rev.isEmpty, mode == "update" {
+                object["lastKnownRevisionDate"] = rev
+            }
+            return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         }
     }
 
@@ -237,6 +314,37 @@ struct PasskeyPreparation: Decodable, Sendable {
 
     let response: Response
     let mutation: Mutation
+    let standardCipher: StandardCipher?
+
+    static func parse(fromJSONObject object: [String: Any]) throws -> PasskeyPreparation {
+        guard let respObj = object["response"], let mutObj = object["mutation"] else {
+            throw PilotError.invalidSnapshot
+        }
+        let decoder = JSONDecoder()
+        let response = try decoder.decode(Response.self, from: try JSONSerialization.data(withJSONObject: respObj))
+        let mutation = try decoder.decode(Mutation.self, from: try JSONSerialization.data(withJSONObject: mutObj))
+
+        let standardCipher: StandardCipher?
+        if let scObj = object["standardCipher"] as? [String: Any],
+           let mode = scObj["mode"] as? String,
+           let encryptedCredentialId = scObj["encryptedCredentialId"] as? String,
+           let bodyObj = scObj["body"] as? [String: Any] {
+            let itemId = (scObj["itemId"] as? String).flatMap(UUID.init(uuidString:))
+            let lastKnownRevisionDate = scObj["lastKnownRevisionDate"] as? String
+            let bodyData = try JSONSerialization.data(withJSONObject: bodyObj, options: [.sortedKeys])
+            standardCipher = StandardCipher(
+                mode: mode,
+                itemId: itemId,
+                lastKnownRevisionDate: lastKnownRevisionDate,
+                encryptedCredentialId: encryptedCredentialId,
+                bodyData: bodyData
+            )
+        } else {
+            standardCipher = nil
+        }
+
+        return PasskeyPreparation(response: response, mutation: mutation, standardCipher: standardCipher)
+    }
 }
 
 struct PasskeyRegistrationJournal {
@@ -293,13 +401,13 @@ enum PasskeyRegistrationDestinations: Sendable {
     case resume(UUID?)
 }
 
-enum WebsitePasskeyEncoding {
-    static func encode(_ data: Data) -> String {
+public enum WebsitePasskeyEncoding {
+    public static func encode(_ data: Data) -> String {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
-    static func decode(_ text: String) -> Data? {
+    public static func decode(_ text: String) -> Data? {
         let base64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         let padding = String(repeating: "=", count: (4 - base64.utf8.count % 4) % 4)
         guard let data = Data(base64Encoded: base64 + padding), !data.isEmpty, encode(data) == text else { return nil }

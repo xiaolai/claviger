@@ -72,8 +72,8 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     private static let logger = Logger(subsystem: "pro.claviger.macos", category: "QuickAccess")
 
     private var panel: FloatingQuickAccessPanel?
-    private var hotKeyRef: EventHotKeyRef?
-    private var eventHandlerRef: EventHandlerRef?
+    private let hotKeyRegistrar = QuickAccessCarbonHotKeyRegistrar()
+    private var activeActivationMode: QuickAccessActivationMode = .activating
     private var previousApp: NSRunningApplication?
     private var lastExternalApp: NSRunningApplication?
     private var lastExternalAppActivatedAt: Date?
@@ -158,6 +158,10 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         }
     }
 
+    func shutdown() {
+        unregisterHotkey()
+    }
+
     func toggle() {
         if let panel, panel.isVisible {
             dismiss(reactivatePrevious: true)
@@ -221,6 +225,13 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             previousApp = freshFallbackExternalApp(now: now)
         }
 
+        let secureInputEnabled = IsSecureEventInputEnabled()
+        let frontWasSelf = front?.processIdentifier == selfPID
+        activeActivationMode = QuickAccessPresentationPolicy.activationMode(
+            secureEventInputEnabled: secureInputEnabled,
+            frontmostIsSelf: frontWasSelf
+        )
+
         let generation = sessionState.beginShow(
             frontmostPID: front?.processIdentifier,
             frontmostBundleID: front?.bundleIdentifier,
@@ -229,7 +240,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             now: now,
             maxFallbackAge: ClavigerMetrics.QuickAccess.externalAppFallbackMaxAge
         )
-        Self.logger.notice("show targetBundle=\(self.previousApp?.bundleIdentifier ?? "none", privacy: .public) frontWasSelf=\(front?.processIdentifier == selfPID, privacy: .public)")
+        Self.logger.notice("show targetBundle=\(self.previousApp?.bundleIdentifier ?? "none", privacy: .public) frontWasSelf=\(frontWasSelf, privacy: .public) secureInput=\(secureInputEnabled, privacy: .public) mode=\(String(describing: self.activeActivationMode), privacy: .public)")
 
         let freshExtensionTab: NativeMessagingActiveTab? = {
             guard let tab = extensionActiveTab,
@@ -281,7 +292,18 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                   self.sessionState.isPresented,
                   self.sessionState.presentationGeneration == generation,
                   self.panel === panel else { return }
-            if !NSApp.isActive || !panel.isKeyWindow || !QuickAccessPanelFocus.hasEditableTextFieldFirstResponder(in: panel) {
+            if self.activeActivationMode == .activating,
+               QuickAccessPresentationPolicy.shouldEscalateToNonActivating(
+                   isPresented: self.sessionState.isPresented,
+                   appIsActive: NSApp.isActive,
+                   panelIsKeyWindow: panel.isKeyWindow,
+                   secureEventInputEnabled: IsSecureEventInputEnabled()
+               ) {
+                self.activeActivationMode = .nonActivatingOverSecureInput
+                self.activateAndFocus(panel, selectAll: false)
+                return
+            }
+            if !self.hasRequiredPanelFocus(panel) {
                 self.activateAndFocus(panel, selectAll: false)
             }
         }
@@ -291,7 +313,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                   self.sessionState.isPresented,
                   self.sessionState.presentationGeneration == generation,
                   self.panel === panel else { return }
-            if !NSApp.isActive || !panel.isKeyWindow || !QuickAccessPanelFocus.hasEditableTextFieldFirstResponder(in: panel) {
+            if !self.hasRequiredPanelFocus(panel) {
                 self.activateAndFocus(panel, selectAll: false)
             }
             self.isPresenting = false
@@ -306,20 +328,50 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 isPresented: self.sessionState.isPresented,
                 panelVisible: panel.isVisible,
                 appIsActive: NSApp.isActive,
-                panelIsKeyWindow: panel.isKeyWindow
+                panelIsKeyWindow: panel.isKeyWindow,
+                allowsNonActivatingKeyWindow: self.activeActivationMode == .nonActivatingOverSecureInput
             ) {
                 self.dismiss(reactivatePrevious: false)
             }
         }
     }
 
+    private var canAcceptPanelFocus: Bool {
+        NSApp.isActive || activeActivationMode == .nonActivatingOverSecureInput
+    }
+
+    private func hasRequiredPanelFocus(_ panel: NSPanel) -> Bool {
+        let appReady = activeActivationMode == .nonActivatingOverSecureInput || NSApp.isActive
+        return appReady && panel.isVisible && panel.isKeyWindow && QuickAccessPanelFocus.hasEditableTextFieldFirstResponder(in: panel)
+    }
+
+    private func applyActivationStyleMask(to panel: NSPanel, mode: QuickAccessActivationMode) {
+        switch mode {
+        case .nonActivatingOverSecureInput:
+            if !panel.styleMask.contains(.nonactivatingPanel) {
+                panel.styleMask.insert(.nonactivatingPanel)
+            }
+        case .activating:
+            if panel.styleMask.contains(.nonactivatingPanel) {
+                panel.styleMask.remove(.nonactivatingPanel)
+            }
+        }
+    }
+
     private func activateAndFocus(_ panel: NSPanel, selectAll: Bool = true) {
-        NSApp.unhide(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
-        if NSApp.isActive {
+        applyActivationStyleMask(to: panel, mode: activeActivationMode)
+        switch activeActivationMode {
+        case .nonActivatingOverSecureInput:
             panel.makeKeyAndOrderFront(nil)
             focusPrimaryField(in: panel, selectAll: selectAll)
+        case .activating:
+            NSApp.unhide(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+            if NSApp.isActive {
+                panel.makeKeyAndOrderFront(nil)
+                focusPrimaryField(in: panel, selectAll: selectAll)
+            }
         }
     }
 
@@ -343,6 +395,10 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         } else {
             panel?.makeFirstResponder(nil)
             panel?.orderOut(nil)
+        }
+        activeActivationMode = .activating
+        if let panel {
+            applyActivationStyleMask(to: panel, mode: .activating)
         }
     }
 
@@ -650,11 +706,11 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         guard let panel, notification.object as? NSPanel === panel, panel.isVisible else { return }
-        if NSApp.isActive {
+        if canAcceptPanelFocus {
             focusPrimaryField(in: panel, selectAll: false)
         }
         DispatchQueue.main.async { [weak self, weak panel] in
-            guard let self, let panel, self.panel === panel, panel.isVisible, NSApp.isActive else { return }
+            guard let self, let panel, self.panel === panel, panel.isVisible, self.canAcceptPanelFocus else { return }
             self.focusPrimaryField(in: panel, selectAll: false)
         }
     }
@@ -665,10 +721,10 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     }
 
     func requestPrimaryFocus(preferredRole: QuickAccessFocusRole? = nil, selectAll: Bool = false) {
-        guard sessionState.isPresented, let panel, panel.isVisible, NSApp.isActive else { return }
+        guard sessionState.isPresented, let panel, panel.isVisible, canAcceptPanelFocus else { return }
         focusPrimaryField(in: panel, preferredRole: preferredRole, selectAll: selectAll)
         DispatchQueue.main.async { [weak self, weak panel] in
-            guard let self, let panel, self.sessionState.isPresented, panel.isVisible, NSApp.isActive else { return }
+            guard let self, let panel, self.sessionState.isPresented, panel.isVisible, self.canAcceptPanelFocus else { return }
             self.focusPrimaryField(in: panel, preferredRole: preferredRole, selectAll: selectAll)
         }
     }
@@ -788,45 +844,17 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     }
 
     private func registerHotkey(_ shortcut: QuickAccessShortcut) {
-        guard hotKeyRef == nil else { return }
-        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        let status = InstallEventHandler(
-            GetApplicationEventTarget(),
-            { _, _, userData -> OSStatus in
-                guard let userData else { return noErr }
-                let controller = Unmanaged<QuickAccessController>.fromOpaque(userData).takeUnretainedValue()
-                Task { @MainActor in
-                    controller.toggle()
-                }
-                return noErr
-            },
-            1,
-            &eventType,
-            selfPtr,
-            &eventHandlerRef
-        )
-        guard status == noErr else { return }
-
-        let hotKeyID = EventHotKeyID(signature: OSType(0x434C5651), id: 1) // 'CLVQ'
-        RegisterEventHotKey(
-            shortcut.keyCode,
-            shortcut.modifiers,
-            hotKeyID,
-            GetApplicationEventTarget(),
-            0,
-            &hotKeyRef
-        )
+        let status = hotKeyRegistrar.register(shortcut.hotKeyDescriptor) { [weak self] in
+            self?.toggle()
+        }
+        if status != noErr {
+            Self.logger.error("Quick Access Carbon RegisterEventHotKey failed status=\(status, privacy: .public) keyCode=\(shortcut.keyCode, privacy: .public) mods=\(shortcut.modifiers, privacy: .public)")
+        } else {
+            Self.logger.notice("Quick Access Carbon hotkey registered keyCode=\(shortcut.keyCode, privacy: .public) mods=\(shortcut.modifiers, privacy: .public)")
+        }
     }
 
     private func unregisterHotkey() {
-        if let ref = hotKeyRef {
-            UnregisterEventHotKey(ref)
-            hotKeyRef = nil
-        }
-        if let handler = eventHandlerRef {
-            RemoveEventHandler(handler)
-            eventHandlerRef = nil
-        }
+        hotKeyRegistrar.unregister()
     }
 }

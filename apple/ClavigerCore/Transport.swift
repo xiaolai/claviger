@@ -81,6 +81,7 @@ public struct VaultEndpoint: Equatable, Sendable {
         case uploadStandardAttachmentData(UUID, String, StandardAttachmentData)
         case removeStandardAttachment(UUID, String)
         case createItem(EncryptedItem, account: UUID, keyID: String?)
+        case createStandardCipher(Data)
         case importCiphers(Data)
         case itemEditConfig
         case getItemEdit(UUID)
@@ -112,7 +113,7 @@ public struct VaultEndpoint: Equatable, Sendable {
                 "/api/ciphers/\(item.uuidString.lowercased())/attachment/\(id)"
             case .initStandardAttachment(let item, _):
                 "/api/ciphers/\(item.uuidString.lowercased())/attachment/v2"
-            case .createItem: "/api/ciphers"
+            case .createItem, .createStandardCipher: "/api/ciphers"
             case .importCiphers: "/api/ciphers/import"
             case .getItemEdit(let id), .patchItemEdit(let id, _):
                 "/api/ciphers/\(id.uuidString.lowercased())/claviger-edit-v1"
@@ -181,7 +182,7 @@ public struct VaultEndpoint: Equatable, Sendable {
             guard allowWebsitePasskey else { throw PilotError.unavailable }
             request.httpMethod = "GET"
             return request
-        case .sync, .attachment, .attachmentRevision, .uploadAttachment, .removeAttachment, .initStandardAttachment, .uploadStandardAttachmentData, .removeStandardAttachment, .createItem, .importCiphers, .getItemEdit, .patchItemEdit, .getStandardCipher, .putStandardCipher, .deleteStandardCipher, .createFolder, .renameFolder, .deleteFolder, .getLifecycle, .patchLifecycle, .standardLifecycle, .saveWebsitePasskey:
+        case .sync, .attachment, .attachmentRevision, .uploadAttachment, .removeAttachment, .initStandardAttachment, .uploadStandardAttachmentData, .removeStandardAttachment, .createItem, .createStandardCipher, .importCiphers, .getItemEdit, .patchItemEdit, .getStandardCipher, .putStandardCipher, .deleteStandardCipher, .createFolder, .renameFolder, .deleteFolder, .getLifecycle, .patchLifecycle, .standardLifecycle, .saveWebsitePasskey:
             guard let token, !token.isEmpty, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
                 throw PilotError.reauthenticate
             }
@@ -192,6 +193,13 @@ public struct VaultEndpoint: Equatable, Sendable {
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = try note.requestBody(account: account, keyID: keyID)
+                return request
+            }
+            if case .createStandardCipher(let body) = operation {
+                guard allowItemCreate || allowWebsitePasskey else { throw PilotError.unavailable }
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = body
                 return request
             }
             if case .importCiphers(let body) = operation {
@@ -244,8 +252,11 @@ public struct VaultEndpoint: Equatable, Sendable {
                 guard allowAttachmentWrite, VaultAttachment.validID(id) else { throw PilotError.unavailable }
                 request.httpMethod = "DELETE"
                 return request
-            case .getItemEdit, .getStandardCipher, .getLifecycle:
+            case .getItemEdit, .getLifecycle:
                 guard allowItemEdit else { throw PilotError.unavailable }
+                return request
+            case .getStandardCipher:
+                guard allowItemEdit || allowWebsitePasskey else { throw PilotError.unavailable }
                 return request
             case .patchItemEdit(_, let edit):
                 guard allowItemEdit else { throw PilotError.unavailable }
@@ -254,7 +265,7 @@ public struct VaultEndpoint: Equatable, Sendable {
                 request.httpBody = try JSONEncoder().encode(edit)
                 return request
             case .putStandardCipher(_, let body):
-                guard allowItemEdit, !body.isEmpty else { throw PilotError.unavailable }
+                guard allowItemEdit || allowWebsitePasskey, !body.isEmpty else { throw PilotError.unavailable }
                 request.httpMethod = "PUT"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = body

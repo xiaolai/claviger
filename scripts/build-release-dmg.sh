@@ -157,6 +157,10 @@ fi
 BUNDLE="$STAGE/Claviger.app"
 ditto "$BUILT_APP" "$BUNDLE"
 plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$BUNDLE/Contents/Info.plist"
+APPEX_PATH="$BUNDLE/Contents/PlugIns/ClavigerPasswordProvider.appex"
+if [[ -d "$APPEX_PATH" ]]; then
+  plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$APPEX_PATH/Contents/Info.plist"
+fi
 
 # 3. Inside-out code signing (hardened runtime + timestamp for Developer ID)
 SIGN_ARGS=(--force --sign "$SIGN_IDENTITY")
@@ -164,12 +168,27 @@ if [[ "$IS_DEVELOPER_ID" -eq 1 ]]; then
   SIGN_ARGS=(--force --sign "$SIGN_IDENTITY" --options runtime --timestamp)
 fi
 
+PROVISIONED_AUTOFILL=0
+if [[ "$IS_DEVELOPER_ID" -eq 1 && -n "${CLAVIGER_HOST_PROFILE:-}" && -n "${CLAVIGER_EXTENSION_PROFILE:-}" ]]; then
+  PROVISIONED_AUTOFILL=1
+  if [[ -f "$CLAVIGER_EXTENSION_PROFILE" && -d "$APPEX_PATH" ]]; then
+    cp "$CLAVIGER_EXTENSION_PROFILE" "$APPEX_PATH/Contents/embedded.provisionprofile"
+  fi
+  if [[ -f "$CLAVIGER_HOST_PROFILE" ]]; then
+    cp "$CLAVIGER_HOST_PROFILE" "$BUNDLE/Contents/embedded.provisionprofile"
+  fi
+fi
+
 echo "==> Signing nested components and Claviger.app inside-out..."
 for nested_root in "$BUNDLE/Contents/Helpers" "$BUNDLE/Contents/Frameworks" "$BUNDLE/Contents/PlugIns" "$BUNDLE/Contents/XPCServices"; do
   if [[ -d "$nested_root" ]]; then
     while IFS= read -r item; do
       [[ -n "$item" ]] || continue
-      codesign "${SIGN_ARGS[@]}" "$item"
+      if [[ "$PROVISIONED_AUTOFILL" -eq 1 && "$item" == "$APPEX_PATH" ]]; then
+        codesign "${SIGN_ARGS[@]}" --entitlements "$REPO_ROOT/apple/CredentialProvider/Support/Provider.entitlements" "$item"
+      else
+        codesign "${SIGN_ARGS[@]}" "$item"
+      fi
     done < <(
       find "$nested_root" \( -type f -perm -111 -o -name "*.dylib" -o -name "*.so" -o -name "*.xpc" -o -name "*.appex" -o -name "*.framework" -o -name "*.app" \) \
         | awk '{ print gsub(/\//, "/"), $0 }' \
@@ -179,7 +198,14 @@ for nested_root in "$BUNDLE/Contents/Helpers" "$BUNDLE/Contents/Frameworks" "$BU
   fi
 done
 
-codesign "${SIGN_ARGS[@]}" "$BUNDLE"
+if [[ "$PROVISIONED_AUTOFILL" -eq 1 ]]; then
+  codesign "${SIGN_ARGS[@]}" --entitlements "$REPO_ROOT/apple/CredentialProvider/Support/Host.entitlements" "$BUNDLE"
+else
+  codesign "${SIGN_ARGS[@]}" "$BUNDLE"
+  if [[ -d "$APPEX_PATH" ]]; then
+    echo "==> Note: ClavigerPasswordProvider.appex signed without restricted AutoFill entitlements (AMFI-safe). Supply CLAVIGER_HOST_PROFILE and CLAVIGER_EXTENSION_PROFILE for System Settings AutoFill activation."
+  fi
+fi
 echo "==> Verifying app bundle signature..."
 codesign --verify --deep --strict "$BUNDLE"
 

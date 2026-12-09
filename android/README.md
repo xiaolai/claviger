@@ -25,11 +25,11 @@ python3 scripts/sign-android-release.py verify Claviger.apk \
 
 The signer checks the release package ID, rejects debug and instrumentation builds, verifies 16 KiB ZIP alignment, and stages the output after signature verification. Add the resulting APK to the project’s release checksum manifest.
 
-## Passwords and passkeys in Chrome
+## Passwords and passkeys (Android 14+ Credential Manager)
 
-On Android 14 or later, sign in with **Allow offline unlock on this device** enabled. Lock Claviger, open **Password and passkey settings**, and select Claviger as the preferred service. In Chrome's Autofill settings, choose **Autofill using another service** and restart Chrome if prompted.
+On Android 14 or later, open **Password and passkey settings** and select Claviger as the preferred credential provider. Claviger supports passkey creation and sign-in across **26 privileged browsers** (including Chrome, Brave, Edge, Firefox, Vivaldi, DuckDuckGo, Samsung Internet, Opera, and Chromium variants) as well as **native Android apps** (`android:apk-key-hash:` origins).
 
-Claviger can offer credentials when Chrome sends a request with a verified HTTPS origin through Android Credential Manager. For password retrieval, the login must use **Host** matching and match the requested HTTPS port. Claviger asks for fresh proof before returning a protected password.
+Passkey creation and storage work out of the box with both **stock Vaultwarden** (via the standard cipher API, up to 10 passkeys per login — no server patches required) and **standalone local `.claviger` vaults**. For Chrome's built-in Autofill, choose **Autofill using another service** and restart Chrome if prompted. For password retrieval, the login must use **Host** matching and match the requested HTTPS port. Claviger asks for fresh proof before returning a protected password.
 
 ## Disposable fixture
 
@@ -72,7 +72,7 @@ Use `CLAVIGER_ANDROID_GENERATOR_UI=1` with the Android fixture runner to exercis
 
 ## Creating personal items
 
-In the online writer, choose **New item** to create a Login, Secure note, Card, or Identity. Login websites use an exact HTTPS match. Creation requires the typed receipt route from [patched Vaultwarden SQLite](../server/README.md).
+In the online writer, choose **New item** to create a Login, Secure note, Card, or Identity. Login websites use an exact HTTPS match. Standard stock Vaultwarden cipher writes and local `.claviger` vaults work out of the box; transactional receipt-based typed creation is also supported when connected to an optional [patched Vaultwarden SQLite](../server/README.md) server.
 
 The app encrypts and stores a pending request on the device before submitting it. If the outcome is uncertain, open **Pending save** and retry. A retry reuses the original encrypted request and operation, including after an app restart. The offline vault does not offer creation or retry.
 
@@ -80,7 +80,7 @@ Use `CLAVIGER_ANDROID_CREATE_UI=1` with the signed writer fixture and the write-
 
 ## Conditional editing
 
-Pass `--writes` before the output path to build the optional editor. It uses the conditional-edit route on [patched Vaultwarden SQLite](../server/README.md). The Android client opens a revision for the selected personal item and lets the user change one name or note. Protected items require fresh master-password proof. An empty notes field clears the note. A revision conflict leaves the draft in the editor and disables submission until the user reopens the item. A dropped save response triggers one readback of the affected record.
+Pass `--writes` before the output path to build the optional editor. Standard stock Vaultwarden updates work out of the box, and the editor automatically uses the transactional conditional-edit route when connected to an optional [patched Vaultwarden SQLite](../server/README.md) server. The Android client opens a revision for the selected personal item and lets the user change one name or note. Protected items require fresh master-password proof. An empty notes field clears the note. A revision conflict leaves the draft in the editor and disables submission until the user reopens the item. A dropped save response triggers one readback of the affected record.
 
 For a disposable writer, build with `--fixture --writes` and sign it with a test key. Use `CLAVIGER_ANDROID_EDIT=1` with the fixture runner and start the proxy with `--allow-test-write-fault`. This checks the protected proof, a competing edit, and recovery after a lost response without a second PATCH. Use `CLAVIGER_ANDROID_EDIT_UI=1` on a headless emulator to exercise the native multiline editor and reopen its saved note.
 

@@ -12,7 +12,6 @@ enum CredentialProviderRequest: Sendable {
     }
 
     init?(registrationRequest: any ASCredentialRequest) {
-        #if CLAVIGER_WRITE_BUILD
         guard #available(macOS 15.0, iOS 18.0, *), registrationRequest.type == .passkeyRegistration,
               let request = registrationRequest as? ASPasskeyCredentialRequest,
               let identity = request.credentialIdentity as? ASPasskeyCredentialIdentity,
@@ -28,9 +27,6 @@ enum CredentialProviderRequest: Sendable {
             relyingPartyID: identity.relyingPartyIdentifier, origin: "https://\(identity.relyingPartyIdentifier)",
             clientDataHash: request.clientDataHash, userHandle: identity.userHandle,
             userName: identity.userName, userDisplayName: identity.userName, excludedCredentialIDs: excluded))
-        #else
-        return nil
-        #endif
     }
 
     init?(parameters: ASPasskeyCredentialRequestParameters) {

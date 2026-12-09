@@ -18,7 +18,41 @@ public enum QuickAccessFocusRole: String, CaseIterable, Sendable {
     ]
 }
 
+public enum QuickAccessActivationMode: Equatable, Sendable {
+    /// Standard activation path when no external app holds Secure Event Input.
+    case activating
+    /// Presentation path while macOS Secure Event Input is active (`IsSecureEventInputEnabled() == true`,
+    /// e.g. cursor inside an `NSSecureTextField` or browser `<input type="password">`).
+    /// macOS WindowServer blocks foreground activation stealing during Secure Event Input, so the
+    /// floating panel dynamically enables `.nonactivatingPanel` to acquire key-window focus directly
+    /// over the password field without leaking keystrokes into it.
+    case nonActivatingOverSecureInput
+}
+
 public enum QuickAccessPresentationPolicy {
+    /// Selects how Quick Access should acquire key-window focus when summoned.
+    public static func activationMode(
+        secureEventInputEnabled: Bool,
+        frontmostIsSelf: Bool
+    ) -> QuickAccessActivationMode {
+        if secureEventInputEnabled && !frontmostIsSelf {
+            return .nonActivatingOverSecureInput
+        }
+        return .activating
+    }
+
+    /// Returns true if an `.activating` presentation failed to acquire app activation while Secure
+    /// Event Input is enabled and should escalate to `.nonActivatingOverSecureInput`.
+    public static func shouldEscalateToNonActivating(
+        isPresented: Bool,
+        appIsActive: Bool,
+        panelIsKeyWindow: Bool,
+        secureEventInputEnabled: Bool
+    ) -> Bool {
+        guard isPresented, secureEventInputEnabled else { return false }
+        return !appIsActive || !panelIsKeyWindow
+    }
+
     public static func authorizeNonBrowserWebAreaOrigin(
         liveFocusedWebOrigin: URL?,
         expectedInitialOrigin: URL?,
@@ -63,9 +97,13 @@ public enum QuickAccessPresentationPolicy {
         isPresented: Bool,
         panelVisible: Bool,
         appIsActive: Bool,
-        panelIsKeyWindow: Bool
+        panelIsKeyWindow: Bool,
+        allowsNonActivatingKeyWindow: Bool = false
     ) -> Bool {
         guard isPresented else { return false }
+        if allowsNonActivatingKeyWindow {
+            return !panelVisible || !panelIsKeyWindow
+        }
         if panelVisible {
             return !appIsActive || !panelIsKeyWindow
         }

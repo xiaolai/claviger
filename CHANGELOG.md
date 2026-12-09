@@ -2,9 +2,20 @@
 
 All notable changes to Claviger are documented in this file.
 
-## [0.4.1] - 2026-12-06
+## [0.4.1] - 2026-12-09
 
 ### Highlights
+- **Passkeys Everywhere (Stock Vaultwarden + Local `.claviger` Vaults):**
+  - **Rust Core & Web Vault:** Added standard Vaultwarden cipher payload support (`POST/PUT /api/ciphers` with encrypted `login.fido2Credentials[]` and `lastKnownRevisionDate`) so passkey creation works out of the box on stock Vaultwarden and local `.claviger` vaults with zero server patches; lifted per-login passkey limit from 1 to 10; accepted `android:apk-key-hash:` origins; added secret-free `list-passkey-identities` FFI and reprompt-masked Web Vault passkey metadata rendering.
+  - **Apple (macOS & iOS):** Embedded `ClavigerPasswordProvider.appex` (`ProvidesPasskeys=true`) in `Claviger.app` with AMFI-safe signing, wired `ASPasskeyCredentialIdentity` QuickType indexing on macOS and iOS, enabled stock Vaultwarden and `0600` local `.claviger` passkey creation, and added Native Messaging `passkey_query` / `passkey_assert` / `passkey_create` JSON-RPC handlers (zero private-key exposure).
+  - **Browser MV3 & Legacy:** Added MAIN-world `navigator.credentials` WebAuthn interception (`webauthn-inject.js`, packaged and validated in `scripts/build-browser-ext.sh`) with clean native fallback and strict top-frame RP ID/origin validation; enabled FIDO2 passkeys by default in `browser/build.sh`.
+  - **Android (14+):** Expanded Android Credential Manager passkey support to 26 privileged browsers plus native Android app origins (`android:apk-key-hash:`), with stock Vaultwarden and local `.claviger` passkey creation.
+- **macOS Quick Access over Secure Event Input:**
+  - Switched Quick Access global shortcut (`Cmd+/`) registration to Carbon `RegisterEventHotKey` + `InstallApplicationEventHandler`, allowing Quick Access to trigger reliably even when focus is inside macOS password fields (`IsSecureEventInputEnabled() == true`).
+- **Cross-Platform CI & Build Reliability:**
+  - Refactored `VaultWindow.swift` `vaultPane` modifiers into typed helpers to eliminate Swift type-checker timeouts in debug and release builds.
+  - Migrated Android `zxing-core` (`3.5.3`) to Maven Central (`android/gradle/libs.versions.toml`) so fresh CI checkouts build without gitignored local JARs.
+  - Automatically installed cross-compilation targets on the SDK's pinned `rust-toolchain.toml` toolchain inside `scripts/build-native-sdk.sh`, fixing Windows Win32 `x86_64-pc-windows-gnu` cross-compilation.
 - **Cross-Platform Settings Version & Build Display:**
   - Added version, build number, and commit SHA display with one-click copy across macOS Settings (persistent sidebar footer + About pane), iOS Settings, Android Material 3 Settings (`BuildConfig`), Chrome MV3 extension popup footer, and Web Vault security settings dialog.
 - **OmniSearch v2 & Offline Brand Icons:**

@@ -8,12 +8,24 @@ Claviger is a native, cross-platform Bitwarden-compatible password manager for s
 
 | Platform | Path | Stack |
 | --- | --- | --- |
-| **macOS** | [`apple/Claviger`](apple/Claviger) | Native SwiftUI / AppKit + Swift vault core |
-| **iOS & iPadOS** | [`apple/Mobile`](apple/Mobile) | Native SwiftUI + AuthenticationServices AutoFill & Passkeys |
-| **Android** | [`android/`](android) | Jetpack Compose (Material 3 Adaptive) + Rust JNI core |
+| **macOS** | [`apple/Claviger`](apple/Claviger) | Native SwiftUI / AppKit + Swift vault core + embedded `ClavigerPasswordProvider.appex` |
+| **iOS & iPadOS** | [`apple/Mobile`](apple/Mobile) | Native SwiftUI + `AuthenticationServices` AutoFill & QuickType Passkeys |
+| **Android** | [`android/`](android) | Jetpack Compose (Material 3 Adaptive) + Credential Manager + Rust JNI core |
+| **Browser (MV3 & Legacy)** | [`browser-native/`](browser-native), [`browser/`](browser) | Chrome / Brave / Edge / Arc MV3 Native Messaging extension (WebAuthn passkeys) & legacy multi-browser builds |
 | **Web Vault** | [`web/`](web) | Self-hosted zero-knowledge Web Vault (Rust WASM crypto + HTTPS gateway) |
-| **Browser** | [`browser/`](browser), [`browser-native/`](browser-native) | Chrome / Edge / Firefox / Safari extensions & Native Messaging host |
-| **CLI & Core** | [`core/`](core), [`cli/`](cli) | Shared Rust crypto core, Vaultwarden protocol client, and portable CLI |
+| **Windows (Win32)** | [`desktop/windows/`](desktop/windows) | Native Win32 C17 client + shared Rust core |
+| **Linux (GTK4)** | [`desktop/linux/`](desktop/linux) | Native GTK4 / libsecret client + shared Rust core |
+| **HarmonyOS NEXT** | [`harmonyos/`](harmonyos), [`core/ohos-napi/`](core/ohos-napi) | ArkTS / ArkUI native client + Rust N-API core |
+| **CLI & Core** | [`core/`](core), [`cli/`](cli) | Shared Rust crypto, OmniSearch v2, policy engine, Native Messaging host, and portable CLI |
+
+## Passkeys Everywhere
+
+Claviger supports creating, storing, syncing, and signing in with FIDO2/WebAuthn passkeys across **stock Vaultwarden** (via the standard `/api/ciphers` API with `login.fido2Credentials[]` — **no server patches required**) and **standalone encrypted local `.claviger` vaults** (`0600` atomic writes, up to 10 passkeys per login):
+
+- **macOS & iOS:** Embedded `ClavigerPasswordProvider.appex` (`ProvidesPasskeys=true`), `ASPasskeyCredentialIdentity` QuickType indexing via secret-free FFI, and native creation/assertion for both stock Vaultwarden and local `.claviger` vaults.
+- **Browser MV3 (`browser-native/`):** MAIN-world `navigator.credentials` WebAuthn interception (`webauthn-inject.js`) with clean fallback to the browser's built-in authenticator, strict top-frame RP ID/origin checks, and zero private-key exposure over Native Messaging JSON-RPC (`passkey_query`, `passkey_assert`, `passkey_create`).
+- **Android (14+):** Android Credential Manager supporting 26 privileged browsers plus native Android app origins (`android:apk-key-hash:`), alongside stock Vaultwarden and local `.claviger` passkey creation.
+- **Web Vault (`web/`):** Secret-free passkey metadata display (RP ID, account, creation date, discoverable badge) honoring master-password reprompt masking.
 
 ## Quickstart
 
@@ -25,14 +37,21 @@ Claviger is a native, cross-platform Bitwarden-compatible password manager for s
 ### Run Tests
 
 ```sh
-# macOS / shared Swift core
-CLAVIGER_FIXTURE_BUILD=1 CLAVIGER_WRITE_BUILD=1 swift test --package-path apple
+# macOS / shared Swift core (run from repository root)
+CLAVIGER_FIXTURE_BUILD=1 CLAVIGER_WRITE_BUILD=1 swift test --configuration release
 
 # iOS / iPadOS Swift package
 swift test --package-path apple/Mobile
 
-# Browser native messaging extension
+# Rust core workspace & Native Messaging host
+cargo test --manifest-path core/Cargo.toml --workspace
+cargo test --manifest-path core/native-messaging/Cargo.toml
+
+# Browser native messaging extension (MV3 + WebAuthn)
 npm --prefix browser-native test
+
+# Cross-platform parity gate (37/37 checks across all platforms)
+node scripts/verify-parity.mjs --wave all
 
 # Android unit tests (requires JDK 21)
 JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \

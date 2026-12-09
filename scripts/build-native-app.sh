@@ -64,6 +64,62 @@ for key in CFBundleIconFile CFBundleIconName; do
 done
 install -m 644 "$root/browser/icons/icon18_safari.png" "$app/Contents/Resources/MenuBarIcon.png"
 install -m 644 "$root/browser/icons/icon18_safari@2x.png" "$app/Contents/Resources/MenuBarIcon@2x.png"
-codesign --force --sign - "$app" >&2
-codesign --verify --strict "$app"
+
+appex_dest="$app/Contents/PlugIns/ClavigerPasswordProvider.appex"
+rm -rf "$appex_dest"
+if [ -z "${1:-}" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
+    if command -v xcodegen >/dev/null 2>&1 && command -v xcodebuild >/dev/null 2>&1; then
+        appex_work=$(mktemp -d "${TMPDIR:-/tmp}/claviger-appex.XXXXXXXX")
+        trap 'rm -rf -- "$appex_work"' EXIT
+        for area in CredentialProvider ClavigerCore Support; do
+            cp -R "$root/apple/$area" "$appex_work/"
+        done
+        appex_proj="$appex_work/CredentialProvider"
+        xcodegen generate --quiet --spec "$appex_proj/project.yml" --project "$appex_proj" >&2
+        xcodebuild -project "$appex_proj/ClavigerCredentialProvider.xcodeproj" \
+            -scheme ClavigerCredentialHost -configuration Release -destination 'platform=macOS' \
+            -derivedDataPath "$appex_work/Build" CODE_SIGNING_ALLOWED=NO \
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) CLAVIGER_WRITE_BUILD' \
+            "OTHER_LDFLAGS=\$(inherited) \"$CLAVIGER_NATIVE_ARCHIVE\"" build >&2
+        built_appex="$appex_work/Build/Build/Products/Release/ClavigerCredentialHost.app/Contents/PlugIns/ClavigerPasswordProvider.appex"
+        test -x "$built_appex/Contents/MacOS/ClavigerPasswordProvider"
+        mkdir -p "$app/Contents/PlugIns"
+        cp -R "$built_appex" "$appex_dest"
+        plutil -replace CFBundleShortVersionString -string "0.4.1" "$appex_dest/Contents/Info.plist"
+        plutil -replace CFBundleVersion -string "$build_number" "$appex_dest/Contents/Info.plist"
+    else
+        printf '%s\n' '[build-native-app] Warning: xcodegen/xcodebuild not found; skipping ClavigerPasswordProvider.appex embedding.' >&2
+    fi
+fi
+
+sign_id="${CLAVIGER_SIGN_IDENTITY:--}"
+provisioned_autofill=0
+if [ "$sign_id" != "-" ] && [ -n "${CLAVIGER_HOST_PROFILE:-}" ] && [ -n "${CLAVIGER_EXTENSION_PROFILE:-}" ]; then
+    provisioned_autofill=1
+fi
+
+sign_opts=(--force --sign "$sign_id")
+if [ "$sign_id" != "-" ]; then
+    sign_opts+=(--options runtime)
+fi
+
+if [ -d "$appex_dest" ]; then
+    if [ "$provisioned_autofill" -eq 1 ]; then
+        if [ -f "$CLAVIGER_EXTENSION_PROFILE" ]; then
+            cp "$CLAVIGER_EXTENSION_PROFILE" "$appex_dest/Contents/embedded.provisionprofile"
+        fi
+        if [ -f "$CLAVIGER_HOST_PROFILE" ]; then
+            cp "$CLAVIGER_HOST_PROFILE" "$app/Contents/embedded.provisionprofile"
+        fi
+        codesign "${sign_opts[@]}" --entitlements "$root/apple/CredentialProvider/Support/Provider.entitlements" "$appex_dest" >&2
+        codesign "${sign_opts[@]}" --entitlements "$root/apple/CredentialProvider/Support/Host.entitlements" "$app" >&2
+    else
+        codesign "${sign_opts[@]}" "$appex_dest" >&2
+        codesign "${sign_opts[@]}" "$app" >&2
+        printf '%s\n' '[build-native-app] Note: ClavigerPasswordProvider.appex embedded and signed without restricted AutoFill entitlements (AMFI-safe). Set CLAVIGER_SIGN_IDENTITY, CLAVIGER_HOST_PROFILE, and CLAVIGER_EXTENSION_PROFILE for System Settings AutoFill activation.' >&2
+    fi
+else
+    codesign "${sign_opts[@]}" "$app" >&2
+fi
+codesign --verify --deep --strict "$app"
 printf '%s\n' "$app"

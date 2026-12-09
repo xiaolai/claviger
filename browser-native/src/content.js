@@ -8,6 +8,8 @@ import { classifyInput, fillCredentialFields, findFormPair } from "./dom-autofil
 
 const HOST_TAG = "claviger-inline-host";
 const TOAST_TAG = "claviger-toast-host";
+const PASSKEY_HOST_TAG = "claviger-passkey-host";
+const WEBAUTHN_CHANNEL = "claviger:webauthn:v1";
 
 const SHARED_HOST_CSS = `
   :host {
@@ -124,10 +126,65 @@ const TOAST_CSS = `${SHARED_HOST_CSS}
   .ghost { background: var(--surface); color: var(--fg); border: 1px solid var(--border); }
 `;
 
+const PASSKEY_CSS = `${SHARED_HOST_CSS}
+  .backdrop {
+    position: fixed; inset: 0; z-index: 2147483647;
+    background: rgba(15, 23, 42, 0.36);
+    display: flex; align-items: flex-start; justify-content: flex-end;
+    padding: 16px;
+  }
+  .sheet {
+    width: 340px; max-width: calc(100vw - 32px);
+    background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 14px; box-shadow: 0 18px 42px var(--shadow); overflow: hidden;
+  }
+  .pk-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 12px 14px; background: var(--surface); border-bottom: 1px solid var(--border-subtle);
+  }
+  .pk-brand { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.01em; }
+  .pk-close {
+    border: 0; background: transparent; color: var(--muted); cursor: pointer;
+    font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 6px;
+  }
+  .pk-close:hover { background: var(--hover); color: var(--fg); }
+  .pk-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .pk-title { font-size: 14px; font-weight: 600; color: var(--fg); }
+  .pk-sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .pk-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+  .pk-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px;
+    background: var(--surface); border: 1px solid var(--border-subtle); border-radius: 9px;
+    color: inherit; text-align: left; cursor: pointer;
+  }
+  .pk-item:hover { background: var(--hover); border-color: var(--border); }
+  .pk-item:focus-visible, .pk-btn:focus-visible, .pk-close:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .pk-avatar {
+    width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
+    background: var(--badge-bg); color: var(--badge-fg);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+  }
+  .pk-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+  .pk-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pk-user { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pk-actions { display: flex; flex-direction: column; gap: 7px; padding-top: 2px; }
+  .pk-btn {
+    width: 100%; padding: 8px 12px; border-radius: 8px; border: 0; font-size: 12px;
+    font-weight: 600; cursor: pointer;
+  }
+  .pk-btn.primary { background: var(--accent); color: var(--accent-fg); }
+  .pk-btn.primary:hover { background: var(--accent-hover); }
+  .pk-btn.ghost { background: var(--surface); color: var(--fg); border: 1px solid var(--border); }
+  .pk-btn.ghost:hover { background: var(--hover); }
+`;
+
 let activeInput = null;
 let dropdownHost = null;
 let dropdownShadow = null;
 let toastHost = null;
+let passkeyHost = null;
 let activeIndex = 0;
 let currentRows = [];
 
@@ -487,7 +544,245 @@ function captureFormSubmission(anchor) {
   });
 }
 
+function closePasskeyModal() {
+  if (passkeyHost?.parentNode) passkeyHost.parentNode.removeChild(passkeyHost);
+  passkeyHost = null;
+}
+
+function showPasskeyModal({ title, subtitle, candidates = [], primaryLabel = null, fallbackLabel = "Use browser / hardware key" }) {
+  closePasskeyModal();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (choice) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener("keydown", onKeyDown, true);
+      closePasskeyModal();
+      resolve(choice);
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        finish({ action: "fallback" });
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+
+    passkeyHost = document.createElement(PASSKEY_HOST_TAG);
+    const shadow = passkeyHost.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = PASSKEY_CSS;
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "backdrop";
+    backdrop.addEventListener("click", (e) => {
+      if (e.isTrusted && e.target === backdrop) finish({ action: "fallback" });
+    });
+
+    const sheet = document.createElement("div");
+    sheet.className = "sheet";
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-modal", "true");
+    sheet.setAttribute("aria-label", title);
+
+    const hdr = document.createElement("div");
+    hdr.className = "pk-hdr";
+    const brand = document.createElement("span");
+    brand.className = "pk-brand";
+    brand.textContent = "Claviger Passkey";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pk-close";
+    closeBtn.setAttribute("aria-label", "Dismiss");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", (e) => {
+      if (e.isTrusted) finish({ action: "fallback" });
+    });
+    hdr.append(brand, closeBtn);
+
+    const body = document.createElement("div");
+    body.className = "pk-body";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "pk-title";
+    titleEl.textContent = title;
+    body.appendChild(titleEl);
+
+    if (subtitle) {
+      const subEl = document.createElement("div");
+      subEl.className = "pk-sub";
+      subEl.textContent = subtitle;
+      body.appendChild(subEl);
+    }
+
+    if (candidates.length > 0) {
+      const list = document.createElement("div");
+      list.className = "pk-list";
+      for (const cand of candidates) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pk-item";
+
+        const av = document.createElement("span");
+        av.className = "pk-avatar";
+        av.setAttribute("aria-hidden", "true");
+        av.textContent = monogramText(cand.title || cand.userName || "P");
+
+        const meta = document.createElement("span");
+        meta.className = "pk-meta";
+        const nameEl = document.createElement("span");
+        nameEl.className = "pk-name";
+        nameEl.textContent = cand.title || cand.userName || "Passkey";
+        const userEl = document.createElement("span");
+        userEl.className = "pk-user";
+        userEl.textContent = cand.userName || "";
+        meta.append(nameEl, userEl);
+
+        btn.append(av, meta);
+        btn.addEventListener("click", (e) => {
+          if (e.isTrusted) finish({ action: "select", candidate: cand });
+        });
+        list.appendChild(btn);
+      }
+      body.appendChild(list);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "pk-actions";
+
+    if (primaryLabel) {
+      const primaryBtn = document.createElement("button");
+      primaryBtn.type = "button";
+      primaryBtn.className = "pk-btn primary";
+      primaryBtn.textContent = primaryLabel;
+      primaryBtn.addEventListener("click", (e) => {
+        if (e.isTrusted) finish({ action: "confirm" });
+      });
+      actions.appendChild(primaryBtn);
+    }
+
+    const fallbackBtn = document.createElement("button");
+    fallbackBtn.type = "button";
+    fallbackBtn.className = "pk-btn ghost";
+    fallbackBtn.textContent = fallbackLabel;
+    fallbackBtn.addEventListener("click", (e) => {
+      if (e.isTrusted) finish({ action: "fallback" });
+    });
+    actions.appendChild(fallbackBtn);
+
+    body.appendChild(actions);
+    sheet.append(hdr, body);
+    backdrop.appendChild(sheet);
+    shadow.append(style, backdrop);
+    (document.body || document.documentElement).appendChild(passkeyHost);
+  });
+}
+
+function postWebAuthnReply(nonce, requestId, payload) {
+  window.postMessage(
+    {
+      channel: WEBAUTHN_CHANNEL,
+      direction: "isolated->main",
+      nonce,
+      requestId,
+      ...payload,
+    },
+    window.location.origin,
+  );
+}
+
+async function handleMainWorldWebAuthnMessage(data) {
+  const { nonce, requestId, op } = data;
+  if (op === "webauthn.get") {
+    const queryRes = await sendBg({
+      type: "claviger:passkeyQuery",
+      rpId: data.rpId,
+      allowedCredentialIds: data.allowedCredentialIds || [],
+    });
+    const candidates = Array.isArray(queryRes?.candidates) ? queryRes.candidates : [];
+    if (!queryRes?.ok || candidates.length === 0) {
+      postWebAuthnReply(nonce, requestId, { fallback: true, reason: queryRes?.error || "no_candidates" });
+      return;
+    }
+    postWebAuthnReply(nonce, requestId, { ack: true });
+    const choice = await showPasskeyModal({
+      title: `Sign in to ${data.rpId} with Claviger`,
+      subtitle: candidates.length === 1 ? "Confirm passkey sign-in or fall back to browser/hardware key." : "Choose a saved passkey:",
+      candidates,
+    });
+    if (choice.action !== "select" || !choice.candidate) {
+      postWebAuthnReply(nonce, requestId, { fallback: true, reason: "user_dismissed" });
+      return;
+    }
+    const assertRes = await sendBg({
+      type: "claviger:passkeyAssert",
+      rpId: data.rpId,
+      itemId: choice.candidate.itemId,
+      credentialId: choice.candidate.credentialId,
+      allowedCredentialIds: data.allowedCredentialIds || [],
+      clientDataJSON: data.clientDataJSON,
+    });
+    if (!assertRes?.ok) {
+      postWebAuthnReply(nonce, requestId, { fallback: true, reason: assertRes?.error || "assert_failed" });
+      return;
+    }
+    postWebAuthnReply(nonce, requestId, assertRes);
+    return;
+  }
+
+  if (op === "webauthn.create") {
+    const probe = await sendBg({
+      type: "claviger:passkeyQuery",
+      rpId: data.rpId,
+      allowedCredentialIds: [],
+    });
+    if (!probe?.ok) {
+      postWebAuthnReply(nonce, requestId, { fallback: true, reason: probe?.error || "locked" });
+      return;
+    }
+    postWebAuthnReply(nonce, requestId, { ack: true });
+    const choice = await showPasskeyModal({
+      title: `Save passkey for ${data.rpName || data.rpId}?`,
+      subtitle: `${data.userDisplayName || data.userName} (${data.userName}) · Stored encrypted in Claviger.`,
+      primaryLabel: "Save passkey in Claviger",
+    });
+    if (choice.action !== "confirm") {
+      postWebAuthnReply(nonce, requestId, { fallback: true, reason: "user_dismissed" });
+      return;
+    }
+    const createRes = await sendBg({
+      type: "claviger:passkeyCreate",
+      rpId: data.rpId,
+      rpName: data.rpName,
+      userHandle: data.userHandle,
+      userName: data.userName,
+      userDisplayName: data.userDisplayName,
+      excludedCredentialIds: data.excludedCredentialIds || [],
+      clientDataJSON: data.clientDataJSON,
+    });
+    if (!createRes?.ok) {
+      postWebAuthnReply(nonce, requestId, { fallback: true, reason: createRes?.error || "create_failed" });
+      return;
+    }
+    postWebAuthnReply(nonce, requestId, createRes);
+  }
+}
+
 if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.runtime) {
+  window.addEventListener("message", (event) => {
+    if (window !== window.top) return;
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    if (!normalizeAllowedOrigin(window.location.href)) return;
+    const data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (data.channel !== WEBAUTHN_CHANNEL || data.direction !== "main->isolated") return;
+    if (typeof data.nonce !== "string" || data.nonce.length < 16 || typeof data.requestId !== "string") return;
+    if (data.op !== "webauthn.get" && data.op !== "webauthn.create") return;
+    void handleMainWorldWebAuthnMessage(data).catch(() => {
+      postWebAuthnReply(data.nonce, data.requestId, { fallback: true, reason: "bridge_error" });
+    });
+  }, false);
   document.addEventListener("focusin", (e) => {
     if (window !== window.top) return;
     const target = e.composedPath?.()[0] || e.target;

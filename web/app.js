@@ -1730,18 +1730,38 @@ function renderDetail(item) {
         valueEl.className = "detail-row-value mono masked";
       } else {
         const rpId = String(passkey?.rpId ?? passkey?.RpId ?? passkey?.rpName ?? passkey?.RpName ?? "").trim();
+        const rpName = String(passkey?.rpName ?? passkey?.RpName ?? "").trim();
         const userName = String(passkey?.userName ?? passkey?.UserName ?? "").trim();
         const userDisplayName = String(passkey?.userDisplayName ?? passkey?.UserDisplayName ?? "").trim();
+        const creationRaw = String(passkey?.creationDate ?? passkey?.CreationDate ?? "").trim();
         const accountText = userDisplayName && userName && userDisplayName !== userName
           ? `${userDisplayName} (${userName})`
           : (userDisplayName || userName || "Passkey credential");
-        const labelEl = add(body, "span", rpId || "Passkey");
+        const heading = rpId && rpName && rpName.toLowerCase() !== rpId.toLowerCase()
+          ? `${rpId} · ${rpName}`
+          : (rpId || rpName || "Passkey");
+        const labelEl = add(body, "span", heading);
         labelEl.className = "detail-row-label";
         const valueEl = add(body, "span", accountText);
         valueEl.className = "detail-row-value";
+        if (creationRaw) {
+          const parsedDate = Date.parse(creationRaw);
+          const dateLabel = Number.isFinite(parsedDate)
+            ? new Date(parsedDate).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+            : creationRaw;
+          const dateEl = add(body, "span", `Created ${dateLabel}`);
+          dateEl.className = "detail-row-meta";
+        }
       }
       const actions = add(row, "div", "");
       actions.className = "detail-row-actions";
+      if (!information.protected) {
+        const discoverableRaw = passkey?.discoverable ?? passkey?.Discoverable;
+        if (discoverableRaw === true || String(discoverableRaw).toLowerCase() === "true") {
+          const discBadge = add(actions, "span", "Discoverable");
+          discBadge.className = "meta-pill";
+        }
+      }
       const badge = add(actions, "span", "Read-only");
       badge.className = "meta-pill";
     }

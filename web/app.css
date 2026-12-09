@@ -454,6 +454,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   letter-spacing: .16em;
   color: var(--muted);
 }
+.detail-row-meta {
+  display: block;
+  font-size: .78rem;
+  color: var(--muted);
+  margin-top: .15rem;
+}
 .detail-row-actions {
   display: flex;
   align-items: center;

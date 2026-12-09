@@ -54,11 +54,88 @@ public struct IndexedCredentialIdentity: Sendable, Hashable {
     }
 }
 
+/// Secret-free passkey metadata used to populate `ASCredentialIdentityStore` for iOS QuickType AutoFill.
+/// By construction this type never carries private keys (`keyValue`) or any other secret material.
+public struct PasskeyIdentityInput: Sendable, Hashable {
+    public let cipherID: UUID
+    public let relyingPartyIdentifier: String
+    public let userName: String
+    public let credentialID: Data
+    public let userHandle: Data
+    public let reprompt: Bool
+    public let isShared: Bool
+
+    public init(
+        cipherID: UUID,
+        relyingPartyIdentifier: String,
+        userName: String,
+        credentialID: Data,
+        userHandle: Data,
+        reprompt: Bool = false,
+        isShared: Bool = false
+    ) {
+        self.cipherID = cipherID
+        self.relyingPartyIdentifier = relyingPartyIdentifier
+        self.userName = userName
+        self.credentialID = credentialID
+        self.userHandle = userHandle
+        self.reprompt = reprompt
+        self.isShared = isShared
+    }
+}
+
+/// Sendable representation of an `ASPasskeyCredentialIdentity` entry.
+public struct IndexedPasskeyIdentity: Sendable, Hashable {
+    public let relyingPartyIdentifier: String
+    public let userName: String
+    public let credentialID: Data
+    public let userHandle: Data
+    public let recordIdentifier: String
+
+    public init(
+        relyingPartyIdentifier: String,
+        userName: String,
+        credentialID: Data,
+        userHandle: Data,
+        recordIdentifier: String
+    ) {
+        self.relyingPartyIdentifier = relyingPartyIdentifier
+        self.userName = userName
+        self.credentialID = credentialID
+        self.userHandle = userHandle
+        self.recordIdentifier = recordIdentifier
+    }
+
+    @available(iOS 17.0, macOS 14.0, *)
+    public func makePasskeyIdentity() -> ASPasskeyCredentialIdentity {
+        ASPasskeyCredentialIdentity(
+            relyingPartyIdentifier: relyingPartyIdentifier,
+            userName: userName,
+            credentialID: credentialID,
+            userHandle: userHandle,
+            recordIdentifier: recordIdentifier
+        )
+    }
+}
+
 /// Abstraction over `ASCredentialIdentityStore` so indexing and sign-out wipes can be unit-tested.
 public protocol CredentialIdentityStoreClient: Sendable {
     func isStoreEnabled() async -> Bool
     func replaceIdentities(_ records: [IndexedCredentialIdentity]) async throws
+    func replaceIdentities(
+        passwords: [IndexedCredentialIdentity],
+        passkeys: [IndexedPasskeyIdentity]
+    ) async throws
     func removeAllIdentities() async throws
+}
+
+public extension CredentialIdentityStoreClient {
+    func replaceIdentities(
+        passwords: [IndexedCredentialIdentity],
+        passkeys: [IndexedPasskeyIdentity]
+    ) async throws {
+        try await replaceIdentities(passwords)
+    }
 }
 
 /// Production store client backed by `ASCredentialIdentityStore.shared`.
@@ -70,11 +147,20 @@ public struct SystemCredentialIdentityStoreClient: CredentialIdentityStoreClient
     }
 
     public func replaceIdentities(_ records: [IndexedCredentialIdentity]) async throws {
-        let identities = records.map { $0.makePasswordIdentity() }
+        try await replaceIdentities(passwords: records, passkeys: [])
+    }
+
+    public func replaceIdentities(
+        passwords: [IndexedCredentialIdentity],
+        passkeys: [IndexedPasskeyIdentity]
+    ) async throws {
+        let passwordIdentities = passwords.map { $0.makePasswordIdentity() }
         if #available(iOS 17.0, macOS 14.0, *) {
-            try await ASCredentialIdentityStore.shared.replaceCredentialIdentities(identities)
+            let passkeyIdentities = passkeys.map { $0.makePasskeyIdentity() }
+            let combined: [any ASCredentialIdentity] = passwordIdentities + passkeyIdentities
+            try await ASCredentialIdentityStore.shared.replaceCredentialIdentities(combined)
         } else {
-            try await ASCredentialIdentityStore.shared.replaceCredentialIdentities(with: identities)
+            try await ASCredentialIdentityStore.shared.replaceCredentialIdentities(with: passwordIdentities)
         }
     }
 
@@ -205,6 +291,42 @@ public struct CredentialIdentityIndexer: Sendable {
         buildRecords(from: items).map { $0.makePasswordIdentity() }
     }
 
+    /// Converts secret-free passkey metadata into deduplicated, deterministically sorted `IndexedPasskeyIdentity` records.
+    /// Skips reprompt-protected items, shared items, invalid RP IDs, and empty credential IDs or user handles.
+    public static func buildPasskeyRecords(from passkeys: [PasskeyIdentityInput]) -> [IndexedPasskeyIdentity] {
+        var seen = Set<IndexedPasskeyIdentity>()
+        var records: [IndexedPasskeyIdentity] = []
+        for entry in passkeys {
+            guard !entry.reprompt, !entry.isShared else { continue }
+            let rpId = entry.relyingPartyIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard isValidDomainHost(rpId), !entry.credentialID.isEmpty, !entry.userHandle.isEmpty else {
+                continue
+            }
+            let record = IndexedPasskeyIdentity(
+                relyingPartyIdentifier: rpId,
+                userName: entry.userName.trimmingCharacters(in: .whitespacesAndNewlines),
+                credentialID: entry.credentialID,
+                userHandle: entry.userHandle,
+                recordIdentifier: entry.cipherID.uuidString
+            )
+            if seen.insert(record).inserted {
+                records.append(record)
+            }
+        }
+        return records.sorted { lhs, rhs in
+            if lhs.relyingPartyIdentifier != rhs.relyingPartyIdentifier {
+                return lhs.relyingPartyIdentifier < rhs.relyingPartyIdentifier
+            }
+            if lhs.userName != rhs.userName { return lhs.userName < rhs.userName }
+            return lhs.recordIdentifier < rhs.recordIdentifier
+        }
+    }
+
+    @available(iOS 17.0, macOS 14.0, *)
+    public static func buildPasskeyIdentities(from passkeys: [PasskeyIdentityInput]) -> [ASPasskeyCredentialIdentity] {
+        buildPasskeyRecords(from: passkeys).map { $0.makePasskeyIdentity() }
+    }
+
     /// Filters and prioritizes `ASCredentialServiceIdentifier` hints provided by iOS to `prepareCredentialList(for:)`.
     /// Valid HTTPS `.URL` identifiers are prioritized ahead of valid `.domain` identifiers; invalid entries are dropped.
     public static func prioritizedServiceIdentifiers(
@@ -238,17 +360,18 @@ public struct CredentialIdentityIndexer: Sendable {
         return urls + domains
     }
 
-    /// Replaces all indexed credential identities in `ASCredentialIdentityStore` when the store is enabled.
+    /// Replaces all indexed credential identities (passwords + passkeys) in `ASCredentialIdentityStore` when enabled.
     @discardableResult
-    public func sync(items: [CredentialIdentityInput]) async -> Int {
+    public func sync(items: [CredentialIdentityInput], passkeys: [PasskeyIdentityInput] = []) async -> Int {
         guard !Task.isCancelled else { return 0 }
         guard await store.isStoreEnabled() else { return 0 }
         guard !Task.isCancelled else { return 0 }
-        let records = Self.buildRecords(from: items)
+        let passwordRecords = Self.buildRecords(from: items)
+        let passkeyRecords = Self.buildPasskeyRecords(from: passkeys)
         guard !Task.isCancelled else { return 0 }
         do {
-            try await store.replaceIdentities(records)
-            return records.count
+            try await store.replaceIdentities(passwords: passwordRecords, passkeys: passkeyRecords)
+            return passwordRecords.count + passkeyRecords.count
         } catch {
             return 0
         }

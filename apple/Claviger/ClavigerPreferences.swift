@@ -10,28 +10,32 @@ struct QuickAccessShortcut: Equatable, Sendable {
 
     static let defaultShortcut = QuickAccessShortcut(
         keyCode: UInt32(kVK_ANSI_Backslash),
-        modifiers: UInt32(cmdKey)
+        modifiers: QuickAccessCarbonModifiers.command
     )
+
+    var hotKeyDescriptor: QuickAccessHotKeyDescriptor {
+        QuickAccessHotKeyDescriptor(keyCode: keyCode, carbonModifiers: modifiers)
+    }
 
     var displayString: String {
         var out = ""
-        if (modifiers & UInt32(controlKey)) != 0 { out += "⌃" }
-        if (modifiers & UInt32(optionKey)) != 0 { out += "⌥" }
-        if (modifiers & UInt32(shiftKey)) != 0 { out += "⇧" }
-        if (modifiers & UInt32(cmdKey)) != 0 { out += "⌘" }
+        if (modifiers & QuickAccessCarbonModifiers.control) != 0 { out += "⌃" }
+        if (modifiers & QuickAccessCarbonModifiers.option) != 0 { out += "⌥" }
+        if (modifiers & QuickAccessCarbonModifiers.shift) != 0 { out += "⇧" }
+        if (modifiers & QuickAccessCarbonModifiers.command) != 0 { out += "⌘" }
         out += Self.keyLabel(for: Int(keyCode))
         return out
     }
 
     static func from(event: NSEvent) -> QuickAccessShortcut? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        var carbon: UInt32 = 0
-        if flags.contains(.command) { carbon |= UInt32(cmdKey) }
-        if flags.contains(.shift) { carbon |= UInt32(shiftKey) }
-        if flags.contains(.option) { carbon |= UInt32(optionKey) }
-        if flags.contains(.control) { carbon |= UInt32(controlKey) }
-        let hasPrimaryModifier = flags.contains(.command) || flags.contains(.option) || flags.contains(.control)
-        guard hasPrimaryModifier else { return nil }
+        var keyModifiers: QuickAccessKeyModifiers = []
+        if flags.contains(.command) { keyModifiers.insert(.command) }
+        if flags.contains(.shift) { keyModifiers.insert(.shift) }
+        if flags.contains(.option) { keyModifiers.insert(.option) }
+        if flags.contains(.control) { keyModifiers.insert(.control) }
+        let carbon = QuickAccessHotKeyDescriptor.carbonModifiers(from: keyModifiers)
+        guard QuickAccessHotKeyDescriptor.hasPrimaryModifier(carbon) else { return nil }
         return QuickAccessShortcut(keyCode: UInt32(event.keyCode), modifiers: carbon)
     }
 

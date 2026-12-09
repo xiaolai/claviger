@@ -104,6 +104,8 @@ final class VaultModel {
     @ObservationIgnored private var healthTask: Task<Void, Never>?
     @ObservationIgnored private var healthTaskGeneration: Int?
     @ObservationIgnored private var copyToastTask: Task<Void, Never>?
+    @ObservationIgnored private var autoFillIdentitySyncTask: Task<Void, Never>?
+    @ObservationIgnored private let autoFillIdentityCoordinator = AutoFillIdentityCoordinator()
 
     init(stateDirectory: URL, fixtureCA: Data?) {
         session = VaultSession(stateDirectory: stateDirectory, fixtureCA: fixtureCA)
@@ -817,6 +819,7 @@ final class VaultModel {
         guard phase == .open || pending || syncing else { return }
         let next: Phase = phase == .signedOut ? .signedOut : .locked
         resetPresentation(next: next)
+        clearAutoFillIdentities()
         let current = revision
         pending = true
         Task {
@@ -836,6 +839,7 @@ final class VaultModel {
 
     func signOut() {
         resetPresentation(next: .locked)
+        clearAutoFillIdentities()
         touchIDCanEnroll = false
         touchIDEnrolled = false
         let current = revision
@@ -1381,6 +1385,163 @@ final class VaultModel {
         }
     }
 
+    func queryWebsitePasskeys(
+        rpId: String,
+        allowedCredentialIds: [Data]
+    ) async -> Result<[NativeMessagingPasskeyCandidate], NativeMessagingError> {
+        guard phase == .open else { return .failure(.locked) }
+        do {
+            let probeHash = Data(repeating: 0, count: 32)
+            let req = WebsitePasskeyRequest(
+                relyingPartyID: rpId,
+                allowedCredentialIDs: allowedCredentialIds,
+                clientDataHash: probeHash
+            )
+            let offer = try await session.websitePasskeyOffer(for: req)
+            await session.cancelWebsitePasskeyOffer()
+            let candidates: [NativeMessagingPasskeyCandidate] = offer.choices.compactMap { choice in
+                guard let credID = choice.credentialID else { return nil }
+                return NativeMessagingPasskeyCandidate(
+                    itemId: choice.itemID,
+                    title: choice.title,
+                    credentialId: WebsitePasskeyEncoding.encode(credID),
+                    userName: choice.userName,
+                    userHandle: choice.userHandle.map(WebsitePasskeyEncoding.encode),
+                    requiresPassword: choice.requiresPassword
+                )
+            }
+            return .success(candidates)
+        } catch let error as PilotError where error == .locked {
+            return .failure(.locked)
+        } catch {
+            return .failure(.failed(readable(error)))
+        }
+    }
+
+    func assertWebsitePasskey(
+        rpId: String,
+        itemId: UUID,
+        credentialId: Data,
+        allowedCredentialIds: [Data],
+        clientDataHash: Data
+    ) async -> Result<NativeMessagingPasskeyAssertionResult, NativeMessagingError> {
+        guard phase == .open else { return .failure(.locked) }
+        let initialRevision = revision
+        do {
+            let req = WebsitePasskeyRequest(
+                relyingPartyID: rpId,
+                allowedCredentialIDs: allowedCredentialIds,
+                clientDataHash: clientDataHash
+            )
+            let offer = try await session.websitePasskeyOffer(for: req)
+            guard let matched = offer.choices.first(where: { $0.itemID == itemId && $0.credentialID == credentialId }) else {
+                await session.cancelWebsitePasskeyOffer()
+                return .failure(.notFound)
+            }
+            if matched.requiresPassword {
+                await session.cancelWebsitePasskeyOffer()
+                return .failure(.repromptRequired)
+            }
+            let assertion = try await session.assertWebsitePasskey(
+                offerID: offer.id,
+                item: itemId,
+                credentialID: credentialId,
+                passwordProof: "",
+                biometricVerified: true
+            )
+            guard phase == .open, revision == initialRevision else { return .failure(.locked) }
+            activity()
+            return .success(NativeMessagingPasskeyAssertionResult(
+                credentialId: WebsitePasskeyEncoding.encode(assertion.credentialID),
+                userHandle: assertion.userHandle.map(WebsitePasskeyEncoding.encode),
+                authenticatorData: WebsitePasskeyEncoding.encode(assertion.authenticatorData),
+                signature: WebsitePasskeyEncoding.encode(assertion.signature)
+            ))
+        } catch let error as PilotError where error == .locked {
+            return .failure(.locked)
+        } catch {
+            return .failure(.failed(readable(error)))
+        }
+    }
+
+    func createWebsitePasskey(
+        origin: String,
+        rpId: String,
+        rpName: String?,
+        userHandle: Data,
+        userName: String,
+        userDisplayName: String,
+        excludedCredentialIds: [Data],
+        clientDataHash: Data,
+        itemId: UUID?
+    ) async -> Result<NativeMessagingPasskeyCreateResult, NativeMessagingError> {
+        guard phase == .open else { return .failure(.locked) }
+        let initialRevision = revision
+        do {
+            let req = WebsitePasskeyRegistrationRequest(
+                relyingPartyID: rpId,
+                relyingPartyName: rpName,
+                origin: origin,
+                clientDataHash: clientDataHash,
+                userHandle: userHandle,
+                userName: userName,
+                userDisplayName: userDisplayName,
+                excludedCredentialIDs: excludedCredentialIds
+            )
+            let registered = try await session.registerWebsitePasskey(
+                req,
+                item: itemId,
+                passwordProof: "",
+                biometricVerified: true
+            )
+            guard phase == .open, revision == initialRevision else { return .failure(.locked) }
+            if let fresh = try? await session.sync() {
+                present(fresh)
+            } else {
+                scheduleAutoFillIdentitySync()
+            }
+            return .success(NativeMessagingPasskeyCreateResult(
+                credentialId: WebsitePasskeyEncoding.encode(registered.credentialID),
+                attestationObject: WebsitePasskeyEncoding.encode(registered.attestationObject),
+                authenticatorData: WebsitePasskeyEncoding.encode(registered.authenticatorData),
+                publicKey: WebsitePasskeyEncoding.encode(registered.publicKey),
+                publicKeyAlgorithm: -7
+            ))
+        } catch let error as PilotError where error == .locked {
+            return .failure(.locked)
+        } catch {
+            return .failure(.failed(readable(error)))
+        }
+    }
+
+    private func scheduleAutoFillIdentitySync() {
+        let currentRevision = revision
+        let session = self.session
+        let coordinator = self.autoFillIdentityCoordinator
+        autoFillIdentitySyncTask?.cancel()
+        autoFillIdentitySyncTask = Task.detached(priority: .utility) { [weak self] in
+            guard !Task.isCancelled else { return }
+            let passwords = (try? await session.credentialIndexMetadata()) ?? []
+            let passkeys = (try? await session.passkeyIndexMetadata()) ?? []
+            guard !Task.isCancelled else { return }
+            let stillOpen = await MainActor.run { [weak self] in
+                guard let self else { return false }
+                return self.revision == currentRevision && self.phase == .open
+            }
+            guard !Task.isCancelled, stillOpen else { return }
+            _ = await coordinator.sync(passwords: passwords, passkeys: passkeys)
+        }
+    }
+
+    private func clearAutoFillIdentities() {
+        autoFillIdentitySyncTask?.cancel()
+        autoFillIdentitySyncTask = nil
+        let coordinator = self.autoFillIdentityCoordinator
+        Task.detached(priority: .utility) {
+            await coordinator.clearAll()
+        }
+    }
+
     private func present(_ result: VaultPresentation, userActivity: Bool = true) {
         if userActivity { activity() }
         vault = result
@@ -1394,6 +1555,7 @@ final class VaultModel {
             }
         }
         ensureHealthReport()
+        scheduleAutoFillIdentitySync()
         onPhaseChanged?(phase)
     }
 

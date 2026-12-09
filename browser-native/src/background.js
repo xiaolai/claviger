@@ -377,6 +377,78 @@ export function buildRpcRequest(id, method, params = {}) {
   return { id, method, params };
 }
 
+export function isValidRpIdForOrigin(rpId, origin) {
+  const rp = String(rpId || "").trim().toLowerCase();
+  if (!rp || /[\s/\\:?#@]/.test(rp)) return false;
+  const normalized = normalizeAllowedOrigin(origin);
+  if (!normalized) return false;
+  let host;
+  try {
+    host = new URL(normalized).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host === rp) return true;
+  return rp.includes(".") && host.endsWith(`.${rp}`);
+}
+
+export function validatePasskeyClientData(clientDataJSON, expectedType, expectedOrigin) {
+  if (typeof clientDataJSON !== "string" || !clientDataJSON.trim() || clientDataJSON.length > 16_384) {
+    return { ok: false, error: "invalid_client_data" };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(clientDataJSON);
+  } catch {
+    return { ok: false, error: "invalid_client_data_json" };
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return { ok: false, error: "invalid_client_data_json" };
+  }
+  if (parsed.type !== expectedType) {
+    return { ok: false, error: "client_data_type_mismatch" };
+  }
+  const normalizedExpected = normalizeAllowedOrigin(expectedOrigin);
+  const normalizedActual = normalizeAllowedOrigin(parsed.origin);
+  if (!normalizedExpected || !normalizedActual || normalizedActual !== normalizedExpected) {
+    return { ok: false, error: "client_data_origin_mismatch" };
+  }
+  if (typeof parsed.challenge !== "string" || !parsed.challenge.trim()) {
+    return { ok: false, error: "missing_challenge" };
+  }
+  return { ok: true, parsed };
+}
+
+export function buildPasskeyRpcMessage(requestId, type, payload = {}) {
+  return {
+    type,
+    requestId,
+    ...payload,
+  };
+}
+
+export function sendPasskeyNativeRpc(type, payload = {}) {
+  const port = connectNativeHost();
+  if (!port) {
+    return Promise.reject(new Error(vaultState.error || "Claviger native host unavailable"));
+  }
+  const requestId = `pk_${nextRequestId++}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingRequests.delete(requestId);
+      reject(new Error(`Native passkey RPC timeout: ${type}`));
+    }, RPC_TIMEOUT_MS);
+    pendingRequests.set(requestId, { resolve, reject, timer });
+    try {
+      port.postMessage(buildPasskeyRpcMessage(requestId, type, payload));
+    } catch (err) {
+      clearTimeout(timer);
+      pendingRequests.delete(requestId);
+      reject(err);
+    }
+  });
+}
+
 export function handleNativeMessage(msg) {
   if (!msg || typeof msg !== "object") return;
   const responseId = msg.id ?? msg.requestId;
@@ -611,6 +683,125 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       case "claviger:dismissSaveOffer": {
         await saveOffers.clearTab(tabId);
         return { ok: true };
+      }
+      case "claviger:passkeyQuery": {
+        if ((sender.frameId ?? 0) !== 0) {
+          return { ok: false, error: "top_frame_required", candidates: [] };
+        }
+        const rpId = String(msg.rpId || "").trim().toLowerCase();
+        if (!isValidRpIdForOrigin(rpId, check.origin)) {
+          return { ok: false, error: "invalid_origin", candidates: [] };
+        }
+        const allowedCredentialIds = Array.isArray(msg.allowedCredentialIds)
+          ? msg.allowedCredentialIds.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 2048)
+          : [];
+        try {
+          const res = await sendPasskeyNativeRpc("passkey_query", {
+            origin: check.origin,
+            rpId,
+            allowedCredentialIds,
+          });
+          if (res?.ok === false) {
+            return { ok: false, error: res.error || "locked", candidates: [] };
+          }
+          const candidates = Array.isArray(res?.candidates) ? res.candidates : [];
+          return { ok: true, candidates };
+        } catch (err) {
+          return { ok: false, error: err?.message || "host_unavailable", candidates: [] };
+        }
+      }
+      case "claviger:passkeyAssert": {
+        if ((sender.frameId ?? 0) !== 0) {
+          return { ok: false, error: "top_frame_required" };
+        }
+        const rpId = String(msg.rpId || "").trim().toLowerCase();
+        if (!isValidRpIdForOrigin(rpId, check.origin)) {
+          return { ok: false, error: "invalid_origin" };
+        }
+        const cdCheck = validatePasskeyClientData(msg.clientDataJSON, "webauthn.get", check.origin);
+        if (!cdCheck.ok) {
+          return { ok: false, error: cdCheck.error };
+        }
+        const itemId = String(msg.itemId || "").trim();
+        const credentialId = String(msg.credentialId || "").trim();
+        if (!itemId || !credentialId) {
+          return { ok: false, error: "missing_credential_selection" };
+        }
+        const allowedCredentialIds = Array.isArray(msg.allowedCredentialIds)
+          ? msg.allowedCredentialIds.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 2048)
+          : [];
+        try {
+          const res = await sendPasskeyNativeRpc("passkey_assert", {
+            origin: check.origin,
+            rpId,
+            itemId,
+            credentialId,
+            allowedCredentialIds,
+            clientDataJSON: msg.clientDataJSON,
+          });
+          if (!res || res.ok === false || !res.credentialId || !res.authenticatorData || !res.signature) {
+            return { ok: false, error: res?.error || "assert_failed" };
+          }
+          return {
+            ok: true,
+            credentialId: res.credentialId,
+            userHandle: res.userHandle ?? null,
+            authenticatorData: res.authenticatorData,
+            signature: res.signature,
+          };
+        } catch (err) {
+          return { ok: false, error: err?.message || "host_unavailable" };
+        }
+      }
+      case "claviger:passkeyCreate": {
+        if ((sender.frameId ?? 0) !== 0) {
+          return { ok: false, error: "top_frame_required" };
+        }
+        const rpId = String(msg.rpId || "").trim().toLowerCase();
+        if (!isValidRpIdForOrigin(rpId, check.origin)) {
+          return { ok: false, error: "invalid_origin" };
+        }
+        const cdCheck = validatePasskeyClientData(msg.clientDataJSON, "webauthn.create", check.origin);
+        if (!cdCheck.ok) {
+          return { ok: false, error: cdCheck.error };
+        }
+        const userHandle = String(msg.userHandle || "").trim();
+        const userName = String(msg.userName || "").trim();
+        if (!userHandle || !userName) {
+          return { ok: false, error: "missing_user_info" };
+        }
+        const excludedCredentialIds = Array.isArray(msg.excludedCredentialIds)
+          ? msg.excludedCredentialIds.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 2048)
+          : [];
+        try {
+          const payload = {
+            origin: check.origin,
+            rpId,
+            rpName: String(msg.rpName || rpId),
+            userHandle,
+            userName,
+            userDisplayName: String(msg.userDisplayName || userName),
+            excludedCredentialIds,
+            clientDataJSON: msg.clientDataJSON,
+          };
+          if (typeof msg.itemId === "string" && msg.itemId.trim()) {
+            payload.itemId = msg.itemId.trim();
+          }
+          const res = await sendPasskeyNativeRpc("passkey_create", payload);
+          if (!res || res.ok === false || !res.credentialId || !res.attestationObject || !res.authenticatorData || !res.publicKey) {
+            return { ok: false, error: res?.error || "create_failed" };
+          }
+          return {
+            ok: true,
+            credentialId: res.credentialId,
+            attestationObject: res.attestationObject,
+            authenticatorData: res.authenticatorData,
+            publicKey: res.publicKey,
+            publicKeyAlgorithm: res.publicKeyAlgorithm ?? -7,
+          };
+        } catch (err) {
+          return { ok: false, error: err?.message || "host_unavailable" };
+        }
       }
       default:
         return { ok: false, error: "unknown_content_message" };

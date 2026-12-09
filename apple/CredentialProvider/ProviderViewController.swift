@@ -339,6 +339,25 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
     }
 
     private func handleUnlocked(eligibleLogins: [ItemSummary], matches results: [CredentialProviderChoice]) {
+        if let activeSession = session {
+            Task.detached(priority: .utility) {
+                let passwords = (try? await activeSession.credentialIndexMetadata()) ?? []
+                let passkeys = (try? await activeSession.passkeyIndexMetadata()) ?? []
+                let pwRecords = AutoFillIdentityCoordinator.buildPasswordRecords(from: passwords).map {
+                    PasswordIdentityRecord(recordID: $0.recordID, serviceIdentifier: $0.serviceIdentifier, isURL: $0.isURL, user: $0.user)
+                }
+                let pkRecords = AutoFillIdentityCoordinator.buildPasskeyRecords(from: passkeys).map {
+                    PasskeyIdentityRecord(
+                        recordID: $0.recordID,
+                        relyingPartyIdentifier: $0.relyingPartyIdentifier,
+                        userName: $0.userName,
+                        credentialID: $0.credentialID,
+                        userHandle: $0.userHandle
+                    )
+                }
+                try? await CredentialIdentityStoreSync.replaceAll(passwords: pwRecords, passkeys: pkRecords)
+            }
+        }
         matches = results
         allLoginItems = eligibleLogins
         if matches.isEmpty {
@@ -463,6 +482,23 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
                                                           password: entered,
                                                           biometricVerified: verifiedBiometrically)
                 guard revision == generation else { return }
+                if case .registerPasskey = request {
+                    let passwords = (try? await current.credentialIndexMetadata()) ?? []
+                    let passkeys = (try? await current.passkeyIndexMetadata()) ?? []
+                    let pwRecords = AutoFillIdentityCoordinator.buildPasswordRecords(from: passwords).map {
+                        PasswordIdentityRecord(recordID: $0.recordID, serviceIdentifier: $0.serviceIdentifier, isURL: $0.isURL, user: $0.user)
+                    }
+                    let pkRecords = AutoFillIdentityCoordinator.buildPasskeyRecords(from: passkeys).map {
+                        PasskeyIdentityRecord(
+                            recordID: $0.recordID,
+                            relyingPartyIdentifier: $0.relyingPartyIdentifier,
+                            userName: $0.userName,
+                            credentialID: $0.credentialID,
+                            userHandle: $0.userHandle
+                        )
+                    }
+                    try? await CredentialIdentityStoreSync.replaceAll(passwords: pwRecords, passkeys: pkRecords)
+                }
                 invalidate()
                 response.complete(in: extensionContext)
             } catch {

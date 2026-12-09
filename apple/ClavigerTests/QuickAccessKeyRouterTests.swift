@@ -372,7 +372,12 @@ import Testing
     #expect(panelSource.contains("override var canBecomeMain: Bool { true }"))
     #expect(panelSource.contains("func windowDidBecomeKey("))
     #expect(panelSource.contains("panel?.makeFirstResponder(nil)"))
-    #expect(!panelSource.contains(".nonactivatingPanel"))
+    // Panel must initialize in normal activating mode (styleMask: [.borderless]) and only
+    // apply .nonactivatingPanel dynamically when macOS Secure Event Input is active.
+    #expect(panelSource.contains("styleMask: [.borderless],"))
+    #expect(panelSource.contains("IsSecureEventInputEnabled()"))
+    #expect(panelSource.contains("QuickAccessPresentationPolicy.activationMode("))
+    #expect(panelSource.contains("QuickAccessCarbonHotKeyRegistrar()"))
 }
 
 #if canImport(AppKit)

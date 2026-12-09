@@ -5,7 +5,6 @@ import android.app.slice.Slice;
 import android.app.slice.SliceSpec;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.credentials.ClearCredentialStateException;
 import android.credentials.CreateCredentialException;
 import android.credentials.Credential;
@@ -35,7 +34,6 @@ public final class CredentialService extends CredentialProviderService {
     private static final AtomicInteger requests = new AtomicInteger();
     private static final AtomicLong credentialState = new AtomicLong();
     private static final String process = UUID.randomUUID().toString();
-    private static final String TRUSTED_BROWSER = "com.android.chrome";
     static final String EXPECTED_ORIGIN = "dev.claviger.android.credential.ORIGIN";
     static final String EXPECTED_TYPE = "dev.claviger.android.credential.TYPE";
     static final String PASSKEY_BINDING = "dev.claviger.android.credential.PASSKEY";
@@ -55,6 +53,7 @@ public final class CredentialService extends CredentialProviderService {
             for (BeginGetCredentialOption option : request.getBeginGetCredentialOptions()) {
                 String type = option.getType();
                 boolean passkey = WebsitePasskey.TYPE.equals(type);
+                if (!passkey && CredentialMatch.isAndroidAppOrigin(site)) continue;
                 if (passkey ? passkeyOffered : passwordOffered || !Credential.TYPE_PASSWORD_CREDENTIAL.equals(type)) continue;
                 WebsitePasskey parsed = passkey ? WebsitePasskey.parse(option.getCandidateQueryData(), site) : null;
                 if (passkey && parsed == null) continue;
@@ -133,19 +132,7 @@ public final class CredentialService extends CredentialProviderService {
     }
 
     static URI origin(Context context, CallingAppInfo caller) {
-        if (caller == null) return null;
-        if (VaultBuild.isFixtureCredentialCaller(context, caller.getPackageName(), caller.getOrigin())) {
-            return CredentialMatch.origin(caller.getOrigin());
-        }
-        if (!TRUSTED_BROWSER.equals(caller.getPackageName())) return null;
-        try {
-            ApplicationInfo installed = context.getPackageManager().getApplicationInfo(TRUSTED_BROWSER, 0);
-            // The factory app and signed updates preserve the Android system-browser identity.
-            if ((installed.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) == 0) return null;
-            return CredentialMatch.origin(caller.getOrigin());
-        } catch (android.content.pm.PackageManager.NameNotFoundException error) {
-            return null;
-        }
+        return PrivilegedBrowsers.resolveCallerOrigin(context, caller);
     }
 
     private static List<String> hint(String name) {

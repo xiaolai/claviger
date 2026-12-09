@@ -76,9 +76,16 @@ final class WebsitePasskey {
     }
 
     static boolean matchesRelyingParty(URI origin, String rp) throws Exception {
-        if (!rp.equals(rp.toLowerCase(Locale.ROOT)) || CredentialMatch.origin("https://" + rp) == null ||
+        if (origin == null || rp == null || !rp.equals(rp.toLowerCase(Locale.ROOT)) ||
+                CredentialMatch.origin("https://" + rp) == null ||
                 !rp.equals(new URI("https://" + rp).getHost())) return false;
+        if (CredentialMatch.isAndroidAppOrigin(origin)) {
+            // Android Credential Manager verifies Digital Asset Links (assetlinks.json) between
+            // the calling APK's android:apk-key-hash origin and rpId before invoking the provider.
+            return true;
+        }
         String host = origin.getHost();
+        if (host == null) return false;
         // The system-attested browser also validates the registrable-domain boundary.
         return host.equals(rp) || (rp.contains(".") && host.endsWith("." + rp));
     }

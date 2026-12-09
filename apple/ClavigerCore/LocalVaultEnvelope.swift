@@ -227,6 +227,7 @@ public struct LocalVaultEnvelope: Codable, Equatable, Sendable {
                     if err == ENOTSUP {
                         if Darwin.link(tempURL.path, coordinatedURL.path) == 0 {
                             Darwin.unlink(tempURL.path)
+                            _ = Darwin.chmod(coordinatedURL.path, S_IRUSR | S_IWUSR)
                             return
                         }
                         err = errno
@@ -237,6 +238,7 @@ public struct LocalVaultEnvelope: Codable, Equatable, Sendable {
                     }
                     throw PilotError.storage
                 }
+                _ = Darwin.chmod(coordinatedURL.path, S_IRUSR | S_IWUSR)
             }
         }
         if let coordinatorError { throw coordinatorError }

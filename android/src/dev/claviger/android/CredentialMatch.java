@@ -14,6 +14,30 @@ final class CredentialMatch {
         return source.toLowerCase(Locale.ROOT);
     }
 
+    private static final String ANDROID_APK_PREFIX = "apk-key-hash:";
+    private static final String B64URL_SHA256_REGEX = "[A-Za-z0-9_-]{43}";
+
+    static boolean isAndroidAppOrigin(URI origin) {
+        if (origin == null || !"android".equalsIgnoreCase(origin.getScheme())) return false;
+        String ssp = origin.getRawSchemeSpecificPart();
+        return ssp != null && ssp.startsWith(ANDROID_APK_PREFIX) &&
+                ssp.substring(ANDROID_APK_PREFIX.length()).matches(B64URL_SHA256_REGEX);
+    }
+
+    static URI credentialOrigin(String source) {
+        if (source == null || source.chars().anyMatch(value -> Character.isWhitespace(value) || value == '\\')) return null;
+        if (source.startsWith("android:" + ANDROID_APK_PREFIX)) {
+            String hash = source.substring(("android:" + ANDROID_APK_PREFIX).length());
+            if (!hash.matches(B64URL_SHA256_REGEX)) return null;
+            try {
+                return new URI("android", ANDROID_APK_PREFIX + hash, null);
+            } catch (Exception invalid) {
+                return null;
+            }
+        }
+        return origin(source);
+    }
+
     static URI origin(String source) {
         if (source == null || source.chars().anyMatch(value -> Character.isWhitespace(value) || value == '\\')) return null;
         try {

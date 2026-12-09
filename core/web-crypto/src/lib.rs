@@ -268,34 +268,9 @@ impl OpenVault {
 
     pub fn fields(&self, id: &str) -> Result<String, JsError> {
         let item = self.item(id)?;
-        let protected = item["reprompt"] != Value::Bool(false);
-        let fields = item["fields"].as_array().ok_or_else(invalid)?;
-        let fields: Vec<Value> = fields
-            .iter()
-            .map(|field| {
-                let hidden = protected || field["secret"] != Value::Bool(false);
-                json!({
-                    "id":field["id"],"label":field["label"],"hidden":hidden,
-                    "value":if hidden { Value::Null } else { field["value"].clone() }
-                })
-            })
-            .collect();
-        let attachments: Vec<Value> = item["attachments"].as_array().into_iter().flatten().filter(|attachment| {
-            attachment["id"].as_str().is_some_and(|id| {
-                self.attachment_sources.get(item["id"].as_str().unwrap_or_default())
-                    .is_some_and(|source| source.records.contains_key(id))
-            })
-        }).map(|attachment| {
-            json!({
-                "id": attachment["id"],
-                "name": if protected { Value::Null } else { attachment["name"].clone() },
-                "encryptedSize": attachment["encryptedSize"],
-            })
-        }).collect();
-        Ok(
-            json!({"fields": fields, "protected":protected, "hasTOTP":item["totp"].is_string(), "attachments":attachments})
-                .to_string(),
-        )
+        format_item_fields(item, &self.attachment_sources)
+            .map(|value| value.to_string())
+            .map_err(|_| invalid())
     }
 
     pub fn prepare_attachment(
@@ -588,7 +563,13 @@ fn project_vault(key: &VaultKey, mut response: Value) -> Result<(Value, Value, V
     if !projection["items"].is_array() || !projection["inactive"].is_array() || !projection["folders"].is_array() {
         return Err(invalid());
     }
-    Ok((projection["items"].take(), projection["inactive"].take(), projection["folders"].take()))
+    let mut items = projection["items"].take();
+    if let Some(list) = items.as_array_mut() {
+        for item in list {
+            strip_passkey_private_keys(item);
+        }
+    }
+    Ok((items, projection["inactive"].take(), projection["folders"].take()))
 }
 
 #[wasm_bindgen]
@@ -641,13 +622,14 @@ fn project_edit(key: &VaultKey, cipher: &Value, id: &str) -> Result<Value, JsErr
     let mut projection = key
         .decrypt(json!([cipher]), json!([]))
         .map_err(|_| invalid())?;
-    let item = projection["items"]
+    let mut item = projection["items"]
         .as_array_mut()
         .and_then(Vec::pop)
         .ok_or_else(invalid)?;
     if item["id"] != id {
         return Err(invalid());
     }
+    strip_passkey_private_keys(&mut item);
     Ok(item)
 }
 
@@ -706,12 +688,111 @@ fn build_web_search_index(items: &Value, inactive: &Value, folders: &Value) -> S
     index
 }
 
+fn strip_passkey_private_keys(item: &mut Value) {
+    let Some(passkeys) = item
+        .as_object_mut()
+        .and_then(|obj| obj.get_mut("fido2Credentials"))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for pk in passkeys {
+        if let Some(map) = pk.as_object_mut() {
+            if let Some(mut secret) = map.remove("keyValue") {
+                clear_plaintext(&mut secret);
+            }
+        }
+    }
+}
+
+fn project_passkeys_metadata(item: &Value, protected: bool) -> Vec<Value> {
+    item["fido2Credentials"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|pk| pk.is_object())
+        .map(|pk| {
+            if protected {
+                json!({
+                    "credentialId": Value::Null,
+                    "rpId": Value::Null,
+                    "rpName": Value::Null,
+                    "userName": Value::Null,
+                    "userDisplayName": Value::Null,
+                    "creationDate": Value::Null,
+                    "discoverable": Value::Null,
+                })
+            } else {
+                json!({
+                    "credentialId": pk.get("credentialId").cloned().unwrap_or(Value::Null),
+                    "rpId": pk.get("rpId").cloned().unwrap_or(Value::Null),
+                    "rpName": pk.get("rpName").cloned().unwrap_or(Value::Null),
+                    "userName": pk.get("userName").cloned().unwrap_or(Value::Null),
+                    "userDisplayName": pk.get("userDisplayName").cloned().unwrap_or(Value::Null),
+                    "creationDate": pk.get("creationDate").cloned().unwrap_or(Value::Null),
+                    "discoverable": pk.get("discoverable").cloned().unwrap_or(Value::Null),
+                })
+            }
+        })
+        .collect()
+}
+
+fn format_item_fields(
+    item: &Value,
+    attachment_sources: &HashMap<String, AttachmentSource>,
+) -> Result<Value, &'static str> {
+    let protected = item["reprompt"] != Value::Bool(false);
+    let fields = item["fields"].as_array().ok_or("invalid")?;
+    let fields: Vec<Value> = fields
+        .iter()
+        .map(|field| {
+            let hidden = protected || field["secret"] != Value::Bool(false);
+            json!({
+                "id": field["id"],
+                "label": field["label"],
+                "hidden": hidden,
+                "value": if hidden { Value::Null } else { field["value"].clone() }
+            })
+        })
+        .collect();
+    let attachments: Vec<Value> = item["attachments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|attachment| {
+            attachment["id"].as_str().is_some_and(|id| {
+                attachment_sources
+                    .get(item["id"].as_str().unwrap_or_default())
+                    .is_some_and(|source| source.records.contains_key(id))
+            })
+        })
+        .map(|attachment| {
+            json!({
+                "id": attachment["id"],
+                "name": if protected { Value::Null } else { attachment["name"].clone() },
+                "encryptedSize": attachment["encryptedSize"],
+            })
+        })
+        .collect();
+    let passkeys = project_passkeys_metadata(item, protected);
+    Ok(json!({
+        "fields": fields,
+        "protected": protected,
+        "hasTOTP": item["totp"].is_string(),
+        "attachments": attachments,
+        "passkeys": passkeys,
+    }))
+}
+
 fn clear_item(item: &mut Value) {
     let Some(object) = item.as_object_mut() else {
         return;
     };
     if let Some(mut history) = object.remove("passwordHistory") {
         clear_plaintext(&mut history);
+    }
+    if let Some(mut passkeys) = object.remove("fido2Credentials") {
+        clear_plaintext(&mut passkeys);
     }
     if let Some(Value::String(mut secret)) = object.remove("totp") {
         secret.zeroize();
@@ -758,4 +839,100 @@ fn clear_plaintext(value: &mut Value) {
 
 fn invalid() -> JsError {
     JsError::new("This vault item is unavailable.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_decrypted_login(reprompt: bool) -> Value {
+        json!({
+            "id": "00112233-4455-4677-8899-aabbccddeeff",
+            "name": "Example Login",
+            "kind": "login",
+            "reprompt": reprompt,
+            "fields": [
+                {"id": "username", "label": "Username", "value": "alice@example.test", "secret": false},
+                {"id": "password", "label": "Password", "value": "super-secret", "secret": true}
+            ],
+            "totp": null,
+            "attachments": [],
+            "fido2Credentials": [
+                {
+                    "credentialId": "d548826e-79b4-db40-a3d8-11116f7e8349",
+                    "keyType": "public-key",
+                    "keyAlgorithm": "ECDSA",
+                    "keyCurve": "P-256",
+                    "keyValue": "PRIVATE_PKCS8_KEY_MATERIAL_DO_NOT_LEAK",
+                    "rpId": "example.test",
+                    "rpName": "Example",
+                    "userHandle": "AQID",
+                    "userName": "alice@example.test",
+                    "userDisplayName": "Alice",
+                    "counter": "0",
+                    "discoverable": "true",
+                    "creationDate": "2026-12-08T09:30:00.000Z"
+                }
+            ]
+        })
+    }
+
+    #[test]
+    fn strip_passkey_private_keys_removes_key_value_and_fields_exposes_secret_free_metadata() {
+        let mut item = sample_decrypted_login(false);
+        strip_passkey_private_keys(&mut item);
+        assert!(item["fido2Credentials"][0].get("keyValue").is_none());
+        assert!(!item.to_string().contains("PRIVATE_PKCS8_KEY_MATERIAL_DO_NOT_LEAK"));
+
+        let out = format_item_fields(&item, &HashMap::new()).unwrap();
+        assert_eq!(out["protected"], false);
+        let passkeys = out["passkeys"].as_array().unwrap();
+        assert_eq!(passkeys.len(), 1);
+        assert_eq!(passkeys[0]["credentialId"], "d548826e-79b4-db40-a3d8-11116f7e8349");
+        assert_eq!(passkeys[0]["rpId"], "example.test");
+        assert_eq!(passkeys[0]["rpName"], "Example");
+        assert_eq!(passkeys[0]["userName"], "alice@example.test");
+        assert_eq!(passkeys[0]["userDisplayName"], "Alice");
+        assert_eq!(passkeys[0]["creationDate"], "2026-12-08T09:30:00.000Z");
+        assert_eq!(passkeys[0]["discoverable"], "true");
+        assert!(passkeys[0].get("keyValue").is_none());
+        assert!(!out.to_string().contains("keyValue"));
+        assert!(!out.to_string().contains("PRIVATE_PKCS8_KEY_MATERIAL_DO_NOT_LEAK"));
+    }
+
+    #[test]
+    fn fields_masks_passkey_metadata_under_reprompt_and_clear_item_removes_fido2_credentials() {
+        let mut item = sample_decrypted_login(true);
+        strip_passkey_private_keys(&mut item);
+
+        let out = format_item_fields(&item, &HashMap::new()).unwrap();
+        assert_eq!(out["protected"], true);
+        let passkeys = out["passkeys"].as_array().unwrap();
+        assert_eq!(passkeys.len(), 1);
+        for key in [
+            "credentialId",
+            "rpId",
+            "rpName",
+            "userName",
+            "userDisplayName",
+            "creationDate",
+            "discoverable",
+        ] {
+            assert!(passkeys[0][key].is_null(), "field {key} must be masked under reprompt");
+        }
+        let serialized = out.to_string();
+        for secret_or_meta in [
+            "example.test",
+            "alice@example.test",
+            "d548826e-79b4-db40-a3d8-11116f7e8349",
+            "2026-12-08T09:30:00.000Z",
+            "PRIVATE_PKCS8_KEY_MATERIAL_DO_NOT_LEAK",
+            "keyValue",
+        ] {
+            assert!(!serialized.contains(secret_or_meta), "reprompt leaked {secret_or_meta}");
+        }
+
+        clear_item(&mut item);
+        assert!(item.get("fido2Credentials").is_none());
+    }
 }

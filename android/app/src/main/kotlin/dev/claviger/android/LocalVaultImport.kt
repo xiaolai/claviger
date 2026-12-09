@@ -3,9 +3,14 @@ package dev.claviger.android
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -331,6 +336,126 @@ internal object LocalVaultImport {
             kdf = envelope.kdf,
             masterKeyChars = derived.masterKeyB64.toCharArray(),
         )
+    }
+
+    /**
+     * Seals a plaintext local vault JSON payload into a canonical `CLAVIGER_VAULT` v1
+     * AES-256-GCM envelope byte-for-byte compatible with `apple/ClavigerCore/LocalVaultEnvelope.swift`.
+     */
+    fun sealEnvelope(
+        plaintextJson: String,
+        masterPassword: String,
+        kdf: LocalVaultKdf,
+        saltB64: String? = null,
+        keyfileData: ByteArray? = null,
+        keyDeriver: (password: String, effectiveSaltB64: String, kdf: LocalVaultKdf) -> DerivedLocalKeys =
+            ::deriveLocalKeysViaNativeSdk,
+    ): ByteArray {
+        if (masterPassword.isEmpty()) {
+            throw IllegalArgumentException("Master password is required to seal local vault.")
+        }
+        val rng = SecureRandom()
+        val finalSaltB64 = if (!saltB64.isNullOrBlank()) {
+            val decoded = decodeBase64Strict(saltB64)
+                ?: throw IllegalArgumentException("Invalid CLAVIGER_VAULT salt.")
+            if (decoded.size != 32) {
+                throw IllegalArgumentException("Invalid CLAVIGER_VAULT salt.")
+            }
+            saltB64.trim()
+        } else {
+            ByteArray(32).also { rng.nextBytes(it) }.let { Base64.getEncoder().encodeToString(it) }
+        }
+        val ivBytes = ByteArray(12).also { rng.nextBytes(it) }
+        val ivB64 = Base64.getEncoder().encodeToString(ivBytes)
+        val hasKeyfile = keyfileData != null
+        val effectiveSalt = effectiveSaltB64(finalSaltB64, keyfileData)
+        val derived = keyDeriver(masterPassword, effectiveSalt, kdf)
+        val draftEnvelope = LocalVaultEnvelopeData(
+            magic = MAGIC,
+            version = EXPECTED_VERSION,
+            kdf = kdf,
+            salt = finalSaltB64,
+            iv = ivB64,
+            ciphertext = "",
+            hasKeyfile = hasKeyfile,
+        )
+        val plaintextBytes = plaintextJson.toByteArray(Charsets.UTF_8)
+        val combinedCiphertext = try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.ENCRYPT_MODE,
+                SecretKeySpec(derived.envelopeKeyBytes, "AES"),
+                GCMParameterSpec(128, ivBytes),
+            )
+            cipher.updateAAD(draftEnvelope.canonicalAAD())
+            cipher.doFinal(plaintextBytes)
+        } finally {
+            derived.envelopeKeyBytes.fill(0)
+            plaintextBytes.fill(0)
+        }
+        val ctB64 = Base64.getEncoder().encodeToString(combinedCiphertext)
+        val root = JSONObject()
+            .put("magic", MAGIC)
+            .put("version", EXPECTED_VERSION)
+            .put("kdf", kdf.toJsonObject())
+            .put("salt", finalSaltB64)
+            .put("iv", ivB64)
+            .put("ciphertext", ctB64)
+        if (hasKeyfile) {
+            root.put("hasKeyfile", true)
+        }
+        return root.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    /**
+     * Atomically writes sealed `.claviger` envelope bytes to [targetFile] with owner-only
+     * `0600` permissions, `fsync`, and atomic rename so crashes never leave a truncated vault.
+     */
+    fun writeEnvelopeAtomic0600(targetFile: File, envelopeBytes: ByteArray) {
+        val parent = targetFile.parentFile
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs()
+        }
+        val tmp = File(parent, ".${targetFile.name}.${System.nanoTime()}.tmp")
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(envelopeBytes)
+                out.flush()
+                out.fd.sync()
+            }
+            applyOwnerOnlyPermissions(tmp)
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    targetFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (_: Exception) {
+                Files.move(
+                    tmp.toPath(),
+                    targetFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+            applyOwnerOnlyPermissions(targetFile)
+        } catch (error: Exception) {
+            tmp.delete()
+            throw error
+        }
+    }
+
+    private fun applyOwnerOnlyPermissions(file: File) {
+        runCatching {
+            file.setReadable(false, false)
+            file.setWritable(false, false)
+            file.setExecutable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(true, true)
+        }
+        runCatching {
+            android.system.Os.chmod(file.absolutePath, 0x180) // 0600 octal
+        }
     }
 
     /**

@@ -789,12 +789,27 @@ private final class MobileSession {
                     isShared: $0.isShared
                 )
             }
+            let passkeyEntries = (try? await core.passkeyIndexMetadata()) ?? []
+            let passkeyInputs: [PasskeyIdentityInput] = passkeyEntries.compactMap { entry in
+                guard let credID = entry.credentialIDData, let handle = entry.userHandleData else {
+                    return nil
+                }
+                return PasskeyIdentityInput(
+                    cipherID: entry.itemId,
+                    relyingPartyIdentifier: entry.rpId,
+                    userName: entry.userName,
+                    credentialID: credID,
+                    userHandle: handle,
+                    reprompt: entry.reprompt,
+                    isShared: false
+                )
+            }
             let stillActive = await MainActor.run { [weak self] in
                 guard let self else { return false }
                 return self.generation == version && self.vault != nil
             }
             guard !Task.isCancelled, stillActive else { return }
-            _ = await credentialIndexer.sync(items: inputs)
+            _ = await credentialIndexer.sync(items: inputs, passkeys: passkeyInputs)
         }
     }
 }

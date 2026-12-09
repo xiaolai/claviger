@@ -28,7 +28,7 @@ If a save is unconfirmed, the app holds the next create until you check the resu
 
 ## Conditional editing
 
-Pass `--writes` after the optional build mode to enable editing against [patched Vaultwarden SQLite](../../server/README.md). From a synced personal item, choose **Edit** and change its name or notes. Protected items require fresh master-password proof. **Clear Notes** empties the draft, and **Save** commits the removal. A stale or unconfirmed save keeps the draft and prevents resubmission from that editor. Offline unlock keeps the editor unavailable.
+Pass `--writes` after the optional build mode to enable editing. Standard stock Vaultwarden writes and local `.claviger` vaults work out of the box; transactional conditional-edit routes are also used automatically when connected to an optional [patched Vaultwarden SQLite](../../server/README.md) server. From a synced personal item, choose **Edit** and change its name or notes. Protected items require fresh master-password proof. **Clear Notes** empties the draft, and **Save** commits the removal. A stale or unconfirmed save keeps the draft and prevents resubmission from that editor. Offline unlock keeps the editor unavailable.
 
 The `ClavigerMobile` scheme includes `ClavigerMobileEditorUITests`. Build the writer with `CLAVIGER_FIXTURE_BUILD` and `CLAVIGER_WRITE_BUILD`, and `CLAVIGER_MOBILE_BUNDLE_ID=org.claviger.ios.fixture`. Set the runner's `CLAVIGER_EDITOR_TEST_SERVER`, `CLAVIGER_EDITOR_TEST_EMAIL` and `CLAVIGER_EDITOR_TEST_PASSWORD` using the disposable loopback fixture. Install its CA in the isolated simulator's trust store. The protected rename test can run with the fixture's lost-edit-response fault armed.
 
@@ -45,7 +45,9 @@ python3 scripts/sign-mobile-development.py "$device_app" /path/to/profile.mobile
 
 The signed development bundle can be installed using `xcrun devicectl device install app` on a provisioned device. Test vault workflows and system AutoFill separately on the target device.
 
-## System Password AutoFill
+## System Password & Passkey AutoFill
+
+The embedded credential provider extension (`ProvidesPasskeys=true`) indexes both password identities and `ASPasskeyCredentialIdentity` passkey records into `ASCredentialIdentityStore` for system QuickType AutoFill. Passkey creation and assertion work on both **stock Vaultwarden** (via the standard cipher API — no server patches required) and **local `.claviger` vaults** (up to 10 passkeys per login).
 
 The containing app and the embedded extension need separate iOS development profiles with AutoFill Credential Provider enabled. Use profiles that cover `org.claviger.ios` and `org.claviger.ios.passwords` and include the test device.
 

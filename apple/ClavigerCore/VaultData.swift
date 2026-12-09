@@ -692,6 +692,30 @@ struct ConditionalItemSnapshot: Sendable {
         else { throw PilotError.invalidSnapshot }
         return result
     }
+
+    private static func invokeJSONObject(_ args: [String: Any], key: LocalVaultKey? = nil) throws -> [String: Any] {
+        var request = try JSONSerialization.data(withJSONObject: args)
+        defer { request.resetBytes(in: request.startIndex..<request.endIndex) }
+        var count = 0
+        let output = request.withUnsafeBytes { bytes in
+            claviger_sdk_invoke(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &count, key?.reference)
+        }
+        guard let output else { throw PilotError.invalidSnapshot }
+        defer { claviger_sdk_release(output, count) }
+        let data = Data(bytesNoCopy: output, count: count, deallocator: .none)
+        guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw PilotError.invalidSnapshot
+        }
+        if let result = envelope["result"] as? [String: Any] {
+            return result
+        }
+        switch envelope["error"] as? String {
+        case "kdf": throw PilotError.unsupportedKey
+        case "password": throw PilotError.wrongPassword
+        case "totp", "permission", "excluded": throw PilotError.unavailable
+        default: throw PilotError.invalidSnapshot
+        }
+    }
 }
 
 public struct ItemCode: Decodable, Equatable, Sendable {
@@ -1415,7 +1439,8 @@ enum NativeSDK {
                                         authenticatorData: data, signature: signature)
     }
 
-    static func preparePasskey(_ request: WebsitePasskeyRegistrationRequest, base: ConditionalItemSnapshot?,
+    static func preparePasskey(_ request: WebsitePasskeyRegistrationRequest, base: ConditionalItemSnapshot? = nil,
+                               baseCipher: [String: Any]? = nil,
                                snapshot: Snapshot, key: LocalVaultKey) throws -> PasskeyPreparation {
         var input: [String: Any] = [
             "op": "website-passkey-registration", "rpId": request.relyingPartyID, "origin": request.origin,
@@ -1425,14 +1450,37 @@ enum NativeSDK {
             "excludedCredentialIds": request.excludedCredentialIDs.map(WebsitePasskeyEncoding.encode),
             "ciphers": try snapshotCiphers(snapshot),
         ]
-        if let base { input["item"] = try base.record() }
+        if let rpName = request.relyingPartyName, !rpName.isEmpty {
+            input["rpName"] = rpName
+        }
+        if let base {
+            input["item"] = try base.record()
+        } else if let baseCipher {
+            input["item"] = baseCipher
+        }
+        let object = try invokeJSONObject(input, key: key)
+        return try PasskeyPreparation.parse(fromJSONObject: object)
+    }
+
+    static func passkeyRegistrationTargets(origin: String, relyingPartyID: String? = nil,
+                                           snapshot: Snapshot, key: LocalVaultKey)
+        throws -> [CredentialCandidate] {
+        var input: [String: Any] = [
+            "op": "website-passkey-registration-targets",
+            "origin": origin,
+            "ciphers": try snapshotCiphers(snapshot),
+        ]
+        if let relyingPartyID, !relyingPartyID.isEmpty {
+            input["rpId"] = relyingPartyID
+        }
         return try invoke(input, key: key)
     }
 
-    static func passkeyRegistrationTargets(origin: String, snapshot: Snapshot, key: LocalVaultKey)
-        throws -> [CredentialCandidate] {
-        try invoke(["op": "website-passkey-registration-targets", "origin": origin,
-                    "ciphers": try snapshotCiphers(snapshot)], key: key)
+    static func listPasskeyIdentities(snapshot: Snapshot, key: LocalVaultKey) throws -> [PasskeyIdentityIndexEntry] {
+        try invoke([
+            "op": "list-passkey-identities",
+            "ciphers": try snapshotCiphers(snapshot),
+        ], key: key)
     }
 
     static func sealPasskeyRegistration(_ body: String, key: LocalVaultKey) throws -> String {
@@ -1527,6 +1575,30 @@ enum NativeSDK {
             }
         }
         return result
+    }
+
+    private static func invokeJSONObject(_ args: [String: Any], key: LocalVaultKey? = nil) throws -> [String: Any] {
+        var request = try JSONSerialization.data(withJSONObject: args)
+        defer { request.resetBytes(in: request.startIndex..<request.endIndex) }
+        var count = 0
+        let output = request.withUnsafeBytes { bytes in
+            claviger_sdk_invoke(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &count, key?.reference)
+        }
+        guard let output else { throw PilotError.invalidSnapshot }
+        defer { claviger_sdk_release(output, count) }
+        let data = Data(bytesNoCopy: output, count: count, deallocator: .none)
+        guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw PilotError.invalidSnapshot
+        }
+        if let result = envelope["result"] as? [String: Any] {
+            return result
+        }
+        switch envelope["error"] as? String {
+        case "kdf": throw PilotError.unsupportedKey
+        case "password": throw PilotError.wrongPassword
+        case "totp", "permission", "excluded": throw PilotError.unavailable
+        default: throw PilotError.invalidSnapshot
+        }
     }
 }
 

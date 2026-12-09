@@ -83,10 +83,14 @@ final class WebsitePasskeyRegistration {
         String id = registration.getString("credentialId");
         if (!WebsitePasskey.canonical(id, 16)) throw new SecurityException("Invalid credential identifier.");
         String attestation = registration.getString("attestationObject");
-        // Derive this field for both new registrations and saved responses recovered after an upgrade.
-        String authenticatorData = (String)NativeSdk.execute(new JSONObject()
-                .put("op", "website-passkey-registration-authenticator-data")
-                .put("attestationObject", attestation), null);
+        // Prefer Contract A `authenticatorData` directly when supplied by native-sdk;
+        // fall back to deriving it for older saved responses recovered after an upgrade.
+        String authenticatorData = registration.optString("authenticatorData", "");
+        if (authenticatorData.isEmpty()) {
+            authenticatorData = (String)NativeSdk.execute(new JSONObject()
+                    .put("op", "website-passkey-registration-authenticator-data")
+                    .put("attestationObject", attestation), null);
+        }
         JSONObject fields = new JSONObject().put("clientDataJSON", "")
                 .put("attestationObject", attestation).put("authenticatorData", authenticatorData)
                 .put("publicKey", registration.getString("publicKey")).put("publicKeyAlgorithm", -7)
