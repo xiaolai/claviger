@@ -11,6 +11,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case autofill = "AutoFill & Shortcuts"
     case syncAccount = "Sync & Account"
     case dataFolders = "Data & Folders"
+    case developer = "Developer"
     case about = "About"
 
     var id: String { rawValue }
@@ -22,6 +23,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .autofill: "key.horizontal"
         case .syncAccount: "person.crop.circle"
         case .dataFolders: "folder"
+        case .developer: "terminal"
         case .about: "info.circle"
         }
     }
@@ -71,6 +73,7 @@ struct SettingsDetailView: View {
     @Bindable private var prefs = ClavigerPreferences.shared
     @State private var startAtLogin = SMAppService.mainApp.status == .enabled
     @State private var confirmExport = false
+    @State private var confirmDecryptedExport = false
     @State private var exportPasswordProof = ""
     @State private var exportMessage: String?
     @State private var newFolderName = ""
@@ -82,6 +85,10 @@ struct SettingsDetailView: View {
     @State private var confirmPIN = ""
     @State private var settingPIN = false
     @State private var copiedVersion = false
+    @State private var sshAgentActive = SSHKeySupport.isAgentSocketActive()
+    @State private var copiedSSHSnippet = false
+    @State private var copiedCLISnippet = false
+    @State private var biometricCLIRunning = BiometricCLIBridge.shared.isRunning
 
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
@@ -125,6 +132,8 @@ struct SettingsDetailView: View {
                     syncAccountPane
                 case .dataFolders:
                     dataFoldersPane
+                case .developer:
+                    developerPane
                 case .about:
                     aboutPane
                 }
@@ -134,6 +143,8 @@ struct SettingsDetailView: View {
         .onAppear {
             startAtLogin = SMAppService.mainApp.status == .enabled
             if model.pinEnrolled { pinLengthChoice = model.pinLength }
+            sshAgentActive = SSHKeySupport.isAgentSocketActive()
+            biometricCLIRunning = BiometricCLIBridge.shared.isRunning
         }
         .alert("Export Encrypted Vault", isPresented: $confirmExport) {
             SecureField("Master password", text: $exportPasswordProof)
@@ -147,6 +158,19 @@ struct SettingsDetailView: View {
             }
         } message: {
             Text("Enter your master password to export a complete AES-256-GCM encrypted .claviger backup (0600 permissions) containing all items, secrets, passkeys, SSH keys, folders, and archived/trashed entries.")
+        }
+        .alert("Export Decrypted JSON", isPresented: $confirmDecryptedExport) {
+            SecureField("Master password", text: $exportPasswordProof)
+            Button("Export Unencrypted JSON…", role: .destructive) {
+                let proof = exportPasswordProof
+                exportPasswordProof = ""
+                exportDecryptedJSON(masterPasswordProof: proof)
+            }
+            Button("Cancel", role: .cancel) {
+                exportPasswordProof = ""
+            }
+        } message: {
+            Text("Warning: This creates an unencrypted plaintext JSON file (0600 permissions) containing your passwords and secrets. Enter your master password to confirm.")
         }
         .alert("Rename Folder", isPresented: Binding(
             get: { renamingFolder != nil },
@@ -589,20 +613,177 @@ struct SettingsDetailView: View {
             }
         }
 
-        Section("Vault Backup & Export") {
+        Section("Import & Export") {
+            Button("Import from 1Password, Bitwarden, or CSV…", systemImage: "square.and.arrow.down.on.square") {
+                model.activity()
+                model.importWizardOpen = true
+            }
+            .disabled(model.pending)
+            .accessibilityIdentifier("SettingsImportVaultButton")
+            Text("Preview and import 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV with automatic duplicate detection.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Divider()
+
             Button("Export Encrypted Vault (.claviger)…", systemImage: "lock.doc") {
                 exportPasswordProof = ""
                 confirmExport = true
             }
+            .disabled(model.pending)
             .accessibilityIdentifier("SettingsExportEncryptedVaultButton")
             Text("Creates an authenticated AES-256-GCM encrypted backup with 0600 permissions preserving all secrets, URIs, TOTP, passkeys, SSH keys, folders, and archived/trashed items.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            Button("Export Decrypted JSON…", systemImage: "doc.plaintext") {
+                exportPasswordProof = ""
+                confirmDecryptedExport = true
+            }
+            .disabled(model.pending)
+            .accessibilityIdentifier("SettingsExportDecryptedJSONButton")
+            Text("Requires master password confirmation. Writes a plaintext JSON export (0600 permissions) for migration or archival.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Divider()
+
+            Button("Export Emergency Kit PDF…", systemImage: "doc.richtext") {
+                exportEmergencyKitPDF()
+            }
+            .disabled(model.pending)
+            .accessibilityIdentifier("SettingsExportEmergencyKitButton")
+            Text("Generates a printable single-page recovery sheet (0600 permissions) with vault metadata, optional .clavigerkey QR/hex backup, and a handwritten master password box.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             if let exportMessage {
                 Text(exportMessage)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var developerPane: some View {
+        Section("SSH Agent (SSH_AUTH_SOCK)") {
+            LabeledContent("Socket Path") {
+                Text(SSHKeySupport.defaultAgentSocketPath)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+            }
+            LabeledContent("Status") {
+                HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                    Circle()
+                        .fill(sshAgentActive ? Color.green : Color.secondary)
+                        .frame(width: ClavigerMetrics.Spacing.sm, height: ClavigerMetrics.Spacing.sm)
+                    Text(sshAgentActive ? "Active" : "Not Running")
+                        .foregroundStyle(sshAgentActive ? .primary : .secondary)
+                }
+            }
+            HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                Button(
+                    copiedSSHSnippet ? "Copied SSH_AUTH_SOCK" : "Copy Shell Export",
+                    systemImage: copiedSSHSnippet ? "checkmark" : "doc.on.doc"
+                ) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(SSHKeySupport.shellExportSnippet, forType: .string)
+                    copiedSSHSnippet = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.8))
+                        copiedSSHSnippet = false
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("CopySSHAuthSockButton")
+
+                Button("Refresh Status", systemImage: "arrow.clockwise") {
+                    sshAgentActive = SSHKeySupport.isAgentSocketActive()
+                }
+                .buttonStyle(.bordered)
+            }
+            Text(SSHKeySupport.shellExportSnippet)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+
+        Section("Touch ID Biometric CLI Agent") {
+            LabeledContent("Socket Path") {
+                Text(BiometricCLIBridge.shared.socketPath)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+            }
+            Toggle("Enable Biometric CLI Socket (0600, UID-verified)", isOn: Binding(
+                get: { biometricCLIRunning },
+                set: { enabled in
+                    if enabled {
+                        BiometricCLIBridge.shared.start(model: model)
+                    } else {
+                        BiometricCLIBridge.shared.stop()
+                    }
+                    biometricCLIRunning = BiometricCLIBridge.shared.isRunning
+                }
+            ))
+            HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                Button(
+                    copiedCLISnippet ? "Copied CLI Command" : "Copy claviger-cli --biometric",
+                    systemImage: copiedCLISnippet ? "checkmark" : "terminal"
+                ) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("claviger-cli list --biometric", forType: .string)
+                    copiedCLISnippet = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.8))
+                        copiedCLISnippet = false
+                    }
+                }
+                .buttonStyle(.bordered)
+
+                Button("Revoke Active Grants", systemImage: "hand.raised") {
+                    BiometricCLIBridge.shared.revokeAllGrants()
+                    exportMessage = "Revoked all active CLI biometric grants."
+                }
+                .buttonStyle(.bordered)
+                .disabled(!biometricCLIRunning)
+            }
+            Text("Allows `claviger-cli --biometric` to query this unlocked desktop vault after Touch ID approval with short-lived session grants.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func exportEmergencyKitPDF() {
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = "Claviger-Emergency-Kit.pdf"
+        savePanel.prompt = "Save Emergency Kit"
+        guard savePanel.runModal() == .OK, let destination = savePanel.url else { return }
+
+        var chosenKeyfile: URL?
+        if model.isLocalVault {
+            let alert = NSAlert()
+            alert.messageText = "Include .clavigerkey Keyfile Backup?"
+            alert.informativeText = "Optionally embed a .clavigerkey hex backup and QR code in the printed Emergency Kit PDF."
+            alert.addButton(withTitle: "Skip Keyfile")
+            alert.addButton(withTitle: "Attach .clavigerkey…")
+            if alert.runModal() == .alertSecondButtonReturn {
+                let openPanel = NSOpenPanel()
+                openPanel.canChooseDirectories = false
+                openPanel.allowsMultipleSelection = false
+                openPanel.prompt = "Attach Keyfile"
+                if openPanel.runModal() == .OK {
+                    chosenKeyfile = openPanel.url
+                }
+            }
+        }
+
+        do {
+            try model.exportEmergencyKitPDF(to: destination, keyfileURL: chosenKeyfile)
+            exportMessage = "Saved Emergency Kit PDF (0600) to \(destination.lastPathComponent)."
+        } catch {
+            exportMessage = error.localizedDescription
         }
     }
 
@@ -697,6 +878,27 @@ struct SettingsDetailView: View {
             do {
                 let report = try await model.exportEncryptedVault(to: url, masterPasswordProof: masterPasswordProof)
                 exportMessage = "Exported \(report.activeCount) active, \(report.inactiveCount) archived/trashed items, and \(report.folderCount) folders to \(url.lastPathComponent) (encrypted, 0600)."
+            } catch {
+                exportMessage = "Export failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func exportDecryptedJSON(masterPasswordProof: String) {
+        guard model.vault != nil, !masterPasswordProof.isEmpty else {
+            exportMessage = "Master password is required to export your vault."
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsOtherFileTypes = true
+        panel.nameFieldStringValue = "claviger-vault-export.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        exportMessage = "Exporting decrypted vault JSON…"
+        Task {
+            do {
+                let report = try await model.exportDecryptedVaultJSON(to: url, masterPasswordProof: masterPasswordProof)
+                exportMessage = "Exported \(report.activeCount) active, \(report.inactiveCount) archived/trashed items, and \(report.folderCount) folders to \(url.lastPathComponent) (unencrypted JSON, 0600)."
             } catch {
                 exportMessage = "Export failed: \(error.localizedDescription)"
             }

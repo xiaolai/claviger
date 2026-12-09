@@ -115,6 +115,9 @@ data class VaultItemSummary(
     val lifecycleState: String = "active",
     val folderId: String? = null,
     val collectionIds: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val vaultId: String = "primary",
+    val vaultLabel: String = "",
 )
 
 /**
@@ -127,9 +130,12 @@ data class ItemEditDraft(
     val username: String,
     val password: String,
     val uri: String,
+    val additionalUris: List<String> = emptyList(),
     val notes: String = "",
     val totp: String = "",
     val favorite: Boolean = false,
+    val folderId: String? = null,
+    val tagsInput: String = "",
     val cardFields: Map<String, String> = emptyMap(),
     val identityFields: Map<String, String> = emptyMap(),
     val dirty: Boolean = true,
@@ -149,7 +155,9 @@ data class CreateItemRequest(
     val username: String = "",
     val password: String = "",
     val uri: String = "",
+    val totp: String = "",
     val notes: String = "",
+    val tagsInput: String = "",
     val cardNumber: String = "",
     val cardExpMonth: String = "",
     val cardExpYear: String = "",
@@ -158,6 +166,43 @@ data class CreateItemRequest(
     val identityLastName: String = "",
     val identityEmail: String = "",
 )
+
+sealed class QrScanOutcome {
+    data class Success(
+        val rawUri: String,
+        val secret: String,
+        val issuer: String,
+    ) : QrScanOutcome()
+
+    data object Cancelled : QrScanOutcome()
+
+    data class Invalid(val message: String) : QrScanOutcome()
+}
+
+fun parseQrScanActivityResult(
+    resultCode: Int,
+    okResultCode: Int,
+    canceledResultCode: Int,
+    rawOtpExtra: String?,
+): QrScanOutcome {
+    if (resultCode == canceledResultCode) {
+        return QrScanOutcome.Cancelled
+    }
+    if (resultCode != okResultCode) {
+        return QrScanOutcome.Invalid("QR scanner did not return a result.")
+    }
+    val candidate = rawOtpExtra?.trim().orEmpty()
+    if (candidate.isEmpty()) {
+        return QrScanOutcome.Invalid("No authenticator URI was found in the scanned QR code.")
+    }
+    val parsed = OtpAuthParser.parse(candidate)
+        ?: return QrScanOutcome.Invalid("Scanned QR code is not a valid authenticator URI.")
+    return QrScanOutcome.Success(
+        rawUri = parsed.rawValue,
+        secret = parsed.secret,
+        issuer = parsed.issuer ?: "",
+    )
+}
 
 enum class ItemLifecycleAction {
     Archive,
@@ -399,6 +444,11 @@ data class VaultUiState(
     val isSyncing: Boolean = false,
     val isMutating: Boolean = false,
     val isCreateDialogOpen: Boolean = false,
+    val scannedCreateTotpUri: String? = null,
+    val pendingCreatePrefill: ExtractedAutofillSave? = null,
+    val watchtowerReport: WatchtowerLiteReport = WatchtowerLiteReport(),
+    val mountedVaults: List<MountedVault> = emptyList(),
+    val selectedVaultId: String? = null,
     val authError: String? = null,
     val items: List<VaultItemSummary> = emptyList(),
     val folders: List<VaultFolderSummary> = emptyList(),
@@ -718,9 +768,39 @@ class VaultViewModel(
         }
 
         // Kotlin fallback (active on JVM unit tests where arm64 Android libclaviger.so cannot load)
+        val (vaultToken, queryAfterVault) = MultiVaultWorkspace.extractVaultFilter(state.query)
+        val scopedByVault = if (state.mountedVaults.isNotEmpty()) {
+            MultiVaultWorkspace.mergeItems(state.mountedVaults, state.selectedVaultId, vaultToken)
+        } else {
+            state.items.filter { item ->
+                val matchesSelection = state.selectedVaultId == null || item.vaultId == state.selectedVaultId
+                val matchesToken = vaultToken.isNullOrBlank() ||
+                    item.vaultId.lowercase().contains(vaultToken) ||
+                    item.vaultLabel.lowercase().contains(vaultToken)
+                matchesSelection && matchesToken
+            }
+        }
+        val tagRegex = Regex("(?i)(?:^|\\s)(?:#|tag:)([a-z0-9_\\-\\u4e00-\\u9fff]{1,48})")
+        val requiredTags = tagRegex.findAll(queryAfterVault)
+            .map { TagSupport.normalizeTag(it.groupValues[1]) }
+            .filter { it.isNotEmpty() }
+            .toList()
+        val queryWithoutTags = if (requiredTags.isEmpty()) {
+            queryAfterVault
+        } else {
+            tagRegex.replace(queryAfterVault, " ").trim()
+        }
+        val scopedByTags = if (requiredTags.isEmpty()) {
+            scopedByVault
+        } else {
+            scopedByVault.filter { item ->
+                val itemTags = TagSupport.extractItemTags(item)
+                requiredTags.all { req -> req in itemTags }
+            }
+        }
         val result = computeOmniSearchFallback(
-            items = state.items,
-            query = state.query,
+            items = scopedByTags,
+            query = queryWithoutTags,
             activeCategory = state.activeCategory,
             favoritesOnly = state.favoritesOnly,
             selectedFolderId = state.selectedFolderId,
@@ -802,6 +882,7 @@ class VaultViewModel(
         val uniqueCollections = collections.distinctBy { it.id }
         rebuildNativeSearchIfAvailable(computedItems, uniqueFolders, uniqueCollections)
         val health = computeVaultHealth(computedItems)
+        val watchtower = WatchtowerLiteAnalyzer.analyze(computedItems)
         if (isInBackground) {
             val timeoutSec = _uiState.value.autoLockTimeoutSeconds
             if (timeoutSec <= 0) {
@@ -817,6 +898,23 @@ class VaultViewModel(
             AutofillSessionCache.resetForFreshUnlock(computedItems)
         }
         _uiState.update { state ->
+            val primaryKind = if (VaultClient.isLocalOrigin(state.serverUrl)) {
+                VaultSourceKind.LocalClaviger
+            } else {
+                VaultSourceKind.RemoteVaultwarden
+            }
+            val primaryLabel = if (primaryKind == VaultSourceKind.LocalClaviger) {
+                state.localVaultName ?: "Personal (.claviger)"
+            } else {
+                "Vaultwarden"
+            }
+            val primaryVault = MountedVault(
+                id = "primary",
+                label = primaryLabel,
+                kind = primaryKind,
+                items = computedItems,
+                folders = uniqueFolders,
+            )
             withRecomputedFilter(
                 state.copy(
                     unlocked = true,
@@ -824,6 +922,8 @@ class VaultViewModel(
                     isSyncing = false,
                     isMutating = false,
                     isCreateDialogOpen = false,
+                    scannedCreateTotpUri = null,
+                    pendingCreatePrefill = null,
                     authError = null,
                     items = computedItems,
                     folders = uniqueFolders,
@@ -831,6 +931,8 @@ class VaultViewModel(
                     selectedFolderId = state.selectedFolderId?.takeIf { id -> uniqueFolders.any { it.id == id } },
                     selectedCollectionId = state.selectedCollectionId?.takeIf { id -> uniqueCollections.any { it.id == id } },
                     vaultHealth = health,
+                    watchtowerReport = watchtower,
+                    mountedVaults = listOf(primaryVault) + state.mountedVaults.filter { it.id != "primary" },
                     // Never auto-select items[0] on unlock/unfold (eliminates auto-disclosure leak)
                     selectedItemId = state.selectedItemId?.takeIf { id -> computedItems.any { it.id == id } },
                     revealedSecrets = emptyMap(),
@@ -861,11 +963,63 @@ class VaultViewModel(
     }
 
     fun openCreateDialog() {
-        _uiState.update { it.copy(isCreateDialogOpen = true) }
+        _uiState.update {
+            it.copy(
+                isCreateDialogOpen = true,
+                scannedCreateTotpUri = null,
+                pendingCreatePrefill = null,
+            )
+        }
+    }
+
+    internal fun openCreateDialogWithPrefill(save: ExtractedAutofillSave) {
+        _uiState.update {
+            it.copy(
+                isCreateDialogOpen = true,
+                scannedCreateTotpUri = null,
+                pendingCreatePrefill = save,
+                statusMessage = "Review and save captured login for ${save.title}",
+            )
+        }
     }
 
     fun closeCreateDialog() {
-        _uiState.update { it.copy(isCreateDialogOpen = false) }
+        _uiState.update {
+            it.copy(
+                isCreateDialogOpen = false,
+                scannedCreateTotpUri = null,
+                pendingCreatePrefill = null,
+            )
+        }
+    }
+
+    fun onQrScanResult(outcome: QrScanOutcome) {
+        when (outcome) {
+            is QrScanOutcome.Success -> {
+                _uiState.update { state ->
+                    val currentDraft = state.editDraft
+                    if (currentDraft != null) {
+                        state.copy(
+                            editDraft = currentDraft.copy(totp = outcome.rawUri, dirty = true),
+                            statusMessage = "Authenticator QR scanned",
+                        )
+                    } else if (state.isCreateDialogOpen) {
+                        state.copy(
+                            scannedCreateTotpUri = outcome.rawUri,
+                            statusMessage = "Authenticator QR scanned",
+                        )
+                    } else {
+                        state.copy(statusMessage = "Authenticator QR scanned")
+                    }
+                }
+            }
+            QrScanOutcome.Cancelled -> {
+                _uiState.update { it.copy(statusMessage = "QR scan cancelled.") }
+            }
+            is QrScanOutcome.Invalid -> {
+                _uiState.update { it.copy(statusMessage = outcome.message) }
+            }
+        }
     }
 
     fun startEdit(item: VaultItemSummary, repromptVerified: Boolean = false) {
@@ -887,9 +1041,12 @@ class VaultViewModel(
                     username = item.username,
                     password = item.password,
                     uri = item.uri,
+                    additionalUris = item.uris.drop(1),
                     notes = item.notes,
                     totp = item.totpSecret.orEmpty(),
                     favorite = item.favorite,
+                    folderId = item.folderId,
+                    tagsInput = TagSupport.extractItemTags(item).joinToString(" ") { "#$it" },
                     cardFields = item.cardFields.associate { entry -> entry.id to entry.value },
                     identityFields = item.identityFields.associate { entry -> entry.id to entry.value },
                     dirty = false,
@@ -931,12 +1088,32 @@ class VaultViewModel(
         }
         val computedItems = refreshTotpItems(newItems.distinctBy { it.id }, clockEpochSec())
         val health = computeVaultHealth(computedItems)
+        val watchtower = WatchtowerLiteAnalyzer.analyze(computedItems)
         if (_uiState.value.unlocked && expectedContentVersion == null) {
             AutofillSessionCache.update(computedItems)
         }
         _uiState.update { state ->
             val nextFolders = folders?.distinctBy { it.id } ?: state.folders
             val nextCollections = collections?.distinctBy { it.id } ?: state.collections
+            val primaryKind = if (VaultClient.isLocalOrigin(state.serverUrl)) {
+                VaultSourceKind.LocalClaviger
+            } else {
+                VaultSourceKind.RemoteVaultwarden
+            }
+            val primaryLabel = if (primaryKind == VaultSourceKind.LocalClaviger) {
+                state.localVaultName ?: "Personal (.claviger)"
+            } else {
+                "Vaultwarden"
+            }
+            val primaryVault = MountedVault(
+                id = "primary",
+                label = primaryLabel,
+                kind = primaryKind,
+                items = computedItems,
+                folders = nextFolders,
+            )
+            val secondaryVaults = state.mountedVaults.filter { it.id != "primary" }
+            val nextMounted = listOf(primaryVault) + secondaryVaults
             rebuildNativeSearchIfAvailable(computedItems, nextFolders, nextCollections)
             withRecomputedFilter(
                 state.copy(
@@ -948,6 +1125,8 @@ class VaultViewModel(
                     selectedFolderId = state.selectedFolderId?.takeIf { id -> nextFolders.any { it.id == id } },
                     selectedCollectionId = state.selectedCollectionId?.takeIf { id -> nextCollections.any { it.id == id } },
                     vaultHealth = health,
+                    watchtowerReport = watchtower,
+                    mountedVaults = nextMounted,
                     selectedItemId = state.selectedItemId?.takeIf { id -> computedItems.any { it.id == id } },
                     statusMessage = statusMessage ?: state.statusMessage,
                     vaultRevision = state.vaultRevision + 1L,
@@ -978,6 +1157,69 @@ class VaultViewModel(
                 state.copy(
                     selectedCollectionId = if (state.selectedCollectionId == collectionId) null else collectionId,
                     selectedFolderId = null,
+                ),
+            )
+        }
+    }
+
+    fun selectVault(vaultId: String?) {
+        _uiState.update { state ->
+            withRecomputedFilter(
+                state.copy(
+                    selectedVaultId = if (vaultId == null || state.selectedVaultId == vaultId) null else vaultId,
+                ),
+            )
+        }
+    }
+
+    fun mountSecondaryVault(vault: MountedVault) {
+        _uiState.update { state ->
+            val existing = state.mountedVaults.filterNot { it.id == vault.id }
+            val nextMounted = if (existing.any { it.id == "primary" }) {
+                existing + vault
+            } else {
+                val primaryKind = if (VaultClient.isLocalOrigin(state.serverUrl)) {
+                    VaultSourceKind.LocalClaviger
+                } else {
+                    VaultSourceKind.RemoteVaultwarden
+                }
+                val primaryLabel = if (primaryKind == VaultSourceKind.LocalClaviger) {
+                    state.localVaultName ?: "Personal (.claviger)"
+                } else {
+                    "Vaultwarden"
+                }
+                listOf(
+                    MountedVault(
+                        id = "primary",
+                        label = primaryLabel,
+                        kind = primaryKind,
+                        items = state.items,
+                        folders = state.folders,
+                    ),
+                    vault,
+                )
+            }
+            val mergedAll = MultiVaultWorkspace.mergeItems(nextMounted, null)
+            withRecomputedFilter(
+                state.copy(
+                    mountedVaults = nextMounted,
+                    watchtowerReport = WatchtowerLiteAnalyzer.analyze(mergedAll),
+                    statusMessage = "Mounted ${vault.label}",
+                ),
+            )
+        }
+    }
+
+    fun unmountSecondaryVault(vaultId: String) {
+        if (vaultId == "primary") return
+        _uiState.update { state ->
+            val nextMounted = state.mountedVaults.filterNot { it.id == vaultId }
+            val mergedAll = MultiVaultWorkspace.mergeItems(nextMounted, null)
+            withRecomputedFilter(
+                state.copy(
+                    mountedVaults = nextMounted,
+                    selectedVaultId = if (state.selectedVaultId == vaultId) null else state.selectedVaultId,
+                    watchtowerReport = WatchtowerLiteAnalyzer.analyze(mergedAll),
                 ),
             )
         }
@@ -1595,15 +1837,72 @@ internal fun buildEditChanges(
     if (trimmedName != existing.name && trimmedName.isNotEmpty()) {
         changes.add(VaultClient.EditChange.text(false, trimmedName))
     }
-    if (draft.notes != existing.notes) {
-        changes.add(VaultClient.EditChange.text(true, draft.notes))
+    val effectiveNotes = if (draft.tagsInput.isNotBlank() || TagSupport.extractItemTags(existing).isNotEmpty()) {
+        val parsedTags = TagSupport.parseTagsInput(draft.tagsInput)
+        TagSupport.upsertTagsInNotes(draft.notes, parsedTags)
+    } else {
+        draft.notes
+    }
+    if (effectiveNotes != existing.notes) {
+        changes.add(VaultClient.EditChange.text(true, effectiveNotes))
     }
     if (draft.favorite != existing.favorite) {
         changes.add(VaultClient.EditChange.favorite(draft.favorite))
     }
+    val existingFolder = existing.folderId?.trim()?.ifEmpty { null }
+    val draftFolder = draft.folderId?.trim()?.ifEmpty { null }
+    if (draftFolder != existingFolder) {
+        val parsedUuid = draftFolder?.let { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
+        if (draftFolder == null || parsedUuid != null) {
+            changes.add(VaultClient.EditChange.folder(parsedUuid))
+        }
+    }
     if (existing.kind == VaultCategory.Logins) {
+        if (draft.username != existing.username) {
+            changes.add(VaultClient.EditChange.username(draft.username))
+        }
         if (draft.password != existing.password && draft.password.isNotEmpty()) {
             changes.add(VaultClient.EditChange.password(draft.password))
+        }
+        val existingUris = (listOf(existing.uri) + existing.uris.drop(1))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val draftUris = (listOf(draft.uri) + draft.additionalUris)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (draftUris != existingUris) {
+            if (draftUris.isEmpty()) {
+                changes.add(VaultClient.EditChange.website(""))
+            } else {
+                changes.add(VaultClient.EditChange.website(""))
+                changes.add(VaultClient.EditChange.website(draftUris.first()))
+                for (extraUri in draftUris.drop(1)) {
+                    changes.add(VaultClient.EditChange.additionalWebsite(extraUri))
+                }
+            }
+        }
+        val existingTotp = existing.totpSecret.orEmpty().trim()
+        val draftTotp = draft.totp.trim()
+        if (draftTotp != existingTotp) {
+            changes.add(VaultClient.EditChange.totp(draftTotp))
+        }
+    }
+    if (existing.kind == VaultCategory.Cards) {
+        val existingMap = existing.cardFields.associate { it.id to it.value }
+        for ((key, value) in draft.cardFields) {
+            val trimmed = value.trim()
+            if (trimmed != existingMap[key].orEmpty().trim()) {
+                changes.add(VaultClient.EditChange.cardField(key, trimmed))
+            }
+        }
+    }
+    if (existing.kind == VaultCategory.Identities) {
+        val existingMap = existing.identityFields.associate { it.id to it.value }
+        for ((key, value) in draft.identityFields) {
+            val trimmed = value.trim()
+            if (trimmed != existingMap[key].orEmpty().trim()) {
+                changes.add(VaultClient.EditChange.identityField(key, trimmed))
+            }
         }
     }
     return changes

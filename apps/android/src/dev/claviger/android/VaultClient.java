@@ -26,9 +26,30 @@ final class VaultClient {
     private static final int MAX_SYNC_BYTES = 64 * 1024 * 1024;
     private static final long RENEWAL_MARGIN_MS = 30_000;
     private final SSLSocketFactory fixtureTrust;
+    private final HttpTransport transport;
+
+    static final class HttpResponse {
+        final int status;
+        final String body;
+        HttpResponse(int status, String body) {
+            this.status = status;
+            this.body = body == null ? "" : body;
+        }
+    }
+
+    @FunctionalInterface
+    interface HttpTransport {
+        HttpResponse execute(URI origin, String path, String method, String contentType,
+                             String body, String email, String token, boolean writerRoute) throws Exception;
+    }
 
     VaultClient(SSLSocketFactory fixtureTrust) {
+        this(fixtureTrust, null);
+    }
+
+    VaultClient(SSLSocketFactory fixtureTrust, HttpTransport transport) {
         this.fixtureTrust = fixtureTrust;
+        this.transport = transport;
     }
 
     private enum Route {
@@ -41,6 +62,14 @@ final class VaultClient {
         STANDARD_CIPHER_CREATE("/api/ciphers", "POST", "application/json"),
         STANDARD_CIPHER_GET("/api/ciphers/%s", "GET", null),
         STANDARD_CIPHER_UPDATE("/api/ciphers/%s", "PUT", "application/json"),
+        STANDARD_CIPHER_DELETE("/api/ciphers/%s", "DELETE", null),
+        STANDARD_CIPHER_TRASH("/api/ciphers/%s/delete", "PUT", null),
+        STANDARD_CIPHER_RESTORE("/api/ciphers/%s/restore", "PUT", null),
+        STANDARD_CIPHER_ARCHIVE("/api/ciphers/%s/archive", "PUT", null),
+        STANDARD_CIPHER_UNARCHIVE("/api/ciphers/%s/unarchive", "PUT", null),
+        STANDARD_FOLDER_CREATE("/api/folders", "POST", "application/json"),
+        STANDARD_FOLDER_UPDATE("/api/folders/%s", "PUT", "application/json"),
+        STANDARD_FOLDER_DELETE("/api/folders/%s", "DELETE", null),
         IMPORT_CIPHERS("/api/ciphers/import", "POST", "application/json"),
         EDIT_READ("/api/ciphers/%s/claviger-edit-v1", "GET", null),
         EDIT_SAVE("/api/ciphers/%s/claviger-edit-v1", "PATCH", "application/json"),
@@ -209,19 +238,51 @@ final class VaultClient {
         URI server = origin(session.snapshot.getString("server"));
         if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
         if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+
+        JSONObject config = null;
         try {
-            JSONObject receipt = call(server, Route.CREATE, request.toString(), null, session.access);
-            UUID id = UUID.fromString(receipt.getString("id"));
-            if (id.equals(new UUID(0, 0))) throw new IllegalStateException("Invalid create receipt.");
+            config = call(server, Route.FEATURE_CONFIG, null, null, null);
+        } catch (Exception ignored) {
+            // Stock Vaultwarden or older servers may omit or reject /api/config; fall back to STANDARD.
+        }
+        StandardVaultWriteSupport.Mode mode = StandardVaultWriteSupport.resolveCreateMode(config);
+        if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+
+        if (mode == StandardVaultWriteSupport.Mode.PATCHED) {
+            try {
+                JSONObject patchedPayload = StandardVaultWriteSupport.toPatchedCreatePayload(request);
+                JSONObject receipt = call(server, Route.CREATE, patchedPayload.toString(), null, session.access);
+                StandardVaultWriteSupport.verifyStandardCreateReceipt(receipt);
+                return;
+            } catch (HttpFailure failure) {
+                if (failure.status == 401) throw new SecurityException("Sign in again to recover the pending save.");
+                if (failure.status == 404 || failure.status == 405 || failure.status == 501) {
+                    // Server does not expose patched create route; fall through to stock POST /api/ciphers.
+                } else if (failure.status == 409 || failure.status == 422 || failure.status == 403) {
+                    throw new IllegalStateException("The server refused the pending save. It remains available for recovery.");
+                } else {
+                    throw new IllegalStateException("Save unconfirmed. Retry the pending save to recover its receipt.");
+                }
+            } catch (Exception failure) {
+                throw new IllegalStateException("Save unconfirmed. Retry the pending save to recover its receipt.");
+            }
+        }
+
+        try {
+            JSONObject standardPayload = StandardVaultWriteSupport.toStandardCreatePayload(request);
+            JSONObject receipt = call(server, Route.STANDARD_CIPHER_CREATE, standardPayload.toString(), null, session.access);
+            StandardVaultWriteSupport.verifyStandardCreateReceipt(receipt);
         } catch (HttpFailure failure) {
             if (failure.status == 401) throw new SecurityException("Sign in again to recover the pending save.");
-            if (failure.status == 404 || failure.status == 405) {
-                throw new IllegalStateException("This server does not support item creation receipts.");
+            if (failure.status == 404 || failure.status == 405 || failure.status == 501) {
+                throw new IllegalStateException("This server does not support creating vault items.");
             }
-            if (failure.status == 409 || failure.status == 422 || failure.status == 403) {
+            if (failure.status == 400 || failure.status == 409 || failure.status == 422 || failure.status == 403) {
                 throw new IllegalStateException("The server refused the pending save. It remains available for recovery.");
             }
             throw new IllegalStateException("Save unconfirmed. Retry the pending save to recover its receipt.");
+        } catch (SecurityException failure) {
+            throw failure;
         } catch (Exception failure) {
             throw new IllegalStateException("Save unconfirmed. Retry the pending save to recover its receipt.");
         }
@@ -261,7 +322,9 @@ final class VaultClient {
         }
         boolean passwordChange = false;
         JSONObject login = base.cipher.optJSONObject("login");
-        if (base.editReceipt && base.cipher.optInt("type") == 1 && login != null &&
+        if (!base.conditional && base.cipher.optInt("type") == 1) {
+            passwordChange = true;
+        } else if (base.editReceipt && base.cipher.optInt("type") == 1 && login != null &&
                 login.optString("password").startsWith("2.")) {
             try {
                 JSONObject features = call(server, Route.FEATURE_CONFIG, null, null, null).optJSONObject("featureStates");
@@ -339,8 +402,14 @@ final class VaultClient {
         if (!available) throw new EditConflict();
         URI server = origin(session.snapshot.getString("server"));
         if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
-        LifecycleReceipt before = readLifecycle(server, session, id);
-        if (!expected.equals(before.state)) throw new EditConflict();
+        LifecycleReceipt before = null;
+        boolean standardLifecycle = false;
+        try {
+            before = readLifecycle(server, session, id);
+        } catch (LifecycleUnsupported fallback) {
+            standardLifecycle = true;
+        }
+        if (!standardLifecycle && !expected.equals(before.state)) throw new EditConflict();
         if (password.isEmpty()) throw new IllegalArgumentException("Enter the master password.");
         try (NativeSdk.Key verified = NativeSdk.unlock(keyRequest(session.snapshot, password))) {
             // The SDK verifies the supplied password before returning a key.
@@ -348,6 +417,21 @@ final class VaultClient {
             throw new IllegalArgumentException("The master password was not accepted.");
         }
         if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+
+        if (standardLifecycle) {
+            executeStandardLifecycle(server, session, id, action);
+            if (!current.getAsBoolean()) return false;
+            try {
+                JSONObject next = refresh(session);
+                if (!current.getAsBoolean()) return false;
+                session.vault = next;
+                return true;
+            } catch (SecurityException failure) {
+                throw failure;
+            } catch (Exception failure) {
+                return false;
+            }
+        }
         JSONObject mutation = new JSONObject().put("revision", before.revision)
                 .put("userKeyId", before.keyId).put("action", action.name().toLowerCase(Locale.ROOT));
         String request = mutation.put("operation", UUID.randomUUID().toString()).toString();
@@ -403,11 +487,160 @@ final class VaultClient {
         }
     }
 
+    private static final class LifecycleUnsupported extends IllegalStateException {
+        LifecycleUnsupported() { super("This server does not support conditional lifecycle endpoints."); }
+    }
+
+    private void executeStandardLifecycle(URI server, Session session, UUID id, LifecycleAction action) throws Exception {
+        Route route;
+        switch (action) {
+            case TRASH: route = Route.STANDARD_CIPHER_TRASH; break;
+            case RESTORE: route = Route.STANDARD_CIPHER_RESTORE; break;
+            case ARCHIVE: route = Route.STANDARD_CIPHER_ARCHIVE; break;
+            case UNARCHIVE: route = Route.STANDARD_CIPHER_UNARCHIVE; break;
+            default: throw new IllegalArgumentException("Unsupported lifecycle action.");
+        }
+        try {
+            call(server, route, null, null, session.access, id);
+        } catch (HttpFailure failure) {
+            if (failure.status == 401) throw new SecurityException("Sign in again before changing this item.");
+            if (failure.status == 404 || failure.status == 405 || failure.status == 501) {
+                throw new IllegalStateException("This server does not support " + action.title + " for this item.");
+            }
+            if (failure.status == 409) throw new EditConflict();
+            throw failure;
+        }
+    }
+
+    boolean deleteCipher(Session session, UUID id, String password, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the current vault online before deleting this item.");
+        }
+        if (password == null || password.isEmpty()) throw new IllegalArgumentException("Enter the master password.");
+        try (NativeSdk.Key verified = NativeSdk.unlock(keyRequest(session.snapshot, password))) {
+            // Verified master password before permanent deletion.
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException("The master password was not accepted.");
+        }
+        return deleteCipherVerified(session, id, current);
+    }
+
+    boolean deleteCipherVerified(Session session, UUID id, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the current vault online before deleting this item.");
+        }
+        URI server = origin(session.snapshot.getString("server"));
+        if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
+        if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+        try {
+            call(server, Route.STANDARD_CIPHER_DELETE, null, null, session.access, id);
+        } catch (HttpFailure failure) {
+            if (failure.status == 401) throw new SecurityException("Sign in again before deleting this item.");
+            if (failure.status == 404) {
+                // Already deleted on server.
+            } else {
+                throw new IllegalStateException("Unable to delete item on server.");
+            }
+        }
+        if (!current.getAsBoolean()) return false;
+        try {
+            JSONObject next = refresh(session);
+            if (!current.getAsBoolean()) return false;
+            session.vault = next;
+            return true;
+        } catch (SecurityException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            return false;
+        }
+    }
+
+    UUID createFolder(Session session, String name, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the vault online before creating a folder.");
+        }
+        String trimmed = name == null ? "" : name.trim();
+        if (trimmed.isEmpty()) throw new IllegalArgumentException("Enter a folder name.");
+        JSONObject encrypted = (JSONObject)NativeSdk.execute(
+                new JSONObject().put("op", "encrypt-item").put("name", trimmed)
+                        .put("operation", UUID.randomUUID().toString()).put("notes", ""),
+                session.key);
+        return createFolderEncrypted(session, encrypted.getString("name"), current);
+    }
+
+    UUID createFolderEncrypted(Session session, String encryptedName, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the vault online before creating a folder.");
+        }
+        URI server = origin(session.snapshot.getString("server"));
+        if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
+        if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+        JSONObject payload = StandardVaultWriteSupport.buildFolderPayload(encryptedName);
+        JSONObject receipt;
+        try {
+            receipt = call(server, Route.STANDARD_FOLDER_CREATE, payload.toString(), null, session.access);
+        } catch (HttpFailure failure) {
+            if (failure.status == 401) throw new SecurityException("Sign in again before creating a folder.");
+            throw new IllegalStateException("Unable to create folder on server.");
+        }
+        return StandardVaultWriteSupport.verifyStandardFolderReceipt(receipt);
+    }
+
+    boolean updateFolder(Session session, UUID id, String name, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the vault online before renaming a folder.");
+        }
+        String trimmed = name == null ? "" : name.trim();
+        if (trimmed.isEmpty()) throw new IllegalArgumentException("Enter a folder name.");
+        JSONObject encrypted = (JSONObject)NativeSdk.execute(
+                new JSONObject().put("op", "encrypt-item").put("name", trimmed)
+                        .put("operation", UUID.randomUUID().toString()).put("notes", ""),
+                session.key);
+        return updateFolderEncrypted(session, id, encrypted.getString("name"), current);
+    }
+
+    boolean updateFolderEncrypted(Session session, UUID id, String encryptedName, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the vault online before renaming a folder.");
+        }
+        URI server = origin(session.snapshot.getString("server"));
+        if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
+        if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+        JSONObject payload = StandardVaultWriteSupport.buildFolderPayload(encryptedName);
+        try {
+            call(server, Route.STANDARD_FOLDER_UPDATE, payload.toString(), null, session.access, id);
+            return true;
+        } catch (HttpFailure failure) {
+            if (failure.status == 401) throw new SecurityException("Sign in again before renaming a folder.");
+            throw new IllegalStateException("Unable to update folder on server.");
+        }
+    }
+
+    boolean deleteFolder(Session session, UUID id, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the vault online before deleting a folder.");
+        }
+        URI server = origin(session.snapshot.getString("server"));
+        if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
+        if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+        try {
+            call(server, Route.STANDARD_FOLDER_DELETE, null, null, session.access, id);
+            return true;
+        } catch (HttpFailure failure) {
+            if (failure.status == 401) throw new SecurityException("Sign in again before deleting a folder.");
+            if (failure.status == 404) return true;
+            throw new IllegalStateException("Unable to delete folder on server.");
+        }
+    }
+
     private LifecycleReceipt readLifecycle(URI server, Session session, UUID id) throws Exception {
         try {
             return new LifecycleReceipt(session, id, call(server, Route.LIFECYCLE_READ, null, null, session.access, id));
         } catch (HttpFailure failure) {
-            checkLifecycleAvailability(failure);
+            if (failure.status == 401) throw new SecurityException("Sign in again before changing this item.");
+            if (failure.status == 404 || failure.status == 405 || failure.status == 501) {
+                throw new LifecycleUnsupported();
+            }
             throw failure;
         }
     }
@@ -443,42 +676,51 @@ final class VaultClient {
         if (change.metadata()) {
             if (!draft.base.metadata) throw new IllegalStateException("This server does not support folder and favorite edits.");
         } else {
+            String nativeField = "additionalWebsite".equals(change.field) ? "website" : change.field;
+            JSONObject nativeChange = new JSONObject().put("field", nativeField).put("value", change.value);
             encrypted = (JSONObject)NativeSdk.execute(new JSONObject().put("op", "encrypt-item-edit")
-                    .put("item", draft.base.cipher).put("change", encrypted), session.key);
+                    .put("item", draft.base.cipher).put("change", nativeChange), session.key);
+            if ("additionalWebsite".equals(change.field)) {
+                encrypted.put("field", "additionalWebsite");
+            }
         }
         session.pendingEdit = null;
-        JSONObject body = new JSONObject().put("revision", draft.base.revision)
-                .put("encryptedByKeyId", draft.base.keyId).put("change", encrypted);
-        if (passwordChange) body.put("operation", UUID.randomUUID().toString());
         URI server = origin(session.snapshot.getString("server"));
         if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
-        EditBase receipt = null;
-        try {
-            String payload = body.toString();
-            receipt = editBase(session, draft.id, submitEdit(server, session, draft.id, payload, passwordChange, current));
-        } catch (HttpFailure failure) {
-            if (failure.status == 409) throw new EditConflict();
-            if (failure.status == 404 || failure.status == 405 || failure.status == 501) {
-                throw new IllegalStateException("This server does not support conditional edits.");
-            }
-            if (failure.status == 401) throw new SecurityException("Sign in again before editing.");
-        } catch (ProtocolException failure) {
-            throw new IllegalStateException("Android could not send the conditional edit.");
-        } catch (SecurityException failure) {
-            throw failure;
-        } catch (Exception ignored) {
-            // A missing or malformed receipt can follow a committed save.
-        }
-        if (!confirmed(draft.base, receipt, encrypted)) {
-            if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
-            EditBase readback;
+        if (!draft.base.conditional) {
+            sendStandardCipherEdit(server, session, draft.id, draft.base.cipher, encrypted);
+        } else {
+            JSONObject body = new JSONObject().put("revision", draft.base.revision)
+                    .put("encryptedByKeyId", draft.base.keyId).put("change", encrypted);
+            if (passwordChange) body.put("operation", UUID.randomUUID().toString());
+            EditBase receipt = null;
             try {
-                readback = readEdit(server, session, draft.id);
-            } catch (Exception failure) {
-                throw new IllegalStateException("The save could not be confirmed. Sync before editing again.");
+                String payload = body.toString();
+                receipt = editBase(session, draft.id, submitEdit(server, session, draft.id, payload, passwordChange, current));
+            } catch (HttpFailure failure) {
+                if (failure.status == 409) throw new EditConflict();
+                if (failure.status == 404 || failure.status == 405 || failure.status == 501) {
+                    throw new IllegalStateException("This server does not support conditional edits.");
+                }
+                if (failure.status == 401) throw new SecurityException("Sign in again before editing.");
+            } catch (ProtocolException failure) {
+                throw new IllegalStateException("Android could not send the conditional edit.");
+            } catch (SecurityException failure) {
+                throw failure;
+            } catch (Exception ignored) {
+                // A missing or malformed receipt can follow a committed save.
             }
-            if (!confirmed(draft.base, readback, encrypted)) {
-                throw new IllegalStateException("The save could not be confirmed. Sync before editing again.");
+            if (!confirmed(draft.base, receipt, encrypted)) {
+                if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+                EditBase readback;
+                try {
+                    readback = readEdit(server, session, draft.id);
+                } catch (Exception failure) {
+                    throw new IllegalStateException("The save could not be confirmed. Sync before editing again.");
+                }
+                if (!confirmed(draft.base, readback, encrypted)) {
+                    throw new IllegalStateException("The save could not be confirmed. Sync before editing again.");
+                }
             }
         }
         if (!current.getAsBoolean()) return false;
@@ -491,6 +733,22 @@ final class VaultClient {
             throw failure;
         } catch (Exception failure) {
             return false;
+        }
+    }
+
+    void sendStandardCipherEdit(URI server, Session session, UUID id, JSONObject baseCipher, JSONObject encryptedChange)
+            throws Exception {
+        JSONObject mutated = StandardVaultWriteSupport.applyEncryptedEditToCipher(baseCipher, encryptedChange);
+        JSONObject payload = StandardVaultWriteSupport.prepareStandardCipherPutPayload(mutated);
+        try {
+            call(server, Route.STANDARD_CIPHER_UPDATE, payload.toString(), null, session.access, id);
+        } catch (HttpFailure failure) {
+            if (failure.status == 409 || failure.status == 428) throw new EditConflict();
+            if (failure.status == 401) throw new SecurityException("Sign in again before editing.");
+            if (failure.status == 400 || failure.status == 422) {
+                throw new IllegalStateException("The server rejected the item edit.");
+            }
+            throw new IllegalStateException("The save could not be confirmed. Sync before editing again.");
         }
     }
 
@@ -507,14 +765,32 @@ final class VaultClient {
         return call(server, Route.EDIT_SAVE, payload, null, session.access, id);
     }
 
-    private EditBase readEdit(URI server, Session session, UUID id) throws Exception {
+    EditBase readEdit(URI server, Session session, UUID id) throws Exception {
         try {
             return editBase(session, id, call(server, Route.EDIT_READ, null, null, session.access, id));
         } catch (HttpFailure failure) {
-            if (failure.status == 404 || failure.status == 405 || failure.status == 501) {
-                throw new IllegalStateException("This server does not support conditional edits for this item.");
-            }
             if (failure.status == 401) throw new SecurityException("Sign in again before editing.");
+            if (failure.status == 400 || failure.status == 403 || failure.status == 404 ||
+                    failure.status == 405 || failure.status == 422 || failure.status == 501) {
+                return readStandardEdit(server, session, id);
+            }
+            throw failure;
+        }
+    }
+
+    private EditBase readStandardEdit(URI server, Session session, UUID id) throws Exception {
+        try {
+            JSONObject cipher = call(server, Route.STANDARD_CIPHER_GET, null, null, session.access, id);
+            if (!id.toString().equalsIgnoreCase(String.valueOf(field(cipher, "id")))) {
+                throw new IllegalStateException("The server returned an invalid item.");
+            }
+            String revision = cipher.optString("revisionDate", cipher.optString("RevisionDate", ""));
+            return new EditBase(revision, VaultCreate.keyId(session), cipher, true, false, false);
+        } catch (HttpFailure failure) {
+            if (failure.status == 401) throw new SecurityException("Sign in again before editing.");
+            if (failure.status == 404 || failure.status == 405 || failure.status == 501) {
+                throw new IllegalStateException("This item is unavailable for editing on the server.");
+            }
             throw failure;
         }
     }
@@ -538,7 +814,7 @@ final class VaultClient {
                 throw new IllegalStateException("The server returned invalid item metadata.");
             }
         }
-        return new EditBase(revision, keyId, cipher, metadata, Boolean.TRUE.equals(field(value, "editReceipt")));
+        return new EditBase(revision, keyId, cipher, metadata, Boolean.TRUE.equals(field(value, "editReceipt")), true);
     }
 
     private static boolean confirmed(EditBase base, EditBase after, JSONObject change) throws Exception {
@@ -667,6 +943,13 @@ final class VaultClient {
                 throw new IllegalArgumentException("Enter a website of at most 2048 UTF-8 bytes.");
             return new EditChange("website", trimmed);
         }
+        static EditChange additionalWebsite(String value) {
+            String trimmed = value == null ? "" : value.trim();
+            if (trimmed.isEmpty()) throw new IllegalArgumentException("Enter a non-empty website URI.");
+            if (trimmed.getBytes(StandardCharsets.UTF_8).length > 2048)
+                throw new IllegalArgumentException("Enter a website of at most 2048 UTF-8 bytes.");
+            return new EditChange("additionalWebsite", trimmed);
+        }
         static EditChange totp(String value) {
             String trimmed = value == null ? "" : value.trim();
             if (trimmed.isEmpty()) return new EditChange("clearTotp", null);
@@ -691,17 +974,18 @@ final class VaultClient {
         }
     }
 
-    private static final class EditBase {
+    static final class EditBase {
         final String revision;
         final Object keyId;
         final JSONObject cipher;
-        final boolean metadata, editReceipt;
-        EditBase(String revision, Object keyId, JSONObject cipher, boolean metadata, boolean editReceipt) {
+        final boolean metadata, editReceipt, conditional;
+        EditBase(String revision, Object keyId, JSONObject cipher, boolean metadata, boolean editReceipt, boolean conditional) {
             this.revision = revision;
             this.keyId = keyId;
             this.cipher = cipher;
             this.metadata = metadata;
             this.editReceipt = editReceipt;
+            this.conditional = conditional;
         }
     }
 
@@ -1369,15 +1653,42 @@ final class VaultClient {
     private JSONObject call(URI origin, Route route, String body, String email, String token, UUID id) throws Exception {
         boolean itemRoute = route == Route.EDIT_READ || route == Route.EDIT_SAVE ||
                 route == Route.LIFECYCLE_READ || route == Route.LIFECYCLE_SAVE ||
-                route == Route.STANDARD_CIPHER_GET || route == Route.STANDARD_CIPHER_UPDATE;
+                route == Route.STANDARD_CIPHER_GET || route == Route.STANDARD_CIPHER_UPDATE ||
+                route == Route.STANDARD_CIPHER_DELETE || route == Route.STANDARD_CIPHER_TRASH ||
+                route == Route.STANDARD_CIPHER_RESTORE || route == Route.STANDARD_CIPHER_ARCHIVE ||
+                route == Route.STANDARD_CIPHER_UNARCHIVE ||
+                route == Route.STANDARD_FOLDER_UPDATE || route == Route.STANDARD_FOLDER_DELETE;
         boolean writerRoute = itemRoute || route == Route.CREATE || route == Route.PASSKEY_CREATE ||
-                route == Route.STANDARD_CIPHER_CREATE;
+                route == Route.STANDARD_CIPHER_CREATE || route == Route.STANDARD_FOLDER_CREATE;
+        boolean allowsEmptyResponse = route == Route.STANDARD_CIPHER_DELETE ||
+                route == Route.STANDARD_CIPHER_TRASH || route == Route.STANDARD_CIPHER_RESTORE ||
+                route == Route.STANDARD_CIPHER_ARCHIVE || route == Route.STANDARD_CIPHER_UNARCHIVE ||
+                route == Route.STANDARD_FOLDER_UPDATE || route == Route.STANDARD_FOLDER_DELETE;
         if (itemRoute != (id != null) || (writerRoute && (!VaultWriteMode.ENABLED || token == null)) ||
                 ((route == Route.CREATE || route == Route.PASSKEY_CREATE || route == Route.STANDARD_CIPHER_CREATE ||
-                        route == Route.STANDARD_CIPHER_UPDATE) && body == null)) {
+                        route == Route.STANDARD_CIPHER_UPDATE || route == Route.STANDARD_FOLDER_CREATE ||
+                        route == Route.STANDARD_FOLDER_UPDATE) && body == null)) {
             throw new SecurityException("This request is outside the vault transport policy.");
         }
         String path = itemRoute ? String.format(Locale.ROOT, route.path, id) : route.path;
+        if (transport != null) {
+            if (token != null && !validToken(token)) {
+                throw new SecurityException("Invalid session token.");
+            }
+            HttpResponse res = transport.execute(origin, path, route.method, route.contentType, body, email, token, writerRoute);
+            if (res.status != 200 && res.status != 201 && res.status != 204) {
+                boolean invalidGrant = false;
+                if (route == Route.TOKEN && res.status == 400 && !res.body.isEmpty()) {
+                    try { invalidGrant = "invalid_grant".equals(new JSONObject(res.body).optString("error")); }
+                    catch (Exception ignored) {}
+                }
+                throw new HttpFailure(res.status, invalidGrant);
+            }
+            if ((res.status == 204 || res.body.trim().isEmpty()) && allowsEmptyResponse) {
+                return new JSONObject();
+            }
+            return new JSONObject(res.body);
+        }
         HttpsURLConnection connection = (HttpsURLConnection)origin.resolve(path).toURL().openConnection();
         try {
             configureConnection(connection, origin, route.method);
@@ -1397,7 +1708,7 @@ final class VaultClient {
                 try (OutputStream stream = connection.getOutputStream()) { stream.write(payload); }
             }
             int status = connection.getResponseCode();
-            if (status != 200) {
+            if (status != 200 && status != 201 && status != 204) {
                 boolean invalidGrant = false;
                 if (route == Route.TOKEN && status == 400) {
                     try (InputStream error = connection.getErrorStream()) {
@@ -1406,8 +1717,16 @@ final class VaultClient {
                 }
                 throw new HttpFailure(status, invalidGrant);
             }
+            if (status == 204 && allowsEmptyResponse) {
+                return new JSONObject();
+            }
             try (InputStream stream = connection.getInputStream()) {
-                return readJson(stream, writerRoute ? 4 * 1024 * 1024 : MAX_SYNC_BYTES);
+                byte[] raw = readBytes(stream, writerRoute ? 4 * 1024 * 1024 : MAX_SYNC_BYTES, () -> true);
+                String text = new String(raw, StandardCharsets.UTF_8).trim();
+                if (text.isEmpty() && allowsEmptyResponse) {
+                    return new JSONObject();
+                }
+                return new JSONObject(text);
             }
         } finally {
             connection.disconnect();
@@ -1478,12 +1797,15 @@ final class VaultClient {
             renewal = credentials.renewal;
             expiresAt = credentials.expiresAt;
         }
+        static Session forTransportTest(JSONObject snapshot, JSONObject vault, String access, long expiresAt) {
+            return new Session(snapshot, vault, null, new Tokens(access, null, expiresAt));
+        }
         @Override public void close() {
             pendingEdit = null;
             access = null;
             renewal = null;
             expiresAt = 0;
-            key.close();
+            if (key != null) key.close();
         }
     }
 }

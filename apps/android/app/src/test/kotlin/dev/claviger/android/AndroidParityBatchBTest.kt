@@ -131,10 +131,9 @@ class AndroidParityBatchBTest {
         assertTrue("notes" in fields)
         assertTrue("favorite" in fields)
         assertTrue("changePassword" in fields)
-        // Unsupported conditional-edit server fields are omitted so drafts never partially fail.
-        assertFalse("username" in fields)
-        assertFalse("website" in fields)
-        assertFalse("totp" in fields)
+        assertTrue("username" in fields)
+        assertTrue("website" in fields)
+        assertTrue("totp" in fields)
     }
 
     @Test
@@ -159,7 +158,11 @@ class AndroidParityBatchBTest {
             cardFields = mapOf("cardholderName" to "Alice Smith", "expYear" to "2029", "code" to "999"),
         )
         val cardChanges = buildEditChanges(card, cardDraft).map { it.fieldName() }
-        assertEquals(listOf("name", "notes"), cardChanges)
+        assertTrue("name" in cardChanges)
+        assertTrue("notes" in cardChanges)
+        assertTrue("card.cardholderName" in cardChanges)
+        assertTrue("card.expYear" in cardChanges)
+        assertTrue("card.code" in cardChanges)
 
         val identity = VaultItemSummary(
             id = "00000000-0000-0000-0000-000000000003",
@@ -177,7 +180,9 @@ class AndroidParityBatchBTest {
             identityFields = mapOf("email" to "new@corp.com", "phone" to "+15551234567"),
         )
         val idChanges = buildEditChanges(identity, idDraft).map { it.fieldName() }
-        assertEquals(listOf("name"), idChanges)
+        assertTrue("name" in idChanges)
+        assertTrue("identity.email" in idChanges)
+        assertTrue("identity.phone" in idChanges)
     }
 
     @Test

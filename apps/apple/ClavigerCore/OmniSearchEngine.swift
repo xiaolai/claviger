@@ -225,6 +225,8 @@ public struct OmniSearchRawItem: Codable, Sendable {
     public let kind: String
     public let folderName: String?
     public let collectionNames: [String]
+    public let vaultName: String?
+    public let tags: [String]
     public let favorite: Bool
     public let reprompt: Bool
     public let lifecycleState: String
@@ -244,12 +246,68 @@ public struct OmniSearchRawItem: Codable, Sendable {
     public let isReused: Bool
     public let lastUsedMs: UInt64
 
+    public init(
+        id: String,
+        name: String,
+        kind: String,
+        folderName: String?,
+        collectionNames: [String],
+        vaultName: String? = nil,
+        tags: [String] = [],
+        favorite: Bool,
+        reprompt: Bool,
+        lifecycleState: String,
+        username: String?,
+        hasTotp: Bool,
+        uris: [String],
+        notes: String?,
+        customFields: [OmniSearchRawCustomField],
+        attachmentNames: [String],
+        cardBrand: String?,
+        cardHolder: String?,
+        cardLast4: String?,
+        identityEmail: String?,
+        identityCompany: String?,
+        identityFirstName: String?,
+        isWeak: Bool,
+        isReused: Bool,
+        lastUsedMs: UInt64
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.folderName = folderName
+        self.collectionNames = collectionNames
+        self.vaultName = vaultName
+        self.tags = tags
+        self.favorite = favorite
+        self.reprompt = reprompt
+        self.lifecycleState = lifecycleState
+        self.username = username
+        self.hasTotp = hasTotp
+        self.uris = uris
+        self.notes = notes
+        self.customFields = customFields
+        self.attachmentNames = attachmentNames
+        self.cardBrand = cardBrand
+        self.cardHolder = cardHolder
+        self.cardLast4 = cardLast4
+        self.identityEmail = identityEmail
+        self.identityCompany = identityCompany
+        self.identityFirstName = identityFirstName
+        self.isWeak = isWeak
+        self.isReused = isReused
+        self.lastUsedMs = lastUsedMs
+    }
+
     enum CodingKeys: String, CodingKey {
         case id
         case name
         case kind
         case folderName = "folder_name"
         case collectionNames = "collection_names"
+        case vaultName = "vault_name"
+        case tags
         case favorite
         case reprompt
         case lifecycleState = "lifecycle_state"
@@ -357,6 +415,8 @@ public struct OmniSearchRawItem: Codable, Sendable {
             kind: Self.rustKind(for: summary.kind),
             folderName: summary.folderName,
             collectionNames: summary.collectionNames,
+            vaultName: summary.vaultName,
+            tags: summary.reprompt ? [] : summary.tags,
             favorite: summary.favorite,
             reprompt: summary.reprompt,
             lifecycleState: lifecycleState,
@@ -440,6 +500,8 @@ public final class OmniSearchEngine: @unchecked Sendable {
                     kind: OmniSearchRawItem.rustKind(for: item.kind),
                     folderName: nil,
                     collectionNames: [],
+                    vaultName: nil,
+                    tags: [],
                     favorite: false,
                     reprompt: false,
                     lifecycleState: "archived",
@@ -469,6 +531,8 @@ public final class OmniSearchEngine: @unchecked Sendable {
                     kind: OmniSearchRawItem.rustKind(for: item.kind),
                     folderName: nil,
                     collectionNames: [],
+                    vaultName: nil,
+                    tags: [],
                     favorite: false,
                     reprompt: false,
                     lifecycleState: "trashed",

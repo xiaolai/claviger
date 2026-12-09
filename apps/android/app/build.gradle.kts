@@ -147,6 +147,9 @@ dependencies {
     // BiometricPrompt (Fingerprint / Biometric Unlock)
     implementation(libs.androidx.biometric)
 
+    // AndroidX Autofill InlinePresentation (Android 11+ IME keyboard strip)
+    implementation(libs.androidx.autofill)
+
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")
 }

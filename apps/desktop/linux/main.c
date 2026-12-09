@@ -1,9 +1,11 @@
 #include <gtk/gtk.h>
+#include <gdk/gdkkeysyms.h>
 #include <stdint.h>
 #include <string.h>
 #include "ClavigerDesktop.h"
 #include "ClavigerDesktopCache.h"
 #include "ClavigerMetadata.h"
+#include "ClavigerQuickAccess.h"
 
 #define CLAVIGER_APPLICATION_ID "org.claviger.Claviger"
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
@@ -14,6 +16,9 @@ typedef struct {
     GtkApplication *application;
     GtkWidget *window, *login, *content, *status, *lock, *sync;
     GtkWidget *health, *health_window;
+    GtkWidget *qa_window, *qa_search, *qa_rows, *qa_hint;
+    ClavigerQuickAccessState qa;
+    gboolean start_quick_access;
     GtkWidget *title;
     GtkWidget *server, *email, *password, *otp, *submit;
     GtkWidget *remember, *unlock, *forget;
@@ -388,8 +393,11 @@ static void visibility(App *app) {
     }
 }
 
+static void hide_quick_access(App *app);
+
 static void lock(App *app) {
     ++app->generation;
+    hide_quick_access(app);
     gboolean was_active = app->vault != NULL;
     GtkWidget *health_window = g_steal_pointer(&app->health_window);
     if (health_window) gtk_window_destroy(GTK_WINDOW(health_window));
@@ -2185,13 +2193,266 @@ static void install_css(void) {
         ".claviger-detail-key { font-size: 11px; font-weight: 600; opacity: 0.7; }"
         ".claviger-detail-value { font-size: 14px; }"
         ".claviger-mono { font-family: monospace; }"
-        ".claviger-totp { font-family: monospace; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 2px; }",
+        ".claviger-totp { font-family: monospace; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 2px; }"
+        ".claviger-qa-window { border: 1px solid alpha(currentColor, 0.22); border-radius: 12px; }"
+        ".claviger-qa-hint { font-size: 11px; opacity: 0.72; }",
         -1);
     gtk_style_context_add_provider_for_display(
         display, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
 }
 G_GNUC_END_IGNORE_DEPRECATIONS
+
+static void copy_qa_secret_to_clipboard(App *app, const char *value, const char *label) {
+    if (!app || !value || !*value || !app->window) return;
+    GdkClipboard *clipboard = gtk_widget_get_clipboard(app->window);
+    if (!clipboard) return;
+    gdk_clipboard_set_text(clipboard, value);
+    cancel_clipboard_clear(app);
+    app->clipboard_secret = g_strdup(value);
+    app->clipboard_clear = g_timeout_add_seconds(30, clear_clipboard_timeout, app);
+    char *msg = g_strdup_printf("%s copied via Quick Access (clears in 30s).", label);
+    gtk_label_set_text(GTK_LABEL(app->status), msg);
+    g_free(msg);
+    activity(app);
+}
+
+static void hide_quick_access(App *app) {
+    if (!app) return;
+    GtkWidget *qa_win = g_steal_pointer(&app->qa_window);
+    app->qa_search = NULL;
+    app->qa_rows = NULL;
+    app->qa_hint = NULL;
+    claviger_qa_reset(&app->qa);
+    if (qa_win) gtk_window_destroy(GTK_WINDOW(qa_win));
+}
+
+static void qa_select_visual_row(App *app) {
+    if (!app || !app->qa_rows || app->qa.count == 0) return;
+    GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->qa_rows), (int)app->qa.selected);
+    if (row) gtk_list_box_select_row(GTK_LIST_BOX(app->qa_rows), row);
+}
+
+static void qa_populate_rows(App *app) {
+    if (!app || !app->qa_rows) return;
+    GtkWidget *child = gtk_widget_get_first_child(app->qa_rows);
+    while (child) {
+        GtkWidget *next = gtk_widget_get_next_sibling(child);
+        gtk_list_box_remove(GTK_LIST_BOX(app->qa_rows), child);
+        child = next;
+    }
+    if (!app->vault) {
+        claviger_qa_reset(&app->qa);
+        return;
+    }
+    const char *query = app->qa_search ? gtk_editable_get_text(GTK_EDITABLE(app->qa_search)) : "";
+    claviger_qa_populate(&app->qa, app->vault, query ? query : "");
+    for (size_t i = 0; i < app->qa.count; ++i) {
+        char *title = claviger_desktop_title(app->vault, app->qa.items[i]);
+        char *label_text = g_strdup_printf("%zu.  %s", i + 1, title ? title : "(Untitled)");
+        claviger_desktop_free(title);
+        GtkWidget *lbl = gtk_label_new(label_text);
+        gtk_label_set_xalign(GTK_LABEL(lbl), 0);
+        gtk_widget_set_margin_start(lbl, 8);
+        gtk_widget_set_margin_end(lbl, 8);
+        gtk_widget_set_margin_top(lbl, 6);
+        gtk_widget_set_margin_bottom(lbl, 6);
+        gtk_list_box_append(GTK_LIST_BOX(app->qa_rows), lbl);
+        g_free(label_text);
+    }
+    qa_select_visual_row(app);
+}
+
+static void qa_perform_action(App *app, int action) {
+    if (!app || !app->vault) return;
+    size_t item = claviger_qa_selected_item(&app->qa);
+    if (item == SIZE_MAX) return;
+
+    char *secret = NULL;
+    const char *label = "Password";
+    if (action == CLAVIGER_QA_ACTION_TOTP) {
+        char *code = claviger_desktop_code(app->vault, item, NULL);
+        if (code && *code) secret = g_strdup(code);
+        claviger_desktop_free(code);
+        label = "Verification code";
+    } else {
+        char *detail = claviger_desktop_detail_layout(app->vault, item, NULL);
+        if (detail) {
+            char *extracted = claviger_qa_extract_field(
+                detail,
+                action == CLAVIGER_QA_ACTION_USER ? "Username" : "Password"
+            );
+            if (extracted) {
+                secret = g_strdup(extracted);
+                claviger_qa_shred_bytes(extracted, strlen(extracted));
+                free(extracted);
+            }
+            claviger_desktop_free(detail);
+        }
+        label = action == CLAVIGER_QA_ACTION_USER ? "Username" : "Password";
+    }
+
+    if (!secret || !*secret) {
+        shred(secret);
+        if (app->qa_hint) {
+            gtk_label_set_text(GTK_LABEL(app->qa_hint),
+                               "Field unavailable (or protected by master password reprompt).");
+        }
+        return;
+    }
+
+    copy_qa_secret_to_clipboard(app, secret, label);
+    shred(secret);
+    hide_quick_access(app);
+}
+
+static void qa_search_changed(GtkEditable *editable, gpointer data) {
+    (void)editable;
+    qa_populate_rows((App *)data);
+}
+
+static void qa_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
+    (void)box;
+    App *app = data;
+    if (!row) return;
+    int idx = gtk_list_box_row_get_index(row);
+    if (idx >= 0 && (size_t)idx < app->qa.count) app->qa.selected = (size_t)idx;
+}
+
+static void qa_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
+    (void)box;
+    App *app = data;
+    if (row) {
+        int idx = gtk_list_box_row_get_index(row);
+        if (idx >= 0 && (size_t)idx < app->qa.count) app->qa.selected = (size_t)idx;
+    }
+    qa_perform_action(app, CLAVIGER_QA_ACTION_PASSWORD);
+}
+
+static void qa_btn_user(GtkWidget *w, gpointer data) { (void)w; qa_perform_action((App *)data, CLAVIGER_QA_ACTION_USER); }
+static void qa_btn_pass(GtkWidget *w, gpointer data) { (void)w; qa_perform_action((App *)data, CLAVIGER_QA_ACTION_PASSWORD); }
+static void qa_btn_totp(GtkWidget *w, gpointer data) { (void)w; qa_perform_action((App *)data, CLAVIGER_QA_ACTION_TOTP); }
+static void qa_btn_close(GtkWidget *w, gpointer data) { (void)w; hide_quick_access((App *)data); }
+
+static gboolean qa_key_pressed(GtkEventControllerKey *controller, guint keyval, guint keycode, GdkModifierType state, gpointer data) {
+    (void)controller;
+    (void)keycode;
+    App *app = data;
+    gboolean ctrl = (state & GDK_CONTROL_MASK) != 0;
+    gboolean shift = (state & GDK_SHIFT_MASK) != 0;
+    gboolean alt = (state & GDK_ALT_MASK) != 0;
+
+    if (keyval == GDK_KEY_Escape) {
+        hide_quick_access(app);
+        return TRUE;
+    }
+    if (keyval == GDK_KEY_Up) {
+        claviger_qa_move(&app->qa, -1);
+        qa_select_visual_row(app);
+        return TRUE;
+    }
+    if (keyval == GDK_KEY_Down) {
+        claviger_qa_move(&app->qa, 1);
+        qa_select_visual_row(app);
+        return TRUE;
+    }
+    if (keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter) {
+        qa_perform_action(app, CLAVIGER_QA_ACTION_PASSWORD);
+        return TRUE;
+    }
+    if (ctrl && (keyval == GDK_KEY_c || keyval == GDK_KEY_C)) {
+        if (alt) qa_perform_action(app, CLAVIGER_QA_ACTION_TOTP);
+        else if (shift) qa_perform_action(app, CLAVIGER_QA_ACTION_PASSWORD);
+        else qa_perform_action(app, CLAVIGER_QA_ACTION_USER);
+        return TRUE;
+    }
+    if ((ctrl || alt) && keyval >= GDK_KEY_1 && keyval <= GDK_KEY_9) {
+        int digit = (int)(keyval - GDK_KEY_0);
+        if (claviger_qa_pick_digit(&app->qa, digit) != SIZE_MAX) {
+            qa_select_visual_row(app);
+            qa_perform_action(app, CLAVIGER_QA_ACTION_PASSWORD);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static void show_quick_access(App *app) {
+    if (!app || app->smoke) return;
+    if (!app->vault) {
+        if (app->window) gtk_window_present(GTK_WINDOW(app->window));
+        if (app->password) gtk_widget_grab_focus(app->password);
+        if (app->status) gtk_label_set_text(GTK_LABEL(app->status), "Unlock Claviger to use Quick Access (Ctrl+\\).");
+        return;
+    }
+    if (app->qa_window) {
+        hide_quick_access(app);
+        return;
+    }
+    app->qa_window = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(app->qa_window), "Claviger Quick Access");
+    gtk_window_set_transient_for(GTK_WINDOW(app->qa_window), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(app->qa_window), TRUE);
+    gtk_window_set_decorated(GTK_WINDOW(app->qa_window), FALSE);
+    gtk_window_set_default_size(GTK_WINDOW(app->qa_window), 520, 360);
+    gtk_widget_add_css_class(app->qa_window, "claviger-qa-window");
+
+    GtkEventController *keys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(qa_key_pressed), app);
+    gtk_widget_add_controller(app->qa_window, keys);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_start(box, 14);
+    gtk_widget_set_margin_end(box, 14);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    gtk_window_set_child(GTK_WINDOW(app->qa_window), box);
+
+    app->qa_search = entry("Quick Access — search Claviger vault (Esc to close)", FALSE);
+    g_signal_connect(app->qa_search, "changed", G_CALLBACK(qa_search_changed), app);
+    gtk_box_append(GTK_BOX(box), app->qa_search);
+
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_widget_set_vexpand(scroll, TRUE);
+    gtk_box_append(GTK_BOX(box), scroll);
+    app->qa_rows = gtk_list_box_new();
+    g_signal_connect(app->qa_rows, "row-selected", G_CALLBACK(qa_row_selected), app);
+    g_signal_connect(app->qa_rows, "row-activated", G_CALLBACK(qa_row_activated), app);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), app->qa_rows);
+
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(box), bar);
+    button(bar, "Copy User (Ctrl+C)", G_CALLBACK(qa_btn_user), app);
+    button(bar, "Copy Pass (Ctrl+Shift+C)", G_CALLBACK(qa_btn_pass), app);
+    button(bar, "TOTP (Ctrl+Alt+C)", G_CALLBACK(qa_btn_totp), app);
+    button(bar, "Close", G_CALLBACK(qa_btn_close), app);
+
+    app->qa_hint = gtk_label_new("Esc close  ·  Up/Down select  ·  Enter or Ctrl+1..9 copy password (30s auto-clear)");
+    gtk_widget_add_css_class(app->qa_hint, "claviger-qa-hint");
+    gtk_label_set_xalign(GTK_LABEL(app->qa_hint), 0);
+    gtk_box_append(GTK_BOX(box), app->qa_hint);
+
+    qa_populate_rows(app);
+    gtk_window_present(GTK_WINDOW(app->qa_window));
+    gtk_widget_grab_focus(app->qa_search);
+}
+
+static gboolean on_main_key_pressed(GtkEventControllerKey *controller, guint keyval, guint keycode, GdkModifierType state, gpointer data) {
+    (void)controller;
+    (void)keycode;
+    App *app = data;
+    if ((state & GDK_CONTROL_MASK) && keyval == GDK_KEY_backslash) {
+        show_quick_access(app);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void show_quick_access_clicked(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    show_quick_access((App *)data);
+}
 
 static void show_about(GtkWidget *widget, gpointer data) {
     (void)widget;
@@ -2221,6 +2482,10 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_window_set_icon_name(GTK_WINDOW(app->window), CLAVIGER_APPLICATION_ID);
     gtk_window_set_default_size(GTK_WINDOW(app->window), 840, 560);
     g_signal_connect(app->window, "close-request", G_CALLBACK(close_requested), app);
+    GtkEventController *main_keys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(main_keys, GTK_PHASE_CAPTURE);
+    g_signal_connect(main_keys, "key-pressed", G_CALLBACK(on_main_key_pressed), app);
+    gtk_widget_add_controller(app->window, main_keys);
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
     gtk_widget_set_margin_start(root, 22);
     gtk_widget_set_margin_end(root, 22);
@@ -2239,6 +2504,7 @@ static void activate(GtkApplication *application, gpointer data) {
 #endif
     app->sync = button(top, "Sync now", G_CALLBACK(begin_sync), app);
     app->health = button(top, "Vault Health", G_CALLBACK(show_health), app);
+    button(top, "Quick Access", G_CALLBACK(show_quick_access_clicked), app);
     app->lock = button(top, "Lock vault", G_CALLBACK(lock_clicked), app);
     button(top, "About", G_CALLBACK(show_about), app);
     app->login = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -2391,11 +2657,13 @@ static void activate(GtkApplication *application, gpointer data) {
         g_application_quit(G_APPLICATION(application));
     } else {
         gtk_window_present(GTK_WINDOW(app->window));
+        if (app->start_quick_access) show_quick_access(app);
     }
 }
 
 int main(int argc, char **argv) {
     gboolean smoke = argc == 2 && strcmp(argv[1], "--smoke") == 0;
+    gboolean quick_access = argc == 2 && strcmp(argv[1], "--quick-access") == 0;
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     gboolean filter_cache = argc == 2 && !strcmp(argv[1], "--fixture-filter-cache");
     gboolean filter_offline = argc == 2 && !strcmp(argv[1], "--fixture-filter-offline");
@@ -2417,9 +2685,9 @@ int main(int argc, char **argv) {
     gboolean fixture = cache_mode || (argc == 2 && strcmp(argv[1], "--fixture") == 0);
     if (fixture) smoke = TRUE;
 #endif
-    if (argc != 1 && !smoke) return 64;
+    if (argc != 1 && !smoke && !quick_access) return 64;
     GtkApplication *application = gtk_application_new(CLAVIGER_APPLICATION_ID, G_APPLICATION_NON_UNIQUE);
-    App app = {.application = application, .smoke = smoke, .smoke_result = 1};
+    App app = {.application = application, .smoke = smoke, .start_quick_access = quick_access, .smoke_result = 1};
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     DesktopFixture marker;
     if (fixture) app.fixture = &marker;

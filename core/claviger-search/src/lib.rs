@@ -139,4 +139,102 @@ mod unit_tests {
         store.clear_and_zeroize();
         assert_eq!(store.boost_for("id-1", "gh", t0), 0);
     }
+
+    #[test]
+    fn omnisearch_v3_multilingual_global_scripts_and_vault_dsl() {
+        use crate::{DocKind, RawVaultItem, SearchIndex, SearchRequest};
+        let mut idx = SearchIndex::new();
+        let make = |id: &str, name: &str, vault: &str| RawVaultItem {
+            id: id.to_owned(),
+            kind: DocKind::Login,
+            name: name.to_owned(),
+            vault_name: Some(vault.to_owned()),
+            ..Default::default()
+        };
+
+        idx.rebuild_raw(&[
+            make("fr", "Société Générale Café", "Personal"),
+            make("de", "Müller Straße", "Personal"),
+            make("vi", "Ngân hàng Việt Nam", "Work"),
+            make("jp", "ラクテン銀行", "Personal"),
+            make("kr-kakao", "카카오 뱅크", "Personal"),
+            make("kr-naver", "네이버 메일", "Work"),
+            make("kr-samsung", "삼성 카드", "Personal"),
+            make("kr-shinhan", "신한 은행", "Work"),
+            make("ru-ya", "Яндекс Почта", "Work"),
+            make("ru-sber", "Сбербанк Онлайн", "Personal"),
+            make("gr", "Εθνική Τράπεζα", "Personal"),
+            make("ar", "الإمَارَات المصرفية", "Work"),
+            make("cn", "中国银行", "Personal"),
+            make("fw", "ＡＢＣ１２３ Portal", "Work"),
+            make("hy", "1-Password E-Mail", "Personal"),
+        ]);
+
+        let top_id = |idx: &mut SearchIndex, q: &str| -> Option<String> {
+            idx.search(&SearchRequest {
+                query: q.to_owned(),
+                limit: 5,
+                ..Default::default()
+            })
+            .hits
+            .first()
+            .map(|h| h.id.clone())
+        };
+
+        // European & Vietnamese Latin
+        assert_eq!(top_id(&mut idx, "societe").as_deref(), Some("fr"));
+        assert_eq!(top_id(&mut idx, "muller").as_deref(), Some("de"));
+        assert_eq!(top_id(&mut idx, "mueller").as_deref(), Some("de"));
+        assert_eq!(top_id(&mut idx, "strasse").as_deref(), Some("de"));
+        assert_eq!(top_id(&mut idx, "viet").as_deref(), Some("vi"));
+        assert_eq!(top_id(&mut idx, "ngan").as_deref(), Some("vi"));
+
+        // Japanese: Hiragana, Katakana, Halfwidth Katakana, Romaji
+        assert_eq!(top_id(&mut idx, "らくてん").as_deref(), Some("jp"));
+        assert_eq!(top_id(&mut idx, "ラクテン").as_deref(), Some("jp"));
+        assert_eq!(top_id(&mut idx, "ﾗｸﾃﾝ").as_deref(), Some("jp"));
+        assert_eq!(top_id(&mut idx, "rakuten").as_deref(), Some("jp"));
+
+        // Korean: Choseong initials + Revised Romanization
+        assert_eq!(top_id(&mut idx, "ㅋㅋㅇ").as_deref(), Some("kr-kakao"));
+        assert_eq!(top_id(&mut idx, "kakao").as_deref(), Some("kr-kakao"));
+        assert_eq!(top_id(&mut idx, "ㄴㅇㅂ").as_deref(), Some("kr-naver"));
+        assert_eq!(top_id(&mut idx, "naver").as_deref(), Some("kr-naver"));
+        assert_eq!(top_id(&mut idx, "ㅅㅅ").as_deref(), Some("kr-samsung"));
+        assert_eq!(top_id(&mut idx, "shinhan").as_deref(), Some("kr-shinhan"));
+
+        // Cyrillic, Greek, Arabic
+        assert_eq!(top_id(&mut idx, "yandex").as_deref(), Some("ru-ya"));
+        assert_eq!(top_id(&mut idx, "sber").as_deref(), Some("ru-sber"));
+        assert_eq!(top_id(&mut idx, "ethniki").as_deref(), Some("gr"));
+        assert_eq!(top_id(&mut idx, "الامارات").as_deref(), Some("ar"));
+
+        // Chinese Pinyin preserved
+        assert_eq!(top_id(&mut idx, "zgyh").as_deref(), Some("cn"));
+
+        // Fullwidth ASCII + hyphen/dot tolerance
+        assert_eq!(top_id(&mut idx, "abc123").as_deref(), Some("fw"));
+        assert_eq!(top_id(&mut idx, "1password").as_deref(), Some("hy"));
+        assert_eq!(top_id(&mut idx, "email").as_deref(), Some("hy"));
+
+        // vault: DSL filter
+        let work_hits = idx
+            .search(&SearchRequest {
+                query: "vault:work naver".to_owned(),
+                limit: 10,
+                ..Default::default()
+            })
+            .hits;
+        assert_eq!(work_hits.len(), 1);
+        assert_eq!(work_hits[0].id, "kr-naver");
+
+        let personal_miss = idx
+            .search(&SearchRequest {
+                query: "vault:personal naver".to_owned(),
+                limit: 10,
+                ..Default::default()
+            })
+            .hits;
+        assert!(personal_miss.is_empty());
+    }
 }

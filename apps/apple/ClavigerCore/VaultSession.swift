@@ -350,6 +350,8 @@ public actor VaultSession {
                     kind: OmniSearchRawItem.rustKind(for: inactive.kind),
                     folderName: nil,
                     collectionNames: [],
+                    vaultName: nil,
+                    tags: [],
                     favorite: false,
                     reprompt: false,
                     lifecycleState: stateStr,
@@ -952,6 +954,222 @@ public actor VaultSession {
         default:
             throw PilotError.network
         }
+    }
+
+    /// Encrypts and imports a dry-run `VaultImportPlan` into either stock Vaultwarden (`/api/ciphers/import`)
+    /// or a local `.claviger` offline vault, preserving folders, Logins, Notes, Cards, Identities, SSH Keys,
+    /// custom fields, TOTP, URLs, tags, and favorites.
+    public func importPlan(
+        _ plan: VaultImportPlan,
+        duplicateStrategy: VaultImportDuplicateStrategy = .skip
+    ) async throws -> VaultImportResult {
+        guard let current = opened, let stored, let token = current.access else { throw PilotError.locked }
+        let selectedItems = plan.itemsToImport(strategy: duplicateStrategy)
+        let skipped = plan.skippedCount(strategy: duplicateStrategy)
+        guard !selectedItems.isEmpty else {
+            return VaultImportResult(
+                importedCount: 0,
+                createdFolderCount: 0,
+                skippedDuplicateCount: skipped,
+                warningCount: plan.warnings.count
+            )
+        }
+
+        let encryptValue: (String) throws -> String = { plain in
+            if plain.utf8.count <= 2048 {
+                return try NativeSDK.encryptItem(name: plain, notes: "", details: nil, operation: UUID(), key: current.key).name
+            }
+            let bounded = String(plain.prefix(131_000))
+            return try NativeSDK.encryptItem(name: "_", notes: bounded, details: nil, operation: UUID(), key: current.key).notes
+        }
+
+        // Reuse existing folders by case-insensitive name match; only create missing folders
+        var existingFolderIDByLower = [String: String]()
+        for folder in current.vault.folders {
+            let key = folder.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !key.isEmpty, existingFolderIDByLower[key] == nil {
+                existingFolderIDByLower[key] = folder.id
+            }
+        }
+
+        var newFolderIndexByLower = [String: Int]()
+        var newFolderPayloads = [[String: Any]]()
+        for folderName in plan.folders {
+            let clean = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = clean.lowercased()
+            guard !clean.isEmpty,
+                  existingFolderIDByLower[key] == nil,
+                  newFolderIndexByLower[key] == nil else { continue }
+            newFolderIndexByLower[key] = newFolderPayloads.count
+            newFolderPayloads.append(["name": try encryptValue(clean)])
+        }
+
+        var cipherPayloads = [[String: Any]]()
+        var folderRelationships = [[String: Any]]()
+        cipherPayloads.reserveCapacity(selectedItems.count)
+
+        for (index, item) in selectedItems.enumerated() {
+            let cleanName = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let encName = try encryptValue(cleanName.isEmpty ? "Untitled" : cleanName)
+            let encNotes: Any = item.notes.isEmpty ? NSNull() : try encryptValue(item.notes)
+
+            let wireType: Int
+            switch item.kind {
+            case .login: wireType = 1
+            case .note: wireType = 2
+            case .card: wireType = 3
+            case .identity: wireType = 4
+            case .sshKey: wireType = 5
+            }
+
+            var cipher: [String: Any] = [
+                "type": wireType,
+                "name": encName,
+                "notes": encNotes,
+                "favorite": item.favorite,
+                "reprompt": item.reprompt ? 1 : 0,
+            ]
+
+            if let folderName = item.folderName?.trimmingCharacters(in: .whitespacesAndNewlines), !folderName.isEmpty {
+                let key = folderName.lowercased()
+                if let existingID = existingFolderIDByLower[key] {
+                    cipher["folderId"] = existingID
+                } else if let newIdx = newFolderIndexByLower[key] {
+                    folderRelationships.append(["key": index, "value": newIdx])
+                }
+            }
+
+            switch item.kind {
+            case .login:
+                var login: [String: Any] = [:]
+                if !item.username.isEmpty { login["username"] = try encryptValue(item.username) }
+                if !item.password.isEmpty { login["password"] = try encryptValue(item.password) }
+                if let totp = item.totp, !totp.isEmpty { login["totp"] = try encryptValue(totp) }
+                var uriList = [[String: Any]]()
+                for rawURI in item.uris {
+                    let trimmed = rawURI.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { continue }
+                    let encURI = try encryptValue(trimmed)
+                    let checksum = Data(SHA256.hash(data: Data(trimmed.utf8))).base64EncodedString()
+                    uriList.append(["uri": encURI, "uriChecksum": checksum])
+                }
+                login["uris"] = uriList
+                cipher["login"] = login
+
+            case .note:
+                cipher["secureNote"] = ["type": 0]
+
+            case .card:
+                var card = [String: Any]()
+                for (k, v) in item.cardFields where !v.isEmpty {
+                    card[k] = try encryptValue(v)
+                }
+                cipher["card"] = card
+
+            case .identity:
+                var identity = [String: Any]()
+                for (k, v) in item.identityFields where !v.isEmpty {
+                    identity[k] = try encryptValue(v)
+                }
+                cipher["identity"] = identity
+
+            case .sshKey:
+                var ssh = [String: Any]()
+                for (k, v) in item.sshKeyFields where !v.isEmpty {
+                    ssh[k] = try encryptValue(v)
+                }
+                cipher["sshKey"] = ssh
+            }
+
+            var fieldsPayload = [[String: Any]]()
+            for field in item.customFields {
+                guard !field.name.isEmpty || !field.value.isEmpty else { continue }
+                fieldsPayload.append([
+                    "type": field.hidden ? 1 : 0,
+                    "name": try encryptValue(field.name.isEmpty ? "Field" : field.name),
+                    "value": try encryptValue(field.value),
+                ])
+            }
+            if !item.tags.isEmpty {
+                let tagString = item.tags.joined(separator: ", ")
+                fieldsPayload.append([
+                    "type": 0,
+                    "name": try encryptValue("Tags"),
+                    "value": try encryptValue(tagString),
+                ])
+            }
+            if !fieldsPayload.isEmpty {
+                cipher["fields"] = fieldsPayload
+            }
+
+            cipherPayloads.append(cipher)
+        }
+
+        var currentOp = try begin()
+        defer { finish(currentOp) }
+        let transport = try makeTransport(for: stored.snapshot)
+
+        // Send in safe batches (max 200 ciphers/batch); batch 1 creates any new folders
+        let batchSize = 200
+        var resolvedFolderIDsByLower = existingFolderIDByLower
+        var offset = 0
+        while offset < cipherPayloads.count {
+            let end = min(offset + batchSize, cipherPayloads.count)
+            var batchCiphers = Array(cipherPayloads[offset..<end])
+            let isFirstBatch = (offset == 0)
+
+            let batchFolders: [[String: Any]] = isFirstBatch ? newFolderPayloads : []
+            var batchRels = [[String: Any]]()
+            if isFirstBatch {
+                batchRels = folderRelationships.filter { ($0["key"] as? Int ?? -1) < end }
+            } else {
+                for localIdx in 0..<batchCiphers.count {
+                    let origItem = selectedItems[offset + localIdx]
+                    if let folderName = origItem.folderName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !folderName.isEmpty,
+                       let fid = resolvedFolderIDsByLower[folderName.lowercased()] {
+                        batchCiphers[localIdx]["folderId"] = fid
+                    }
+                }
+            }
+
+            let bodyObj: [String: Any] = [
+                "folders": batchFolders,
+                "ciphers": batchCiphers,
+                "folderRelationships": batchRels,
+            ]
+            let payloadData = try JSONSerialization.data(withJSONObject: bodyObj)
+            let (_, status) = try await transport.send(.importCiphers(payloadData), token: token, allowItemCreate: true)
+            try checked(currentOp)
+            switch status {
+            case 200, 201, 204:
+                break
+            case 401:
+                throw PilotError.reauthenticate
+            case 400, 422:
+                throw PilotError.createRejected
+            default:
+                throw PilotError.network
+            }
+            offset = end
+            if isFirstBatch && offset < cipherPayloads.count && !newFolderPayloads.isEmpty {
+                finish(currentOp)
+                let refreshed = try await sync()
+                for folder in refreshed.folders {
+                    resolvedFolderIDsByLower[folder.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] = folder.id.uuidString.lowercased()
+                }
+                currentOp = try begin()
+            }
+        }
+
+        finish(currentOp)
+        _ = try await sync()
+        return VaultImportResult(
+            importedCount: selectedItems.count,
+            createdFolderCount: newFolderPayloads.count,
+            skippedDuplicateCount: skipped,
+            warningCount: plan.warnings.count
+        )
     }
 
     private static func adoptPlaintextLocalVaultPayload(
@@ -1645,6 +1863,12 @@ public actor VaultSession {
                 identityFields[field.id] = field.value
             }
         }
+        var sshFields = [String: String]()
+        if selected.kind == .sshKey {
+            for field in selected.fields where !field.id.hasPrefix("custom-") && !field.id.hasPrefix("field-") && field.id != "notes" {
+                sshFields[field.id] = field.value
+            }
+        }
         let customFields: [EditableCustomField] = selected.fields
             .filter { $0.id.hasPrefix("field-") || $0.id.hasPrefix("custom-") }
             .map { field in
@@ -1655,7 +1879,8 @@ public actor VaultSession {
         return .init(id: ticket, kind: selected.kind, name: selected.name,
                      notes: selected.fields.first { $0.id == "notes" }?.value,
                      username: username, password: password, totp: selected.kind == .login ? selected.totp : nil,
-                     uris: uris, cardFields: cardFields, identityFields: identityFields, customFields: customFields,
+                     uris: uris, cardFields: cardFields, identityFields: identityFields, sshFields: sshFields,
+                     customFields: customFields,
                      reprompt: selected.reprompt, metadata: metadata,
                      passwordChangeNeedsProof: allowsPasswordChange ? (!selected.reprompt && base.isConditional) : nil)
         #else
@@ -1846,6 +2071,14 @@ public actor VaultSession {
                     identity[key] = try NativeSDK.encryptItemString(value, field: "identity.\(key)", snapshot: edit.base, key: current.key)
                 }
                 updatedRecord["identity"] = identity
+            case .sshField(let key, let value):
+                var sshKey = (updatedRecord["sshKey"] as? [String: Any]) ?? [:]
+                if value.isEmpty {
+                    sshKey[key] = NSNull()
+                } else {
+                    sshKey[key] = try NativeSDK.encryptItemString(value, field: "notes", snapshot: edit.base, key: current.key)
+                }
+                updatedRecord["sshKey"] = sshKey
             case .customFields(let fields):
                 var encoded = [[String: Any]]()
                 for field in fields {
@@ -2309,9 +2542,201 @@ public actor VaultSession {
         }
     }
 
-    public func healthReport() throws -> VaultHealthReport {
+    public func healthReport(now: Date = Date()) throws -> VaultHealthReport {
         guard let opened else { throw PilotError.locked }
-        return VaultHealthReport(items: opened.vault.items)
+        let folderNames = Dictionary(uniqueKeysWithValues: opened.vault.folders.compactMap { folder -> (UUID, String)? in
+            guard let id = UUID(uuidString: folder.id) else { return nil }
+            return (id, folder.name)
+        })
+        let collectionNames = Dictionary(uniqueKeysWithValues: (opened.vault.collections ?? []).compactMap { col -> (UUID, String)? in
+            guard let id = UUID(uuidString: col.id) else { return nil }
+            return (id, col.name)
+        })
+        return VaultHealthReport(
+            items: opened.vault.items,
+            folderNames: folderNames,
+            collectionNames: collectionNames,
+            now: now
+        )
+    }
+
+    public func checkWatchtowerBreaches(
+        fetchPrefix: @Sendable (String) async throws -> String = WatchtowerHIBP.defaultFetchPrefix
+    ) async throws -> [WatchtowerBreachFinding] {
+        guard let opened else { throw PilotError.locked }
+        let items = opened.vault.items
+        let folderNames = Dictionary(uniqueKeysWithValues: opened.vault.folders.compactMap { folder -> (UUID, String)? in
+            guard let id = UUID(uuidString: folder.id) else { return nil }
+            return (id, folder.name)
+        })
+        let collectionNames = Dictionary(uniqueKeysWithValues: (opened.vault.collections ?? []).compactMap { col -> (UUID, String)? in
+            guard let id = UUID(uuidString: col.id) else { return nil }
+            return (id, col.name)
+        })
+        return try await WatchtowerHIBP.checkBreaches(
+            items: items,
+            folderNames: folderNames,
+            collectionNames: collectionNames,
+            fetchPrefix: fetchPrefix
+        )
+    }
+
+    /// Creates a real Bitwarden/Vaultwarden `type: 5` (`sshKey`) cipher on stock Vaultwarden or local `.claviger` vaults.
+    public func createSSHKeyItem(
+        name: String,
+        privateKey: String,
+        publicKey: String,
+        fingerprint: String,
+        notes: String = "",
+        customFields: [EditableCustomField] = [],
+        folderID: UUID? = nil,
+        favorite: Bool = false,
+        reprompt: Bool = false
+    ) async throws -> VaultPresentation {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { throw PilotError.invalidInput }
+        await waitForSyncIfNeeded()
+        guard let stored, let current = opened, let token = current.access else { throw PilotError.locked }
+        let operation = try begin()
+        defer { finish(operation) }
+
+        func encryptString(_ plain: String) throws -> String {
+            let opID = UUID()
+            if plain.utf8.count <= 2048 {
+                return try NativeSDK.encryptItem(name: plain, notes: "", details: nil, operation: opID, key: current.key).name
+            } else {
+                return try NativeSDK.encryptItem(name: "x", notes: plain, details: nil, operation: opID, key: current.key).notes
+            }
+        }
+
+        var sshObj: [String: Any] = [:]
+        if !privateKey.isEmpty { sshObj["privateKey"] = try encryptString(privateKey) }
+        if !publicKey.isEmpty { sshObj["publicKey"] = try encryptString(publicKey) }
+        if !fingerprint.isEmpty { sshObj["keyFingerprint"] = try encryptString(fingerprint) }
+
+        var cipher: [String: Any] = [
+            "type": 5,
+            "name": try encryptString(trimmedName),
+            "favorite": favorite,
+            "reprompt": reprompt ? 1 : 0,
+            "sshKey": sshObj,
+        ]
+        if !notes.isEmpty {
+            cipher["notes"] = try encryptString(notes)
+        }
+        if let folderID {
+            cipher["folderId"] = folderID.uuidString.lowercased()
+        }
+        if !customFields.isEmpty {
+            var encodedFields = [[String: Any]]()
+            for field in customFields {
+                let encName = try encryptString(field.name.isEmpty ? "Field" : field.name)
+                if field.type == 3 {
+                    encodedFields.append(["name": encName, "value": NSNull(), "type": 3, "linkedId": field.linkedId ?? 100])
+                } else if field.value.isEmpty {
+                    encodedFields.append(["name": encName, "value": NSNull(), "type": field.type])
+                } else {
+                    encodedFields.append(["name": encName, "value": try encryptString(field.value), "type": field.type])
+                }
+            }
+            cipher["fields"] = encodedFields
+        }
+
+        let keyID = try SyncMetadata.validated(stored.snapshot.payload).userDecryption?.userKeyId
+        Self.prepareStandardCipherPayload(&cipher, encryptedFor: stored.snapshot.account.id, encryptedByKeyID: keyID)
+        let body = try JSONSerialization.data(withJSONObject: cipher, options: .sortedKeys)
+        let transport = try makeTransport(for: stored.snapshot)
+        let (_, status) = try await transport.send(.createStandardCipher(body), token: token, allowItemCreate: true)
+        try checked(operation)
+        guard status == 200 || status == 201 else { throw PilotError.unavailable }
+        finish(operation)
+        return try await sync()
+    }
+
+    public func listCLIItems() -> Result<[BiometricCLIItemSummary], BiometricCLIError> {
+        guard let opened else { return .failure(.locked) }
+        let summaries = opened.vault.items.map { item -> BiometricCLIItemSummary in
+            let s = item.summary
+            return BiometricCLIItemSummary(
+                id: item.id.uuidString.lowercased(),
+                name: item.name,
+                type: item.kind.rawValue,
+                username: item.reprompt ? nil : s.subtitle,
+                favorite: item.favorite,
+                folderId: item.folderId,
+                tags: s.tags
+            )
+        }
+        return .success(summaries)
+    }
+
+    public func getCLIItem(query: String, field: String?) -> Result<BiometricCLIValue, BiometricCLIError> {
+        guard let opened else { return .failure(.locked) }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.invalidRequest("Empty query")) }
+        let matched: DecryptedVault.Item? = {
+            if let uuid = UUID(uuidString: trimmed) {
+                return opened.vault.items.first { $0.id == uuid }
+            }
+            if let exact = opened.vault.items.first(where: { $0.name == trimmed }) {
+                return exact
+            }
+            return opened.vault.items.first { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }
+        }()
+        guard let item = matched else { return .failure(.notFound) }
+        if item.reprompt { return .failure(.repromptRequired) }
+
+        var fieldMap = [String: String]()
+        for f in item.fields {
+            if f.id.hasPrefix("uri-") {
+                if fieldMap["uri"] == nil { fieldMap["uri"] = f.value }
+            } else if f.id.hasPrefix("field-") || f.id.hasPrefix("custom-") {
+                fieldMap[f.label] = f.value
+            } else {
+                fieldMap[f.id] = f.value
+            }
+        }
+        if let totp = item.totp, !totp.isEmpty {
+            fieldMap["totp"] = totp
+        }
+
+        if let field, !field.isEmpty {
+            let needle = field.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if needle == "totp", let totp = item.totp, !totp.isEmpty,
+               let code = try? NativeSDK.totp(seed: totp, at: Date()).code {
+                return .success(.string(code))
+            }
+            if let direct = fieldMap[field] {
+                return .success(.string(direct))
+            }
+            if let ci = fieldMap.first(where: { $0.key.lowercased() == needle })?.value {
+                return .success(.string(ci))
+            }
+            if let byLabel = item.fields.first(where: { $0.label.lowercased() == needle })?.value {
+                return .success(.string(byLabel))
+            }
+            return .failure(.notFound)
+        }
+
+        return .success(.item(BiometricCLIItemProjection(
+            id: item.id.uuidString.lowercased(),
+            name: item.name,
+            kind: item.kind.rawValue,
+            fields: fieldMap
+        )))
+    }
+
+    public func totpForCLI(itemID: UUID) -> Result<BiometricCLITOTPResult, BiometricCLIError> {
+        guard let opened else { return .failure(.locked) }
+        guard let item = opened.vault.items.first(where: { $0.id == itemID }) else {
+            return .failure(.notFound)
+        }
+        if item.reprompt { return .failure(.repromptRequired) }
+        guard let seed = item.totp, !seed.isEmpty else { return .failure(.notFound) }
+        guard let generated = try? NativeSDK.totp(seed: seed, at: Date()) else {
+            return .failure(.notFound)
+        }
+        return .success(BiometricCLITOTPResult(code: generated.code, period: Int(generated.period)))
     }
 
     public func downloadAttachment(item id: UUID, attachment: String, passwordProof: String?) async throws -> Data {

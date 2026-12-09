@@ -643,3 +643,108 @@ fn b02_b03_b04_b05_ssh_keys_passkeys_timestamps_inactive_payloads_and_migration_
     );
     assert!(encrypted_passkey_login.is_ok(), "migration-scale encrypt_item must succeed");
 }
+
+#[test]
+fn watchtower_lite_and_hibp_k_anonymity_ffi() {
+    // 1. Strength scoring: "Password1234567" is weak, strong passphrase passes.
+    assert!(is_weak_password("Password1234567"));
+    assert!(is_weak_password("aaaaaaaaaaaaaaa"));
+    assert!(!is_weak_password("correct-horse-battery-staple"));
+    assert!(!is_weak_password("Xk9!mP2$vL8@qR4#wN"));
+
+    // 2. HIBP k-anonymity SHA-1 prefix/suffix ("password" -> 5BAA6 / 1E4C9B93F3F0682250B6CF8331B7EE68FD8)
+    let (prefix, suffix) = hibp_sha1_prefix_suffix("password");
+    assert_eq!(prefix, "5BAA6");
+    assert_eq!(suffix, "1E4C9B93F3F0682250B6CF8331B7EE68FD8");
+    let fake_range = "00000000000000000000000000000000000:0\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:3861493\r\n";
+    assert_eq!(hibp_match_range_response(&suffix, fake_range), Some(3_861_493));
+    assert_eq!(hibp_match_range_response("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", fake_range), None);
+
+    // 3. FFI claviger_hibp_prefix_sha1
+    let mut out_len = 0usize;
+    let pw = b"password";
+    let ptr = unsafe { claviger_hibp_prefix_sha1(pw.as_ptr(), pw.len(), &mut out_len) };
+    assert!(!ptr.is_null());
+    let hibp_json: Value = {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, out_len) };
+        serde_json::from_slice(bytes).unwrap()
+    };
+    unsafe { claviger_sdk_release(ptr, out_len) };
+    assert_eq!(hibp_json["prefix"], "5BAA6");
+    assert_eq!(hibp_json["suffix"], "1E4C9B93F3F0682250B6CF8331B7EE68FD8");
+
+    // 4. Watchtower Lite audit (insecure http, localhost excluded, 2FA nudge, expiring card)
+    // 2026-12-09T00:00:00Z = 1796774400
+    let now_ts = 1_796_774_400i64;
+    let items = vec![
+        json!({
+            "id": "l1", "name": "GitHub No 2FA", "kind": "login", "reprompt": false,
+            "fields": [{"id": "password", "value": "Password1234567"}],
+            "credentialURIs": [{"uri": "https://github.com/login"}],
+            "totp": null, "fido2Credentials": []
+        }),
+        json!({
+            "id": "l2", "name": "Legacy HTTP Site", "kind": "login", "reprompt": false,
+            "fields": [{"id": "password", "value": "correct-horse-battery-staple"}],
+            "credentialURIs": [{"uri": "http://legacy.example.invalid/login"}],
+            "totp": "JBSWY3DPEHPK3PXP", "fido2Credentials": []
+        }),
+        json!({
+            "id": "l3", "name": "Local Dev", "kind": "login", "reprompt": false,
+            "fields": [{"id": "password", "value": "correct-horse-battery-staple-2"}],
+            "credentialURIs": [{"uri": "http://localhost:8080"}],
+            "totp": null, "fido2Credentials": []
+        }),
+        json!({
+            "id": "c1", "name": "Expiring Visa", "kind": "card", "reprompt": false,
+            "fields": [{"id": "expMonth", "value": "1"}, {"id": "expYear", "value": "2027"}]
+        }),
+        json!({
+            "id": "c2", "name": "Valid Card", "kind": "card", "reprompt": false,
+            "fields": [{"id": "expMonth", "value": "12"}, {"id": "expYear", "value": "2029"}]
+        }),
+    ];
+
+    let report = watchtower_audit(&items, now_ts);
+    assert_eq!(report["weak"].as_array().unwrap().len(), 1);
+    assert_eq!(report["weak"][0]["id"], "l1");
+    assert_eq!(report["insecureHttp"].as_array().unwrap().len(), 1);
+    assert_eq!(report["insecureHttp"][0]["id"], "l2");
+    assert_eq!(report["twoFactorEligible"].as_array().unwrap().len(), 1);
+    assert_eq!(report["twoFactorEligible"][0]["domain"], "github.com");
+    assert_eq!(report["expiringCards"].as_array().unwrap().len(), 1);
+    assert_eq!(report["expiringCards"][0]["id"], "c1");
+    assert_eq!(report["expiringCards"][0]["status"], "expiring");
+    assert!(report["score"].as_u64().unwrap() < 100);
+}
+
+#[test]
+fn ssh_keygen_and_inspect_ffi_roundtrip() {
+    let req = br#"{"keyType":"ed25519","comment":"ffi@claviger.invalid"}"#;
+    let mut out_len = 0usize;
+    let ptr = unsafe { claviger_ssh_keygen_json(req.as_ptr(), req.len(), &mut out_len) };
+    assert!(!ptr.is_null());
+    let generated: Value = {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, out_len) };
+        serde_json::from_slice(bytes).unwrap()
+    };
+    unsafe { claviger_sdk_release(ptr, out_len) };
+    let priv_pem = generated["result"]["privateKey"].as_str().unwrap();
+    let fp = generated["result"]["keyFingerprint"].as_str().unwrap();
+    assert!(priv_pem.starts_with(concat!("-----BEGIN ", "OPENSSH PRIVATE KEY-----")));
+    assert!(fp.starts_with("SHA256:"));
+
+    let mut insp_len = 0usize;
+    let insp_ptr = unsafe {
+        claviger_ssh_inspect_json(priv_pem.as_ptr(), priv_pem.len(), &mut insp_len)
+    };
+    assert!(!insp_ptr.is_null());
+    let insp: Value = {
+        let bytes = unsafe { std::slice::from_raw_parts(insp_ptr, insp_len) };
+        serde_json::from_slice(bytes).unwrap()
+    };
+    unsafe { claviger_sdk_release(insp_ptr, insp_len) };
+    assert_eq!(insp["result"]["keyFingerprint"], fp);
+    assert_eq!(insp["result"]["comment"], "ffi@claviger.invalid");
+    assert_eq!(insp["result"]["encrypted"], false);
+}

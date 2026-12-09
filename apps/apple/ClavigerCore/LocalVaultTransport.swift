@@ -119,21 +119,41 @@ actor LocalVaultTransport: VaultTransport {
             }
             let incomingFolders = parsed["folders"] as? [[String: Any]] ?? []
             let incomingCiphers = parsed["ciphers"] as? [[String: Any]] ?? []
+            let relationships = parsed["folderRelationships"] as? [[String: Any]] ?? []
             let now = Self.timestamp()
             try mutatePayload { root in
                 var folders = root["folders"] as? [[String: Any]] ?? []
+                var assignedFolderIDs = [String]()
                 for var folder in incomingFolders {
-                    if (folder["id"] as? String)?.isEmpty != false {
-                        folder["id"] = UUID().uuidString.lowercased()
+                    let fid: String
+                    if let existing = folder["id"] as? String, !existing.isEmpty {
+                        fid = existing
+                    } else {
+                        fid = UUID().uuidString.lowercased()
+                        folder["id"] = fid
                     }
+                    assignedFolderIDs.append(fid)
                     folders.append(folder)
                 }
                 root["folders"] = folders
 
+                var cipherIndexToFolderID = [Int: String]()
+                for rel in relationships {
+                    if let cipherIdx = rel["key"] as? Int,
+                       let folderIdx = rel["value"] as? Int,
+                       folderIdx >= 0, folderIdx < assignedFolderIDs.count {
+                        cipherIndexToFolderID[cipherIdx] = assignedFolderIDs[folderIdx]
+                    }
+                }
+
                 var ciphers = root["ciphers"] as? [[String: Any]] ?? []
-                for var cipher in incomingCiphers {
+                for (index, var cipher) in incomingCiphers.enumerated() {
                     if (cipher["id"] as? String)?.isEmpty != false {
                         cipher["id"] = UUID().uuidString.lowercased()
+                    }
+                    if cipher["folderId"] == nil || cipher["folderId"] is NSNull,
+                       let mappedFolderID = cipherIndexToFolderID[index] {
+                        cipher["folderId"] = mappedFolderID
                     }
                     cipher["revisionDate"] = cipher["revisionDate"] ?? now
                     cipher["creationDate"] = cipher["creationDate"] ?? now

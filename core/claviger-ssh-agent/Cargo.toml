@@ -1,0 +1,17 @@
+[package]
+name = "claviger-ssh-agent"
+version = "0.4.1"
+edition = "2021"
+publish = false
+description = "Pure-Rust OpenSSH keygen, parser, fingerprint inspector, and SSH_AUTH_SOCK agent for Claviger"
+license = "ISC"
+
+[lib]
+name = "claviger_ssh_agent"
+crate-type = ["rlib"]
+
+[dependencies]
+base64 = "0.22"
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+zeroize = { version = "1.8", features = ["derive"] }

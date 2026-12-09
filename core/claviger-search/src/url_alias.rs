@@ -280,6 +280,12 @@ static ALIAS_GROUPS: &[&[&str]] = &[
     &["hetzner.com", "hetzner"],
     &["tailscale.com", "tailscale"],
     &["postgresql", "postgres", "pg"],
+    &["naver.com", "naver", "네이버", "neibeo"],
+    &["kakao.com", "kakao", "카카오"],
+    &["samsung.com", "samsung", "삼성", "samseong"],
+    &["rakuten.co.jp", "rakuten", "らくてん", "楽天"],
+    &["yandex.ru", "yandex", "яндекс"],
+    &["sberbank.ru", "sberbank", "sber", "сбербанк"],
 ];
 
 static ALIAS_LOOKUP: OnceLock<Vec<(&'static str, u16)>> = OnceLock::new();

@@ -70,8 +70,17 @@ final class VaultCreate {
             JSONObject login = encrypted.getJSONObject("login");
             Object website = login.isNull("website") ? JSONObject.NULL : new JSONObject()
                     .put("uri", login.getString("website")).put("uriChecksum", login.getString("checksum"));
-            return request.put("username", login.getString("username")).put("password", login.getString("password"))
+            request.put("username", login.getString("username")).put("password", login.getString("password"))
                     .put("website", website);
+            String totp = value(fields, "totp").trim();
+            if (!totp.isEmpty()) {
+                JSONObject encryptedTotp = (JSONObject)NativeSdk.execute(
+                        new JSONObject().put("op", "encrypt-item").put("name", totp)
+                                .put("operation", UUID.randomUUID().toString()).put("notes", ""),
+                        session.key);
+                request.put("totp", encryptedTotp.getString("name"));
+            }
+            return request;
         }
         JSONObject encryptedFields = kind == Kind.NOTE ? new JSONObject().put("notes", encrypted.getString("notes"))
                 : encrypted.getJSONObject("personal").getJSONObject("fields");

@@ -91,8 +91,8 @@
     </section>
   </main>
   <dialog id="health" aria-labelledby="health-title">
-    <h2 id="health-title">Vault Health</h2>
-    <p>Checks saved passwords in personal logins on this device. Protected logins are excluded.</p>
+    <h2 id="health-title">Watchtower Lite · Vault Health</h2>
+    <p>Checks saved logins and cards locally on this device. Protected items are excluded.</p>
     <div id="health-report"></div>
     <form method="dialog" class="actions"><button>Done</button></form>
   </dialog>
@@ -229,6 +229,7 @@
         <select id="edit-field"><option value="name">Name</option><option value="notes">Notes</option></select>
       </label>
       <label id="edit-name-label">Name <input id="edit-name" autocomplete="off"></label>
+      <label id="edit-text-label" hidden><span id="edit-text-title">Value</span> <input id="edit-text" autocomplete="off" spellcheck="false"></label>
       <label id="edit-notes-label" hidden>Notes <textarea id="edit-notes" rows="6" autocomplete="off"></textarea></label>
       <label id="edit-password-label" hidden>New password
         <span class="input-with-action">

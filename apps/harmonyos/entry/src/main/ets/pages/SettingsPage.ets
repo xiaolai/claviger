@@ -418,7 +418,7 @@ export struct SettingsPage {
             .fontColor(getClavigerColors(this.darkMode).textSecondary)
 
           Row({ space: ClavigerSpacing.sm }) {
-            Button('Sync / Export Now')
+            Button('Sync / Refresh')
               .height(ClavigerLayout.compactTouchTarget)
               .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
               .fontColor(getClavigerColors(this.darkMode).textOnAccent)

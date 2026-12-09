@@ -13,17 +13,17 @@ crate-type = ["rlib", "staticlib"]
 
 [features]
 fixture = []
-desktop = ["dep:ring", "tokio/sync"]
+desktop = ["tokio/sync"]
 lifecycle = []
 edit = ["lifecycle"]
-create = ["edit", "dep:ring"]
-attachment-write = ["edit", "dep:ring", "reqwest/multipart"]
+create = ["edit"]
+attachment-write = ["edit", "reqwest/multipart"]
 
 [dependencies]
 base64 = "0.22"
 claviger-native-sdk = { path = "../claviger-native-sdk" }
 reqwest = { workspace = true, features = ["rustls-no-provider"] }
-ring = { version = "0.17", optional = true }
+ring = "0.17"
 rpassword = "=7.5.1"
 rustls = { workspace = true }
 rustls-platform-verifier = { workspace = true }

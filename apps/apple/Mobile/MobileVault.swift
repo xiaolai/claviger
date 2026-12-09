@@ -303,6 +303,26 @@ private final class MobileSession {
         return report
     }
 
+    func checkWatchtowerBreaches() async throws -> [WatchtowerBreachFinding] {
+        guard vault != nil else { throw PilotError.locked }
+        let version = generation
+        let findings = try await core.checkWatchtowerBreaches()
+        guard version == generation, !Task.isCancelled, vault != nil else { throw PilotError.locked }
+        return findings
+    }
+
+    func renderEmergencyKitPDFData() throws -> Data {
+        guard let account = vault?.account else { throw PilotError.locked }
+        let content = EmergencyKitContent(
+            vaultName: isLocalVault ? account.email : (URL(string: account.server)?.host ?? "Vaultwarden"),
+            isLocalVault: isLocalVault,
+            vaultLocation: isLocalVault ? account.email : account.server,
+            accountEmail: isLocalVault ? nil : account.email,
+            serverURL: isLocalVault ? nil : account.server
+        )
+        return try EmergencyKitPDF.render(content)
+    }
+
     func revealField(_ field: String, in item: ItemSummary, proof: String?) async throws -> String {
         guard !pending, vault?.items.contains(where: { $0.id == item.id }) == true else { throw PilotError.locked }
         pending = true
@@ -355,6 +375,40 @@ private final class MobileSession {
         guard version == generation, !Task.isCancelled, vault != nil,
               case .value(let value) = result else { throw PilotError.locked }
         copyToClipboard(value, label: "One-time code")
+    }
+
+    func prepareImportPlan(from url: URL, format: VaultImportFormat? = nil) throws -> VaultImportPlan {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        return try VaultImporter.parse(fileURL: url, format: format, existingItems: vault?.items ?? [])
+    }
+
+    func commitImport(_ plan: VaultImportPlan, duplicateStrategy: VaultImportDuplicateStrategy = .skip) async throws -> VaultImportResult {
+        guard !pending, vault != nil else { throw PilotError.locked }
+        pending = true
+        let version = generation
+        defer { if version == generation { pending = false } }
+        let result = try await core.importPlan(plan, duplicateStrategy: duplicateStrategy)
+        let refreshed = try await core.presentation()
+        if version == generation {
+            vault = refreshed
+        }
+        return result
+    }
+
+    func buildEncryptedExportData(masterPasswordProof: String) async throws -> (Data, VaultSession.VaultExportReport) {
+        guard !pending, vault != nil else { throw PilotError.locked }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("claviger-export-\(UUID().uuidString).claviger")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let report = try await core.exportEncryptedLocalVault(to: tempURL, masterPasswordProof: masterPasswordProof)
+        let data = try Data(contentsOf: tempURL)
+        return (data, report)
+    }
+
+    func buildDecryptedExportJSON(masterPasswordProof: String) async throws -> (Data, VaultSession.VaultExportReport) {
+        guard !pending, vault != nil else { throw PilotError.locked }
+        return try await core.exportFullDecryptedVaultJSON(masterPasswordProof: masterPasswordProof)
     }
 
     var attachmentGeneration: Int { generation }
@@ -2360,6 +2414,18 @@ private struct MobileSettingsSheet: View {
     @State private var pinConfirmDraft = ""
     @State private var pinError: String?
     @State private var copiedVersion = false
+    @State private var pickingImportFile = false
+    @State private var importPlanPreview: VaultImportPlan?
+    @State private var importDuplicateStrategy: VaultImportDuplicateStrategy = .skip
+    @State private var importCommitInProgress = false
+    @State private var importExportStatus: String?
+    @State private var promptingEncryptedExport = false
+    @State private var promptingDecryptedExport = false
+    @State private var exportPasswordProof = ""
+    @State private var pendingExportDocument: MobileVaultExportDocument?
+    @State private var pendingExportContentType: UTType = .data
+    @State private var pendingExportFilename = "claviger-vault-backup.claviger"
+    @State private var presentingFileExporter = false
 
     var body: some View {
         NavigationStack {
@@ -2506,6 +2572,52 @@ private struct MobileSettingsSheet: View {
                     Toggle("Lock when folded", isOn: $lockOnFold)
                         .accessibilityIdentifier("LockOnFoldToggle")
                 }
+                Section("Import & Export") {
+                    Button("Import Vault (1Password, Bitwarden, CSV)…", systemImage: "square.and.arrow.down.on.square") {
+                        importExportStatus = nil
+                        pickingImportFile = true
+                    }
+                    .disabled(model.pending || model.vault == nil)
+                    .accessibilityIdentifier("MobileImportVaultButton")
+
+                    Button("Export Encrypted Vault (.claviger)…", systemImage: "lock.doc") {
+                        exportPasswordProof = ""
+                        importExportStatus = nil
+                        promptingEncryptedExport = true
+                    }
+                    .disabled(model.pending || model.vault == nil)
+                    .accessibilityIdentifier("MobileExportEncryptedButton")
+
+                    Button("Export Decrypted JSON…", systemImage: "doc.plaintext") {
+                        exportPasswordProof = ""
+                        importExportStatus = nil
+                        promptingDecryptedExport = true
+                    }
+                    .disabled(model.pending || model.vault == nil)
+                    .accessibilityIdentifier("MobileExportDecryptedButton")
+
+                    Button("Export Emergency Kit PDF…", systemImage: "doc.richtext") {
+                        importExportStatus = nil
+                        do {
+                            let pdfData = try model.renderEmergencyKitPDFData()
+                            pendingExportDocument = MobileVaultExportDocument(data: pdfData)
+                            pendingExportContentType = .pdf
+                            pendingExportFilename = "Claviger-Emergency-Kit.pdf"
+                            presentingFileExporter = true
+                            importExportStatus = "Prepared Emergency Kit PDF."
+                        } catch {
+                            importExportStatus = "Emergency Kit failed: \(error.localizedDescription)"
+                        }
+                    }
+                    .disabled(model.pending || model.vault == nil)
+                    .accessibilityIdentifier("MobileExportEmergencyKitButton")
+
+                    if let importExportStatus {
+                        Text(importExportStatus)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Section("About") {
                     LabeledContent("Version") {
                         Text(ClavigerBuildInfo.version)
@@ -2576,6 +2688,112 @@ private struct MobileSettingsSheet: View {
             }
             .onAppear {
                 if model.pinEnrolled { pinLengthChoice = model.pinLength }
+            }
+            .fileImporter(
+                isPresented: $pickingImportFile,
+                allowedContentTypes: [.data, .json, .commaSeparatedText, .zip],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
+                    do {
+                        importPlanPreview = try model.prepareImportPlan(from: url)
+                        importDuplicateStrategy = .skip
+                        importExportStatus = nil
+                    } catch {
+                        importExportStatus = "Import failed: \(error.localizedDescription)"
+                    }
+                case .failure(let error):
+                    importExportStatus = "Could not open file: \(error.localizedDescription)"
+                }
+            }
+            .sheet(isPresented: Binding(
+                get: { importPlanPreview != nil },
+                set: { if !$0 { importPlanPreview = nil } }
+            )) {
+                if let plan = importPlanPreview {
+                    MobileImportPreviewSheet(
+                        plan: plan,
+                        duplicateStrategy: $importDuplicateStrategy,
+                        importing: $importCommitInProgress,
+                        onCancel: { importPlanPreview = nil },
+                        onCommit: {
+                            importCommitInProgress = true
+                            Task {
+                                do {
+                                    let res = try await model.commitImport(plan, duplicateStrategy: importDuplicateStrategy)
+                                    importPlanPreview = nil
+                                    importCommitInProgress = false
+                                    importExportStatus = "Imported \(res.importedCount) items, \(res.createdFolderCount) folders (\(res.skippedDuplicateCount) skipped)."
+                                } catch {
+                                    importCommitInProgress = false
+                                    importExportStatus = "Import failed: \(error.localizedDescription)"
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+            .alert("Export Encrypted Vault", isPresented: $promptingEncryptedExport) {
+                SecureField("Master password", text: $exportPasswordProof)
+                Button("Cancel", role: .cancel) { exportPasswordProof = "" }
+                Button("Export (.claviger)") {
+                    let proof = exportPasswordProof
+                    exportPasswordProof = ""
+                    Task {
+                        do {
+                            let (data, report) = try await model.buildEncryptedExportData(masterPasswordProof: proof)
+                            pendingExportDocument = MobileVaultExportDocument(data: data)
+                            pendingExportContentType = .data
+                            pendingExportFilename = "claviger-vault-backup.claviger"
+                            presentingFileExporter = true
+                            importExportStatus = "Prepared encrypted backup (\(report.activeCount) active, \(report.folderCount) folders)."
+                        } catch {
+                            importExportStatus = "Export failed: \(error.localizedDescription)"
+                        }
+                    }
+                }
+                .disabled(exportPasswordProof.isEmpty)
+            } message: {
+                Text("Confirm your master password to export an AES-256-GCM encrypted .claviger backup.")
+            }
+            .alert("Export Decrypted JSON", isPresented: $promptingDecryptedExport) {
+                SecureField("Master password", text: $exportPasswordProof)
+                Button("Cancel", role: .cancel) { exportPasswordProof = "" }
+                Button("Export JSON", role: .destructive) {
+                    let proof = exportPasswordProof
+                    exportPasswordProof = ""
+                    Task {
+                        do {
+                            let (data, report) = try await model.buildDecryptedExportJSON(masterPasswordProof: proof)
+                            pendingExportDocument = MobileVaultExportDocument(data: data)
+                            pendingExportContentType = .json
+                            pendingExportFilename = "claviger-vault-export.json"
+                            presentingFileExporter = true
+                            importExportStatus = "Prepared decrypted JSON (\(report.activeCount) active, \(report.folderCount) folders)."
+                        } catch {
+                            importExportStatus = "Export failed: \(error.localizedDescription)"
+                        }
+                    }
+                }
+                .disabled(exportPasswordProof.isEmpty)
+            } message: {
+                Text("Warning: This exports unencrypted plaintext JSON containing your passwords and secrets. Enter your master password to confirm.")
+            }
+            .fileExporter(
+                isPresented: $presentingFileExporter,
+                document: pendingExportDocument,
+                contentType: pendingExportContentType,
+                defaultFilename: pendingExportFilename
+            ) { result in
+                pendingExportDocument = nil
+                switch result {
+                case .success(let url):
+                    importExportStatus = "Exported to \(url.lastPathComponent)."
+                case .failure(let error):
+                    importExportStatus = "Export canceled or failed: \(error.localizedDescription)"
+                }
             }
             .task { await model.refreshAutoFillStatus() }
             .alert("Set \(pinLengthChoice.rawValue)-digit PIN", isPresented: $promptingPIN) {
@@ -2803,6 +3021,9 @@ private struct MobileVaultHealth: View {
     @Environment(\.dismiss) private var dismiss
     @State private var report: VaultHealthReport?
     @State private var failed = false
+    @State private var breaches: [WatchtowerBreachFinding]?
+    @State private var checkingBreaches = false
+    @State private var breachError: String?
 
     var body: some View {
         NavigationStack {
@@ -2810,18 +3031,17 @@ private struct MobileVaultHealth: View {
                 if model.vault != nil {
                     Section {
                         if let report {
-                            let issueCount = report.reused.count + report.short.count
+                            let issueCount = report.totalFindingsCount
                             HStack(spacing: MobileMetrics.Spacing.md) {
                                 Image(systemName: issueCount == 0 ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
                                     .font(.largeTitle)
-                                    .foregroundStyle(issueCount == 0 ? .green : .orange)
+                                    .foregroundStyle(report.score >= 85 ? .green : (report.score >= 60 ? .orange : .red))
                                 VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
-                                    Text("Passwords checked: \(report.passwordsChecked)")
+                                    Text("Watchtower Score: \(report.score) / 100")
                                         .font(.headline)
+                                        .monospacedDigit()
                                         .accessibilityIdentifier("HealthCount")
-                                    Text(issueCount == 0
-                                         ? "All checked passwords look strong and unique."
-                                         : "\(report.reused.count) reused · \(report.short.count) weak")
+                                    Text("\(report.passwordsChecked) passwords checked · \(issueCount) finding\(issueCount == 1 ? "" : "s")")
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 }
@@ -2833,15 +3053,64 @@ private struct MobileVaultHealth: View {
                         } else if failed {
                             Text("Couldn’t check the vault.").foregroundStyle(.secondary)
                         } else {
-                            ProgressView("Checking passwords…")
+                            ProgressView("Running Watchtower audit…")
                         }
                         Text("Protected and shared logins are excluded.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Section("Breach Check (HIBP k-Anonymity)") {
+                        Button {
+                            checkingBreaches = true
+                            breachError = nil
+                            Task {
+                                do {
+                                    breaches = try await model.checkWatchtowerBreaches()
+                                } catch {
+                                    breachError = "Could not reach Have I Been Pwned."
+                                }
+                                checkingBreaches = false
+                            }
+                        } label: {
+                            Label(checkingBreaches ? "Checking Breaches…" : "Check Breaches (HIBP)",
+                                  systemImage: "shield.lefthalf.filled.badge.checkmark")
+                        }
+                        .disabled(checkingBreaches)
+                        Text("Opt-in: sends only 5-character SHA-1 prefixes. Passwords and domains never leave this device.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if let breachError {
+                            Text(breachError).font(.caption).foregroundStyle(.red)
+                        }
+                        if let breaches {
+                            if breaches.isEmpty {
+                                Label("No compromised passwords found.", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            } else {
+                                ForEach(breaches) { entry in
+                                    Button {
+                                        select(entry.item)
+                                        if isModal { dismiss() }
+                                    } label: {
+                                        HStack {
+                                            Text(entry.item.name)
+                                            Spacer()
+                                            Text("\(entry.breachCount.formatted()) breaches")
+                                                .font(.caption)
+                                                .foregroundStyle(.red)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let report {
                         findings("Reused passwords", items: report.reused)
+                        findings("Weak passwords", items: report.weak)
                         findings("Fewer than \(VaultHealthReport.shortPasswordThreshold) characters", items: report.short)
+                        findings("Unencrypted HTTP websites", items: report.insecureHTTP.map(\.item))
+                        findings("Expiring & expired cards", items: report.expiringCards.map(\.item))
+                        findings("2FA available", items: report.twoFactorEligible.map(\.item))
                     }
                 }
             }
@@ -3226,6 +3495,20 @@ private struct MobileItem: View {
                                 .background(Capsule().fill(Color.orange.opacity(MobileMetrics.Opacity.badgeTint)))
                         }
                     }
+                    if !liveSummary.tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: MobileMetrics.Spacing.xs) {
+                                ForEach(liveSummary.tags, id: \.self) { tag in
+                                    Text("#\(tag)")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(Color.accentColor)
+                                        .padding(.horizontal, MobileMetrics.Spacing.sm)
+                                        .padding(.vertical, MobileMetrics.Spacing.xxs)
+                                        .background(Capsule().fill(Color.accentColor.opacity(MobileMetrics.Opacity.badgeTint)))
+                                }
+                            }
+                        }
+                    }
                 }
                 Spacer()
                 #if CLAVIGER_WRITE_BUILD
@@ -3301,6 +3584,8 @@ private struct MobileItem: View {
                                     .font(.body.monospaced())
                                     .foregroundStyle(.secondary)
                             }
+                        } else if field.id == "notes", let noteValue = field.value, !noteValue.isEmpty {
+                            MobileMarkdownNoteText(text: noteValue)
                         } else {
                             Text(field.value ?? "Protected")
                                 .font(.body)
@@ -4800,6 +5085,156 @@ private struct MobileEditSheet: View {
             }
             message = error.localizedDescription
         }
+    }
+}
+
+private struct MobileVaultExportDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.data, .json] }
+    let data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        self.data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct MobileImportPreviewSheet: View {
+    let plan: VaultImportPlan
+    @Binding var duplicateStrategy: VaultImportDuplicateStrategy
+    @Binding var importing: Bool
+    let onCancel: () -> Void
+    let onCommit: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Summary") {
+                    LabeledContent("Source", value: plan.format.displayName)
+                    LabeledContent("File", value: plan.fileName)
+                    LabeledContent("Total Items") {
+                        Text("\(plan.totalCount)").monospacedDigit()
+                    }
+                    LabeledContent("Logins") {
+                        Text("\(plan.loginCount)").monospacedDigit()
+                    }
+                    if plan.noteCount > 0 {
+                        LabeledContent("Secure Notes") { Text("\(plan.noteCount)").monospacedDigit() }
+                    }
+                    if plan.cardCount > 0 {
+                        LabeledContent("Cards") { Text("\(plan.cardCount)").monospacedDigit() }
+                    }
+                    if plan.identityCount > 0 {
+                        LabeledContent("Identities") { Text("\(plan.identityCount)").monospacedDigit() }
+                    }
+                    if plan.sshKeyCount > 0 {
+                        LabeledContent("SSH Keys") { Text("\(plan.sshKeyCount)").monospacedDigit() }
+                    }
+                    LabeledContent("Folders") {
+                        Text("\(plan.folders.count)").monospacedDigit()
+                    }
+                }
+
+                if plan.duplicateCount > 0 {
+                    Section("Duplicates (\(plan.duplicateCount))") {
+                        Picker("When matching items exist", selection: $duplicateStrategy) {
+                            ForEach(VaultImportDuplicateStrategy.allCases) { option in
+                                Text(option.displayName).tag(option)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
+
+                if !plan.warnings.isEmpty {
+                    Section("Warnings (\(plan.warnings.count))") {
+                        ForEach(plan.warnings.prefix(20)) { warning in
+                            Text(warning.row.map { "Row \($0) · \(warning.itemName): \(warning.message)" } ?? "\(warning.itemName): \(warning.message)")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section("Preview (\(plan.itemsToImport(strategy: duplicateStrategy).count) to import)") {
+                    ForEach(plan.items.prefix(50)) { item in
+                        VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
+                            Text(item.name)
+                                .font(.body.weight(.medium))
+                            Text(item.primarySubtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Import Preview")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                        .disabled(importing)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    let count = plan.itemsToImport(strategy: duplicateStrategy).count
+                    Button(importing ? "Importing…" : "Import (\(count))", action: onCommit)
+                        .disabled(importing || count == 0)
+                }
+            }
+        }
+    }
+}
+
+private struct MobileMarkdownNoteText: View {
+    let text: String
+    @State private var showRaw = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xs) {
+            HStack {
+                Spacer()
+                Picker("Note Mode", selection: $showRaw) {
+                    Text("Preview").tag(false)
+                    Text("Raw").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+            if showRaw {
+                Text(text)
+                    .font(.body.monospaced())
+                    .textSelection(.enabled)
+            } else {
+                Text(safeMarkdown(text))
+                    .font(.body)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func safeMarkdown(_ input: String) -> AttributedString {
+        guard var attributed = try? AttributedString(
+            markdown: input,
+            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) else {
+            return AttributedString(input)
+        }
+        for run in attributed.runs {
+            if let link = run.link {
+                let scheme = link.scheme?.lowercased() ?? ""
+                if scheme != "https" && scheme != "http" {
+                    attributed[run.range].link = nil
+                }
+            }
+        }
+        return attributed
     }
 }
 #endif

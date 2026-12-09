@@ -52,9 +52,10 @@ const badgeAdapter = {
 };
 
 const saveOffers = new SaveOfferManager(badgeAdapter);
-// Session-only, non-secret item metadata cache (id/name/username/host/hasTOTP/reprompt).
+// Session-only, non-secret item & folder metadata caches (id/name/username/host/hasTOTP/reprompt).
 // Never stores passwords or TOTP secrets, and clears immediately on lock or disconnect.
 const knownVaultItems = new Map();
+const knownVaultFolders = new Map();
 const tabTopDocumentIds = new Map();
 const OFFSCREEN_CLIPBOARD_URL = "popup.html?offscreen=1";
 const CLIPBOARD_CLEAR_ALARM = "claviger:clearClipboard";
@@ -357,6 +358,39 @@ function rememberVaultItems(items, fallbackOrigin = "") {
   }
 }
 
+function rememberVaultFolders(payload) {
+  if (!payload || typeof payload !== "object") return;
+  if (Array.isArray(payload.folders)) {
+    for (const folder of payload.folders) {
+      const id = typeof folder?.id === "string" ? folder.id.trim() : "";
+      const name = typeof folder?.name === "string" ? folder.name.trim() : "";
+      if (id && name) {
+        knownVaultFolders.set(id, { id, name });
+      }
+    }
+  }
+  const items = Array.isArray(payload.items)
+    ? payload.items
+    : Array.isArray(payload.matches)
+      ? payload.matches
+      : Array.isArray(payload)
+        ? payload
+        : [];
+  for (const item of items) {
+    const id = typeof item?.folderId === "string" ? item.folderId.trim() : "";
+    const name = typeof item?.folderName === "string" ? item.folderName.trim() : "";
+    if (id && name) {
+      knownVaultFolders.set(id, { id, name });
+    }
+  }
+}
+
+export function listKnownFolders() {
+  return [...knownVaultFolders.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+  );
+}
+
 function listAllKnownItems() {
   return [...knownVaultItems.values()].sort((a, b) =>
     (a.name || "").localeCompare(b.name || "", undefined, { sensitivity: "base" }),
@@ -488,6 +522,7 @@ export function handleNativeMessage(msg) {
     };
     if (vaultState.phase !== "open") {
       knownVaultItems.clear();
+      knownVaultFolders.clear();
       void clearAndCancelBackgroundClipboardClear();
       void saveOffers.clearAll();
     }
@@ -502,6 +537,7 @@ export function handleNativeMessage(msg) {
       error: msg.error || "Desktop app unavailable",
     };
     knownVaultItems.clear();
+    knownVaultFolders.clear();
     void clearAndCancelBackgroundClipboardClear();
     updateGlobalBadge();
   }
@@ -531,6 +567,7 @@ function connectNativeHost() {
       }
       pendingRequests.clear();
       knownVaultItems.clear();
+      knownVaultFolders.clear();
       void clearAndCancelBackgroundClipboardClear();
       void saveOffers.clearAll();
       updateGlobalBadge();
@@ -543,6 +580,7 @@ function connectNativeHost() {
             ? normalizePinLength(res.pinLength)
             : null;
         vaultState = { ...vaultState, ...res, pinEnrolled: nextPinEnrolled, pinLength: nextPinLength, connected: true, error: null };
+        rememberVaultFolders(res);
         updateGlobalBadge();
       }
     }).catch(() => {});
@@ -618,11 +656,46 @@ export async function handleRuntimeMessage(msg, sender = {}) {
         try {
           const res = await sendNativeRpc("vault.queryOrigin", { origin: check.origin, url: sender.url || check.origin });
           const items = res?.items || res?.matches || [];
-          if (vaultState.phase === "open") rememberVaultItems(items, check.origin);
+          if (vaultState.phase === "open") {
+            rememberVaultItems(items, check.origin);
+            rememberVaultFolders(res);
+          }
           return { ok: true, state: vaultState, items };
         } catch (err) {
           return { ok: true, state: { ...vaultState, connected: false, error: err.message }, items: [] };
         }
+      }
+      case "claviger:queryCategory": {
+        const category = msg.category === "card" ? "card" : msg.category === "identity" ? "identity" : "";
+        if (!category) {
+          return { ok: false, error: "invalid_category", items: [] };
+        }
+        if (vaultState.phase !== "open") {
+          return { ok: true, state: vaultState, items: [] };
+        }
+        try {
+          const res = await sendNativeRpc("vault.search", {
+            query: category === "card" ? "type:card" : "type:identity",
+            origin: check.origin,
+            limit: 25,
+          });
+          const items = res?.items || res?.matches || [];
+          rememberVaultFolders(res);
+          return { ok: true, state: vaultState, items };
+        } catch (err) {
+          return { ok: true, state: { ...vaultState, connected: false, error: err.message }, items: [] };
+        }
+      }
+      case "claviger:listFolders": {
+        if (vaultState.phase === "open" && knownVaultFolders.size === 0) {
+          try {
+            const st = await sendNativeRpc("vault.status", {});
+            rememberVaultFolders(st);
+          } catch {
+            // Non-fatal
+          }
+        }
+        return { ok: true, folders: listKnownFolders() };
       }
       case "claviger:resolveFill": {
         const res = await sendNativeRpc("vault.resolveFill", {
@@ -659,14 +732,26 @@ export async function handleRuntimeMessage(msg, sender = {}) {
         let existing = [];
         try {
           const q = await sendNativeRpc("vault.queryOrigin", { origin: check.origin, url: sender.url || check.origin });
-          existing = q?.items || [];
+          existing = q?.items || q?.matches || [];
+          rememberVaultFolders(q);
         } catch {
           // Allow arming save offer even if query fails
         }
+        if (knownVaultFolders.size === 0) {
+          try {
+            const st = await sendNativeRpc("vault.status", {});
+            rememberVaultFolders(st);
+          } catch {
+            // Non-fatal
+          }
+        }
         const offer = await saveOffers.armFromSubmission(tabId, msg.capture, existing, sender);
-        return { ok: true, offer };
+        return { ok: true, offer, folders: listKnownFolders() };
       }
       case "claviger:commitSaveOffer": {
+        const overrides = {};
+        if (typeof msg.name === "string") overrides.name = msg.name;
+        if (Object.prototype.hasOwnProperty.call(msg, "folderId")) overrides.folderId = msg.folderId;
         const saved = await saveOffers.commit(
           tabId,
           {
@@ -674,6 +759,7 @@ export async function handleRuntimeMessage(msg, sender = {}) {
             updateLoginPassword: (p) => sendNativeRpc("vault.updatePassword", p),
           },
           msg.offerId ?? null,
+          overrides,
         );
         if (!saved) {
           return { ok: false, error: "Save offer expired or superseded" };
@@ -828,11 +914,13 @@ export async function handleRuntimeMessage(msg, sender = {}) {
             ? normalizePinLength(st.pinLength)
             : null;
         vaultState = { ...vaultState, ...st, pinEnrolled: nextPinEnrolled, pinLength: nextPinLength, connected: true, error: null };
+        rememberVaultFolders(st);
         if (vaultState.phase === "open") {
           if (initialOrigin) {
             const q = await sendNativeRpc("vault.queryOrigin", { origin: initialOrigin, url: activeTab.url });
             items = q?.items || q?.matches || [];
             rememberVaultItems(items, initialOrigin);
+            rememberVaultFolders(q);
           }
           try {
             const s = await sendNativeRpc("vault.search", {
@@ -843,11 +931,13 @@ export async function handleRuntimeMessage(msg, sender = {}) {
             });
             searchItems = s?.items || s?.matches || [];
             rememberVaultItems(searchItems);
+            rememberVaultFolders(s);
           } catch {
             // Older desktop host without vault.search falls back to remembered items
           }
         } else {
           knownVaultItems.clear();
+          knownVaultFolders.clear();
         }
       } catch (err) {
         vaultState = { ...vaultState, connected: false, error: err.message };
@@ -951,6 +1041,7 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       await sendNativeRpc("vault.lock", {});
       vaultState = { ...vaultState, phase: "locked" };
       knownVaultItems.clear();
+      knownVaultFolders.clear();
       await clearAndCancelBackgroundClipboardClear();
       await saveOffers.clearAll();
       updateGlobalBadge();
@@ -1073,6 +1164,9 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       return { ok: true, value: res?.value || res?.password || res?.totp || "" };
     }
     case "popup:commitSaveOffer": {
+      const overrides = {};
+      if (typeof msg.name === "string") overrides.name = msg.name;
+      if (Object.prototype.hasOwnProperty.call(msg, "folderId")) overrides.folderId = msg.folderId;
       const saved = await saveOffers.commit(
         msg.tabId,
         {
@@ -1080,6 +1174,7 @@ export async function handleRuntimeMessage(msg, sender = {}) {
           updateLoginPassword: (p) => sendNativeRpc("vault.updatePassword", p),
         },
         msg.offerId ?? null,
+        overrides,
       );
       if (!saved) {
         return { ok: false, error: "Save offer expired or superseded" };

@@ -85,18 +85,29 @@ final class VaultModel {
     var generatedPassword = ""
     var searchFocusRequest = UUID()
     var openSettingsRequest = UUID()
+    var openDataFoldersRequest = UUID()
     var touchIDSetupRequested = false
     var verificationError: String?
     var healthFindingsCount = 0
     private(set) var cachedHealthReport: (generation: Int, report: VaultHealthReport)?
     private(set) var healthReportFailed = false
+    private(set) var breachFindings: [WatchtowerBreachFinding]?
+    private(set) var checkingBreaches = false
+    private(set) var breachCheckError: String?
     var quickAccessOpenItemRequest: (token: UUID, itemID: UUID)?
     var generatorOpen = false
     var newItemOpen = false
+    var importWizardOpen = false
+    var mountVaultSheetOpen = false
     var editItemTarget: UUID?
     var archiveItemTarget: UUID?
     var largeTypeItemTarget: UUID?
     var activeBrowserTab: NativeMessagingActiveTab?
+
+    var workspaceScope: VaultWorkspaceScope = .allVaults
+    private(set) var mountedVaults: [MountedVaultDescriptor] = []
+    @ObservationIgnored private var mountedSessions = [UUID: (descriptor: MountedVaultDescriptor, session: VaultSession, items: [ItemSummary])]()
+    @ObservationIgnored private var workspaceOmniSearch: OmniSearchEngine?
 
     @ObservationIgnored var onPhaseChanged: ((Phase) -> Void)?
     @ObservationIgnored private var activeSyncTask: Task<Void, Never>?
@@ -694,6 +705,221 @@ final class VaultModel {
         try await session.exportEncryptedLocalVault(to: url, masterPasswordProof: masterPasswordProof)
     }
 
+    func exportDecryptedVaultJSON(to url: URL, masterPasswordProof: String) async throws -> VaultSession.VaultExportReport {
+        let (data, report) = try await session.exportFullDecryptedVaultJSON(masterPasswordProof: masterPasswordProof)
+        try LocalVaultEnvelope.coordinatedAtomicWrite(data, to: url)
+        return report
+    }
+
+    func prepareImportPlan(from url: URL, format: VaultImportFormat? = nil) throws -> VaultImportPlan {
+        try VaultImporter.parse(fileURL: url, format: format, existingItems: vault?.items ?? [])
+    }
+
+    func commitImport(_ plan: VaultImportPlan, duplicateStrategy: VaultImportDuplicateStrategy = .skip) async throws -> VaultImportResult {
+        activity()
+        let current = revision
+        pending = true
+        alert = nil
+        defer { if current == revision { pending = false } }
+        let result = try await session.importPlan(plan, duplicateStrategy: duplicateStrategy)
+        let refreshed = try await session.presentation()
+        if current == revision {
+            present(refreshed)
+            status = "Imported \(result.importedCount) item\(result.importedCount == 1 ? "" : "s")."
+        }
+        return result
+    }
+
+    var primaryVaultDisplayName: String {
+        if isLocalVault {
+            return localVaultURL?.deletingPathExtension().lastPathComponent ?? "Personal (.claviger)"
+        }
+        if let host = URL(string: server)?.host, !host.isEmpty {
+            return "Vaultwarden (\(host))"
+        }
+        return "Vaultwarden"
+    }
+
+    var allWorkspaceItems: [ItemSummary] {
+        let primary = vault?.items ?? []
+        let mounted = mountedVaults.compactMap { desc -> (descriptor: MountedVaultDescriptor, items: [ItemSummary])? in
+            guard let entry = mountedSessions[desc.id] else { return nil }
+            return (entry.descriptor, entry.items)
+        }
+        return MultiVaultWorkspace.mergedItems(
+            primaryName: primaryVaultDisplayName,
+            primaryItems: primary,
+            mountedVaults: mounted,
+            scope: workspaceScope
+        )
+    }
+
+    var allWorkspaceTags: [(tag: String, count: Int)] {
+        MultiVaultWorkspace.allTags(in: allWorkspaceItems)
+    }
+
+    func mountLocalVault(url: URL, password: String, keyfileURL: URL?) async throws {
+        guard phase == .open else { throw PilotError.locked }
+        let storageDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("claviger-mount-\(UUID().uuidString)", isDirectory: true)
+        let keyfileData: Data? = try keyfileURL.map { try Data(contentsOf: $0) }
+        let secondarySession = VaultSession(stateDirectory: storageDir)
+        let presented = try await secondarySession.openLocalVault(at: url, password: password, keyfileData: keyfileData)
+        let displayName = url.deletingPathExtension().lastPathComponent
+        let descriptor = MountedVaultDescriptor(name: displayName, url: url, itemCount: presented.items.count)
+        mountedSessions[descriptor.id] = (descriptor, secondarySession, presented.items)
+        mountedVaults.append(descriptor)
+        rebuildWorkspaceSearchIndex()
+        vaultGeneration &+= 1
+        status = "Mounted vault \(displayName) (\(presented.items.count) items)."
+    }
+
+    func unmountLocalVault(_ id: UUID) {
+        guard let removed = mountedSessions.removeValue(forKey: id) else { return }
+        mountedVaults.removeAll { $0.id == id }
+        if workspaceScope == .mounted(id) {
+            workspaceScope = .allVaults
+        }
+        if let sel = selection, removed.items.contains(where: { $0.id == sel }) {
+            select(nil)
+        }
+        Task { await removed.session.lock() }
+        rebuildWorkspaceSearchIndex()
+        vaultGeneration &+= 1
+        status = "Unmounted vault \(removed.descriptor.name)."
+    }
+
+    private func rebuildWorkspaceSearchIndex() {
+        guard !mountedSessions.isEmpty else {
+            workspaceOmniSearch = nil
+            return
+        }
+        let engine = OmniSearchEngine()
+        let items = MultiVaultWorkspace.mergedItems(
+            primaryName: primaryVaultDisplayName,
+            primaryItems: vault?.items ?? [],
+            mountedVaults: mountedVaults.compactMap { desc in
+                guard let entry = mountedSessions[desc.id] else { return nil }
+                return (entry.descriptor, entry.items)
+            },
+            scope: .allVaults
+        )
+        let inactive = vault?.inactive ?? []
+        let archived = inactive.filter { $0.state == .archived }
+        let trashed = inactive.filter { $0.state == .trash }
+        _ = engine.rebuild(summaries: items, archived: archived, trashed: trashed)
+        workspaceOmniSearch = engine
+    }
+
+    private func owningSession(for itemID: UUID) -> VaultSession {
+        for entry in mountedSessions.values where entry.items.contains(where: { $0.id == itemID }) {
+            return entry.session
+        }
+        return session
+    }
+
+    func createSSHKeyItem(
+        name: String,
+        privateKey: String,
+        publicKey: String,
+        fingerprint: String,
+        notes: String = "",
+        customFields: [EditableCustomField] = [],
+        folderID: UUID? = nil,
+        favorite: Bool = false,
+        reprompt: Bool = false
+    ) async -> Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard phase == .open, !pending, !trimmedName.isEmpty else { return false }
+        activity()
+        dismissDisclosure()
+        let current = revision
+        pending = true
+        alert = nil
+        defer { if current == revision { pending = false } }
+        do {
+            let refreshed = try await session.createSSHKeyItem(
+                name: trimmedName,
+                privateKey: privateKey,
+                publicKey: publicKey,
+                fingerprint: fingerprint,
+                notes: notes,
+                customFields: customFields,
+                folderID: folderID,
+                favorite: favorite,
+                reprompt: reprompt
+            )
+            guard current == revision else { return false }
+            present(refreshed)
+            status = "Saved SSH key \"\(trimmedName)\"."
+            return true
+        } catch {
+            if current == revision {
+                alert = readable(error)
+            }
+            return false
+        }
+    }
+
+    func checkWatchtowerBreaches() {
+        guard phase == .open, !checkingBreaches else { return }
+        checkingBreaches = true
+        breachCheckError = nil
+        let current = revision
+        let generation = vaultGeneration
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let findings = try await self.session.checkWatchtowerBreaches()
+                guard current == self.revision, self.phase == .open, self.vaultGeneration == generation else { return }
+                self.breachFindings = findings
+                self.checkingBreaches = false
+            } catch {
+                guard current == self.revision else { return }
+                self.breachCheckError = "Could not reach Have I Been Pwned. Check your connection and try again."
+                self.checkingBreaches = false
+            }
+        }
+    }
+
+    func exportEmergencyKitPDF(to url: URL, keyfileURL: URL? = nil) throws {
+        guard phase == .open else { throw PilotError.locked }
+        var keyHex: String?
+        if let keyfileURL {
+            let data = try Data(contentsOf: keyfileURL)
+            if !data.isEmpty && data.count <= 4096 {
+                keyHex = data.map { String(format: "%02x", $0) }.joined()
+            }
+        }
+        let location = isLocalVault
+            ? (localVaultURL?.path ?? "Local .claviger file")
+            : (server.isEmpty ? "Vaultwarden Server" : server)
+        let content = EmergencyKitContent(
+            vaultName: primaryVaultDisplayName,
+            isLocalVault: isLocalVault,
+            vaultLocation: location,
+            accountEmail: isLocalVault ? nil : email,
+            serverURL: isLocalVault ? nil : server,
+            keyfileBackupHex: keyHex
+        )
+        _ = try EmergencyKitPDF.write(content, to: url)
+    }
+
+    func listCLIItemsForBridge() async -> Result<[BiometricCLIItemSummary], BiometricCLIError> {
+        guard phase == .open else { return .failure(.locked) }
+        return await session.listCLIItems()
+    }
+
+    func getCLIItemForBridge(query: String, field: String?) async -> Result<BiometricCLIValue, BiometricCLIError> {
+        guard phase == .open else { return .failure(.locked) }
+        return await session.getCLIItem(query: query, field: field)
+    }
+
+    func totpForCLIItemBridge(itemID: UUID) async -> Result<BiometricCLITOTPResult, BiometricCLIError> {
+        guard phase == .open else { return .failure(.locked) }
+        return await owningSession(for: itemID).totpForCLI(itemID: itemID)
+    }
+
     func createItem(name: String, notes: String, details: NewItemDetails?,
                     totp: String? = nil, uris: [EditableURI] = [], customFields: [EditableCustomField] = [],
                     folderID: UUID? = nil, favorite: Bool = false, reprompt: Bool = false,
@@ -885,7 +1111,11 @@ final class VaultModel {
                 guard !Task.isCancelled, current == self.revision, self.phase == .open, self.vaultGeneration == generation else { return }
                 self.cachedHealthReport = (generation, report)
                 self.healthReportFailed = false
-                self.healthFindingsCount = Set(report.reused.map(\.id) + report.short.map(\.id)).count
+                self.healthFindingsCount = Set(
+                    report.reused.map(\.id) + report.short.map(\.id) + report.weak.map(\.id)
+                    + report.insecureHTTP.map(\.id) + report.expiringCards.map(\.id)
+                    + report.twoFactorEligible.map(\.id)
+                ).count
             } catch is CancellationError {
                 if self.healthTaskGeneration == generation {
                     self.healthTask = nil
@@ -920,7 +1150,11 @@ final class VaultModel {
         guard phase == .open, vaultGeneration == generation else { throw CancellationError() }
         cachedHealthReport = (generation, report)
         healthReportFailed = false
-        healthFindingsCount = Set(report.reused.map(\.id) + report.short.map(\.id)).count
+        healthFindingsCount = Set(
+            report.reused.map(\.id) + report.short.map(\.id) + report.weak.map(\.id)
+            + report.insecureHTTP.map(\.id) + report.expiringCards.map(\.id)
+            + report.twoFactorEligible.map(\.id)
+        ).count
         return report
     }
 
@@ -967,6 +1201,9 @@ final class VaultModel {
 
     func omniSearch(_ request: OmniSearchRequest) -> OmniSearchResponse {
         guard phase == .open else { return .empty }
+        if let workspaceOmniSearch, !mountedSessions.isEmpty {
+            return workspaceOmniSearch.search(request)
+        }
         return session.omniSearch(request)
     }
 
@@ -1278,14 +1515,15 @@ final class VaultModel {
             Self.logger.notice("reloadDetail stale id=\(idPrefix, privacy: .public)")
             return .stale
         }
-        guard let result = session.detailSync(for: id) else {
+        let targetSession = owningSession(for: id)
+        guard let result = targetSession.detailSync(for: id) else {
             Self.logger.notice("reloadDetail missing id=\(idPrefix, privacy: .public)")
             return .missing
         }
         Self.logger.notice("reloadDetail ok id=\(idPrefix, privacy: .public) fields=\(result.fields.count, privacy: .public) hasTOTP=\(result.hasTOTP, privacy: .public)")
         if result.hasTOTP, !result.summary.reprompt {
             do {
-                let totp = try session.requestSync(.showTOTP, item: id)
+                let totp = try targetSession.requestSync(.showTOTP, item: id)
                 apply(totp, item: id, operation: .showTOTP)
             } catch {
                 let errorCode = (error as? PilotError)?.rawValue ?? String(describing: type(of: error))
@@ -1545,10 +1783,13 @@ final class VaultModel {
     private func present(_ result: VaultPresentation, userActivity: Bool = true) {
         if userActivity { activity() }
         vault = result
+        breachFindings = nil
+        breachCheckError = nil
+        rebuildWorkspaceSearchIndex()
         dismissDisclosure()
         phase = .open
         if let selection {
-            if !result.items.contains(where: { $0.id == selection }) {
+            if !allWorkspaceItems.contains(where: { $0.id == selection }) {
                 select(nil)
             } else {
                 syncSelection(selection, forceReload: true)
@@ -1569,6 +1810,13 @@ final class VaultModel {
 
     private func resetPresentation(next: Phase) {
         revision &+= 1
+        BiometricCLIBridge.shared.revokeAllGrants()
+        let oldMounted = mountedSessions.values.map(\.session)
+        mountedSessions.removeAll()
+        mountedVaults.removeAll()
+        workspaceScope = .allVaults
+        workspaceOmniSearch = nil
+        for s in oldMounted { Task { await s.lock() } }
         session.invalidateReadSnapshotSync()
         selectionCoordinator.reset()
         healthTask?.cancel()
@@ -1576,6 +1824,9 @@ final class VaultModel {
         healthTaskGeneration = nil
         cachedHealthReport = nil
         healthReportFailed = false
+        breachFindings = nil
+        checkingBreaches = false
+        breachCheckError = nil
         pending = false
         syncing = false
         activeSyncTask = nil
@@ -1600,6 +1851,7 @@ final class VaultModel {
         healthFindingsCount = 0
         generatorOpen = false
         newItemOpen = false
+        importWizardOpen = false
         editItemTarget = nil
         archiveItemTarget = nil
         largeTypeItemTarget = nil

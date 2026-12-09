@@ -11,6 +11,14 @@ use std::thread;
 pub const MAX_FRAME_BYTES: usize = 1_048_576;
 
 pub const NATIVE_HOST_NAME: &str = "pro.claviger.native_host";
+pub const CLI_PROTOCOL_VERSION: u32 = 1;
+pub const CLI_RPC_METHODS: &[&str] = &[
+    "cli_session_grant",
+    "cli_list",
+    "cli_get",
+    "cli_read",
+    "cli_totp",
+];
 
 #[cfg(unix)]
 extern "C" {
@@ -111,6 +119,63 @@ pub fn resolve_socket_path() -> io::Result<PathBuf> {
         }
     }
     Ok(candidates[0].clone())
+}
+
+/// Candidate Biometric CLI agent UNIX socket paths checked in priority order.
+pub fn candidate_cli_socket_paths(home: &Path, xdg_runtime_dir: Option<&Path>) -> Vec<PathBuf> {
+    let mut paths = Vec::with_capacity(3);
+    if let Some(xdg) = xdg_runtime_dir {
+        if !xdg.as_os_str().is_empty() {
+            paths.push(xdg.join("claviger-cli.sock"));
+        }
+    }
+    paths.push(home.join("Library/Group Containers/group.pro.claviger/claviger-cli.sock"));
+    paths.push(home.join(".claviger/cli-agent.sock"));
+    paths
+}
+
+/// Resolve the Biometric CLI agent UNIX domain socket path.
+/// Honors `CLAVIGER_CLI_SOCKET`, then `$XDG_RUNTIME_DIR/claviger-cli.sock`,
+/// then macOS App Group socket, then `~/.claviger/cli-agent.sock`.
+pub fn resolve_cli_socket_path() -> io::Result<PathBuf> {
+    if let Ok(explicit) = env::var("CLAVIGER_CLI_SOCKET") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            return Ok(PathBuf::from(trimmed));
+        }
+    }
+    let home = env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "HOME environment variable is not set"))?;
+    let xdg = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let candidates = candidate_cli_socket_paths(&home, xdg.as_deref());
+    for path in &candidates {
+        if path.exists() {
+            return Ok(path.clone());
+        }
+    }
+    Ok(candidates
+        .into_iter()
+        .last()
+        .unwrap_or_else(|| home.join(".claviger/cli-agent.sock")))
+}
+
+/// Validates a Biometric CLI RPC method name.
+pub fn is_valid_cli_method(method: &str) -> bool {
+    CLI_RPC_METHODS.contains(&method)
+}
+
+/// Sends one 4-byte LE framed JSON-RPC request to a `0600` UID-verified Biometric CLI
+/// agent UNIX socket and returns the raw JSON response frame.
+pub fn send_cli_rpc_frame(socket_path: &Path, request_json: &[u8]) -> io::Result<Vec<u8>> {
+    let mut stream = connect_verified_socket(socket_path)?;
+    write_frame(&mut stream, request_json)?;
+    read_frame(&mut stream)?.ok_or_else(|| {
+        Error::new(
+            ErrorKind::UnexpectedEof,
+            "biometric CLI agent closed connection without response",
+        )
+    })
 }
 
 /// Verify that the socket path is a real UNIX socket owned by the current UID
@@ -431,5 +496,69 @@ mod tests {
         let huge = vec![b'a'; MAX_FRAME_BYTES + 1];
         let mut out = Vec::new();
         assert_eq!(write_frame(&mut out, &huge).unwrap_err().kind(), ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn biometric_cli_agent_socket_roundtrip_and_permission_enforcement() {
+        let sock_path = env::temp_dir().join(format!("claviger-cli-agent-{}.sock", std::process::id()));
+        let _ = fs::remove_file(&sock_path);
+        let listener = UnixListener::bind(&sock_path).unwrap();
+
+        // Permissive 0644 socket must be rejected before connecting.
+        fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o644)).unwrap();
+        let err = send_cli_rpc_frame(&sock_path, br#"{"version":1,"method":"cli_session_grant"}"#)
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::PermissionDenied);
+
+        // Lock down to 0600 and test full JSON-RPC methods over the verified UNIX socket.
+        fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let exchanges: Vec<(&[u8], &[u8])> = vec![
+            (
+                br#"{"version":1,"id":"1","method":"cli_session_grant","params":{}}"#,
+                br#"{"version":1,"id":"1","ok":true,"result":{"grantToken":"tok_synth_1","expiresIn":300}}"#,
+            ),
+            (
+                br#"{"version":1,"id":"2","method":"cli_list","params":{"grantToken":"tok_synth_1"}}"#,
+                br#"{"version":1,"id":"2","ok":true,"result":[{"id":"u1","name":"GitHub","type":"login"}]}"#,
+            ),
+            (
+                br#"{"version":1,"id":"3","method":"cli_get","params":{"grantToken":"tok_synth_1","query":"GitHub","field":"username"}}"#,
+                br#"{"version":1,"id":"3","ok":true,"result":"octocat@example.invalid"}"#,
+            ),
+            (
+                br#"{"version":1,"id":"4","method":"cli_read","params":{"grantToken":"tok_synth_1","reference":"claviger://GitHub/password"}}"#,
+                br#"{"version":1,"id":"4","ok":true,"result":"synth-pw-value"}"#,
+            ),
+            (
+                br#"{"version":1,"id":"5","method":"cli_totp","params":{"grantToken":"tok_synth_1","itemId":"11111111-2222-3333-4444-555555555555"}}"#,
+                br#"{"version":1,"id":"5","ok":true,"result":{"code":"123456","period":30}}"#,
+            ),
+        ];
+
+        let expected: Vec<(Vec<u8>, Vec<u8>)> = exchanges
+            .iter()
+            .map(|(q, a)| (q.to_vec(), a.to_vec()))
+            .collect();
+        let server = thread::spawn(move || {
+            for (exp_req, reply) in expected {
+                let (mut conn, _) = listener.accept().unwrap();
+                let got = read_frame(&mut conn).unwrap().unwrap();
+                assert_eq!(got, exp_req);
+                write_frame(&mut conn, &reply).unwrap();
+            }
+        });
+
+        for (req, exp_resp) in exchanges {
+            let got = send_cli_rpc_frame(&sock_path, req).unwrap();
+            assert_eq!(got.as_slice(), exp_resp);
+        }
+
+        server.join().unwrap();
+        let _ = fs::remove_file(&sock_path);
+
+        assert!(is_valid_cli_method("cli_session_grant"));
+        assert!(is_valid_cli_method("cli_read"));
+        assert!(!is_valid_cli_method("cli_drop_table"));
     }
 }

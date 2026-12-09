@@ -1,3 +1,4 @@
+import common from '@ohos.app.ability.common';
 import cryptoFramework from '@ohos.security.cryptoFramework';
 import {
   PasswordStrengthBar,
@@ -116,7 +117,13 @@ export struct CipherEditPage {
   }
 
   private async handleScanOtpQr(): Promise<void> {
-    const result = await TotpScannerService.scanOtpQr();
+    let uiContext: common.UIAbilityContext | undefined = undefined;
+    try {
+      uiContext = getContext(this) as common.UIAbilityContext;
+    } catch {
+      uiContext = undefined;
+    }
+    const result = await TotpScannerService.scanOtpQr(uiContext);
     if (result.ok && result.rawUri) {
       this.totpUri = result.rawUri;
       this.scanStatus = 'Imported TOTP secret via HarmonyOS Scan Kit';

@@ -24,3 +24,8 @@ bool claviger_search_record_use(ClavigerSearchIndex *index, const uint8_t *json,
 uint8_t *claviger_search_export_frecency(const ClavigerSearchIndex *index, size_t *out_len);
 bool claviger_search_import_frecency(ClavigerSearchIndex *index, const uint8_t *json, size_t len);
 void claviger_search_free_and_zeroize(ClavigerSearchIndex *index);
+
+uint8_t *claviger_hibp_prefix_sha1(const uint8_t *password, size_t len, size_t *out_len);
+uint8_t *claviger_watchtower_audit_json(const uint8_t *items_json, size_t len, int64_t now_epoch_secs, size_t *out_len);
+uint8_t *claviger_ssh_keygen_json(const uint8_t *req_json, size_t len, size_t *out_len);
+uint8_t *claviger_ssh_inspect_json(const uint8_t *key_utf8, size_t len, size_t *out_len);

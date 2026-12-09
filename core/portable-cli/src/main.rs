@@ -6,10 +6,14 @@ use claviger_portable_cli::client::LifecycleAction;
 use claviger_portable_cli::client::{AttachmentDraft, MAX_ATTACHMENT_PLAN};
 #[cfg(feature = "edit")]
 use claviger_portable_cli::client::{EditChange, valid_revision};
-use claviger_portable_cli::client::{
-    Endpoint, Failure, available_destination, origin, parse_env_file, parse_secret_ref,
-    resolve_env_entries, save_attachment, valid_attachment_id,
+use claviger_native_sdk::claviger_import::{
+    ImportFormat, ImportOptions, MAX_INPUT_BYTES, parse_import, preview_import,
 };
+use claviger_portable_cli::client::{
+    ConnectedVault, Endpoint, Failure, available_destination, origin, parse_env_file,
+    parse_secret_ref, resolve_env_entries, save_attachment, valid_attachment_id,
+};
+use claviger_portable_cli::local_vault::import_into_local_vault;
 use serde::Deserialize;
 use std::{
     env,
@@ -23,7 +27,7 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-const USAGE: &str = "Usage: claviger-cli <list|health> --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli search QUERY --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli get ITEM [--field FIELD] --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli read claviger://ITEM/FIELD --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli run [--env-file FILE] --server HTTPS --email EMAIL [--credentials-stdin] -- COMMAND [ARGS...]\n       claviger-cli totp ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli attachments ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli download ITEM_ID ATTACHMENT_ID --output FILE --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli --version";
+const USAGE: &str = "Usage: claviger-cli list (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli health [--check-breaches] (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli search QUERY (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli get ITEM [--field FIELD] (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli read claviger://ITEM/FIELD (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli run [--env-file FILE] (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin] -- COMMAND [ARGS...]\n       claviger-cli totp ITEM_ID (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli import [--format auto|1pux|bitwarden-json|bitwarden-csv|chrome-csv|apple-csv] [--dry-run] [--vault FILE [--keyfile FILE]] [--credentials-stdin] FILE\n       claviger-cli ssh-keygen [--type ed25519|ecdsa-p256] [--comment TEXT]\n       claviger-cli ssh-agent [--socket PATH] (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli attachments ITEM_ID (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli download ITEM_ID ATTACHMENT_ID --output FILE --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli --version\n       (Set CLAVIGER_VAULT / CLAVIGER_KEYFILE / CLAVIGER_CLI_SOCKET env vars as defaults)";
 #[cfg(feature = "lifecycle")]
 const WRITE_USAGE: &str = "\n       claviger-cli <archive|unarchive|trash|restore> ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]";
 #[cfg(feature = "edit")]
@@ -38,7 +42,9 @@ const ATTACHMENT_WRITE_USAGE: &str = "\n       claviger-cli attachment-upload-pl
 enum Command {
     List,
     Search(String),
-    Health,
+    Health {
+        check_breaches: bool,
+    },
     Get(String, Option<String>),
     Read(String),
     Run {
@@ -46,6 +52,19 @@ enum Command {
         command: Vec<String>,
     },
     Totp(Uuid),
+    Import {
+        file: PathBuf,
+        format: ImportFormat,
+        dry_run: bool,
+    },
+    SshKeygen {
+        key_type: claviger_native_sdk::claviger_ssh_agent::SshKeyType,
+        comment: String,
+    },
+    #[cfg(unix)]
+    SshAgent {
+        socket: Option<PathBuf>,
+    },
     Attachments(Uuid),
     Download(Uuid, String),
     #[cfg(feature = "attachment-write")]
@@ -66,11 +85,26 @@ enum Command {
     CreateSubmit(PathBuf),
 }
 
+enum VaultTarget {
+    Remote {
+        origin: Url,
+        email: String,
+        fixture_ca: Option<PathBuf>,
+    },
+    Local {
+        path: PathBuf,
+        keyfile: Option<PathBuf>,
+    },
+    #[cfg(unix)]
+    Biometric {
+        socket: PathBuf,
+    },
+    None,
+}
+
 struct Options {
     command: Command,
-    origin: Url,
-    email: String,
-    fixture_ca: Option<PathBuf>,
+    target: VaultTarget,
     credentials_stdin: bool,
     output: Option<PathBuf>,
     #[cfg(feature = "edit")]
@@ -89,7 +123,9 @@ impl Options {
                 }
                 Command::Search(query)
             }
-            "health" => Command::Health,
+            "health" => Command::Health {
+                check_breaches: false,
+            },
             "get" => {
                 let query = args.next()?;
                 if query.trim().is_empty() {
@@ -109,6 +145,17 @@ impl Options {
                 command: Vec::new(),
             },
             "totp" => Command::Totp(Uuid::parse_str(&args.next()?).ok()?),
+            "import" => Command::Import {
+                file: PathBuf::new(),
+                format: ImportFormat::Auto,
+                dry_run: false,
+            },
+            "ssh-keygen" => Command::SshKeygen {
+                key_type: claviger_native_sdk::claviger_ssh_agent::SshKeyType::Ed25519,
+                comment: String::new(),
+            },
+            #[cfg(unix)]
+            "ssh-agent" => Command::SshAgent { socket: None },
             "attachments" => Command::Attachments(Uuid::parse_str(&args.next()?).ok()?),
             "download" => {
                 let item = Uuid::parse_str(&args.next()?).ok()?;
@@ -165,15 +212,91 @@ impl Options {
         };
         let mut host = None;
         let mut email = None;
+        let mut vault_path: Option<PathBuf> = None;
+        let mut keyfile_path: Option<PathBuf> = None;
+        let mut biometric = false;
         let mut ca = None;
         let mut input = false;
         let mut output = None;
+        let mut import_format_seen = false;
         #[cfg(feature = "edit")]
         let mut revision = None;
         while let Some(option) = args.next() {
             match option.as_str() {
                 "--server" if host.is_none() => host = args.next(),
                 "--email" if email.is_none() => email = args.next(),
+                "--vault" if vault_path.is_none() => {
+                    let v = args.next()?;
+                    if v.trim().is_empty() {
+                        return None;
+                    }
+                    vault_path = Some(PathBuf::from(v));
+                }
+                "--keyfile" if keyfile_path.is_none() => {
+                    let kf = args.next()?;
+                    if kf.trim().is_empty() {
+                        return None;
+                    }
+                    keyfile_path = Some(PathBuf::from(kf));
+                }
+                "--biometric" if !biometric => biometric = true,
+                "--check-breaches" => {
+                    let Command::Health {
+                        ref mut check_breaches,
+                    } = command
+                    else {
+                        return None;
+                    };
+                    if *check_breaches {
+                        return None;
+                    }
+                    *check_breaches = true;
+                }
+                "--format" if !import_format_seen => {
+                    let Command::Import { ref mut format, .. } = command else {
+                        return None;
+                    };
+                    let val = args.next()?;
+                    *format = ImportFormat::parse_str(&val)?;
+                    import_format_seen = true;
+                }
+                "--dry-run" => {
+                    let Command::Import { ref mut dry_run, .. } = command else {
+                        return None;
+                    };
+                    if *dry_run {
+                        return None;
+                    }
+                    *dry_run = true;
+                }
+                "--type" => {
+                    let Command::SshKeygen { ref mut key_type, .. } = command else {
+                        return None;
+                    };
+                    let val = args.next()?;
+                    *key_type =
+                        claviger_native_sdk::claviger_ssh_agent::SshKeyType::parse_str(&val)?;
+                }
+                "--comment" => {
+                    let Command::SshKeygen { ref mut comment, .. } = command else {
+                        return None;
+                    };
+                    *comment = args.next()?;
+                }
+                #[cfg(unix)]
+                "--socket" => {
+                    let Command::SshAgent { ref mut socket } = command else {
+                        return None;
+                    };
+                    if socket.is_some() {
+                        return None;
+                    }
+                    let val = args.next()?;
+                    if val.trim().is_empty() {
+                        return None;
+                    }
+                    *socket = Some(PathBuf::from(val));
+                }
                 "--credentials-stdin" if !input => input = true,
                 "--output" if output.is_none() => output = Some(PathBuf::from(args.next()?)),
                 "--field" => {
@@ -220,8 +343,20 @@ impl Options {
                 "--fixture-ca" if cfg!(feature = "fixture") && ca.is_none() => {
                     ca = Some(PathBuf::from(args.next()?));
                 }
+                positional if !positional.starts_with('-') => {
+                    let Command::Import { ref mut file, .. } = command else {
+                        return None;
+                    };
+                    if !file.as_os_str().is_empty() {
+                        return None;
+                    }
+                    *file = PathBuf::from(positional);
+                }
                 _ => return None,
             }
+        }
+        if matches!(&command, Command::Import { file, .. } if file.as_os_str().is_empty()) {
+            return None;
         }
         if matches!(&command, Command::Run { command, .. } if command.is_empty()) {
             return None;
@@ -261,27 +396,116 @@ impl Options {
         {
             return None;
         }
-        let origin = origin(&host?)?;
-        let email = email?.trim().to_ascii_lowercase();
-        if email.split('@').count() != 2
-            || email.chars().any(char::is_whitespace)
-            || email.starts_with('@')
-            || email.ends_with('@')
-        {
-            return None;
+        // Resolve vault target: explicit --vault, or CLAVIGER_VAULT env (when --server/--email absent), or remote --server/--email.
+        if vault_path.is_none() && host.is_none() && email.is_none() {
+            if let Ok(env_vault) = env::var("CLAVIGER_VAULT") {
+                if !env_vault.trim().is_empty() {
+                    vault_path = Some(PathBuf::from(env_vault));
+                }
+            }
         }
-        if ca.is_some()
-            && (origin.host_str() != Some("localhost")
-                || origin.port().is_none()
-                || !email.ends_with("@claviger.invalid"))
-        {
-            return None;
+        if keyfile_path.is_none() {
+            if let Ok(env_kf) = env::var("CLAVIGER_KEYFILE") {
+                if !env_kf.trim().is_empty() {
+                    keyfile_path = Some(PathBuf::from(env_kf));
+                }
+            }
         }
+
+        let target = if biometric {
+            #[cfg(unix)]
+            {
+                if host.is_some() || email.is_some() || vault_path.is_some() {
+                    return None;
+                }
+                if !matches!(
+                    command,
+                    Command::List
+                        | Command::Get(..)
+                        | Command::Read(..)
+                        | Command::Totp(..)
+                        | Command::Run { .. }
+                ) {
+                    return None;
+                }
+                let socket = claviger_portable_cli::local_vault::biometric_agent::detect_socket_path()
+                    .or_else(|| {
+                        claviger_portable_cli::local_vault::biometric_agent::candidate_socket_paths()
+                            .into_iter()
+                            .next()
+                    })?;
+                VaultTarget::Biometric { socket }
+            }
+            #[cfg(not(unix))]
+            {
+                return None;
+            }
+        } else if let Some(path) = vault_path {
+            if host.is_some() || email.is_some() || ca.is_some() {
+                return None;
+            }
+            if matches!(command, Command::Download(..)) {
+                return None;
+            }
+            VaultTarget::Local {
+                path,
+                keyfile: keyfile_path,
+            }
+        } else if host.is_some() || email.is_some() {
+            let origin = origin(&host?)?;
+            let email = email?.trim().to_ascii_lowercase();
+            if email.split('@').count() != 2
+                || email.chars().any(char::is_whitespace)
+                || email.starts_with('@')
+                || email.ends_with('@')
+            {
+                return None;
+            }
+            if ca.is_some()
+                && (origin.host_str() != Some("localhost")
+                    || origin.port().is_none()
+                    || !email.ends_with("@claviger.invalid"))
+            {
+                return None;
+            }
+            VaultTarget::Remote {
+                origin,
+                email,
+                fixture_ca: ca,
+            }
+        } else if matches!(command, Command::Import { .. } | Command::SshKeygen { .. }) {
+            VaultTarget::None
+        } else {
+            #[cfg(unix)]
+            {
+                if matches!(
+                    command,
+                    Command::List
+                        | Command::Get(..)
+                        | Command::Read(..)
+                        | Command::Totp(..)
+                        | Command::Run { .. }
+                ) {
+                    if let Some(socket) =
+                        claviger_portable_cli::local_vault::biometric_agent::detect_socket_path()
+                    {
+                        VaultTarget::Biometric { socket }
+                    } else {
+                        return None;
+                    }
+                } else {
+                    return None;
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                return None;
+            }
+        };
+
         Some(Self {
             command,
-            origin,
-            email,
-            fixture_ca: ca,
+            target,
             credentials_stdin: input,
             output,
             #[cfg(feature = "edit")]
@@ -419,6 +643,126 @@ fn read_attachment_plan(path: &std::path::Path) -> Result<String, Failure> {
 }
 
 async fn run(options: Options) -> Result<ExitCode, Failure> {
+    #[cfg(unix)]
+    if let VaultTarget::Biometric { ref socket } = options.target {
+        use claviger_portable_cli::local_vault::biometric_agent;
+        let token = biometric_agent::request_session_grant(socket)?;
+        let out = match options.command {
+            Command::List => biometric_agent::cli_list(socket, &token)?.to_string(),
+            Command::Get(query, field) => {
+                let v = biometric_agent::cli_get(socket, &token, &query, field.as_deref())?;
+                v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())
+            }
+            Command::Read(reference) => {
+                let v = biometric_agent::cli_read(socket, &token, &reference)?;
+                v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())
+            }
+            Command::Totp(id) => {
+                let v = biometric_agent::cli_totp(socket, &token, id)?;
+                v["code"].as_str().ok_or(Failure::Schema)?.to_owned()
+            }
+            Command::Run { env_file, command } => {
+                let mut merged: Vec<(String, String)> = env::vars_os()
+                    .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                    .collect();
+                if let Some(path) = env_file {
+                    let metadata = fs::symlink_metadata(&path).map_err(|_| Failure::Input)?;
+                    if !metadata.is_file() || metadata.len() > 1024 * 1024 {
+                        return Err(Failure::Input);
+                    }
+                    let contents = fs::read_to_string(&path).map_err(|_| Failure::Input)?;
+                    for (k, v) in parse_env_file(&contents)? {
+                        if let Some(existing) = merged.iter_mut().find(|(ek, _)| ek == &k) {
+                            existing.1 = v;
+                        } else {
+                            merged.push((k, v));
+                        }
+                    }
+                }
+                let resolved = resolve_env_entries(merged, |secret_ref| {
+                    let v = biometric_agent::cli_get(
+                        socket,
+                        &token,
+                        &secret_ref.item,
+                        Some(&secret_ref.field),
+                    )?;
+                    Ok(Zeroizing::new(
+                        v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()),
+                    ))
+                })?;
+                let status = std::process::Command::new(&command[0])
+                    .args(&command[1..])
+                    .env_clear()
+                    .envs(resolved.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+                    .status()
+                    .map_err(|_| Failure::Input)?;
+                let code = status.code().unwrap_or(1).clamp(0, 255) as u8;
+                return Ok(ExitCode::from(code));
+            }
+            _ => return Err(Failure::Input),
+        };
+        writeln!(io::stdout().lock(), "{out}").map_err(|_| Failure::Schema)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::SshKeygen { key_type, comment } = &options.command {
+        let generated = claviger_native_sdk::claviger_ssh_agent::generate_ssh_key(*key_type, comment)
+            .map_err(|_| Failure::Schema)?;
+        let out = serde_json::to_string_pretty(&generated).map_err(|_| Failure::Schema)?;
+        writeln!(io::stdout().lock(), "{out}").map_err(|_| Failure::Schema)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::Import {
+        file,
+        format,
+        dry_run,
+    } = &options.command
+    {
+        let meta = fs::metadata(file).map_err(|_| Failure::Input)?;
+        if !meta.is_file() || meta.len() as usize > MAX_INPUT_BYTES {
+            return Err(Failure::Input);
+        }
+        let mut raw = Vec::with_capacity((meta.len() as usize).min(1024 * 1024));
+        fs::File::open(file)
+            .map_err(|_| Failure::Input)?
+            .take((MAX_INPUT_BYTES + 1) as u64)
+            .read_to_end(&mut raw)
+            .map_err(|_| Failure::Input)?;
+        if raw.len() > MAX_INPUT_BYTES {
+            return Err(Failure::Input);
+        }
+        let import_options = ImportOptions {
+            format: *format,
+            existing_keys: Vec::new(),
+        };
+        let output = if *dry_run {
+            let preview = preview_import(&raw, &import_options).map_err(|_| Failure::Input)?;
+            serde_json::to_string_pretty(&preview).map_err(|_| Failure::Schema)?
+        } else {
+            match &options.target {
+                VaultTarget::Local { path, keyfile } => {
+                    let credentials = read_credentials(options.credentials_stdin, 16_384)?;
+                    let summary = import_into_local_vault(
+                        path,
+                        &credentials.password,
+                        keyfile.as_deref(),
+                        &raw,
+                        *format,
+                    )?;
+                    serde_json::to_string_pretty(&summary).map_err(|_| Failure::Schema)?
+                }
+                VaultTarget::None => {
+                    let parsed =
+                        parse_import(&raw, &import_options).map_err(|_| Failure::Input)?;
+                    serde_json::to_string_pretty(&parsed).map_err(|_| Failure::Schema)?
+                }
+                VaultTarget::Remote { .. } => return Err(Failure::Input),
+                #[cfg(unix)]
+                VaultTarget::Biometric { .. } => return Err(Failure::Input),
+            }
+        };
+        writeln!(io::stdout().lock(), "{output}").map_err(|_| Failure::Schema)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Some(destination) = &options.output {
         available_destination(destination)?;
     }
@@ -467,98 +811,112 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
         }
         _ => None,
     };
-    let anchor = options
-        .fixture_ca
-        .as_ref()
-        .map(|path| {
-            let pem = fs::read_to_string(path).map_err(|_| Failure::Network)?;
-            let encoded: String = pem
-                .lines()
-                .filter(|line| !line.starts_with("-----"))
-                .collect();
-            use base64::Engine;
-            base64::engine::general_purpose::STANDARD
-                .decode(encoded)
-                .map_err(|_| Failure::Network)
-        })
-        .transpose()?;
-    let device = device_identifier(anchor.is_some())?;
-    let endpoint = Endpoint::new(options.origin, anchor.as_deref())?;
-    let open = async |code: &str| {
-        #[cfg(feature = "lifecycle")]
-        if let Command::Lifecycle(item, _) = &options.command {
-            return endpoint
-                .sign_in_for_lifecycle(&options.email, &credentials.password, code, device, *item)
-                .await;
+    let vault = match options.target {
+        VaultTarget::Local { path, keyfile } => {
+            ConnectedVault::open_local(&path, &credentials.password, keyfile.as_deref())?
         }
-        #[cfg(feature = "edit")]
-        if let Command::EditInfo(item) | Command::Edit(item) = &options.command {
-            return endpoint
-                .sign_in_for_edit(&options.email, &credentials.password, code, device, *item)
-                .await;
-        }
-        #[cfg(feature = "create")]
-        if matches!(
-            options.command,
-            Command::CreatePlan | Command::CreateSubmit(_)
-        ) {
-            return endpoint
-                .sign_in_for_create(&options.email, &credentials.password, code, device)
-                .await;
-        }
-        #[cfg(feature = "attachment-write")]
-        match &options.command {
-            Command::AttachmentUploadPlan(item, _) | Command::AttachmentRemovePlan(item, _) => {
-                return endpoint
-                    .sign_in_for_attachment_write(
-                        &options.email,
+        VaultTarget::Remote {
+            origin,
+            email,
+            fixture_ca,
+        } => {
+            let anchor = fixture_ca
+                .as_ref()
+                .map(|path| {
+                    let pem = fs::read_to_string(path).map_err(|_| Failure::Network)?;
+                    let encoded: String = pem
+                        .lines()
+                        .filter(|line| !line.starts_with("-----"))
+                        .collect();
+                    use base64::Engine;
+                    base64::engine::general_purpose::STANDARD
+                        .decode(encoded)
+                        .map_err(|_| Failure::Network)
+                })
+                .transpose()?;
+            let device = device_identifier(anchor.is_some())?;
+            let endpoint = Endpoint::new(origin, anchor.as_deref())?;
+            let open = async |code: &str| {
+                #[cfg(feature = "lifecycle")]
+                if let Command::Lifecycle(item, _) = &options.command {
+                    return endpoint
+                        .sign_in_for_lifecycle(&email, &credentials.password, code, device, *item)
+                        .await;
+                }
+                #[cfg(feature = "edit")]
+                if let Command::EditInfo(item) | Command::Edit(item) = &options.command {
+                    return endpoint
+                        .sign_in_for_edit(&email, &credentials.password, code, device, *item)
+                        .await;
+                }
+                #[cfg(feature = "create")]
+                if matches!(
+                    options.command,
+                    Command::CreatePlan | Command::CreateSubmit(_)
+                ) {
+                    return endpoint
+                        .sign_in_for_create(&email, &credentials.password, code, device)
+                        .await;
+                }
+                #[cfg(feature = "attachment-write")]
+                match &options.command {
+                    Command::AttachmentUploadPlan(item, _)
+                    | Command::AttachmentRemovePlan(item, _) => {
+                        return endpoint
+                            .sign_in_for_attachment_write(
+                                &email,
+                                &credentials.password,
+                                code,
+                                device,
+                                Some(*item),
+                            )
+                            .await;
+                    }
+                    Command::AttachmentSubmit(_) => {
+                        return endpoint
+                            .sign_in_for_attachment_write(
+                                &email,
+                                &credentials.password,
+                                code,
+                                device,
+                                None,
+                            )
+                            .await;
+                    }
+                    _ => {}
+                }
+                let attachment_item = match &options.command {
+                    Command::Download(item, _) => Some(*item),
+                    _ => None,
+                };
+                endpoint
+                    .sign_in_for_attachment(
+                        &email,
                         &credentials.password,
                         code,
                         device,
-                        Some(*item),
+                        attachment_item,
                     )
-                    .await;
-            }
-            Command::AttachmentSubmit(_) => {
-                return endpoint
-                    .sign_in_for_attachment_write(
-                        &options.email,
-                        &credentials.password,
-                        code,
-                        device,
-                        None,
-                    )
-                    .await;
-            }
-            _ => {}
-        }
-        let attachment_item = match &options.command {
-            Command::Download(item, _) => Some(*item),
-            _ => None,
-        };
-        endpoint
-            .sign_in_for_attachment(
-                &options.email,
-                &credentials.password,
-                code,
-                device,
-                attachment_item,
+                    .await
+            };
+            let opened = open(
+                credentials
+                    .authenticator_code
+                    .as_deref()
+                    .unwrap_or_default(),
             )
-            .await
-    };
-    let opened = open(
-        credentials
-            .authenticator_code
-            .as_deref()
-            .unwrap_or_default(),
-    )
-    .await;
-    let vault = match opened {
-        Err(Failure::AuthenticatorRequired) if !options.credentials_stdin => {
-            let code = Zeroizing::new(prompt("Authenticator code: ")?);
-            open(&code).await?
+            .await;
+            match opened {
+                Err(Failure::AuthenticatorRequired) if !options.credentials_stdin => {
+                    let code = Zeroizing::new(prompt("Authenticator code: ")?);
+                    open(&code).await?
+                }
+                result => result?,
+            }
         }
-        result => result?,
+        #[cfg(unix)]
+        VaultTarget::Biometric { .. } => unreachable!("handled before password prompt"),
+        VaultTarget::None => return Err(Failure::Input),
     };
     let verification_password = credentials.verification_password.take().map(Zeroizing::new);
     drop(credentials);
@@ -590,7 +948,16 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
     let output = match options.command {
         Command::List => vault.list()?.to_string(),
         Command::Search(query) => vault.search(&query)?.to_string(),
-        Command::Health => vault.health()?.to_string(),
+        Command::Health { check_breaches } => {
+            let mut report = vault.health_watchtower(timestamp()?)?;
+            if check_breaches {
+                let breached = vault.check_hibp_breaches().await?;
+                if let Some(obj) = report.as_object_mut() {
+                    obj.insert("breached".to_owned(), serde_json::Value::Array(breached));
+                }
+            }
+            report.to_string()
+        }
         Command::Get(query, field) => {
             let proof = verification_password.as_deref().map(String::as_str);
             let ts = timestamp()?;
@@ -667,6 +1034,33 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
                 .map_err(|_| Failure::Input)?;
             let code = status.code().unwrap_or(1).clamp(0, 255) as u8;
             return Ok(ExitCode::from(code));
+        }
+        Command::Import { .. } | Command::SshKeygen { .. } => {
+            unreachable!("handled before vault unlock")
+        }
+        #[cfg(unix)]
+        Command::SshAgent { socket } => {
+            let sock_path = socket.unwrap_or_else(|| {
+                env::var_os("HOME")
+                    .map(|h| PathBuf::from(h).join(".claviger/agent.sock"))
+                    .unwrap_or_else(|| PathBuf::from(".claviger-agent.sock"))
+            });
+            let keys = vault.ssh_signing_keys()?;
+            let count = keys.len();
+            let state = std::sync::Arc::new(
+                claviger_native_sdk::claviger_ssh_agent::SshAgentState::new(keys, None),
+            );
+            drop(vault);
+            writeln!(
+                io::stdout().lock(),
+                "SSH_AUTH_SOCK={}; export SSH_AUTH_SOCK; # {} key(s) loaded",
+                sock_path.display(),
+                count
+            )
+            .map_err(|_| Failure::Schema)?;
+            claviger_native_sdk::claviger_ssh_agent::serve_unix_socket(&sock_path, state)
+                .map_err(|_| Failure::Destination)?;
+            return Ok(ExitCode::SUCCESS);
         }
         Command::Attachments(id) => vault.attachments(id)?.to_string(),
         Command::Download(item, id) => {

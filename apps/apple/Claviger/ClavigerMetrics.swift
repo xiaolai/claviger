@@ -210,6 +210,11 @@ enum ClavigerMetrics {
         static let largeTypeIdealWidth: CGFloat = 540
         static let largeTypeMinHeight: CGFloat = 300
         static let largeTypeIdealHeight: CGFloat = 380
+        static let importWizardMinWidth: CGFloat = 600
+        static let importWizardIdealWidth: CGFloat = 660
+        static let importWizardMinHeight: CGFloat = 460
+        static let importWizardIdealHeight: CGFloat = 560
+        static let importPreviewListHeight: CGFloat = 220
         static let authFormMaxWidth: CGFloat = 420
     }
 

@@ -44,12 +44,15 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
     public let searchHosts: [String]
     public let searchMetadata: [String]
     public let searchNotes: String?
+    public let tags: [String]
+    public let vaultName: String?
 
     public init(id: UUID, name: String, kind: ItemKind, favorite: Bool, folderID: UUID?, reprompt: Bool,
                 collectionIDs: [UUID], subtitle: String? = nil, host: String? = nil, hasTOTP: Bool = false,
                 hasPassword: Bool = false,
                 uriRules: [SavedURIRule] = [], folderName: String? = nil, collectionNames: [String] = [],
-                searchHosts: [String] = [], searchMetadata: [String] = [], searchNotes: String? = nil) {
+                searchHosts: [String] = [], searchMetadata: [String] = [], searchNotes: String? = nil,
+                tags: [String] = [], vaultName: String? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -71,6 +74,7 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
             self.searchHosts = []
             self.searchMetadata = []
             self.searchNotes = nil
+            self.tags = []
         } else {
             var collectedHosts = [String]()
             var seenHosts = Set<String>()
@@ -106,7 +110,42 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
             self.searchMetadata = collectedMeta
             let cleanNotes = searchNotes?.trimmingCharacters(in: .whitespacesAndNewlines)
             self.searchNotes = (cleanNotes?.isEmpty == false) ? cleanNotes : nil
+            var cleanTags = [String]()
+            var seenTags = Set<String>()
+            for rawTag in tags {
+                if let normalized = VaultTagParser.normalizeTag(rawTag),
+                   seenTags.insert(normalized.lowercased()).inserted {
+                    cleanTags.append(normalized)
+                }
+            }
+            self.tags = cleanTags
         }
+        let cleanVault = vaultName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.vaultName = (cleanVault?.isEmpty == false) ? cleanVault : nil
+    }
+
+    public func withVaultName(_ newVaultName: String?) -> ItemSummary {
+        ItemSummary(
+            id: id,
+            name: name,
+            kind: kind,
+            favorite: favorite,
+            folderID: folderID,
+            reprompt: reprompt,
+            collectionIDs: collectionIDs,
+            subtitle: subtitle,
+            host: host,
+            hasTOTP: hasTOTP,
+            hasPassword: hasPassword,
+            uriRules: uriRules,
+            folderName: folderName,
+            collectionNames: collectionNames,
+            searchHosts: searchHosts,
+            searchMetadata: searchMetadata,
+            searchNotes: searchNotes,
+            tags: tags,
+            vaultName: newVaultName
+        )
     }
 
     static func extractNormalizedHost(from raw: String) -> String? {
@@ -463,11 +502,46 @@ public struct ItemEditDraft: Sendable {
     public let uris: [EditableURI]
     public let cardFields: [String: String]
     public let identityFields: [String: String]
+    public let sshFields: [String: String]
     public let customFields: [EditableCustomField]
     public let reprompt: Bool
     public let metadata: ItemEditMetadata?
     /// Nil when unavailable, or whether the save requires an additional proof.
     public let passwordChangeNeedsProof: Bool?
+
+    public init(
+        id: UUID,
+        kind: ItemKind,
+        name: String,
+        notes: String?,
+        username: String?,
+        password: String?,
+        totp: String?,
+        uris: [EditableURI],
+        cardFields: [String: String],
+        identityFields: [String: String],
+        sshFields: [String: String] = [:],
+        customFields: [EditableCustomField],
+        reprompt: Bool,
+        metadata: ItemEditMetadata?,
+        passwordChangeNeedsProof: Bool?
+    ) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.notes = notes
+        self.username = username
+        self.password = password
+        self.totp = totp
+        self.uris = uris
+        self.cardFields = cardFields
+        self.identityFields = identityFields
+        self.sshFields = sshFields
+        self.customFields = customFields
+        self.reprompt = reprompt
+        self.metadata = metadata
+        self.passwordChangeNeedsProof = passwordChangeNeedsProof
+    }
 }
 
 public struct ItemEditMetadata: Sendable {
@@ -488,6 +562,7 @@ public enum ItemEdit: Sendable {
     case uris([EditableURI])
     case cardField(String, String)
     case identityField(String, String)
+    case sshField(String, String)
     case customFields([EditableCustomField])
     case reprompt(Bool)
     case clearNotes
@@ -505,7 +580,7 @@ public enum ItemEdit: Sendable {
         case .website(let value): ["field": "website", "value": value]
         case .clearWebsite: ["field": "clearWebsite"]
         case .clearNotes: ["field": "clearNotes"]
-        case .uris, .cardField, .identityField, .customFields, .reprompt, .folder, .favorite: nil
+        case .uris, .cardField, .identityField, .sshField, .customFields, .reprompt, .folder, .favorite: nil
         }
     }
 }
@@ -912,8 +987,25 @@ struct DecryptedVault: Decodable, Sendable {
                 collectionNames: resolvedCollectionNames,
                 searchHosts: hosts,
                 searchMetadata: reprompt ? [] : safeSearchMetadata,
-                searchNotes: reprompt ? nil : safeSearchNotes
+                searchNotes: reprompt ? nil : safeSearchNotes,
+                tags: reprompt ? [] : safeTags
             )
+        }
+
+        private var safeTags: [String] {
+            guard !reprompt else { return [] }
+            var out = [String]()
+            var seen = Set<String>()
+            for field in fields where (field.id.hasPrefix("field-") || field.id.hasPrefix("custom-"))
+                && !field.secret
+                && VaultTagParser.isTagsFieldName(field.label) {
+                for tag in VaultTagParser.parse(field.value) {
+                    if seen.insert(tag.lowercased()).inserted {
+                        out.append(tag)
+                    }
+                }
+            }
+            return out
         }
 
         private var safeSubtitle: String? {
@@ -1101,6 +1193,8 @@ struct DecryptedVault: Decodable, Sendable {
                     kind: rustKind,
                     folderName: resolvedFolderName,
                     collectionNames: resolvedCollectionNames,
+                    vaultName: nil,
+                    tags: [],
                     favorite: favorite,
                     reprompt: true,
                     lifecycleState: "active",
@@ -1169,6 +1263,8 @@ struct DecryptedVault: Decodable, Sendable {
                 kind: rustKind,
                 folderName: resolvedFolderName,
                 collectionNames: resolvedCollectionNames,
+                vaultName: nil,
+                tags: safeTags,
                 favorite: favorite,
                 reprompt: false,
                 lifecycleState: "active",

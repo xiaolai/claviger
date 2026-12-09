@@ -18,6 +18,7 @@
 #include "ClavigerDesktop.h"
 #include "ClavigerDesktopCache.h"
 #include "ClavigerMetadata.h"
+#include "ClavigerQuickAccess.h"
 #include "resource.h"
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
 #include <dlgs.h>
@@ -28,8 +29,10 @@ enum { SIGN_IN = 101, LOCK, SEARCH, ITEMS, REVEAL, CODE, COPY_PASSWORD, COPY_COD
        VAULT_STATE, CHANGE_STATE, TRASH_ITEM, OPEN_EDIT, EDIT_KIND, SAVE_EDIT, CANCEL_EDIT, VAULT_FILTER, VAULT_TYPE,
        OPEN_CREATE, CREATE_KIND, OPEN_HEALTH, ADD_ATTACHMENT, REMOVE_ATTACHMENT, RETRY_ATTACHMENT, DISCARD_RECOVERY,
        SERVER_FIELD, EMAIL_FIELD, ABOUT_APP,
+       QA_SEARCH, QA_LIST, QA_COPY_USER, QA_COPY_PASS, QA_COPY_TOTP, QA_PASTE,
        WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED };
-enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3 };
+enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3, TIMER_CLIPBOARD_RESTORE = 4 };
+enum { HOTKEY_QUICK_ACCESS = 1 };
 extern int desktop_cache_exists(const char *server, const char *email);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
 enum { EDIT_RENAME, EDIT_REPLACE_NOTES, EDIT_CLEAR_NOTES, EDIT_FAVORITE,
@@ -50,7 +53,10 @@ typedef struct {
     HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync, about;
     HWND health, health_dialog;
     HWND attachment_label, attachment_names, attachment_save;
+    HWND qa_window, qa_search, qa_list, qa_hint, qa_prev_foreground;
     wchar_t *clipboard_secret;
+    wchar_t *clipboard_prior;
+    ClavigerQuickAccessState qa;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     HWND states, change_state, trash_item;
     HWND edit_button, edit_kind, edit_label, edit_value, edit_password, edit_folder, edit_save, edit_cancel;
@@ -361,8 +367,11 @@ static void visibility(App *app) {
     if (!active) update_offline_controls(app);
 }
 
+static void hide_quick_access(App *app);
+
 static void lock(App *app) {
     ++app->generation;
+    hide_quick_access(app);
     if (app->health_dialog) EndDialog(app->health_dialog, 0);
     app->pending = FALSE;
     app->downloading = FALSE;
@@ -1135,6 +1144,317 @@ static BOOL copy_secret_to_clipboard(App *app, const char *utf8_value, const wch
     SetTimer(app->window, TIMER_CLIPBOARD_CLEAR, 30000, NULL);
     SetWindowTextW(app->status, status_message);
     return TRUE;
+}
+
+static wchar_t *capture_clipboard_text(HWND owner) {
+    if (!OpenClipboard(owner)) return NULL;
+    wchar_t *copy = NULL;
+    HANDLE handle = GetClipboardData(CF_UNICODETEXT);
+    if (handle) {
+        const wchar_t *current = (const wchar_t *)GlobalLock(handle);
+        if (current) {
+            size_t len = wcslen(current);
+            copy = (wchar_t *)malloc((len + 1) * sizeof(wchar_t));
+            if (copy) memcpy(copy, current, (len + 1) * sizeof(wchar_t));
+            GlobalUnlock(handle);
+        }
+    }
+    CloseClipboard();
+    return copy;
+}
+
+static void restore_clipboard_if_matching(App *app) {
+    KillTimer(app->window, TIMER_CLIPBOARD_RESTORE);
+    if (!app->clipboard_secret || !app->clipboard_prior) {
+        shred_wide(app->clipboard_prior);
+        app->clipboard_prior = NULL;
+        return;
+    }
+    if (OpenClipboard(app->window)) {
+        HANDLE handle = GetClipboardData(CF_UNICODETEXT);
+        const wchar_t *current = handle ? (const wchar_t *)GlobalLock(handle) : NULL;
+        BOOL matches = current && wcscmp(current, app->clipboard_secret) == 0;
+        if (current) GlobalUnlock(handle);
+        if (matches) {
+            size_t count = wcslen(app->clipboard_prior) + 1;
+            HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, count * sizeof(wchar_t));
+            if (memory) {
+                wchar_t *dest = (wchar_t *)GlobalLock(memory);
+                if (dest) {
+                    memcpy(dest, app->clipboard_prior, count * sizeof(wchar_t));
+                    GlobalUnlock(memory);
+                    EmptyClipboard();
+                    if (!SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
+                } else {
+                    GlobalFree(memory);
+                }
+            }
+            KillTimer(app->window, TIMER_CLIPBOARD_CLEAR);
+            shred_wide(app->clipboard_secret);
+            app->clipboard_secret = NULL;
+        }
+        CloseClipboard();
+    }
+    shred_wide(app->clipboard_prior);
+    app->clipboard_prior = NULL;
+}
+
+static void send_ctrl_v_paste(void) {
+    INPUT inputs[4];
+    memset(inputs, 0, sizeof(inputs));
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = VK_CONTROL;
+    inputs[1].type = INPUT_KEYBOARD;
+    inputs[1].ki.wVk = 'V';
+    inputs[2].type = INPUT_KEYBOARD;
+    inputs[2].ki.wVk = 'V';
+    inputs[2].ki.dwFlags = KEYEVENTF_KEYUP;
+    inputs[3].type = INPUT_KEYBOARD;
+    inputs[3].ki.wVk = VK_CONTROL;
+    inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(4, inputs, sizeof(INPUT));
+}
+
+static BOOL transient_paste_secret(App *app, const char *utf8_value) {
+    if (!app || !utf8_value || !*utf8_value) return FALSE;
+    shred_wide(app->clipboard_prior);
+    app->clipboard_prior = capture_clipboard_text(app->window);
+    if (!copy_secret_to_clipboard(app, utf8_value, L"Pasted via Quick Access (clipboard restores & clears automatically).")) {
+        shred_wide(app->clipboard_prior);
+        app->clipboard_prior = NULL;
+        return FALSE;
+    }
+    HWND target = app->qa_prev_foreground;
+    hide_quick_access(app);
+    if (target && target != app->window && target != app->qa_window && IsWindow(target)) {
+        SetForegroundWindow(target);
+        Sleep(40);
+        send_ctrl_v_paste();
+        if (app->clipboard_prior) {
+            SetTimer(app->window, TIMER_CLIPBOARD_RESTORE, 900, NULL);
+        }
+    } else {
+        shred_wide(app->clipboard_prior);
+        app->clipboard_prior = NULL;
+    }
+    return TRUE;
+}
+
+static void qa_populate_list(App *app) {
+    if (!app || !app->qa_list) return;
+    SendMessageW(app->qa_list, LB_RESETCONTENT, 0, 0);
+    if (!app->vault) {
+        claviger_qa_reset(&app->qa);
+        return;
+    }
+    char *query = app->qa_search ? utf8_from(app->qa_search) : NULL;
+    claviger_qa_populate(&app->qa, app->vault, query ? query : "");
+    shred(query);
+    for (size_t i = 0; i < app->qa.count; ++i) {
+        char *title_utf8 = claviger_desktop_title(app->vault, app->qa.items[i]);
+        wchar_t *title_w = wide(title_utf8 ? title_utf8 : "(Untitled)");
+        claviger_desktop_free(title_utf8);
+        wchar_t line[280];
+        swprintf(line, ARRAYSIZE(line), L"%zu.  %ls", i + 1, title_w ? title_w : L"(Untitled)");
+        shred_wide(title_w);
+        SendMessageW(app->qa_list, LB_ADDSTRING, 0, (LPARAM)line);
+    }
+    if (app->qa.count > 0) {
+        SendMessageW(app->qa_list, LB_SETCURSEL, (WPARAM)app->qa.selected, 0);
+    }
+}
+
+static void qa_perform_action(App *app, int action) {
+    if (!app || !app->vault) return;
+    size_t item = claviger_qa_selected_item(&app->qa);
+    if (item == SIZE_MAX) return;
+    app->activity = GetTickCount64();
+
+    char *secret = NULL;
+    const wchar_t *msg = L"Copied to clipboard (clears in 30s).";
+    if (action == CLAVIGER_QA_ACTION_TOTP) {
+        char *code = claviger_desktop_code(app->vault, item, NULL);
+        if (code && *code) {
+            secret = _strdup(code);
+        }
+        claviger_desktop_free(code);
+        msg = L"Verification code copied via Quick Access (clears in 30s).";
+    } else {
+        char *detail = claviger_desktop_detail_layout(app->vault, item, NULL);
+        if (detail) {
+            secret = claviger_qa_extract_field(
+                detail,
+                action == CLAVIGER_QA_ACTION_USER ? "Username" : "Password"
+            );
+            claviger_desktop_free(detail);
+        }
+        msg = action == CLAVIGER_QA_ACTION_USER
+            ? L"Username copied via Quick Access (clears in 30s)."
+            : L"Password copied via Quick Access (clears in 30s).";
+    }
+
+    if (!secret || !*secret) {
+        shred(secret);
+        SetWindowTextW(app->qa_hint, L"Field unavailable (or protected by master password reprompt).");
+        return;
+    }
+
+    if (action == CLAVIGER_QA_ACTION_PASTE_PASSWORD) {
+        transient_paste_secret(app, secret);
+    } else {
+        copy_secret_to_clipboard(app, secret, msg);
+        hide_quick_access(app);
+    }
+    shred(secret);
+}
+
+static void hide_quick_access(App *app) {
+    if (!app || !app->qa_window) return;
+    ShowWindow(app->qa_window, SW_HIDE);
+    if (app->qa_search) SetWindowTextW(app->qa_search, L"");
+    if (app->qa_list) SendMessageW(app->qa_list, LB_RESETCONTENT, 0, 0);
+    claviger_qa_reset(&app->qa);
+    app->qa_prev_foreground = NULL;
+}
+
+static BOOL qa_handle_key(App *app, WPARAM vk) {
+    if (!app || !app->qa_window || !IsWindowVisible(app->qa_window)) return FALSE;
+    BOOL ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    BOOL shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    BOOL alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+
+    if (vk == VK_ESCAPE) {
+        hide_quick_access(app);
+        return TRUE;
+    }
+    if (vk == VK_UP) {
+        claviger_qa_move(&app->qa, -1);
+        if (app->qa.count > 0) SendMessageW(app->qa_list, LB_SETCURSEL, (WPARAM)app->qa.selected, 0);
+        return TRUE;
+    }
+    if (vk == VK_DOWN) {
+        claviger_qa_move(&app->qa, 1);
+        if (app->qa.count > 0) SendMessageW(app->qa_list, LB_SETCURSEL, (WPARAM)app->qa.selected, 0);
+        return TRUE;
+    }
+    if (vk == VK_RETURN) {
+        qa_perform_action(app, CLAVIGER_QA_ACTION_PASTE_PASSWORD);
+        return TRUE;
+    }
+    if (ctrl && vk == 'C') {
+        if (alt) qa_perform_action(app, CLAVIGER_QA_ACTION_TOTP);
+        else if (shift) qa_perform_action(app, CLAVIGER_QA_ACTION_PASSWORD);
+        else qa_perform_action(app, CLAVIGER_QA_ACTION_USER);
+        return TRUE;
+    }
+    if ((ctrl || alt) && vk >= '1' && vk <= '9') {
+        int digit = (int)(vk - '0');
+        if (claviger_qa_pick_digit(&app->qa, digit) != SIZE_MAX) {
+            SendMessageW(app->qa_list, LB_SETCURSEL, (WPARAM)app->qa.selected, 0);
+            qa_perform_action(app, CLAVIGER_QA_ACTION_PASTE_PASSWORD);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static LRESULT CALLBACK qa_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    App *app = (App *)GetWindowLongPtrW(window, GWLP_USERDATA);
+    switch (message) {
+        case WM_CREATE: {
+            CREATESTRUCTW *created = (CREATESTRUCTW *)lparam;
+            app = (App *)created->lpCreateParams;
+            SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)app);
+            app->qa_window = window;
+            app->qa_search = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                             WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+                                             16, 16, 488, 30, window, (HMENU)(INT_PTR)QA_SEARCH,
+                                             created->hInstance, NULL);
+            app->qa_list = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
+                                           WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY,
+                                           16, 56, 488, 224, window, (HMENU)(INT_PTR)QA_LIST,
+                                           created->hInstance, NULL);
+            HWND b_user = CreateWindowW(L"BUTTON", L"Copy User (Ctrl+C)", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                        16, 290, 128, 28, window, (HMENU)(INT_PTR)QA_COPY_USER, created->hInstance, NULL);
+            HWND b_pass = CreateWindowW(L"BUTTON", L"Copy Pass (Ctrl+Shift+C)", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                        150, 290, 150, 28, window, (HMENU)(INT_PTR)QA_COPY_PASS, created->hInstance, NULL);
+            HWND b_totp = CreateWindowW(L"BUTTON", L"TOTP (Ctrl+Alt+C)", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                        306, 290, 114, 28, window, (HMENU)(INT_PTR)QA_COPY_TOTP, created->hInstance, NULL);
+            HWND b_paste = CreateWindowW(L"BUTTON", L"Paste (Enter)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                                         426, 290, 78, 28, window, (HMENU)(INT_PTR)QA_PASTE, created->hInstance, NULL);
+            app->qa_hint = CreateWindowW(L"STATIC", L"Esc close  ·  Up/Down select  ·  Ctrl+1..9 instant paste",
+                                         WS_CHILD | WS_VISIBLE,
+                                         16, 326, 488, 20, window, NULL, created->hInstance, NULL);
+            HWND ctrls[] = {app->qa_search, app->qa_list, b_user, b_pass, b_totp, b_paste, app->qa_hint};
+            for (size_t i = 0; i < ARRAYSIZE(ctrls); ++i) {
+                if (ctrls[i] && app->font) SendMessageW(ctrls[i], WM_SETFONT, (WPARAM)app->font, TRUE);
+            }
+            cue(app->qa_search, L"Quick Access — search Claviger vault");
+            return 0;
+        }
+        case WM_COMMAND:
+            if (!app) break;
+            switch (LOWORD(wparam)) {
+                case QA_SEARCH:
+                    if (HIWORD(wparam) == EN_CHANGE) qa_populate_list(app);
+                    return 0;
+                case QA_LIST:
+                    if (HIWORD(wparam) == LBN_SELCHANGE) {
+                        LRESULT sel = SendMessageW(app->qa_list, LB_GETCURSEL, 0, 0);
+                        if (sel >= 0 && (size_t)sel < app->qa.count) app->qa.selected = (size_t)sel;
+                    } else if (HIWORD(wparam) == LBN_DBLCLK) {
+                        qa_perform_action(app, CLAVIGER_QA_ACTION_PASTE_PASSWORD);
+                    }
+                    return 0;
+                case QA_COPY_USER: qa_perform_action(app, CLAVIGER_QA_ACTION_USER); return 0;
+                case QA_COPY_PASS: qa_perform_action(app, CLAVIGER_QA_ACTION_PASSWORD); return 0;
+                case QA_COPY_TOTP: qa_perform_action(app, CLAVIGER_QA_ACTION_TOTP); return 0;
+                case QA_PASTE: qa_perform_action(app, CLAVIGER_QA_ACTION_PASTE_PASSWORD); return 0;
+            }
+            break;
+        case WM_KEYDOWN:
+            if (qa_handle_key(app, wparam)) return 0;
+            break;
+        case WM_ACTIVATE:
+            if (LOWORD(wparam) == WA_INACTIVE && app) hide_quick_access(app);
+            return 0;
+        case WM_CLOSE:
+            if (app) hide_quick_access(app);
+            return 0;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+static void show_quick_access(App *app) {
+    if (!app) return;
+    if (!app->vault) {
+        ShowWindow(app->window, SW_RESTORE);
+        SetForegroundWindow(app->window);
+        if (app->password) SetFocus(app->password);
+        SetWindowTextW(app->status, L"Unlock Claviger to use Quick Access (Ctrl+\\).");
+        return;
+    }
+    if (app->qa_window && IsWindowVisible(app->qa_window)) {
+        hide_quick_access(app);
+        return;
+    }
+    app->qa_prev_foreground = GetForegroundWindow();
+    if (!app->qa_window) {
+        HINSTANCE inst = (HINSTANCE)GetWindowLongPtrW(app->window, GWLP_HINSTANCE);
+        int width = 520;
+        int height = 356;
+        int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
+        int y = GetSystemMetrics(SM_CYSCREEN) / 5;
+        CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"ClavigerQuickAccessWindow", L"Claviger Quick Access",
+                        WS_POPUP | WS_BORDER, x, y, width, height, app->window, NULL, inst, app);
+    }
+    if (!app->qa_window) return;
+    SetWindowTextW(app->qa_search, L"");
+    SetWindowTextW(app->qa_hint, L"Esc close  ·  Up/Down select  ·  Ctrl+1..9 instant paste");
+    qa_populate_list(app);
+    ShowWindow(app->qa_window, SW_SHOW);
+    SetForegroundWindow(app->qa_window);
+    SetFocus(app->qa_search);
 }
 
 static char *extract_password_field(const char *description) {
@@ -2020,8 +2340,17 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             cue(app->proof, L"Master password for protected items");
             visibility(app);
             SetTimer(window, 1, 5000, NULL);
-            if (!app->smoke) WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
+            if (!app->smoke) {
+                WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
+                RegisterHotKey(window, HOTKEY_QUICK_ACCESS, MOD_CONTROL | MOD_NOREPEAT, VK_OEM_5);
+            }
             return 0;
+        case WM_HOTKEY:
+            if (wparam == HOTKEY_QUICK_ACCESS) {
+                show_quick_access(app);
+                return 0;
+            }
+            break;
         case WM_GETMINMAXINFO:
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
             ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){720, 520};
@@ -2141,12 +2470,23 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                 else SetWindowTextW(app->detail, L"Select a vault item.");
             }
             if (wparam == TIMER_CLIPBOARD_CLEAR) clear_clipboard_if_matching(app);
+            if (wparam == TIMER_CLIPBOARD_RESTORE) restore_clipboard_if_matching(app);
             return 0;
         case WM_DESTROY:
-            if (!app->smoke) WTSUnRegisterSessionNotification(window);
+            if (!app->smoke) {
+                UnregisterHotKey(window, HOTKEY_QUICK_ACCESS);
+                WTSUnRegisterSessionNotification(window);
+            }
             KillTimer(window, TIMER_CLIPBOARD_CLEAR);
+            KillTimer(window, TIMER_CLIPBOARD_RESTORE);
+            if (app->qa_window) {
+                DestroyWindow(app->qa_window);
+                app->qa_window = NULL;
+            }
             shred_wide(app->clipboard_secret);
             app->clipboard_secret = NULL;
+            shred_wide(app->clipboard_prior);
+            app->clipboard_prior = NULL;
             lock(app);
             DeleteObject(app->font);
             DeleteObject(app->label_font);
@@ -2734,6 +3074,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     window_class.hIconSm = LoadImageW(instance, MAKEINTRESOURCEW(IDI_CLAVIGER), IMAGE_ICON,
                                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
     if (!RegisterClassExW(&window_class)) return 1;
+    WNDCLASSEXW qa_class = {0};
+    qa_class.cbSize = sizeof(qa_class);
+    qa_class.lpfnWndProc = qa_window_proc;
+    qa_class.hInstance = instance;
+    qa_class.lpszClassName = L"ClavigerQuickAccessWindow";
+    qa_class.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    qa_class.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    if (!RegisterClassExW(&qa_class)) return 1;
     App app = {.smoke = smoke};
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     app.cache_mode = cache_mode;
@@ -2764,6 +3112,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     ShowWindow(window, display);
     MSG message = {0};
     while (GetMessageW(&message, NULL, 0, 0) > 0) {
+        if (app.qa_window && IsWindowVisible(app.qa_window) &&
+            (message.hwnd == app.qa_window || IsChild(app.qa_window, message.hwnd)) &&
+            (message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN)) {
+            if (qa_handle_key(&app, message.wParam)) continue;
+        }
         if (!IsDialogMessageW(window, &message)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);

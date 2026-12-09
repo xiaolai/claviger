@@ -4,12 +4,23 @@
  */
 
 import { normalizeAllowedOrigin } from "./origin.js";
-import { classifyInput, fillCredentialFields, findFormPair } from "./dom-autofill.js";
+import {
+  classifyInput,
+  collectSearchRoots,
+  fillCardFields,
+  fillCredentialFields,
+  fillIdentityFields,
+  findFormPair,
+  getFieldCategory,
+} from "./dom-autofill.js";
 
 const HOST_TAG = "claviger-inline-host";
+const FIELD_ICON_TAG = "claviger-field-icon";
 const TOAST_TAG = "claviger-toast-host";
 const PASSKEY_HOST_TAG = "claviger-passkey-host";
 const WEBAUTHN_CHANNEL = "claviger:webauthn:v1";
+const FIELD_ICON_SIZE = 20;
+const FIELD_ICON_RIGHT_INSET = 8;
 
 const SHARED_HOST_CSS = `
   :host {
@@ -108,14 +119,46 @@ const DROPDOWN_CSS = `${SHARED_HOST_CSS}
   .btn.ghost:hover { background: var(--hover); }
 `;
 
+const FIELD_ICON_CSS = `${SHARED_HOST_CSS}
+  .field-btn {
+    position: fixed; z-index: 2147483646;
+    width: 20px; height: 20px; padding: 0; margin: 0; border: 0;
+    border-radius: 5px; background: transparent; color: var(--accent);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; opacity: 0.78;
+    transition: opacity 120ms ease, background-color 120ms ease, transform 120ms ease;
+  }
+  .field-btn:hover {
+    opacity: 1; background: var(--surface); transform: scale(1.06);
+  }
+  .field-btn:focus-visible {
+    opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px;
+  }
+  .field-btn svg {
+    width: 14px; height: 14px; display: block; pointer-events: none;
+  }
+`;
+
 const TOAST_CSS = `${SHARED_HOST_CSS}
   .toast {
-    position: fixed; top: 14px; right: 14px; z-index: 2147483647; width: 300px;
+    position: fixed; top: 14px; right: 14px; z-index: 2147483647; width: 320px;
     background: var(--bg); color: var(--fg); border: 1px solid var(--border);
     border-radius: 12px; padding: 12px 14px; box-shadow: 0 12px 32px var(--shadow);
   }
   .t-title { font-size: 13px; font-weight: 600; }
   .t-sub { font-size: 12px; color: var(--muted); margin: 4px 0 10px; }
+  .t-form { display: flex; flex-direction: column; gap: 7px; margin: 8px 0 11px; }
+  .t-field { display: flex; flex-direction: column; gap: 3px; }
+  .t-label { font-size: 11px; font-weight: 600; color: var(--muted); }
+  .t-input, .t-select {
+    width: 100%; box-sizing: border-box;
+    padding: 6px 8px; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+    font-size: 12px; font-family: inherit;
+  }
+  .t-input:focus-visible, .t-select:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px;
+  }
   .t-actions { display: flex; gap: 8px; }
   button {
     flex: 1; padding: 6px 10px; border-radius: 7px; border: 0; font-size: 12px;
@@ -123,7 +166,9 @@ const TOAST_CSS = `${SHARED_HOST_CSS}
   }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .primary { background: var(--accent); color: var(--accent-fg); }
+  .primary:hover { background: var(--accent-hover); }
   .ghost { background: var(--surface); color: var(--fg); border: 1px solid var(--border); }
+  .ghost:hover { background: var(--hover); }
 `;
 
 const PASSKEY_CSS = `${SHARED_HOST_CSS}
@@ -187,9 +232,210 @@ let toastHost = null;
 let passkeyHost = null;
 let activeIndex = 0;
 let currentRows = [];
+const fieldIcons = new Map();
+let iconRepositionRaf = null;
+let iconSyncRaf = null;
 
 function sendBg(msg) {
   return chrome.runtime.sendMessage(msg);
+}
+
+/**
+ * Compute fixed viewport coordinates for the trailing in-field Claviger icon.
+ * Returns null if the input is too small or outside the visible viewport.
+ */
+export function computeFieldIconRect(inputRect, viewport = {}) {
+  if (!inputRect) return null;
+  const width = Number(inputRect.width) || 0;
+  const height = Number(inputRect.height) || 0;
+  const leftEdge = Number(inputRect.left) || 0;
+  const topEdge = Number(inputRect.top) || 0;
+  const rightEdge = inputRect.right !== undefined ? Number(inputRect.right) : leftEdge + width;
+  const bottomEdge = inputRect.bottom !== undefined ? Number(inputRect.bottom) : topEdge + height;
+  if (width < 48 || height < 18) return null;
+
+  const vw = Number(viewport.width ?? (typeof window !== "undefined" ? window.innerWidth : 1280)) || 1280;
+  const vh = Number(viewport.height ?? (typeof window !== "undefined" ? window.innerHeight : 800)) || 800;
+  if (bottomEdge <= 0 || topEdge >= vh || rightEdge <= 0 || leftEdge >= vw) return null;
+
+  const top = Math.round(topEdge + (height - FIELD_ICON_SIZE) / 2);
+  const left = Math.round(Math.max(leftEdge + 4, rightEdge - FIELD_ICON_SIZE - FIELD_ICON_RIGHT_INSET));
+  return { top, left, size: FIELD_ICON_SIZE };
+}
+
+function buildClavigerGlyphSvg(doc) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS ? doc.createElementNS(ns, "svg") : doc.createElement("svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const path = doc.createElementNS ? doc.createElementNS(ns, "path") : doc.createElement("path");
+  path.setAttribute(
+    "d",
+    "M8 1.5L13.2 3.7V7.6C13.2 10.9 11 13.7 8 14.6C5 13.7 2.8 10.9 2.8 7.6V3.7L8 1.5ZM8 5.2C6.9 5.2 6 6.1 6 7.2C6 8 6.5 8.7 7.2 9V11.2H8.8V9C9.5 8.7 10 8 10 7.2C10 6.1 9.1 5.2 8 5.2Z",
+  );
+  path.setAttribute("fill", "currentColor");
+  svg.appendChild(path);
+  return svg;
+}
+
+function positionFieldIconEntry(input, entry) {
+  const doc = input.ownerDocument || (typeof document !== "undefined" ? document : null);
+  const connected = typeof input.isConnected === "boolean" ? input.isConnected : Boolean(doc?.contains?.(input));
+  if (!connected || !classifyInput(input)) {
+    detachFieldIcon(input);
+    return false;
+  }
+  const rect = typeof input.getBoundingClientRect === "function" ? input.getBoundingClientRect() : null;
+  const win = doc?.defaultView || (typeof window !== "undefined" ? window : null);
+  const pos = computeFieldIconRect(rect, { width: win?.innerWidth, height: win?.innerHeight });
+  if (!pos) {
+    entry.btn.style.display = "none";
+    return false;
+  }
+  entry.btn.style.display = "inline-flex";
+  entry.btn.style.top = `${pos.top}px`;
+  entry.btn.style.left = `${pos.left}px`;
+  return true;
+}
+
+export function detachFieldIcon(input) {
+  const entry = fieldIcons.get(input);
+  if (!entry) return;
+  try {
+    entry.resizeObserver?.disconnect?.();
+  } catch {
+    // Ignore observer disconnect errors
+  }
+  if (entry.host?.parentNode) {
+    entry.host.parentNode.removeChild(entry.host);
+  }
+  fieldIcons.delete(input);
+}
+
+export function detachAllFieldIcons() {
+  for (const input of Array.from(fieldIcons.keys())) {
+    detachFieldIcon(input);
+  }
+}
+
+/**
+ * Attach a subtle, closed Shadow-DOM trailing Claviger icon inside the right edge
+ * of a classified `<input>` without mutating page DOM styles.
+ */
+export function attachFieldIcon(input, options = {}) {
+  if (!input || input.tagName?.toUpperCase() === "SELECT") return null;
+  const kind = classifyInput(input);
+  if (!kind) return null;
+
+  if (fieldIcons.has(input)) {
+    const existing = fieldIcons.get(input);
+    positionFieldIconEntry(input, existing);
+    return existing;
+  }
+
+  const doc = options.document || input.ownerDocument || document;
+  const mount = doc.body || doc.documentElement;
+  if (!mount || typeof doc.createElement !== "function") return null;
+
+  const host = doc.createElement(FIELD_ICON_TAG);
+  const shadow = host.attachShadow({ mode: "closed" });
+  const style = doc.createElement("style");
+  style.textContent = FIELD_ICON_CSS;
+
+  const btn = doc.createElement("button");
+  btn.type = "button";
+  btn.className = "field-btn";
+  btn.setAttribute("tabindex", "-1");
+  const category = getFieldCategory(kind);
+  const label =
+    category === "card"
+      ? "Fill card with Claviger"
+      : category === "identity"
+        ? "Fill identity with Claviger"
+        : "Fill with Claviger";
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", label);
+  btn.appendChild(buildClavigerGlyphSvg(doc));
+
+  const onActivate = options.onClick || ((el) => openForInput(el));
+  btn.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.isTrusted) return;
+    void onActivate(input);
+  });
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  shadow.append(style, btn);
+  mount.appendChild(host);
+
+  let resizeObserver = null;
+  const RO = doc.defaultView?.ResizeObserver || globalThis.ResizeObserver;
+  if (typeof RO === "function") {
+    resizeObserver = new RO(() => scheduleRepositionFieldIcons());
+    try {
+      resizeObserver.observe(input);
+    } catch {
+      resizeObserver = null;
+    }
+  }
+
+  const entry = { host, shadow, btn, kind, resizeObserver };
+  fieldIcons.set(input, entry);
+  positionFieldIconEntry(input, entry);
+  return entry;
+}
+
+export function repositionAllFieldIcons() {
+  for (const [input, entry] of Array.from(fieldIcons.entries())) {
+    positionFieldIconEntry(input, entry);
+  }
+}
+
+function scheduleRepositionFieldIcons() {
+  if (iconRepositionRaf !== null) return;
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
+  iconRepositionRaf = raf(() => {
+    iconRepositionRaf = null;
+    repositionAllFieldIcons();
+  });
+}
+
+/** Scan document + open ShadowRoots and attach/reposition trailing icons on all classified inputs. */
+export function syncFieldIcons(root = typeof document !== "undefined" ? document : null, options = {}) {
+  if (!root) return 0;
+  if (typeof window !== "undefined" && !options.skipTopFrameCheck && window !== window.top) return 0;
+  if (typeof window !== "undefined" && !options.skipOriginCheck && !normalizeAllowedOrigin(window.location.href)) return 0;
+
+  const seen = new Set();
+  for (const searchRoot of collectSearchRoots(root)) {
+    if (!searchRoot || typeof searchRoot.querySelectorAll !== "function") continue;
+    for (const input of searchRoot.querySelectorAll("input")) {
+      if (classifyInput(input)) {
+        seen.add(input);
+        attachFieldIcon(input, options);
+      }
+    }
+  }
+  for (const tracked of Array.from(fieldIcons.keys())) {
+    if (!seen.has(tracked)) {
+      detachFieldIcon(tracked);
+    }
+  }
+  return fieldIcons.size;
+}
+
+function scheduleSyncFieldIcons() {
+  if (iconSyncRaf !== null) return;
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+  iconSyncRaf = raf(() => {
+    iconSyncRaf = null;
+    syncFieldIcons();
+  });
 }
 
 function closeDropdown() {
@@ -262,6 +508,123 @@ function showToast(title, subtitle, actions = []) {
 
   shadow.append(style, box);
   (document.body || document.documentElement).appendChild(toastHost);
+}
+
+/**
+ * Show floating Save / Update toast with inline editable Item Title and Folder picker.
+ */
+export function showSaveOfferToast(offer, folders = [], handlers = {}) {
+  const doc = handlers.document || document;
+  if (toastHost?.parentNode) toastHost.parentNode.removeChild(toastHost);
+  toastHost = doc.createElement(TOAST_TAG);
+  const shadow = toastHost.attachShadow({ mode: "closed" });
+  const style = doc.createElement("style");
+  style.textContent = TOAST_CSS;
+
+  const box = doc.createElement("div");
+  box.className = "toast";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", offer?.mode === "update" ? "Update login in Claviger" : "Save login in Claviger");
+
+  const isUpdate = offer?.mode === "update";
+  const hostLabel = handlers.hostname || (typeof location !== "undefined" ? location.hostname : "") || "site";
+
+  const titleEl = doc.createElement("div");
+  titleEl.className = "t-title";
+  titleEl.textContent = isUpdate
+    ? `Update password for ${offer.existingItemName || hostLabel}?`
+    : `Save login for ${hostLabel}?`;
+  box.appendChild(titleEl);
+
+  const subEl = doc.createElement("div");
+  subEl.className = "t-sub";
+  subEl.textContent = offer?.username || "New login captured (90s)";
+  box.appendChild(subEl);
+
+  const formEl = doc.createElement("div");
+  formEl.className = "t-form";
+
+  // Inline Item Title editor
+  const titleWrap = doc.createElement("label");
+  titleWrap.className = "t-field";
+  const titleLbl = doc.createElement("span");
+  titleLbl.className = "t-label";
+  titleLbl.textContent = "Item Title";
+  const titleInput = doc.createElement("input");
+  titleInput.type = "text";
+  titleInput.className = "t-input";
+  titleInput.setAttribute("aria-label", "Item title");
+  titleInput.value = offer?.defaultName || offer?.existingItemName || hostLabel;
+  titleWrap.append(titleLbl, titleInput);
+
+  // Inline Folder picker
+  const folderWrap = doc.createElement("label");
+  folderWrap.className = "t-field";
+  const folderLbl = doc.createElement("span");
+  folderLbl.className = "t-label";
+  folderLbl.textContent = "Folder";
+  const folderSelect = doc.createElement("select");
+  folderSelect.className = "t-select";
+  folderSelect.setAttribute("aria-label", "Folder");
+
+  const noneOpt = doc.createElement("option");
+  noneOpt.value = "";
+  noneOpt.textContent = "No Folder";
+  folderSelect.appendChild(noneOpt);
+
+  for (const folder of Array.isArray(folders) ? folders : []) {
+    if (!folder?.id || !folder?.name) continue;
+    const opt = doc.createElement("option");
+    opt.value = String(folder.id);
+    opt.textContent = String(folder.name);
+    folderSelect.appendChild(opt);
+  }
+  if (offer?.folderId) {
+    folderSelect.value = String(offer.folderId);
+  }
+  folderWrap.append(folderLbl, folderSelect);
+
+  formEl.append(titleWrap, folderWrap);
+  box.appendChild(formEl);
+
+  const actionsRow = doc.createElement("div");
+  actionsRow.className = "t-actions";
+
+  const saveBtn = doc.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "primary";
+  saveBtn.textContent = isUpdate ? "Update" : "Save";
+  saveBtn.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    const chosenName = String(titleInput.value || "").trim() || offer?.defaultName || hostLabel;
+    const chosenFolderId = String(folderSelect.value || "").trim() || null;
+    if (toastHost?.parentNode) toastHost.parentNode.removeChild(toastHost);
+    if (typeof handlers.onCommit === "function") {
+      void handlers.onCommit({
+        offerId: offer?.offerId ?? null,
+        name: chosenName,
+        folderId: chosenFolderId,
+      });
+    }
+  });
+
+  const dismissBtn = doc.createElement("button");
+  dismissBtn.type = "button";
+  dismissBtn.className = "ghost";
+  dismissBtn.textContent = "Not now";
+  dismissBtn.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    if (toastHost?.parentNode) toastHost.parentNode.removeChild(toastHost);
+    if (typeof handlers.onDismiss === "function") {
+      void handlers.onDismiss();
+    }
+  });
+
+  actionsRow.append(saveBtn, dismissBtn);
+  box.appendChild(actionsRow);
+  shadow.append(style, box);
+  (doc.body || doc.documentElement).appendChild(toastHost);
+  return { host: toastHost, shadow, titleInput, folderSelect, saveBtn, dismissBtn };
 }
 
 function positionMenu(menu, input) {
@@ -353,13 +716,21 @@ function renderDropdown(input, kind, response, options = {}) {
   menu.className = "menu";
   positionMenu(menu, input);
 
+  const category = getFieldCategory(kind);
   const hdr = document.createElement("div");
   hdr.className = "hdr";
-  hdr.textContent = "Claviger";
+  hdr.textContent =
+    category === "card"
+      ? "Claviger · Credit Cards"
+      : category === "identity"
+        ? "Claviger · Identities"
+        : "Claviger";
   menu.appendChild(hdr);
 
   const rows = [];
-  const showInlineGen = Boolean(options.showGenerator) || (response?.ok && response.state?.phase === "open" && kind === "signupNewPassword");
+  const showInlineGen =
+    Boolean(options.showGenerator) ||
+    (response?.ok && response.state?.phase === "open" && kind === "signupNewPassword");
 
   if (!response?.ok || response.state?.phase !== "open") {
     rows.push({
@@ -381,13 +752,37 @@ function renderDropdown(input, kind, response, options = {}) {
 
     const items = response.items || [];
     for (const item of items) {
-      const label = item.name || item.username || "Login";
+      const label = item.name || item.username || (category === "card" ? "Card" : category === "identity" ? "Identity" : "Login");
+      const subText =
+        category === "card"
+          ? item.brand || item.username || "Fill credit card"
+          : category === "identity"
+            ? item.username || "Fill identity"
+            : kind === "totpOtp" && item.hasTOTP
+              ? `${item.username} · Fill 1-time code`
+              : item.username || "";
       rows.push({
-        badge: monogramText(label),
+        badge: category === "card" ? "💳" : category === "identity" ? "🪪" : monogramText(label),
         title: label,
-        sub: kind === "totpOtp" && item.hasTOTP ? `${item.username} · Fill 1-time code` : item.username || "",
+        sub: subText,
         onSelect: async () => {
           const initialHref = window.location.href;
+          if (category === "card") {
+            const res = await sendBg({ type: "claviger:resolveFill", itemId: item.id, userAction: "fillCard" });
+            if (res?.ok && res.secret && window.location.href === initialHref) {
+              fillCardFields(input, res.secret);
+            }
+            closeDropdown();
+            return;
+          }
+          if (category === "identity") {
+            const res = await sendBg({ type: "claviger:resolveFill", itemId: item.id, userAction: "fillIdentity" });
+            if (res?.ok && res.secret && window.location.href === initialHref) {
+              fillIdentityFields(input, res.secret);
+            }
+            closeDropdown();
+            return;
+          }
           if (kind === "totpOtp") {
             const otp = await sendBg({ type: "claviger:getTotp", itemId: item.id });
             if (otp?.ok && otp.totp?.code && window.location.href === initialHref) {
@@ -412,7 +807,7 @@ function renderDropdown(input, kind, response, options = {}) {
     }
 
     if (items.length === 0) {
-      if (!showInlineGen) {
+      if (!showInlineGen && (category === "login" || category === "otp")) {
         rows.push({
           badge: "✦",
           title: "Open generator",
@@ -426,9 +821,14 @@ function renderDropdown(input, kind, response, options = {}) {
       rows.push({
         badge: "⌕",
         title: "Search vault",
-        sub: "Open the Claviger toolbar popup to search all logins",
+        sub:
+          category === "card"
+            ? "No saved cards found — add one in Claviger"
+            : category === "identity"
+              ? "No saved identities found — add one in Claviger"
+              : "Open the Claviger toolbar popup to search all logins",
         onSelect: async () => {
-          showToast("Search your vault", "Click the Claviger icon in the browser toolbar to search all logins.");
+          showToast("Search your vault", "Click the Claviger icon in the browser toolbar to search your vault.");
           closeDropdown();
         },
       });
@@ -479,13 +879,17 @@ function renderDropdown(input, kind, response, options = {}) {
   (document.body || document.documentElement).appendChild(dropdownHost);
 }
 
-async function openForInput(input) {
+export async function openForInput(input) {
   if (window !== window.top) return;
   if (!normalizeAllowedOrigin(window.location.href)) return;
   const kind = classifyInput(input);
   if (!kind) return;
   activeInput = input;
-  const response = await sendBg({ type: "claviger:queryOrigin" });
+  const category = getFieldCategory(kind);
+  const response =
+    category === "card" || category === "identity"
+      ? await sendBg({ type: "claviger:queryCategory", category })
+      : await sendBg({ type: "claviger:queryOrigin" });
   if (activeInput === input) {
     renderDropdown(input, kind, response);
   }
@@ -506,6 +910,7 @@ function captureFormSubmission(anchor) {
     capture: {
       origin: window.location.origin,
       url: window.location.href,
+      title: document.title || location.hostname,
       username,
       password,
       isSignup: pair.isSignup,
@@ -513,34 +918,25 @@ function captureFormSubmission(anchor) {
   }).then((res) => {
     if (!res?.ok || !res.offer) return;
     const isUpdate = res.offer.mode === "update";
-    showToast(
-      isUpdate ? `Update password for ${res.offer.existingItemName || location.hostname}?` : `Save login for ${location.hostname}?`,
-      res.offer.username || "New login captured (90s)",
-      [
-        {
-          label: isUpdate ? "Update" : "Save",
-          primary: true,
-          onClick: async () => {
-            const commitRes = await sendBg({
-              type: "claviger:commitSaveOffer",
-              offerId: res.offer.offerId ?? null,
-            });
-            if (!commitRes?.ok || !commitRes.saved || commitRes.saved.ok === false || commitRes.saved.saved === false) {
-              showToast(
-                isUpdate ? "Could not update password" : "Could not save login",
-                commitRes?.error || commitRes?.saved?.error || "Please update in Claviger.",
-                [],
-              );
-            }
-          },
-        },
-        {
-          label: "Not now",
-          primary: false,
-          onClick: () => sendBg({ type: "claviger:dismissSaveOffer" }),
-        },
-      ],
-    );
+    showSaveOfferToast(res.offer, res.folders || [], {
+      hostname: location.hostname,
+      onCommit: async ({ offerId, name, folderId }) => {
+        const commitRes = await sendBg({
+          type: "claviger:commitSaveOffer",
+          offerId,
+          name,
+          folderId,
+        });
+        if (!commitRes?.ok || !commitRes.saved || commitRes.saved.ok === false || commitRes.saved.saved === false) {
+          showToast(
+            isUpdate ? "Could not update password" : "Could not save login",
+            commitRes?.error || commitRes?.saved?.error || "Please update in Claviger.",
+            [],
+          );
+        }
+      },
+      onDismiss: () => sendBg({ type: "claviger:dismissSaveOffer" }),
+    });
   });
 }
 
@@ -845,9 +1241,11 @@ if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.r
       }
       const result = fillCredentialFields(target, msg.secret);
       const filledCount =
-        (result?.filledUsername ? 1 : 0) +
-        (result?.filledPassword ? 1 : 0) +
-        (result?.filledOtp ? 1 : 0);
+        typeof result?.filledCount === "number"
+          ? result.filledCount
+          : (result?.filledUsername ? 1 : 0) +
+            (result?.filledPassword ? 1 : 0) +
+            (result?.filledOtp ? 1 : 0);
       sendResponse?.(
         filledCount > 0
           ? { ok: true, filledCount }
@@ -858,4 +1256,15 @@ if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.r
       if (target) void openForInput(target);
     }
   });
+
+  // Persistent trailing in-field Claviger icons: passive scroll/resize repositioning + SPA observer
+  if (window === window.top && normalizeAllowedOrigin(window.location.href)) {
+    syncFieldIcons();
+    window.addEventListener("scroll", scheduleRepositionFieldIcons, { capture: true, passive: true });
+    window.addEventListener("resize", scheduleRepositionFieldIcons, { passive: true });
+    if (typeof MutationObserver === "function" && document.documentElement) {
+      const domObserver = new MutationObserver(() => scheduleSyncFieldIcons());
+      domObserver.observe(document.documentElement, { childList: true, subtree: true });
+    }
+  }
 }

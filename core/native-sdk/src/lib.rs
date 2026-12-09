@@ -21,10 +21,14 @@ use zeroize::Zeroize;
 #[cfg(not(target_arch = "wasm32"))]
 mod passkeys;
 
+pub mod import_ffi;
 pub mod policy_ffi;
 pub mod search_ffi;
+pub use claviger_import;
 pub use claviger_policy;
 pub use claviger_search;
+#[cfg(not(target_arch = "wasm32"))]
+pub use claviger_ssh_agent;
 
 type Outcome<T> = Result<T, &'static str>;
 const CREATE_MARKER_LABEL: &str = "Claviger internal create marker";
@@ -151,6 +155,12 @@ impl VaultKey {
         encrypted.decrypt_with_key(&self.0).map_err(|_| "ciphertext")
     }
 
+    /// Encrypts a single UTF-8 string using this vault's symmetric user key (`2.iv|ct|mac`).
+    pub fn encrypt_string(&self, plain: &str) -> Outcome<String> {
+        let sealed: EncString = plain.encrypt_with_key(&self.0).map_err(|_| "ciphertext")?;
+        Ok(sealed.to_string())
+    }
+
     pub fn open_attachment(&self, record: &Value, contents: &[u8]) -> Outcome<Vec<u8>> {
         decrypt_attachment(record, contents, &self.0)
     }
@@ -263,6 +273,530 @@ pub fn password_health(items: &[Value]) -> Value {
     }
     json!({"passwordsChecked":scanned.len(),"shortPasswordThreshold":SHORT_PASSWORD_THRESHOLD,
         "reused":reused,"short":short})
+}
+
+/// Curated offline directory of 200+ major consumer, cloud, financial, and developer domains
+/// that support TOTP or Passkey 2FA (zero network calls; sorted for binary search).
+static TWO_FACTOR_ELIGIBLE_DOMAINS: &[&str] = &[
+    "1password.com", "adobe.com", "airbnb.com", "airtable.com", "alibaba.com", "aliexpress.com",
+    "alipay.com", "aliyun.com", "allegro.pl", "amazon.ca", "amazon.co.jp", "amazon.co.uk",
+    "amazon.com", "amazon.de", "amazon.fr", "americanexpress.com", "anthropic.com", "apple.com",
+    "asana.com", "atlassian.com", "auth0.com", "aws.amazon.com", "azure.com", "backblaze.com",
+    "baidu.com", "bankofamerica.com", "barclays.co.uk", "basecamp.com", "bestbuy.com",
+    "bilibili.com", "binance.com", "bitbucket.org", "bitwarden.com", "booking.com", "box.com",
+    "brex.com", "buildkite.com", "canva.com", "capitalone.com", "chase.com", "chatgpt.com",
+    "circleci.com", "cisco.com", "citi.com", "claude.ai", "clickup.com", "cloudflare.com",
+    "codeberg.org", "codecov.io", "coinbase.com", "crates.io", "cursor.com", "datadoghq.com",
+    "dell.com", "digitalocean.com", "discord.com", "disqus.com", "docker.com", "docusign.com",
+    "dropbox.com", "ebay.com", "epicgames.com", "etsy.com", "evernote.com", "expo.dev",
+    "facebook.com", "fastly.com", "fastmail.com", "fedex.com", "feishu.cn", "fidelity.com",
+    "figma.com", "firebase.google.com", "fly.io", "gandi.net", "gemini.com", "github.com",
+    "gitlab.com", "godaddy.com", "google.com", "grafana.com", "grammarly.com", "gravatar.com",
+    "gumroad.com", "hashicorp.com", "heroku.com", "hetzner.com", "hover.com", "hsbc.com",
+    "hubspot.com", "huggingface.co", "hulu.com", "ibm.com", "icloud.com", "ifttt.com",
+    "instagram.com", "intuit.com", "itch.io", "jd.com", "jetbrains.com", "jira.com",
+    "kakao.com", "kaggle.com", "kickstarter.com", "kraken.com", "larksuite.com", "lastpass.com",
+    "launchdarkly.com", "linear.app", "linkedin.com", "linode.com", "live.com", "mailchimp.com",
+    "mailgun.com", "mapbox.com", "mastodon.social", "medium.com", "mega.nz", "mercadolibre.com",
+    "mercury.com", "meta.com", "microsoft.com", "miro.com", "monday.com", "mongodb.com",
+    "mozilla.org", "namecheap.com", "naver.com", "netflix.com", "netlify.com", "newrelic.com",
+    "nintendo.com", "notion.so", "npmjs.com", "nvidia.com", "okta.com", "openai.com",
+    "oracle.com", "outlook.com", "ovhcloud.com", "paddle.com", "pagerduty.com", "patreon.com",
+    "paypal.com", "pinterest.com", "plaid.com", "playstation.com", "plex.tv", "porkbun.com",
+    "postmarkapp.com", "proton.me", "protonmail.com", "pypi.org", "qq.com", "quora.com",
+    "railway.app", "rakuten.co.jp", "reddit.com", "render.com", "replit.com", "revolut.com",
+    "robinhood.com", "roblox.com", "rubygems.org", "salesforce.com", "samsung.com", "scaleway.com",
+    "schwab.com", "segment.com", "sendgrid.com", "sentry.io", "shopify.com", "slack.com",
+    "snapchat.com", "snowflake.com", "soundcloud.com", "spotify.com", "square.com",
+    "squarespace.com", "stackoverflow.com", "steampowered.com", "stripe.com", "substack.com",
+    "supabase.com", "synology.com", "tailscale.com", "taobao.com", "target.com", "telegram.org",
+    "tesla.com", "threads.net", "tiktok.com", "todoist.com", "trello.com", "tumblr.com",
+    "tuta.com", "twilio.com", "twitch.tv", "twitter.com", "uber.com", "ubisoft.com",
+    "udemy.com", "unity.com", "ups.com", "upwork.com", "vanguard.com", "venmo.com",
+    "vercel.com", "vimeo.com", "vultr.com", "walmart.com", "wise.com", "wix.com",
+    "wordpress.com", "x.com", "xbox.com", "xiaomi.com", "yahoo.com", "yandex.ru",
+    "youtube.com", "zapier.com", "zendesk.com", "zoho.com", "zoom.us",
+];
+
+fn is_two_factor_eligible_host(host: &str) -> bool {
+    let clean = host.trim().trim_matches('.').to_ascii_lowercase();
+    if clean.is_empty() {
+        return false;
+    }
+    if TWO_FACTOR_ELIGIBLE_DOMAINS.binary_search(&clean.as_str()).is_ok() {
+        return true;
+    }
+    let etld1 = claviger_search::url_alias::extract_etld1_str(&clean);
+    !etld1.is_empty() && TWO_FACTOR_ELIGIBLE_DOMAINS.binary_search(&etld1).is_ok()
+}
+
+/// Evaluates password strength beyond simple length: flags short (`< 15`), low-entropy,
+/// single-class, repeated-character, or common dictionary+digits patterns (e.g. `"Password1234567"`),
+/// while accepting high-entropy random passwords and multi-word passphrases.
+pub fn is_weak_password(password: &str) -> bool {
+    let chars: Vec<char> = password.chars().collect();
+    let len = chars.len();
+    if len < 12 {
+        return true;
+    }
+    let lower_pw = password.to_ascii_lowercase();
+    // Flag obvious dictionary + digit / keyboard walk patterns even when >= 15 chars.
+    const WEAK_STEMS: &[&str] = &[
+        "password", "qwerty", "123456", "admin", "welcome", "letmein", "iloveyou", "passw0rd",
+        "abc123", "abcdef", "000000", "111111", "changeme", "default",
+    ];
+    for stem in WEAK_STEMS {
+        if let Some(rest) = lower_pw.strip_prefix(stem) {
+            if rest.chars().all(|c| c.is_ascii_digit() || matches!(c, '!' | '@' | '#' | '$' | '_' | '-')) {
+                return true;
+            }
+        }
+    }
+    // Check character class diversity and unique character ratio.
+    let mut has_lower = false;
+    let mut has_upper = false;
+    let mut has_digit = false;
+    let mut has_symbol = false;
+    let mut unique = HashSet::new();
+    for &c in &chars {
+        unique.insert(c);
+        if c.is_ascii_lowercase() {
+            has_lower = true;
+        } else if c.is_ascii_uppercase() {
+            has_upper = true;
+        } else if c.is_ascii_digit() {
+            has_digit = true;
+        } else {
+            has_symbol = true;
+        }
+    }
+    let classes = usize::from(has_lower)
+        + usize::from(has_upper)
+        + usize::from(has_digit)
+        + usize::from(has_symbol);
+    // Repeated-character or ultra-low-variety passwords (e.g. "aaaaaaaaaaaaaaa")
+    if unique.len() < 5 {
+        return true;
+    }
+    // Multi-word passphrases (>= 18 chars with separators or >= 4 distinct words) are strong
+    let separator_count = password.chars().filter(|c| matches!(c, '-' | '_' | ' ' | '.')).count();
+    if len >= 18 && separator_count >= 2 && unique.len() >= 10 {
+        return false;
+    }
+    // Standard entropy heuristic: < 15 chars requires >= 3 classes & >= 10 unique chars;
+    // >= 15 chars requires >= 2 classes & >= 8 unique chars.
+    if len < 15 {
+        classes < 3 || unique.len() < 10
+    } else {
+        classes < 2 || unique.len() < 8
+    }
+}
+
+/// Pure safe Rust SHA-1 (RFC 3174) used strictly for opt-in HIBP k-anonymity 5-char prefix lookup.
+fn sha1_digest(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[4 * i],
+                chunk[4 * i + 1],
+                chunk[4 * i + 2],
+                chunk[4 * i + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
+                _ => (b ^ c ^ d, 0xCA62C1D6u32),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+    }
+    let mut out = [0u8; 20];
+    for (i, word) in h.iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+/// Computes the HIBP k-anonymity `(5-char uppercase SHA-1 prefix, 35-char uppercase suffix)`.
+/// Callers MUST transmit ONLY the 5-char prefix when performing opt-in breach checks.
+pub fn hibp_sha1_prefix_suffix(password: &str) -> (String, String) {
+    let digest = sha1_digest(password.as_bytes());
+    let mut hex = String::with_capacity(40);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{b:02X}");
+    }
+    let prefix = hex[..5].to_owned();
+    let suffix = hex[5..].to_owned();
+    (prefix, suffix)
+}
+
+/// Matches a 35-char uppercase SHA-1 suffix locally against an HIBP `/range/<prefix>` response body.
+pub fn hibp_match_range_response(suffix: &str, range_body: &str) -> Option<u64> {
+    let target = suffix.trim().to_ascii_uppercase();
+    for line in range_body.lines() {
+        let Some((cand, count_str)) = line.trim().split_once(':') else {
+            continue;
+        };
+        if cand.trim().eq_ignore_ascii_case(&target) {
+            let count = count_str.trim().parse::<u64>().ok()?;
+            if count > 0 {
+                return Some(count);
+            }
+        }
+    }
+    None
+}
+
+fn is_local_http_host(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    h == "localhost"
+        || h == "127.0.0.1"
+        || h == "::1"
+        || h == "[::1]"
+        || h.ends_with(".local")
+        || h.ends_with(".localhost")
+}
+
+/// Watchtower Lite local vault audit (zero network):
+/// includes reused, short (`< 15`), weak (entropy/pattern), insecure `http://` URIs,
+/// expiring/expired cards (within 60 days), offline 2FA-eligible domain nudges, and a 0..=100 score.
+pub fn watchtower_audit(items: &[Value], now_epoch_secs: i64) -> Value {
+    let base = password_health(items);
+    let now = DateTime::<Utc>::from_timestamp(now_epoch_secs, 0).unwrap_or_else(Utc::now);
+    let now_ym = now.format("%Y%m").to_string().parse::<i32>().unwrap_or(202601);
+    let soon = now + chrono::Duration::days(60);
+    let soon_ym = soon.format("%Y%m").to_string().parse::<i32>().unwrap_or(202603);
+
+    let mut weak = Vec::new();
+    let mut insecure_http = Vec::new();
+    let mut expiring_cards = Vec::new();
+    let mut two_factor_eligible = Vec::new();
+
+    for item in items {
+        if item["reprompt"] != false
+            || !item["organizationId"].is_null()
+            || !(item["collectionIds"].is_null()
+                || item["collectionIds"].as_array().is_some_and(Vec::is_empty))
+        {
+            continue;
+        }
+        let (Some(id), Some(name)) = (item["id"].as_str(), item["name"].as_str()) else {
+            continue;
+        };
+        let kind = item["kind"].as_str().unwrap_or("");
+        if kind == "login" {
+            let password = item["fields"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["id"] == "password")
+                .and_then(|f| f["value"].as_str())
+                .filter(|p| !p.is_empty());
+            if let Some(pw) = password {
+                if is_weak_password(pw) {
+                    weak.push(json!({"id": id, "name": name}));
+                }
+            }
+
+            let has_totp = item["totp"]
+                .as_str()
+                .is_some_and(|t| !t.trim().is_empty());
+            let has_passkey = item["fido2Credentials"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty());
+
+            let mut flagged_http = false;
+            let mut eligible_domain: Option<String> = None;
+            if let Some(uris) = item["credentialURIs"].as_array() {
+                for entry in uris {
+                    let Some(raw_uri) = entry["uri"].as_str() else {
+                        continue;
+                    };
+                    if let Some(parsed) = claviger_search::url_alias::parse_uri(raw_uri) {
+                        if !flagged_http
+                            && parsed.scheme == "http"
+                            && !is_local_http_host(&parsed.host)
+                        {
+                            flagged_http = true;
+                            insecure_http.push(json!({"id": id, "name": name, "uri": raw_uri}));
+                        }
+                        if !has_totp
+                            && !has_passkey
+                            && eligible_domain.is_none()
+                            && is_two_factor_eligible_host(&parsed.host)
+                        {
+                            eligible_domain = Some(if !parsed.etld1.is_empty() {
+                                parsed.etld1.clone()
+                            } else {
+                                parsed.host.clone()
+                            });
+                        }
+                    }
+                }
+            }
+            if let Some(domain) = eligible_domain {
+                two_factor_eligible.push(json!({"id": id, "name": name, "domain": domain}));
+            }
+        } else if kind == "card" {
+            let fields = item["fields"].as_array();
+            let exp_month = fields
+                .into_iter()
+                .flatten()
+                .find(|f| f["id"] == "expMonth")
+                .and_then(|f| f["value"].as_str())
+                .and_then(|s| s.trim().parse::<i32>().ok());
+            let exp_year = fields
+                .into_iter()
+                .flatten()
+                .find(|f| f["id"] == "expYear")
+                .and_then(|f| f["value"].as_str())
+                .and_then(|s| {
+                    let t = s.trim();
+                    let y = t.parse::<i32>().ok()?;
+                    Some(if t.len() == 2 { 2000 + y } else { y })
+                });
+            if let (Some(y), Some(m)) = (exp_year, exp_month) {
+                if (1..=12).contains(&m) {
+                    let card_ym = y * 100 + m;
+                    if card_ym <= soon_ym {
+                        let status = if card_ym < now_ym { "expired" } else { "expiring" };
+                        expiring_cards.push(json!({
+                            "id": id,
+                            "name": name,
+                            "expMonth": m,
+                            "expYear": y,
+                            "status": status,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
+    let reused_count = base["reused"].as_array().map_or(0, Vec::len);
+    let penalty = (reused_count * 10)
+        + (weak.len() * 8)
+        + (insecure_http.len() * 5)
+        + (expiring_cards.len() * 4)
+        + (two_factor_eligible.len() * 3);
+    let score = 100usize.saturating_sub(penalty);
+
+    json!({
+        "passwordsChecked": base["passwordsChecked"],
+        "shortPasswordThreshold": base["shortPasswordThreshold"],
+        "reused": base["reused"],
+        "short": base["short"],
+        "weak": weak,
+        "insecureHttp": insecure_http,
+        "expiringCards": expiring_cards,
+        "twoFactorEligible": two_factor_eligible,
+        "score": score,
+    })
+}
+
+/// C FFI: computes HIBP k-anonymity 5-char uppercase SHA-1 prefix + 35-char suffix locally.
+/// Returns `{"prefix":"XXXXX","suffix":"YYYYY..."}` owned by caller (`claviger_sdk_release`).
+///
+/// # Safety
+/// `password` (`len` bytes) and `out_len` must be valid pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_hibp_prefix_sha1(
+    password: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if password.is_null() || out_len.is_null() || len == 0 || len > 16_384 {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(|| {
+        let bytes = unsafe { slice::from_raw_parts(password, len) };
+        let Ok(pw) = std::str::from_utf8(bytes) else {
+            return std::ptr::null_mut();
+        };
+        let (prefix, suffix) = hibp_sha1_prefix_suffix(pw);
+        let Ok(encoded) = serde_json::to_vec(&json!({"prefix": prefix, "suffix": suffix})) else {
+            return std::ptr::null_mut();
+        };
+        let mut boxed = encoded.into_boxed_slice();
+        let out = boxed.len();
+        let ptr = boxed.as_mut_ptr();
+        std::mem::forget(boxed);
+        unsafe { *out_len = out };
+        ptr
+    })
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// C FFI: runs Watchtower Lite local audit on a decrypted items JSON array.
+/// Returns Watchtower Lite JSON owned by caller (`claviger_sdk_release`).
+///
+/// # Safety
+/// `items_json` (`len` bytes) and `out_len` must be valid pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_watchtower_audit_json(
+    items_json: *const u8,
+    len: usize,
+    now_epoch_secs: i64,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if items_json.is_null() || out_len.is_null() || len == 0 || len > 64 * 1024 * 1024 {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(|| {
+        let bytes = unsafe { slice::from_raw_parts(items_json, len) };
+        let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(bytes) else {
+            return std::ptr::null_mut();
+        };
+        let report = watchtower_audit(&items, now_epoch_secs);
+        let Ok(encoded) = serde_json::to_vec(&report) else {
+            return std::ptr::null_mut();
+        };
+        let mut boxed = encoded.into_boxed_slice();
+        let out = boxed.len();
+        let ptr = boxed.as_mut_ptr();
+        std::mem::forget(boxed);
+        unsafe { *out_len = out };
+        ptr
+    })
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// C FFI: generates a new OpenSSH keypair (`ed25519` or `ecdsa-p256`).
+/// Input JSON (optional/empty defaults to ed25519): `{"keyType":"ed25519","comment":"..."}`.
+/// Returns `{"result": GeneratedSshKey}` or `{"error": "<code>", "message": "..."}`
+/// owned by caller (`claviger_sdk_release`).
+///
+/// # Safety
+/// `req_json` (`len` bytes, may be null if `len == 0`) and `out_len` must be valid pointers.
+#[cfg(not(target_arch = "wasm32"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_ssh_keygen_json(
+    req_json: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if out_len.is_null() || len > 16_384 || (len > 0 && req_json.is_null()) {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(|| {
+        let (key_type_str, comment) = if len == 0 {
+            ("ed25519".to_owned(), String::new())
+        } else {
+            let bytes = unsafe { slice::from_raw_parts(req_json, len) };
+            match serde_json::from_slice::<Value>(bytes) {
+                Ok(v) => (
+                    v.get("keyType")
+                        .and_then(Value::as_str)
+                        .unwrap_or("ed25519")
+                        .to_owned(),
+                    v.get("comment")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                ),
+                Err(_) => {
+                    let encoded = serde_json::to_vec(
+                        &json!({"error":"invalid_payload","message":"invalid ssh keygen JSON"}),
+                    )
+                    .unwrap_or_default();
+                    let mut boxed = encoded.into_boxed_slice();
+                    let out = boxed.len();
+                    let ptr = boxed.as_mut_ptr();
+                    std::mem::forget(boxed);
+                    unsafe { *out_len = out };
+                    return ptr;
+                }
+            }
+        };
+        let response = match claviger_ssh_agent::SshKeyType::parse_str(&key_type_str) {
+            Some(kt) => match claviger_ssh_agent::generate_ssh_key(kt, &comment) {
+                Ok(generated) => json!({"result": generated}),
+                Err(err) => json!({"error": err.code(), "message": err.to_string()}),
+            },
+            None => json!({"error": "unsupported_key_type", "message": "unsupported SSH key type"}),
+        };
+        let Ok(encoded) = serde_json::to_vec(&response) else {
+            return std::ptr::null_mut();
+        };
+        let mut boxed = encoded.into_boxed_slice();
+        let out = boxed.len();
+        let ptr = boxed.as_mut_ptr();
+        std::mem::forget(boxed);
+        unsafe { *out_len = out };
+        ptr
+    })
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// C FFI: inspects an OpenSSH private key PEM or public key line and computes its `SHA256:` fingerprint.
+/// Returns `{"result": InspectedSshKey}` or `{"error": "<code>", "message": "..."}`
+/// owned by caller (`claviger_sdk_release`).
+///
+/// # Safety
+/// `key_utf8` (`len` bytes) and `out_len` must be valid pointers.
+#[cfg(not(target_arch = "wasm32"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_ssh_inspect_json(
+    key_utf8: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if key_utf8.is_null() || out_len.is_null() || len == 0 || len > 128 * 1024 {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(|| {
+        let bytes = unsafe { slice::from_raw_parts(key_utf8, len) };
+        let response = match std::str::from_utf8(bytes) {
+            Ok(text) => match claviger_ssh_agent::inspect_ssh_key(text) {
+                Ok(info) => json!({"result": info}),
+                Err(err) => json!({"error": err.code(), "message": err.to_string()}),
+            },
+            Err(_) => json!({"error": "invalid_utf8", "message": "SSH key input must be UTF-8"}),
+        };
+        let Ok(encoded) = serde_json::to_vec(&response) else {
+            return std::ptr::null_mut();
+        };
+        let mut boxed = encoded.into_boxed_slice();
+        let out = boxed.len();
+        let ptr = boxed.as_mut_ptr();
+        std::mem::forget(boxed);
+        unsafe { *out_len = out };
+        ptr
+    })
+    .unwrap_or(std::ptr::null_mut())
 }
 
 pub fn totp_at(seed: &str, timestamp: i64) -> Result<Value, &'static str> {
@@ -713,6 +1247,25 @@ fn derive_local_keys(input: &Value) -> Outcome<Value> {
     });
     envelope_key.zeroize();
     Ok(result)
+}
+
+/// Derives the 32-byte `CLAVIGER_VAULT` v1 AES-256-GCM envelope key and hex-encoded effective salt
+/// for a local `.claviger` file using the exact same KDF (PBKDF2-HMAC-SHA256 or Argon2id) as
+/// Apple and HarmonyOS clients.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn derive_local_vault_envelope_key(
+    password: &str,
+    effective_salt: &[u8; 32],
+    kdf_config: &Value,
+) -> Result<([u8; 32], String), &'static str> {
+    if password.is_empty() {
+        return Err("password");
+    }
+    let kdf_cfg = kdf(kdf_config)?;
+    let salt_hex = hex_lower(effective_salt);
+    let master_key = MasterKey::derive(password, &salt_hex, &kdf_cfg).map_err(|_| "kdf")?;
+    let envelope_key = local_envelope_key(&master_key)?;
+    Ok((envelope_key, salt_hex))
 }
 
 fn decrypt_items(input: &Value, user_key: &SymmetricCryptoKey) -> Outcome<Value> {

@@ -837,6 +837,7 @@ async fn body(mut response: Response) -> Result<Value, Failure> {
 pub struct ConnectedVault {
     projection: Value,
     key_settings: Value,
+    local_verifier: Option<crate::local_vault::LocalVaultVerifier>,
     attachment_access: Option<AttachmentAccess>,
     #[cfg(feature = "attachment-write")]
     attachment_writer: Option<attachment_write::Access>,
@@ -889,6 +890,7 @@ impl ConnectedVault {
             Self {
                 projection,
                 key_settings: parameters,
+                local_verifier: None,
                 attachment_access: None,
                 #[cfg(feature = "attachment-write")]
                 attachment_writer: None,
@@ -956,6 +958,35 @@ impl ConnectedVault {
             4 => item["kind"] == "identity",
             _ => false,
         }
+    }
+
+    pub fn open_local(
+        vault_path: &Path,
+        password: &str,
+        keyfile_path: Option<&Path>,
+    ) -> Result<Self, Failure> {
+        let (projection, verifier) =
+            crate::local_vault::open_local_vault(vault_path, password, keyfile_path)?;
+        Ok(Self {
+            projection,
+            key_settings: Value::Null,
+            local_verifier: Some(verifier),
+            attachment_access: None,
+            #[cfg(feature = "attachment-write")]
+            attachment_writer: None,
+            #[cfg(feature = "lifecycle")]
+            lifecycle_access: None,
+            #[cfg(feature = "edit")]
+            edit_access: None,
+            #[cfg(feature = "create")]
+            create_access: None,
+            #[cfg(feature = "desktop")]
+            encrypted_records: None,
+            #[cfg(feature = "desktop")]
+            desktop_session: None,
+            #[cfg(feature = "desktop")]
+            desktop_attachments: Vec::new(),
+        })
     }
 
     fn prove(parameters: &mut Value) -> Result<VaultKey, &'static str> {
@@ -1042,6 +1073,125 @@ impl ConnectedVault {
         Ok(claviger_native_sdk::password_health(self.items()?))
     }
 
+    /// Loads all personal non-reprompt SSH keys (`kind == "sshKey"`) from the unlocked vault
+    /// into zeroizing [`SshSigningKey`] instances for `claviger-cli ssh-agent`.
+    pub fn ssh_signing_keys(
+        &self,
+    ) -> Result<Vec<claviger_native_sdk::claviger_ssh_agent::SshSigningKey>, Failure> {
+        let mut keys = Vec::new();
+        for item in self.items()? {
+            if item["kind"] != "sshKey" || item["reprompt"] != Value::Bool(false) {
+                continue;
+            }
+            let Some(priv_pem) = item["fields"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["id"] == "privateKey")
+                .and_then(|f| f["value"].as_str())
+                .filter(|s| !s.trim().is_empty())
+            else {
+                continue;
+            };
+            if let Ok(mut parsed) =
+                claviger_native_sdk::claviger_ssh_agent::parse_openssh_private_key(priv_pem)
+            {
+                if parsed.comment.is_empty() {
+                    if let Some(name) = item["name"].as_str() {
+                        parsed.comment = name.to_owned();
+                    }
+                }
+                keys.push(parsed);
+            }
+        }
+        Ok(keys)
+    }
+
+    pub fn health_watchtower(&self, now_epoch_secs: i64) -> Result<Value, Failure> {
+        Ok(claviger_native_sdk::watchtower_audit(
+            self.items()?,
+            now_epoch_secs,
+        ))
+    }
+
+    /// Opt-in HIBP k-anonymity breach check (`--check-breaches`).
+    /// Computes SHA-1 locally and transmits ONLY the 5-char uppercase prefix to
+    /// `https://api.pwnedpasswords.com/range/<PREFIX>` with `Add-Padding: true`.
+    pub async fn check_hibp_breaches(&self) -> Result<Vec<Value>, Failure> {
+        use std::collections::HashMap;
+        let items = self.items()?;
+        let mut by_prefix: HashMap<String, Vec<(&str, &str, String)>> = HashMap::new();
+        for item in items {
+            if item["kind"] != "login"
+                || item["reprompt"] != false
+                || !item["organizationId"].is_null()
+                || !(item["collectionIds"].is_null()
+                    || item["collectionIds"].as_array().is_some_and(Vec::is_empty))
+            {
+                continue;
+            }
+            let (Some(id), Some(name)) = (item["id"].as_str(), item["name"].as_str()) else {
+                continue;
+            };
+            let Some(pw) = item["fields"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["id"] == "password")
+                .and_then(|f| f["value"].as_str())
+                .filter(|p| !p.is_empty())
+            else {
+                continue;
+            };
+            let (prefix, suffix) = claviger_native_sdk::hibp_sha1_prefix_suffix(pw);
+            by_prefix.entry(prefix).or_default().push((id, name, suffix));
+        }
+
+        if by_prefix.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let tls = ClientConfig::builder_with_provider(
+            rustls::crypto::ring::default_provider().into(),
+        )
+        .with_safe_default_protocol_versions()
+        .map_err(|_| Failure::Network)?
+        .with_platform_verifier()
+        .map_err(|_| Failure::Network)?;
+        let http = Client::builder()
+            .use_preconfigured_tls(tls)
+            .redirect(Policy::none())
+            .timeout(Duration::from_secs(15))
+            .user_agent("claviger-cli")
+            .build()
+            .map_err(|_| Failure::Network)?;
+
+        let mut breached = Vec::new();
+        for (prefix, entries) in by_prefix {
+            let url = format!("https://api.pwnedpasswords.com/range/{prefix}");
+            let resp = http
+                .get(&url)
+                .header("Add-Padding", "true")
+                .send()
+                .await
+                .map_err(|_| Failure::Network)?;
+            if !resp.status().is_success() {
+                return Err(Failure::Network);
+            }
+            let body = resp.text().await.map_err(|_| Failure::Network)?;
+            for (id, name, suffix) in entries {
+                if let Some(count) = claviger_native_sdk::hibp_match_range_response(&suffix, &body) {
+                    breached.push(json!({
+                        "id": id,
+                        "name": name,
+                        "breachCount": count,
+                    }));
+                }
+            }
+        }
+        Ok(breached)
+    }
+
     pub fn attachments(&self, id: Uuid) -> Result<Value, Failure> {
         let item = by_id(self.items()?, id).ok_or(Failure::Schema)?;
         let protected = item["reprompt"] != Value::Bool(false);
@@ -1113,6 +1263,13 @@ impl ConnectedVault {
             return Ok(());
         }
         let password = password.ok_or(Failure::Protected)?;
+        if let Some(ref verifier) = self.local_verifier {
+            return if verifier.verify_password(password) {
+                Ok(())
+            } else {
+                Err(Failure::Protected)
+            };
+        }
         let mut input = self.key_settings.clone();
         input["password"] = Value::String(password.to_owned());
         Self::prove(&mut input)
@@ -1149,6 +1306,7 @@ impl ConnectedVault {
         Ok(Self {
             projection,
             key_settings: self.key_settings.clone(),
+            local_verifier: None,
             attachment_access: None,
             #[cfg(feature = "attachment-write")]
             attachment_writer: None,

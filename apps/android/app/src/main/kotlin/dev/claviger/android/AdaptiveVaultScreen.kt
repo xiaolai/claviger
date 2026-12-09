@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Settings
@@ -211,6 +212,12 @@ fun AdaptiveVaultScreen(
     onDownloadAttachment: (VaultItemSummary, VaultAttachmentSummary) -> Unit = { _, _ -> },
     onUpdateGeneratorOptions: (GeneratorOptions) -> Unit = {},
     onRecordGeneratedPassword: (String) -> Unit = {},
+    onScanTotpQr: () -> Unit = {},
+    onCreateFolder: (String) -> Unit = {},
+    onRenameFolder: (folderId: String, newName: String) -> Unit = { _, _ -> },
+    onDeleteFolder: (folderId: String) -> Unit = {},
+    onExportLocalVault: () -> Unit = {},
+    onSelectVault: (String?) -> Unit = {},
 ) {
     val adaptiveInfo = currentWindowAdaptiveInfo()
     val windowSizeClass = adaptiveInfo.windowSizeClass
@@ -302,6 +309,9 @@ fun AdaptiveVaultScreen(
             isSubmitting = uiState.isMutating,
             generatorOptions = uiState.generatorOptions,
             generatedHistory = uiState.generatedHistory,
+            scannedTotpUri = uiState.scannedCreateTotpUri,
+            prefill = uiState.pendingCreatePrefill,
+            onScanTotpQr = onScanTotpQr,
             onUpdateGeneratorOptions = onUpdateGeneratorOptions,
             onRecordGeneratedPassword = onRecordGeneratedPassword,
             onCopyGenerated = { performCopy("Generated Password", it) },
@@ -315,15 +325,29 @@ fun AdaptiveVaultScreen(
         EditItemDialog(
             draft = draft,
             itemKind = editingKind,
+            folders = uiState.folders,
             isSubmitting = uiState.isMutating,
             generatorOptions = uiState.generatorOptions,
             generatedHistory = uiState.generatedHistory,
+            onScanTotpQr = onScanTotpQr,
             onUpdateGeneratorOptions = onUpdateGeneratorOptions,
             onRecordGeneratedPassword = onRecordGeneratedPassword,
             onCopyGenerated = { performCopy("Generated Password", it) },
             onUpdateDraft = onUpdateEditDraft,
             onSave = { onSaveEditItem(draft) },
             onDismiss = onCancelEditItem,
+        )
+    }
+
+    var showManageFoldersDialog by remember { mutableStateOf(false) }
+    if (showManageFoldersDialog) {
+        ManageFoldersDialog(
+            folders = uiState.folders,
+            isSubmitting = uiState.isMutating,
+            onCreateFolder = onCreateFolder,
+            onRenameFolder = onRenameFolder,
+            onDeleteFolder = onDeleteFolder,
+            onDismiss = { showManageFoldersDialog = false },
         )
     }
 
@@ -436,6 +460,9 @@ fun AdaptiveVaultScreen(
                         onTogglePinUnlock = onTogglePinUnlock,
                         onOpenAutofillSettings = onOpenAutofillSettings,
                         onOpenVaultHealth = { activeNav = VaultNavSection.Health },
+                        onManageFolders = { showManageFoldersDialog = true },
+                        onExportLocalVault = onExportLocalVault,
+                        folderCount = uiState.folders.size,
                         onLock = onLock,
                         onSignOut = onSignOut,
                     )
@@ -448,6 +475,7 @@ fun AdaptiveVaultScreen(
                     )
                     VaultNavSection.Health -> VaultHealthPane(
                         report = uiState.vaultHealth,
+                        watchtower = uiState.watchtowerReport,
                         onSelectItem = { itemId ->
                             onSelectItem(itemId)
                             activeNav = VaultNavSection.Vault
@@ -553,6 +581,7 @@ fun AdaptiveVaultScreen(
                                             onSelectCategory = onSelectCategory,
                                             onSelectFolder = onSelectFolder,
                                             onSelectCollection = onSelectCollection,
+                                            onSelectVault = onSelectVault,
                                             onSelectItem = { itemId ->
                                                 onSelectItem(itemId)
                                                 coroutineScope.launch {
@@ -570,7 +599,8 @@ fun AdaptiveVaultScreen(
                                 detailPane = {
                                     AnimatedPane {
                                         val activeId = navigator.currentDestination?.contentKey ?: uiState.selectedItemId
-                                        val item = uiState.items.firstOrNull { it.id == activeId }
+                                        val item = uiState.filteredItems.firstOrNull { it.id == activeId }
+                                            ?: uiState.items.firstOrNull { it.id == activeId }
                                         VaultInspectorPane(
                                             item = item,
                                             revealedSecrets = uiState.revealedSecrets,
@@ -581,6 +611,7 @@ fun AdaptiveVaultScreen(
                                             onHideSecrets = onHideSecrets,
                                             onRequestReprompt = onRequestReprompt,
                                             onOpenUri = onOpenUri,
+                                            onSelectTag = { tag -> onQueryChange("#$tag") },
                                             onEditItem = { target -> onStartEditItem(target) },
                                             onToggleFavorite = { target -> onToggleFavorite(target) },
                                             onArchiveItem = { target -> pendingArchiveItem = target },
@@ -1398,6 +1429,7 @@ private fun VaultListPane(
     onSelectCategory: (VaultCategory) -> Unit,
     onSelectFolder: (String?) -> Unit = {},
     onSelectCollection: (String?) -> Unit = {},
+    onSelectVault: (String?) -> Unit = {},
     onSelectItem: (String) -> Unit,
     onCopySecret: (String, String) -> Unit,
     onRequestReprompt: (PendingRepromptRequest) -> Unit,
@@ -1473,6 +1505,13 @@ private fun VaultListPane(
                         trashCount = uiState.trashCount,
                         onSelectCategory = onSelectCategory,
                     )
+                    if (uiState.mountedVaults.size > 1) {
+                        MultiVaultSwitcherRow(
+                            vaults = uiState.mountedVaults,
+                            selectedVaultId = uiState.selectedVaultId,
+                            onSelectVault = onSelectVault,
+                        )
+                    }
                     if (uiState.folders.isNotEmpty() || uiState.collections.isNotEmpty()) {
                         Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
                         FolderCollectionChipRow(
@@ -1540,6 +1579,13 @@ private fun VaultListPane(
                         trashCount = uiState.trashCount,
                         onSelectCategory = onSelectCategory,
                     )
+                    if (uiState.mountedVaults.size > 1) {
+                        MultiVaultSwitcherRow(
+                            vaults = uiState.mountedVaults,
+                            selectedVaultId = uiState.selectedVaultId,
+                            onSelectVault = onSelectVault,
+                        )
+                    }
                     if (uiState.folders.isNotEmpty() || uiState.collections.isNotEmpty()) {
                         Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
                         FolderCollectionChipRow(
@@ -2051,6 +2097,7 @@ private fun VaultInspectorPane(
     onHideSecrets: () -> Unit,
     onRequestReprompt: (PendingRepromptRequest) -> Unit,
     onOpenUri: (String) -> Unit,
+    onSelectTag: (String) -> Unit = {},
     onEditItem: (VaultItemSummary) -> Unit = {},
     onToggleFavorite: (VaultItemSummary) -> Unit = {},
     onArchiveItem: (VaultItemSummary) -> Unit = {},
@@ -2614,9 +2661,44 @@ private fun VaultInspectorPane(
                 )
             }
 
-            // Section 5: Notes
+            // Section 5: Tags & Notes (Safe Markdown Preview + Raw Toggle)
+            val itemTags = remember(item.id, item.tags, item.notes) {
+                if (item.reprompt) emptyList() else TagSupport.extractItemTags(item)
+            }
+            if (itemTags.isNotEmpty()) {
+                InspectorSectionCard(title = "Tags") {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    ) {
+                        for (tag in itemTags) {
+                            FilterChip(
+                                selected = false,
+                                onClick = { onSelectTag(tag) },
+                                label = { Text("#$tag") },
+                            )
+                        }
+                    }
+                }
+            }
             if (item.notes.isNotBlank()) {
+                var showRawNotes by remember(item.id) { mutableStateOf(false) }
                 InspectorSectionCard(title = "Notes") {
+                    if (!item.reprompt) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.xs),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = { showRawNotes = !showRawNotes }) {
+                                Text(if (showRawNotes) "Preview" else "Raw")
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2641,11 +2723,19 @@ private fun VaultInspectorPane(
                             ),
                         verticalAlignment = Alignment.Top,
                     ) {
-                        Text(
-                            text = if (item.reprompt) "••••••••••••" else item.notes,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
+                        if (item.reprompt || showRawNotes) {
+                            Text(
+                                text = if (item.reprompt) "••••••••••••" else item.notes,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            MarkdownNotePreview(
+                                markdown = item.notes,
+                                onOpenUri = onOpenUri,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 if (item.reprompt) {
@@ -3415,6 +3505,9 @@ private fun SettingsPane(
     onTogglePinUnlock: (Boolean, String, Int) -> Unit,
     onOpenAutofillSettings: () -> Unit,
     onOpenVaultHealth: () -> Unit = {},
+    onManageFolders: () -> Unit = {},
+    onExportLocalVault: () -> Unit = {},
+    folderCount: Int = 0,
     onLock: () -> Unit,
     onSignOut: () -> Unit = {},
 ) {
@@ -3623,6 +3716,42 @@ private fun SettingsPane(
                 }
                 OutlinedButton(onClick = onOpenVaultHealth) {
                     Text("Inspect")
+                }
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Folders", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "$folderCount folder(s) · Create, rename, or delete folders",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(onClick = onManageFolders) {
+                    Text("Manage")
+                }
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Encrypted Backup (.claviger)", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Export AES-256-GCM encrypted local vault archive",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(onClick = onExportLocalVault) {
+                    Text("Export")
                 }
             }
             if (accountEmail.isNotBlank()) {
@@ -4124,9 +4253,12 @@ private fun GeneratorToggleRow(
 @Composable
 private fun VaultHealthPane(
     report: VaultHealthReport,
+    watchtower: WatchtowerLiteReport = WatchtowerLiteReport(),
     onSelectItem: (String) -> Unit,
 ) {
     val colors = LocalClavigerColors.current
+    val effectiveChecked = maxOf(report.checkedCount, watchtower.checkedCount)
+    val effectiveTotal = watchtower.totalIssueCount.takeIf { it > 0 || watchtower.checkedCount > 0 } ?: report.totalIssueCount
     Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
         Column(
             modifier = Modifier
@@ -4136,7 +4268,7 @@ private fun VaultHealthPane(
             verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
         ) {
             Text(
-                "Vault Health",
+                "Watchtower Lite · Vault Health",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -4150,16 +4282,16 @@ private fun VaultHealthPane(
                     verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
                 ) {
                     Text(
-                        text = if (report.totalIssueCount == 0) {
-                            "All ${report.checkedCount} checked logins look strong"
+                        text = if (effectiveTotal == 0) {
+                            "All $effectiveChecked checked logins look strong"
                         } else {
-                            "${report.totalIssueCount} findings across ${report.checkedCount} checked logins"
+                            "$effectiveTotal findings across $effectiveChecked checked logins"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Checks saved personal logins locally. Protected reprompt items are excluded.",
+                        text = "Checks saved personal logins & cards locally. Protected reprompt items are excluded.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -4168,13 +4300,49 @@ private fun VaultHealthPane(
                         horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
                         verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
                     ) {
-                        Text(
-                            "Reused: ${report.reusedItems.size}",
-                            style = MaterialTheme.typography.labelLarge,
+                        Text("Reused: ${watchtower.reusedItems.size}", style = MaterialTheme.typography.labelLarge)
+                        Text("Weak: ${watchtower.weakItems.size}", style = MaterialTheme.typography.labelLarge)
+                        Text("HTTP URLs: ${watchtower.insecureHttpItems.size}", style = MaterialTheme.typography.labelLarge)
+                        Text("Expiring Cards: ${watchtower.expiringCardItems.size}", style = MaterialTheme.typography.labelLarge)
+                        Text("2FA Eligible: ${watchtower.missing2faItems.size}", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
+            if (watchtower.insecureHttpItems.isNotEmpty()) {
+                InspectorSectionCard(title = "Insecure http:// Logins") {
+                    watchtower.insecureHttpItems.forEachIndexed { index, item ->
+                        if (index > 0) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        HealthFindingRow(
+                            item = item,
+                            detail = "Uses unencrypted http:// URL",
+                            onClick = { onSelectItem(item.id) },
                         )
-                        Text(
-                            "Weak (<${report.weakThreshold} chars): ${report.weakItems.size}",
-                            style = MaterialTheme.typography.labelLarge,
+                    }
+                }
+            }
+
+            if (watchtower.expiringCardItems.isNotEmpty()) {
+                InspectorSectionCard(title = "Expiring or Expired Cards") {
+                    watchtower.expiringCardItems.forEachIndexed { index, (card, badge) ->
+                        if (index > 0) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        HealthFindingRow(
+                            item = card,
+                            detail = badge,
+                            onClick = { onSelectItem(card.id) },
+                        )
+                    }
+                }
+            }
+
+            if (watchtower.missing2faItems.isNotEmpty()) {
+                InspectorSectionCard(title = "2FA-Eligible Sites Without TOTP") {
+                    watchtower.missing2faItems.forEachIndexed { index, (item, domain) ->
+                        if (index > 0) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        HealthFindingRow(
+                            item = item,
+                            detail = "$domain supports TOTP 2FA",
+                            onClick = { onSelectItem(item.id) },
                         )
                     }
                 }
@@ -4324,6 +4492,9 @@ private fun CreateItemDialog(
     isSubmitting: Boolean,
     generatorOptions: GeneratorOptions,
     generatedHistory: List<String>,
+    scannedTotpUri: String? = null,
+    prefill: ExtractedAutofillSave? = null,
+    onScanTotpQr: () -> Unit = {},
     onUpdateGeneratorOptions: (GeneratorOptions) -> Unit,
     onRecordGeneratedPassword: (String) -> Unit,
     onCopyGenerated: (String) -> Unit,
@@ -4331,11 +4502,13 @@ private fun CreateItemDialog(
     onDismiss: () -> Unit,
 ) {
     var selectedKind by remember { mutableStateOf(VaultCategory.Logins) }
-    var name by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var uri by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(prefill?.title.orEmpty()) }
+    var username by remember { mutableStateOf(prefill?.username.orEmpty()) }
+    var password by remember { mutableStateOf(prefill?.password.orEmpty()) }
+    var uri by remember { mutableStateOf(prefill?.uri.orEmpty()) }
+    var totp by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var tagsInput by remember { mutableStateOf("") }
     var cardNumber by remember { mutableStateOf("") }
     var cardExpMonth by remember { mutableStateOf("") }
     var cardExpYear by remember { mutableStateOf("") }
@@ -4343,6 +4516,22 @@ private fun CreateItemDialog(
     var identityFirst by remember { mutableStateOf("") }
     var identityLast by remember { mutableStateOf("") }
     var identityEmail by remember { mutableStateOf("") }
+
+    LaunchedEffect(prefill) {
+        if (prefill != null) {
+            selectedKind = VaultCategory.Logins
+            if (name.isBlank()) name = prefill.title
+            if (username.isBlank()) username = prefill.username
+            if (password.isBlank()) password = prefill.password
+            if (uri.isBlank()) uri = prefill.uri.orEmpty()
+        }
+    }
+
+    LaunchedEffect(scannedTotpUri) {
+        if (!scannedTotpUri.isNullOrBlank()) {
+            totp = scannedTotpUri
+        }
+    }
 
     val creatableKinds = listOf(
         VaultCategory.Logins,
@@ -4403,6 +4592,25 @@ private fun CreateItemDialog(
                             label = { Text("Website (https://…)") },
                             singleLine = true,
                             enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = totp,
+                            onValueChange = { totp = it },
+                            label = { Text("Authenticator Key (otpauth://…)") },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = onScanTotpQr,
+                                    enabled = !isSubmitting,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.QrCodeScanner,
+                                        contentDescription = "Scan TOTP QR",
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -4480,6 +4688,14 @@ private fun CreateItemDialog(
                     }
                     else -> Unit
                 }
+                OutlinedTextField(
+                    value = tagsInput,
+                    onValueChange = { tagsInput = it },
+                    label = { Text("Tags (#work #finance)") },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {
@@ -4493,7 +4709,9 @@ private fun CreateItemDialog(
                             username = username,
                             password = password,
                             uri = uri,
+                            totp = totp,
                             notes = notes,
+                            tagsInput = tagsInput,
                             cardNumber = cardNumber,
                             cardExpMonth = cardExpMonth,
                             cardExpYear = cardExpYear,
@@ -4520,9 +4738,11 @@ private fun CreateItemDialog(
 private fun EditItemDialog(
     draft: ItemEditDraft,
     itemKind: VaultCategory = VaultCategory.Logins,
+    folders: List<VaultFolderSummary> = emptyList(),
     isSubmitting: Boolean,
     generatorOptions: GeneratorOptions,
     generatedHistory: List<String>,
+    onScanTotpQr: () -> Unit = {},
     onUpdateGeneratorOptions: (GeneratorOptions) -> Unit,
     onRecordGeneratedPassword: (String) -> Unit,
     onCopyGenerated: (String) -> Unit,
@@ -4558,13 +4778,38 @@ private fun EditItemDialog(
                         onCheckedChange = { onUpdateDraft(draft.copy(favorite = it, dirty = true)) },
                     )
                 }
+                if (folders.isNotEmpty()) {
+                    Text(
+                        text = "Folder",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                        item(key = "folder:none") {
+                            FilterChip(
+                                selected = draft.folderId.isNullOrBlank(),
+                                onClick = { onUpdateDraft(draft.copy(folderId = null, dirty = true)) },
+                                label = { Text("No Folder") },
+                                enabled = !isSubmitting,
+                            )
+                        }
+                        items(folders.distinctBy { it.id }, key = { "edit-folder:${it.id}" }) { folder ->
+                            FilterChip(
+                                selected = draft.folderId == folder.id,
+                                onClick = { onUpdateDraft(draft.copy(folderId = folder.id, dirty = true)) },
+                                label = { Text(folder.name, maxLines = 1) },
+                                enabled = !isSubmitting,
+                            )
+                        }
+                    }
+                }
                 if (itemKind == VaultCategory.Logins) {
                     OutlinedTextField(
                         value = draft.username,
-                        onValueChange = {},
-                        label = { Text("Username (read-only)") },
+                        onValueChange = { onUpdateDraft(draft.copy(username = it, dirty = true)) },
+                        label = { Text("Username") },
                         singleLine = true,
-                        enabled = false,
+                        enabled = !isSubmitting,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     PasswordFieldWithGenerator(
@@ -4579,18 +4824,65 @@ private fun EditItemDialog(
                     )
                     OutlinedTextField(
                         value = draft.uri,
-                        onValueChange = {},
-                        label = { Text("Website URL (read-only)") },
+                        onValueChange = { onUpdateDraft(draft.copy(uri = it, dirty = true)) },
+                        label = { Text("Website URL") },
                         singleLine = true,
-                        enabled = false,
+                        enabled = !isSubmitting,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    draft.additionalUris.forEachIndexed { idx, extraUri ->
+                        OutlinedTextField(
+                            value = extraUri,
+                            onValueChange = { next ->
+                                val updated = draft.additionalUris.toMutableList()
+                                updated[idx] = next
+                                onUpdateDraft(draft.copy(additionalUris = updated, dirty = true))
+                            },
+                            label = { Text("Additional URL ${idx + 2}") },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            trailingIcon = {
+                                IconButton(
+                                    enabled = !isSubmitting,
+                                    onClick = {
+                                        val updated = draft.additionalUris.toMutableList()
+                                        updated.removeAt(idx)
+                                        onUpdateDraft(draft.copy(additionalUris = updated, dirty = true))
+                                    },
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Remove URL")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    TextButton(
+                        enabled = !isSubmitting,
+                        onClick = {
+                            onUpdateDraft(draft.copy(additionalUris = draft.additionalUris + "", dirty = true))
+                        },
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                        Text("Add URI")
+                    }
                     OutlinedTextField(
                         value = draft.totp,
-                        onValueChange = {},
-                        label = { Text("Authenticator Key (read-only)") },
+                        onValueChange = { onUpdateDraft(draft.copy(totp = it, dirty = true)) },
+                        label = { Text("Authenticator Key (TOTP)") },
                         singleLine = true,
-                        enabled = false,
+                        enabled = !isSubmitting,
+                        trailingIcon = {
+                            IconButton(
+                                onClick = onScanTotpQr,
+                                enabled = !isSubmitting,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCodeScanner,
+                                    contentDescription = "Scan TOTP QR",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -4606,10 +4898,12 @@ private fun EditItemDialog(
                     for ((key, label) in cardSpecs) {
                         OutlinedTextField(
                             value = draft.cardFields[key].orEmpty(),
-                            onValueChange = {},
-                            label = { Text("$label (read-only)") },
+                            onValueChange = { next ->
+                                onUpdateDraft(draft.copy(cardFields = draft.cardFields + (key to next), dirty = true))
+                            },
+                            label = { Text(label) },
                             singleLine = true,
-                            enabled = false,
+                            enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -4625,14 +4919,26 @@ private fun EditItemDialog(
                     for ((key, label) in identitySpecs) {
                         OutlinedTextField(
                             value = draft.identityFields[key].orEmpty(),
-                            onValueChange = {},
-                            label = { Text("$label (read-only)") },
+                            onValueChange = { next ->
+                                onUpdateDraft(
+                                    draft.copy(identityFields = draft.identityFields + (key to next), dirty = true),
+                                )
+                            },
+                            label = { Text(label) },
                             singleLine = true,
-                            enabled = false,
+                            enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
+                OutlinedTextField(
+                    value = draft.tagsInput,
+                    onValueChange = { onUpdateDraft(draft.copy(tagsInput = it, dirty = true)) },
+                    label = { Text("Tags (#work #finance)") },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(
                     value = draft.notes,
                     onValueChange = { onUpdateDraft(draft.copy(notes = it, dirty = true)) },
@@ -4657,6 +4963,252 @@ private fun EditItemDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ManageFoldersDialog(
+    folders: List<VaultFolderSummary>,
+    isSubmitting: Boolean,
+    onCreateFolder: (String) -> Unit,
+    onRenameFolder: (folderId: String, newName: String) -> Unit,
+    onDeleteFolder: (folderId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var newFolderName by remember { mutableStateOf("") }
+    var editingFolderId by remember { mutableStateOf<String?>(null) }
+    var editingFolderName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        title = { Text("Manage Folders") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = { newFolderName = it },
+                        label = { Text("New folder name") },
+                        singleLine = true,
+                        enabled = !isSubmitting,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        enabled = !isSubmitting && newFolderName.trim().isNotEmpty(),
+                        onClick = {
+                            val trimmed = newFolderName.trim()
+                            if (trimmed.isNotEmpty()) {
+                                onCreateFolder(trimmed)
+                                newFolderName = ""
+                            }
+                        },
+                    ) {
+                        Text("Add")
+                    }
+                }
+                if (folders.isEmpty()) {
+                    Text(
+                        "No folders yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    for (folder in folders.distinctBy { it.id }) {
+                        HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        if (editingFolderId == folder.id) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = editingFolderName,
+                                    onValueChange = { editingFolderName = it },
+                                    singleLine = true,
+                                    enabled = !isSubmitting,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    enabled = !isSubmitting && editingFolderName.trim().isNotEmpty(),
+                                    onClick = {
+                                        onRenameFolder(folder.id, editingFolderName.trim())
+                                        editingFolderId = null
+                                    },
+                                ) {
+                                    Text("Save")
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    enabled = !isSubmitting,
+                                    onClick = {
+                                        editingFolderId = folder.id
+                                        editingFolderName = folder.name
+                                    },
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Rename ${folder.name}")
+                                }
+                                IconButton(
+                                    enabled = !isSubmitting,
+                                    onClick = { onDeleteFolder(folder.id) },
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete ${folder.name}")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !isSubmitting, onClick = onDismiss) {
+                Text("Done")
+            }
+        },
+    )
+}
+
+@Composable
+private fun MultiVaultSwitcherRow(
+    vaults: List<MountedVault>,
+    selectedVaultId: String?,
+    onSelectVault: (String?) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+    ) {
+        item(key = "vault:all") {
+            FilterChip(
+                selected = selectedVaultId == null,
+                onClick = { onSelectVault(null) },
+                label = { Text("All Vaults", maxLines = 1) },
+            )
+        }
+        items(vaults.distinctBy { it.id }, key = { "vault:${it.id}" }) { vault ->
+            FilterChip(
+                selected = selectedVaultId == vault.id,
+                onClick = { onSelectVault(vault.id) },
+                label = { Text(vault.label, maxLines = 1) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MarkdownNotePreview(
+    markdown: String,
+    onOpenUri: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val blocks = remember(markdown) { MarkdownNoteParser.parseBlocks(markdown) }
+    val colors = LocalClavigerColors.current
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+    ) {
+        for (block in blocks) {
+            when (block) {
+                is MarkdownBlock.Heading -> {
+                    val style = when (block.level) {
+                        1 -> MaterialTheme.typography.titleMedium
+                        2 -> MaterialTheme.typography.titleSmall
+                        else -> MaterialTheme.typography.bodyLarge
+                    }
+                    MarkdownInlineRow(block.tokens, style, FontWeight.SemiBold, onOpenUri)
+                }
+                is MarkdownBlock.CodeBlock -> {
+                    Surface(
+                        color = colors.bgChip,
+                        shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = block.code,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(ClavigerTokens.Spacing.sm),
+                        )
+                    }
+                }
+                is MarkdownBlock.BulletList -> {
+                    for (itemTokens in block.items) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                            Text("•", style = MaterialTheme.typography.bodyMedium)
+                            MarkdownInlineRow(itemTokens, MaterialTheme.typography.bodyMedium, FontWeight.Normal, onOpenUri)
+                        }
+                    }
+                }
+                is MarkdownBlock.OrderedList -> {
+                    block.items.forEachIndexed { idx, itemTokens ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                            Text("${idx + 1}.", style = MaterialTheme.typography.bodyMedium)
+                            MarkdownInlineRow(itemTokens, MaterialTheme.typography.bodyMedium, FontWeight.Normal, onOpenUri)
+                        }
+                    }
+                }
+                is MarkdownBlock.Paragraph -> {
+                    MarkdownInlineRow(block.tokens, MaterialTheme.typography.bodyMedium, FontWeight.Normal, onOpenUri)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownInlineRow(
+    tokens: List<MarkdownInline>,
+    style: androidx.compose.ui.text.TextStyle,
+    defaultWeight: FontWeight,
+    onOpenUri: (String) -> Unit,
+) {
+    val safeLink = tokens.filterIsInstance<MarkdownInline.SafeLink>().firstOrNull()
+    val plainText = buildString {
+        for (t in tokens) {
+            when (t) {
+                is MarkdownInline.Plain -> append(t.text)
+                is MarkdownInline.Code -> append(t.text)
+                is MarkdownInline.Bold -> append(t.text)
+                is MarkdownInline.Italic -> append(t.text)
+                is MarkdownInline.SafeLink -> append(t.label)
+            }
+        }
+    }
+    if (safeLink != null && tokens.size == 1) {
+        Text(
+            text = safeLink.label,
+            style = style,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = defaultWeight,
+            modifier = Modifier.clickable { onOpenUri(safeLink.url) },
+        )
+    } else {
+        Text(
+            text = plainText,
+            style = style,
+            fontWeight = defaultWeight,
+            modifier = if (safeLink != null) Modifier.clickable { onOpenUri(safeLink.url) } else Modifier,
+        )
+    }
 }
 
 @Composable

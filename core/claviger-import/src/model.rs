@@ -1,0 +1,422 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::fmt;
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+/// Maximum accepted raw input byte length (64 MiB).
+pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum decompressed byte length for archive formats such as `.1pux` (64 MiB).
+pub const MAX_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum number of ciphers accepted in a single import batch.
+pub const MAX_IMPORT_ITEMS: usize = 100_000;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ImportFormat {
+    #[default]
+    Auto,
+    #[serde(rename = "1pux")]
+    OnePux,
+    BitwardenJson,
+    BitwardenCsv,
+    ChromeCsv,
+    AppleCsv,
+}
+
+impl ImportFormat {
+    pub fn parse_str(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Some(Self::Auto),
+            "1pux" | "onepux" | "1password" | "1password-1pux" => Some(Self::OnePux),
+            "bitwarden-json" | "bitwarden_json" | "bw-json" | "json" => Some(Self::BitwardenJson),
+            "bitwarden-csv" | "bitwarden_csv" | "bw-csv" => Some(Self::BitwardenCsv),
+            "chrome-csv" | "chrome_csv" | "edge-csv" | "brave-csv" | "browser-csv" => {
+                Some(Self::ChromeCsv)
+            }
+            "apple-csv" | "apple_csv" | "safari-csv" | "icloud-csv" => Some(Self::AppleCsv),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::OnePux => "1pux",
+            Self::BitwardenJson => "bitwarden-json",
+            Self::BitwardenCsv => "bitwarden-csv",
+            Self::ChromeCsv => "chrome-csv",
+            Self::AppleCsv => "apple-csv",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportError {
+    EmptyInput,
+    InputTooLarge,
+    UnsupportedFormat(String),
+    EncryptedExportUnsupported,
+    MalformedArchive(String),
+    ArchiveLimitExceeded,
+    MalformedJson(String),
+    MalformedCsv(String),
+    TooManyItems,
+}
+
+impl ImportError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::EmptyInput => "empty_input",
+            Self::InputTooLarge => "input_too_large",
+            Self::UnsupportedFormat(_) => "unsupported_format",
+            Self::EncryptedExportUnsupported => "encrypted_export_unsupported",
+            Self::MalformedArchive(_) => "malformed_archive",
+            Self::ArchiveLimitExceeded => "archive_limit_exceeded",
+            Self::MalformedJson(_) => "malformed_json",
+            Self::MalformedCsv(_) => "malformed_csv",
+            Self::TooManyItems => "too_many_items",
+        }
+    }
+}
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyInput => write!(f, "import input is empty"),
+            Self::InputTooLarge => write!(f, "import input exceeds 64 MiB limit"),
+            Self::UnsupportedFormat(msg) => write!(f, "unsupported import format: {msg}"),
+            Self::EncryptedExportUnsupported => {
+                write!(f, "encrypted Bitwarden JSON exports are not supported; export unencrypted JSON instead")
+            }
+            Self::MalformedArchive(msg) => write!(f, "malformed .1pux archive: {msg}"),
+            Self::ArchiveLimitExceeded => {
+                write!(f, "decompressed archive exceeds 64 MiB safety limit")
+            }
+            Self::MalformedJson(msg) => write!(f, "malformed JSON import: {msg}"),
+            Self::MalformedCsv(msg) => write!(f, "malformed CSV import: {msg}"),
+            Self::TooManyItems => write!(f, "import exceeds maximum supported item count"),
+        }
+    }
+}
+
+impl std::error::Error for ImportError {}
+
+/// Canonical duplicate-detection tuple: `(type, name, username, uri)`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateKey {
+    pub item_type: u8,
+    pub name: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub uri: String,
+}
+
+impl DuplicateKey {
+    pub fn normalized(item_type: u8, name: &str, username: &str, uri: &str) -> Self {
+        Self {
+            item_type,
+            name: name.trim().to_lowercase(),
+            username: username.trim().to_lowercase(),
+            uri: normalize_uri_for_dedup(uri),
+        }
+    }
+}
+
+pub fn normalize_uri_for_dedup(raw: &str) -> String {
+    let trimmed = raw.trim().to_lowercase();
+    trimmed.trim_end_matches('/').to_owned()
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOptions {
+    #[serde(default = "default_auto_format")]
+    pub format: ImportFormat,
+    #[serde(default)]
+    pub existing_keys: Vec<DuplicateKey>,
+}
+
+fn default_auto_format() -> ImportFormat {
+    ImportFormat::Auto
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportWarning {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportCounts {
+    pub total: usize,
+    pub login: usize,
+    pub note: usize,
+    pub card: usize,
+    pub identity: usize,
+    pub ssh_key: usize,
+}
+
+impl ImportCounts {
+    pub fn record(&mut self, item_type: u8) {
+        self.total += 1;
+        match item_type {
+            1 => self.login += 1,
+            2 => self.note += 1,
+            3 => self.card += 1,
+            4 => self.identity += 1,
+            5 => self.ssh_key += 1,
+            _ => {}
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPreview {
+    pub format: String,
+    pub folder_count: usize,
+    pub counts: ImportCounts,
+    pub duplicate_count: usize,
+    pub skipped_count: usize,
+    pub warnings: Vec<ImportWarning>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedFolder {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedUri {
+    pub uri: String,
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub match_rule: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedLogin {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub totp: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[zeroize(skip)]
+    pub uris: Vec<ImportedUri>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[zeroize(skip)]
+    pub fido2_credentials: Vec<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedSecureNote {
+    #[serde(rename = "type")]
+    pub note_type: u8,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedCard {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cardholder_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brand: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exp_month: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exp_year: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedIdentity {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub middle_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address1: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address2: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address3: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub postal_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub company: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssn: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passport_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_number: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedSshKey {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_fingerprint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedCustomField {
+    pub name: String,
+    pub value: String,
+    #[serde(rename = "type")]
+    #[zeroize(skip)]
+    pub field_type: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
+    pub linked_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedCipher {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub item_type: u8,
+    pub kind: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    pub favorite: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    pub reprompt: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login: Option<ImportedLogin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secure_note: Option<ImportedSecureNote>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card: Option<ImportedCard>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<ImportedIdentity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh_key: Option<ImportedSshKey>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<ImportedCustomField>,
+    pub is_duplicate: bool,
+}
+
+impl ImportedCipher {
+    pub fn duplicate_key(&self) -> DuplicateKey {
+        let username = self
+            .login
+            .as_ref()
+            .and_then(|l| l.username.as_deref())
+            .or_else(|| self.identity.as_ref().and_then(|i| i.username.as_deref()))
+            .unwrap_or("");
+        let uri = self
+            .login
+            .as_ref()
+            .and_then(|l| l.uris.first())
+            .map(|u| u.uri.as_str())
+            .unwrap_or("");
+        DuplicateKey::normalized(self.item_type, &self.name, username, uri)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+    pub preview: ImportPreview,
+    pub folders: Vec<ImportedFolder>,
+    pub ciphers: Vec<ImportedCipher>,
+}
+
+pub fn kind_for_type(item_type: u8) -> &'static str {
+    match item_type {
+        1 => "login",
+        2 => "note",
+        3 => "card",
+        4 => "identity",
+        5 => "sshKey",
+        _ => "note",
+    }
+}
+
+/// Deterministic UUID-shaped identifier (v5-like FNV-1a 128-bit) so repeated
+/// imports of the exact same input produce identical IDs with zero randomness.
+pub fn deterministic_uuid(namespace: &str, seed: &str) -> String {
+    const FNV_OFFSET_1: u64 = 0xcbf29ce484222325;
+    const FNV_OFFSET_2: u64 = 0x84222325cbf29ce4;
+    const FNV_PRIME: u64 = 0x100000001b3;
+
+    let mut h1 = FNV_OFFSET_1;
+    let mut h2 = FNV_OFFSET_2;
+    for byte in namespace
+        .as_bytes()
+        .iter()
+        .chain(std::iter::once(&0u8))
+        .chain(seed.as_bytes())
+    {
+        h1 ^= u64::from(*byte);
+        h1 = h1.wrapping_mul(FNV_PRIME);
+        h2 = h2.wrapping_mul(FNV_PRIME);
+        h2 ^= u64::from(*byte).rotate_left(3);
+    }
+
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&h1.to_be_bytes());
+    bytes[8..].copy_from_slice(&h2.to_be_bytes());
+    // Set RFC 4122 version 5 and variant 1 bits.
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3],
+        bytes[4], bytes[5],
+        bytes[6], bytes[7],
+        bytes[8], bytes[9],
+        bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    )
+}
+
+pub fn non_empty_trimmed(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}

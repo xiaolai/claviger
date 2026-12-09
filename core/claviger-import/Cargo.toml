@@ -1,0 +1,18 @@
+[package]
+name = "claviger-import"
+version = "0.4.1"
+edition = "2021"
+publish = false
+description = "Universal zero-network vault importer for Claviger (.1pux, Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, Apple Passwords CSV)"
+license = "ISC"
+
+[lib]
+name = "claviger_import"
+crate-type = ["rlib"]
+
+[dependencies]
+csv = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = { version = "1.8", features = ["derive"] }

@@ -9,6 +9,7 @@ private enum SidebarDestination: Hashable {
     case kind(ItemKind)
     case folder(UUID)
     case collection(UUID)
+    case tag(String)
     case vaultHealth
     case archive
     case trash
@@ -97,6 +98,8 @@ struct VaultWindow: View {
                 lifecycleTarget = nil
                 if model.generatorOpen { model.generatorOpen = false }
                 if model.newItemOpen { model.newItemOpen = false }
+                if model.importWizardOpen { model.importWizardOpen = false }
+                if model.mountVaultSheetOpen { model.mountVaultSheetOpen = false }
                 if model.editItemTarget != nil { model.editItemTarget = nil }
                 if model.archiveItemTarget != nil { model.archiveItemTarget = nil }
                 if model.largeTypeItemTarget != nil { model.largeTypeItemTarget = nil }
@@ -173,6 +176,12 @@ struct VaultWindow: View {
         }
         .sheet(isPresented: $model.newItemOpen) {
             NewItemSheet(model: model)
+        }
+        .sheet(isPresented: $model.importWizardOpen) {
+            VaultImportWizardSheet(model: model)
+        }
+        .sheet(isPresented: $model.mountVaultSheetOpen) {
+            MountLocalVaultSheet(model: model)
         }
         .sheet(item: $editItemTarget) { target in
             EditItemSheet(model: model, itemID: target.id)
@@ -473,11 +482,18 @@ struct VaultWindow: View {
     }
 
     private func recomputeFilteredItems() {
-        let all = model.vault?.items ?? []
+        let all = model.allWorkspaceItems
         let scoped: [ItemSummary]
         var scopeFolder: String?
         var scopeKind: String?
         var scopeFavOnly = false
+        let scopeVault: String? = {
+            switch model.workspaceScope {
+            case .allVaults: return nil
+            case .primary: return model.mountedVaults.isEmpty ? nil : model.primaryVaultDisplayName
+            case .mounted(let id): return model.mountedVaults.first(where: { $0.id == id })?.name
+            }
+        }()
 
         switch sidebar {
         case .all:
@@ -493,6 +509,10 @@ struct VaultWindow: View {
             scopeFolder = model.vault?.folders.first(where: { $0.id == folderID })?.name
         case .collection(let collectionID):
             scoped = all.filter { $0.collectionIDs.contains(collectionID) }
+        case .tag(let tagName):
+            scoped = all.filter { item in
+                item.tags.contains { $0.caseInsensitiveCompare(tagName) == .orderedSame }
+            }
         case .vaultHealth, .archive, .trash, .settings:
             filteredItems = []
             omniResponse = .empty
@@ -508,7 +528,7 @@ struct VaultWindow: View {
                 scope: OmniSearchScope(
                     lifecycle: nil,
                     folder: scopeFolder,
-                    vault: nil,
+                    vault: scopeVault,
                     kind: scopeKind,
                     favoritesOnly: scopeFavOnly
                 ),
@@ -603,6 +623,7 @@ struct VaultWindow: View {
             .onChange(of: search) { handleSearchChange() }
             .onChange(of: model.selection) { _, newID in handleSelectionChange(newID) }
             .onChange(of: model.openSettingsRequest) { handleOpenSettingsRequest() }
+            .onChange(of: model.openDataFoldersRequest) { handleOpenDataFoldersRequest() }
             .onChange(of: sidebarSelection) { _, newValue in handleSidebarSelectionChange(newValue) }
             .onChange(of: sidebar) { handleSidebarChange() }
             .toolbar { vaultToolbarContent }
@@ -752,6 +773,14 @@ struct VaultWindow: View {
         }
     }
 
+    private func handleOpenDataFoldersRequest() {
+        if model.phase == .open {
+            settingsCategory = .dataFolders
+            sidebar = .settings
+            sidebarSelection = .settings
+        }
+    }
+
     private func handleSidebarSelectionChange(_ newValue: SidebarDestination?) {
         let resolved = newValue ?? .all
         guard resolved != sidebar else { return }
@@ -781,6 +810,77 @@ struct VaultWindow: View {
     private var sidebarColumn: some View {
         VStack(spacing: ClavigerMetrics.Spacing.none) {
             List(selection: $sidebarSelection) {
+                Section("Vaults") {
+                    Button {
+                        model.workspaceScope = .allVaults
+                        recomputeFilteredItems()
+                    } label: {
+                        HStack {
+                            Label("All Vaults", systemImage: "square.stack.3d.up")
+                            Spacer()
+                            if model.workspaceScope == .allVaults {
+                                Image(systemName: "checkmark")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("SidebarAllVaultsButton")
+
+                    Button {
+                        model.workspaceScope = .primary
+                        recomputeFilteredItems()
+                    } label: {
+                        HStack {
+                            Label(model.primaryVaultDisplayName, systemImage: model.isLocalVault ? "lock.doc" : "server.rack")
+                                .lineLimit(1)
+                            Spacer()
+                            if model.workspaceScope == .primary {
+                                Image(systemName: "checkmark")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    ForEach(model.mountedVaults) { mounted in
+                        Button {
+                            model.workspaceScope = .mounted(mounted.id)
+                            recomputeFilteredItems()
+                        } label: {
+                            HStack {
+                                Label(mounted.name, systemImage: "lock.doc.fill")
+                                    .lineLimit(1)
+                                Spacer()
+                                if model.workspaceScope == .mounted(mounted.id) {
+                                    Image(systemName: "checkmark")
+                                        .font(.caption)
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .badge(mounted.itemCount)
+                        .contextMenu {
+                            Button("Unmount Vault", role: .destructive) {
+                                model.unmountLocalVault(mounted.id)
+                                recomputeFilteredItems()
+                            }
+                        }
+                    }
+
+                    Button {
+                        model.mountVaultSheetOpen = true
+                    } label: {
+                        Label("Mount Local Vault…", systemImage: "plus.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("SidebarMountLocalVaultButton")
+                }
+
                 Section("Library") {
                     Label("All Items", systemImage: "tray.full")
                         .tag(SidebarDestination.all)
@@ -795,6 +895,8 @@ struct VaultWindow: View {
                         .tag(SidebarDestination.kind(.card))
                     Label("Identities", systemImage: "person.crop.rectangle")
                         .tag(SidebarDestination.kind(.identity))
+                    Label("SSH Keys", systemImage: "terminal")
+                        .tag(SidebarDestination.kind(.sshKey))
                 }
 
                 if let folders = model.vault?.folders, !folders.isEmpty {
@@ -802,6 +904,17 @@ struct VaultWindow: View {
                         ForEach(folders) { folder in
                             Label(folder.name, systemImage: "folder")
                                 .tag(SidebarDestination.folder(folder.id))
+                        }
+                    }
+                }
+
+                let workspaceTags = model.allWorkspaceTags
+                if !workspaceTags.isEmpty {
+                    Section("Tags") {
+                        ForEach(workspaceTags, id: \.tag) { entry in
+                            Label(entry.tag, systemImage: "number")
+                                .badge(entry.count)
+                                .tag(SidebarDestination.tag(entry.tag))
                         }
                     }
                 }
@@ -1263,9 +1376,18 @@ struct VaultWindow: View {
                 }
             )
         } else if let detail = model.detail {
-            ItemInspectorView(detail: detail, model: model) { action in
-                lifecycleTarget = LifecycleTarget(id: detail.summary.id, action: action)
-            }
+            ItemInspectorView(
+                detail: detail,
+                model: model,
+                onTagSelected: { tag in
+                    sidebar = .all
+                    sidebarSelection = .all
+                    search = "#\(tag)"
+                },
+                onLifecycle: { action in
+                    lifecycleTarget = LifecycleTarget(id: detail.summary.id, action: action)
+                }
+            )
         } else {
             ContentUnavailableView("Select an Item", systemImage: "lock.square.stack")
         }
@@ -1501,6 +1623,7 @@ private struct ScopedPasswordHistoryEntry: Identifiable {
 private struct ItemInspectorView: View {
     let detail: ItemDetail
     let model: VaultModel
+    let onTagSelected: (String) -> Void
     let onLifecycle: (ItemLifecycleAction) -> Void
 
     private var scopedDetailRows: [ScopedInspectorRow] {
@@ -1546,6 +1669,28 @@ private struct ItemInspectorView: View {
                         Label(detail.summary.kind.label, systemImage: detail.summary.kind.symbol)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                        if !detail.summary.tags.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                                    ForEach(detail.summary.tags, id: \.self) { tag in
+                                        Button("#\(tag)") {
+                                            onTagSelected(tag)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(ClavigerMetrics.Typography.captionCompactMedium)
+                                        .foregroundStyle(Color.accentColor)
+                                        .padding(.horizontal, ClavigerMetrics.Spacing.sm)
+                                        .padding(.vertical, ClavigerMetrics.Spacing.xxs)
+                                        .background(
+                                            Capsule()
+                                                .fill(Color.accentColor.opacity(ClavigerMetrics.Opacity.badgeTint))
+                                        )
+                                        .help("Filter vault by #\(tag)")
+                                        .accessibilityIdentifier("InspectorTagPill-\(tag)")
+                                    }
+                                }
+                            }
+                        }
                     }
                     Spacer()
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
@@ -1706,11 +1851,16 @@ private struct InspectorFieldRow: View {
                     .help(url.absoluteString)
                     .accessibilityIdentifier("field-\(field.id)")
                 } else if field.id == "notes" {
-                    Text(shown ?? field.value ?? "••••••••")
-                        .font(.body)
-                        .multilineTextAlignment(.leading)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("field-\(field.id)")
+                    if let noteText = shown ?? field.value, !noteText.isEmpty {
+                        MarkdownNoteView(text: noteText)
+                            .accessibilityIdentifier("field-\(field.id)")
+                    } else {
+                        Text("••••••••")
+                            .font(.body)
+                            .multilineTextAlignment(.leading)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("field-\(field.id)")
+                    }
                 } else {
                     Text(shown ?? field.value ?? "••••••••")
                         .font(field.secret ? .body.monospaced() : .body)
@@ -2191,6 +2341,10 @@ private struct NewItemSheet: View {
     @State private var uris: [EditableURI] = [EditableURI(uri: "", match: ClavigerPreferences.shared.defaultURIMatch)]
     @State private var cardFields: [String: String] = [:]
     @State private var identityFields: [String: String] = [:]
+    @State private var sshPrivateKey = ""
+    @State private var sshPublicKey = ""
+    @State private var sshFingerprint = ""
+    @State private var tags: [String] = []
     @State private var customFields: [EditableCustomField] = []
     @State private var pendingAttachments: [URL] = []
     @State private var notes = ""
@@ -2200,6 +2354,7 @@ private struct NewItemSheet: View {
     private var hasUnsavedInput: Bool {
         !name.isEmpty || !username.isEmpty || !password.isEmpty || !totp.isEmpty || !notes.isEmpty ||
         !cardFields.values.allSatisfy(\.isEmpty) || !identityFields.values.allSatisfy(\.isEmpty) ||
+        !sshPrivateKey.isEmpty || !sshPublicKey.isEmpty || !tags.isEmpty ||
         !customFields.isEmpty || !pendingAttachments.isEmpty
     }
 
@@ -2207,6 +2362,7 @@ private struct NewItemSheet: View {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty, !saving else { return false }
         if kind == .login { return !password.isEmpty }
+        if kind == .sshKey { return !sshPrivateKey.isEmpty || !sshPublicKey.isEmpty }
         return true
     }
 
@@ -2229,6 +2385,7 @@ private struct NewItemSheet: View {
                         Text("Card").tag(ItemKind.card)
                         Text("Identity").tag(ItemKind.identity)
                         Text("Secure Note").tag(ItemKind.note)
+                        Text("SSH Key").tag(ItemKind.sshKey)
                     }
                     .pickerStyle(.segmented)
                     Menu("Quick Template…", systemImage: "square.grid.2x2") {
@@ -2342,8 +2499,20 @@ private struct NewItemSheet: View {
                         TextField("Country", text: binding(for: $identityFields, key: "country"))
                     }
 
-                case .note, .sshKey:
+                case .sshKey:
+                    SSHKeyEditorSection(
+                        privateKey: $sshPrivateKey,
+                        publicKey: $sshPublicKey,
+                        fingerprint: $sshFingerprint,
+                        itemName: name
+                    )
+
+                case .note:
                     EmptyView()
+                }
+
+                Section("Tags") {
+                    TagPillEditor(tags: $tags, suggestions: model.allWorkspaceTags.map(\.tag))
                 }
 
                 Section("Notes") {
@@ -2485,13 +2654,32 @@ private struct NewItemSheet: View {
         case .note, .sshKey:
             details = nil
         }
+        let mergedFields = VaultTagParser.mergingTags(tags, into: customFields)
+        if kind == .sshKey {
+            Task {
+                defer { saving = false }
+                let ok = await model.createSSHKeyItem(
+                    name: name,
+                    privateKey: sshPrivateKey,
+                    publicKey: sshPublicKey,
+                    fingerprint: sshFingerprint,
+                    notes: notes,
+                    customFields: mergedFields,
+                    folderID: folderID,
+                    favorite: favorite,
+                    reprompt: reprompt
+                )
+                if ok { dismiss() }
+            }
+            return
+        }
         Task {
             defer { saving = false }
             let ok = await model.createItem(
                 name: name, notes: notes, details: details,
                 totp: kind == .login ? totp : nil,
                 uris: kind == .login ? uris : [],
-                customFields: customFields,
+                customFields: mergedFields,
                 folderID: folderID, favorite: favorite, reprompt: reprompt,
                 pendingAttachments: pendingAttachments
             )
@@ -2547,6 +2735,10 @@ private struct EditItemSheet: View {
     @State private var uris: [EditableURI] = []
     @State private var cardFields: [String: String] = [:]
     @State private var identityFields: [String: String] = [:]
+    @State private var sshPrivateKey = ""
+    @State private var sshPublicKey = ""
+    @State private var sshFingerprint = ""
+    @State private var tags: [String] = []
     @State private var revealedSecrets: Set<String> = []
     @State private var customFields: [EditableCustomField] = []
     @State private var reprompt = false
@@ -2604,15 +2796,26 @@ private struct EditItemSheet: View {
                     changes.append(.identityField(key, current))
                 }
             }
-        case .note, .sshKey:
+        case .sshKey:
+            if sshPrivateKey != (draft.sshFields["privateKey"] ?? "") {
+                changes.append(.sshField("privateKey", sshPrivateKey))
+            }
+            if sshPublicKey != (draft.sshFields["publicKey"] ?? "") {
+                changes.append(.sshField("publicKey", sshPublicKey))
+            }
+            if sshFingerprint != (draft.sshFields["keyFingerprint"] ?? "") {
+                changes.append(.sshField("keyFingerprint", sshFingerprint))
+            }
+        case .note:
             break
         }
         let originalNotes = draft.notes ?? ""
         if notes != originalNotes {
             changes.append(notes.isEmpty ? .clearNotes : .notes(notes))
         }
-        if customFields != draft.customFields {
-            changes.append(.customFields(customFields))
+        let mergedFields = VaultTagParser.mergingTags(tags, into: customFields)
+        if mergedFields != draft.customFields {
+            changes.append(.customFields(mergedFields))
         }
         if reprompt != draft.reprompt {
             changes.append(.reprompt(reprompt))
@@ -2755,8 +2958,20 @@ private struct EditItemSheet: View {
                             }
                         }
 
-                    case .note, .sshKey:
+                    case .sshKey:
+                        SSHKeyEditorSection(
+                            privateKey: $sshPrivateKey,
+                            publicKey: $sshPublicKey,
+                            fingerprint: $sshFingerprint,
+                            itemName: name
+                        )
+
+                    case .note:
                         EmptyView()
+                    }
+
+                    Section("Tags") {
+                        TagPillEditor(tags: $tags, suggestions: model.allWorkspaceTags.map(\.tag))
                     }
 
                     Section("Notes") {
@@ -2903,7 +3118,11 @@ private struct EditItemSheet: View {
             uris = loaded.uris
             cardFields = loaded.cardFields
             identityFields = loaded.identityFields
-            customFields = loaded.customFields
+            sshPrivateKey = loaded.sshFields["privateKey"] ?? ""
+            sshPublicKey = loaded.sshFields["publicKey"] ?? ""
+            sshFingerprint = loaded.sshFields["keyFingerprint"] ?? ""
+            tags = VaultTagParser.extractTags(from: loaded.customFields)
+            customFields = VaultTagParser.nonTagFields(from: loaded.customFields)
             reprompt = loaded.reprompt
             notes = loaded.notes ?? ""
             folderID = loaded.metadata?.folderID

@@ -263,6 +263,7 @@ struct ClavigerApp: App {
                             ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
                         }
                         NativeMessagingBridge.shared.start(model: model)
+                        BiometricCLIBridge.shared.start(model: model)
                     }
                     startAtLogin = await Task.detached(priority: .utility) {
                         SMAppService.mainApp.status == .enabled
@@ -319,6 +320,7 @@ struct ClavigerApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     NativeMessagingBridge.shared.stop()
+                    BiometricCLIBridge.shared.stop()
                     model.lock()
                 }
                 .onReceive(Self.heartbeatTimer) { _ in
@@ -333,6 +335,24 @@ struct ClavigerApp: App {
                 Button("About Claviger") {
                     Self.presentStandardAboutPanel()
                 }
+            }
+            CommandGroup(after: .newItem) {
+                Divider()
+                Button("Import Vault…") {
+                    ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
+                    model.activity()
+                    model.importWizardOpen = true
+                }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+                .disabled(model.phase != .open || model.pending)
+
+                Button("Export Vault…") {
+                    ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
+                    model.activity()
+                    model.openDataFoldersRequest = UUID()
+                }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(model.phase != .open || model.pending)
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") {

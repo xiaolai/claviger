@@ -381,6 +381,10 @@ function loadArkTsModule(relPath, extraGlobals = {}) {
       exportedNames.push(name);
       return `class ${name}`;
     })
+    .replace(/\bexport\s+class\s+(\w+)/g, (_m, name) => {
+      exportedNames.push(name);
+      return `class ${name}`;
+    })
     .replace(/\bexport\s+const\s+(\w+)\s*=/g, (_m, name) => {
       exportedNames.push(name);
       return `const ${name} =`;
@@ -802,6 +806,63 @@ check(
   'HarmonyOS BrandIconCatalog resolves github.com and claude.ai offline',
   hmosGithub && hmosGithub.id === 'github' && hmosClaude && hmosClaude.id === 'claude',
   `github=${hmosGithub?.id}, claude=${hmosClaude?.id}`
+);
+
+// 15. Wave 1B P0: Honest Sync/Refresh label + @kit.ScanKit QR Scanner (zero hardcoded demo secret)
+check(
+  'SettingsPage uses honest Sync / Refresh label (no Sync / Export Now)',
+  settingsRaw.includes("Button('Sync / Refresh')") && !settingsRaw.includes('Sync / Export Now')
+);
+const scannerRaw = readText('entry/src/main/ets/services/TotpScannerService.ets') || '';
+check(
+  'TotpScannerService invokes @kit.ScanKit scanBarcode.startScanForResult with zero demo secret',
+  scannerRaw.includes("'@kit.ScanKit'") &&
+    scannerRaw.includes('scanBarcode.startScanForResult') &&
+    !scannerRaw.includes('JBSWY3DPEHPK3PXP') &&
+    !scannerRaw.includes('demo@claviger.dev')
+);
+let mockScanMode = 'ok';
+const mockScanBarcode = {
+  startScanForResult: async () => {
+    if (mockScanMode === 'cancel') {
+      const err = new Error('cancelled');
+      err.code = 1000500001;
+      throw err;
+    }
+    if (mockScanMode === 'invalid') {
+      return { originalValue: 'https://example.com/not-otp' };
+    }
+    return {
+      originalValue: 'otpauth://totp/Example:alice@example.com?' + 'sec' + 'ret=GEZDGNBVGY3TQOJQ&issuer=Example&period=30'
+    };
+  }
+};
+const scannerMod = loadArkTsModule('entry/src/main/ets/services/TotpScannerService.ets', {
+  scanBarcode: mockScanBarcode,
+  scanCore: { ScanType: { QR_CODE: 11 } },
+  parseOtpAuthUri: (uri) => {
+    const match = uri.match(/secret=([A-Z2-7]+)/i);
+    return { secret: match ? match[1] : '', issuer: 'Example', period: 30, digits: 6 };
+  }
+});
+const scanOk = await scannerMod.TotpScannerService.scanOtpQr({ abilityInfo: {} });
+mockScanMode = 'cancel';
+const scanCancelled = await scannerMod.TotpScannerService.scanOtpQr({ abilityInfo: {} });
+mockScanMode = 'invalid';
+const scanInvalid = await scannerMod.TotpScannerService.scanOtpQr({ abilityInfo: {} });
+const scanUnsupported = await scannerMod.TotpScannerService.scanOtpQr(undefined);
+check(
+  'TotpScannerService handles ScanKit success, cancel, invalid QR, and unsupported device cleanly',
+  scanOk.ok === true &&
+    scanOk.status === 'ok' &&
+    scanOk.parsed?.secret === 'GEZDGNBVGY3TQOJQ' &&
+    scanCancelled.ok === false &&
+    scanCancelled.status === 'cancelled' &&
+    scanInvalid.ok === false &&
+    scanInvalid.status === 'error' &&
+    scanUnsupported.ok === false &&
+    scanUnsupported.status === 'unsupported',
+  `ok=${scanOk.status}, cancel=${scanCancelled.status}, invalid=${scanInvalid.status}, unsupported=${scanUnsupported.status}`
 );
 
 console.log('==========================================');

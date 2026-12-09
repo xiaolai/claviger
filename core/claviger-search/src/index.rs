@@ -21,9 +21,10 @@ use crate::{
         SearchContext, SearchDoc, SearchHit, SearchRequest, SearchResponse, SearchScope,
     },
     normalize::{
-        char_bitmask, collect_pinyin_index_tokens, extract_hanzi_from_mapped, extract_hanzi_info,
-        find_substring_ranges, merge_highlight_ranges, normalize_simple, normalize_with_spans,
-        tokenize_ascii_fast, tokenize_mapped, HanziCharInfo,
+        char_bitmask, collect_multilingual_tokens, collect_pinyin_index_tokens,
+        extract_hanzi_from_mapped, extract_hanzi_info, find_substring_ranges,
+        merge_highlight_ranges, normalize_simple, normalize_with_spans, tokenize_ascii_fast,
+        tokenize_mapped, HanziCharInfo,
     },
     pinyin_data::is_cjk,
     query::{suggest_autocomplete, ExplicitLifecycle, FieldFilter, HasFilter, IsFilter, QueryAst, QueryTerm},
@@ -834,6 +835,12 @@ impl SearchIndex {
                 match term {
                     QueryTerm::Text(q) => {
                         self.collect_text_candidates(q, &mut union_set);
+                        if !q.contains('@') && (q.contains('-') || q.contains('.')) {
+                            let compact: String = q.chars().filter(|&c| c != '-' && c != '.').collect();
+                            if compact.len() >= 2 && compact != *q {
+                                self.collect_text_candidates(&compact, &mut union_set);
+                            }
+                        }
                     }
                     QueryTerm::Phrase(p) => {
                         let sub_tokens: Vec<String> = p
@@ -1460,13 +1467,27 @@ fn evaluate_free_text(item: &IndexedDoc, q: &str) -> Option<TermEval> {
     let mut best = BestMatch::default();
 
     // 1. Title exact / word / prefix / substring
+    let q_compact = if !q.contains('@') && (q.contains('-') || q.contains('.')) {
+        let c: String = q.chars().filter(|&ch| ch != '-' && ch != '.').collect();
+        (c.len() >= 2 && c != q).then_some(c)
+    } else {
+        None
+    };
     if item.title_norm.as_str() == q {
         best.consider(1000, true, None);
     } else if item.title_norm.starts_with(q) {
         best.consider(900, true, None);
-    } else if item.title_tokens.iter().any(|t| t.as_str() == q) {
+    } else if item.title_tokens.iter().any(|t| t.as_str() == q)
+        || q_compact
+            .as_deref()
+            .is_some_and(|qc| item.title_tokens.iter().any(|t| t.as_str() == qc))
+    {
         best.consider(920, true, None);
-    } else if item.title_tokens.iter().any(|t| t.starts_with(q)) {
+    } else if item.title_tokens.iter().any(|t| t.starts_with(q))
+        || q_compact
+            .as_deref()
+            .is_some_and(|qc| item.title_tokens.iter().any(|t| t.starts_with(qc)))
+    {
         best.consider(850, true, None);
     } else if item.title_norm.contains(q) {
         best.consider(520, true, None);
@@ -2582,6 +2603,7 @@ fn build_indexed_doc(
     let title_hanzi = if raw_title.is_ascii() {
         title_norm = Zeroizing::new(raw_title.to_ascii_lowercase());
         tokenize_ascii_fast(raw_title, &mut title_tokens_plain);
+        collect_multilingual_tokens(raw_title, &mut title_tokens_plain);
         Vec::new()
     } else {
         let mapped = normalize_with_spans(raw_title);
@@ -2589,6 +2611,7 @@ fn build_indexed_doc(
         for ts in tokenize_mapped(&mapped) {
             title_tokens_plain.push(ts.text);
         }
+        collect_multilingual_tokens(raw_title, &mut title_tokens_plain);
         extract_hanzi_from_mapped(&mapped)
     };
 

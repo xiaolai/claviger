@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * (com.google.zxing:core when vendored in android/libs/) with gallery image picker fallback.
  */
 public final class QrScannerActivity extends Activity {
-    static final String EXTRA_OTP_URI = "dev.claviger.android.EXTRA_OTP_URI";
+    public static final String EXTRA_OTP_URI = "dev.claviger.android.EXTRA_OTP_URI";
     private static final int REQUEST_CAMERA_PERMISSION = 9001;
     private static final int REQUEST_PICK_IMAGE = 9002;
 

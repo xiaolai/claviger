@@ -15,6 +15,7 @@ OUT_DIR="$REPO_ROOT/dist"
 DEFAULT_VERSION="$(sed -n 's/.*<key>CFBundleShortVersionString<\/key><string>\([^<]*\)<\/string>.*/\1/p' "$REPO_ROOT/scripts/build-native-app.sh" | head -n 1)"
 APP_VERSION="${DEFAULT_VERSION:-0.4.1}"
 NO_NOTARIZE=0
+REQUIRE_AUTOFILL="${CLAVIGER_REQUIRE_AUTOFILL:-0}"
 
 usage() {
   cat <<'EOF'
@@ -22,6 +23,7 @@ Usage: scripts/build-release-dmg.sh [options]
 
 Options:
   --no-notarize          Skip Apple notarization and stapling (dry-run / local build)
+  --require-autofill     Fail if ClavigerPasswordProvider.appex lacks provisioned AutoFill/Passkey entitlements
   --out <dir>            Output directory (default: dist/)
   --version <ver>        Override release version (default: parsed from scripts/build-native-app.sh)
   -h, --help             Show this help message
@@ -32,6 +34,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-notarize)
       NO_NOTARIZE=1
+      shift
+      ;;
+    --require-autofill)
+      REQUIRE_AUTOFILL=1
       shift
       ;;
     --out)
@@ -132,6 +138,13 @@ if [[ -z "$SIGN_IDENTITY" ]]; then
   SIGN_IDENTITY="-"
 fi
 
+if [[ "$REQUIRE_AUTOFILL" -eq 1 ]]; then
+  if [[ "$IS_DEVELOPER_ID" -eq 0 || -z "${CLAVIGER_HOST_PROFILE:-}" || -z "${CLAVIGER_EXTENSION_PROFILE:-}" || ! -f "${CLAVIGER_HOST_PROFILE:-}" || ! -f "${CLAVIGER_EXTENSION_PROFILE:-}" ]]; then
+    echo "FAIL [autofill-doctor]: --require-autofill requires a Developer ID Application signing identity plus existing CLAVIGER_HOST_PROFILE and CLAVIGER_EXTENSION_PROFILE provisioning profiles." >&2
+    exit 2
+  fi
+fi
+
 GIT_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo "dev")"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
@@ -208,6 +221,35 @@ else
 fi
 echo "==> Verifying app bundle signature..."
 codesign --verify --deep --strict "$BUNDLE"
+
+# 3b. AutoFill & Passkeys .appex Entitlement Doctor
+echo "==> Running AutoFill .appex entitlement doctor..."
+if [[ ! -d "$APPEX_PATH" ]]; then
+  echo "FAIL [autofill-doctor]: ClavigerPasswordProvider.appex is missing from $BUNDLE/Contents/PlugIns/." >&2
+  exit 1
+fi
+HOST_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$BUNDLE/Contents/Info.plist" 2>/dev/null || true)"
+HOST_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$BUNDLE/Contents/Info.plist" 2>/dev/null || true)"
+APPEX_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APPEX_PATH/Contents/Info.plist" 2>/dev/null || true)"
+APPEX_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APPEX_PATH/Contents/Info.plist" 2>/dev/null || true)"
+PROVIDES_PASSKEYS="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasskeys' "$APPEX_PATH/Contents/Info.plist" 2>/dev/null || true)"
+if [[ "$HOST_VER" != "$APPEX_VER" || "$HOST_BUILD" != "$APPEX_BUILD" ]]; then
+  echo "FAIL [autofill-doctor]: Version mismatch between host ($HOST_VER/$HOST_BUILD) and ClavigerPasswordProvider.appex ($APPEX_VER/$APPEX_BUILD)." >&2
+  exit 1
+fi
+if [[ "$PROVIDES_PASSKEYS" != "true" ]]; then
+  echo "FAIL [autofill-doctor]: ClavigerPasswordProvider.appex Info.plist must declare ProvidesPasskeys=true (got ${PROVIDES_PASSKEYS:-<missing>})." >&2
+  exit 1
+fi
+APPEX_ENTS="$(codesign -d --entitlements - --xml "$APPEX_PATH" 2>/dev/null || true)"
+if printf '%s' "$APPEX_ENTS" | grep -q "com.apple.developer.authentication-services.autofill-credential-provider" && [[ -f "$APPEX_PATH/Contents/embedded.provisionprofile" ]]; then
+  echo "PASS [autofill-doctor]: ClavigerPasswordProvider.appex ($APPEX_VER/$APPEX_BUILD) signed with ProvidesPasskeys=true, embedded provisioning profile, and AutoFill credential provider entitlement."
+elif [[ "$REQUIRE_AUTOFILL" -eq 1 ]]; then
+  echo "FAIL [autofill-doctor]: --require-autofill failed — com.apple.developer.authentication-services.autofill-credential-provider entitlement or embedded.provisionprofile missing on $APPEX_PATH." >&2
+  exit 1
+else
+  echo "WARN [autofill-doctor]: AMFI-safe fallback active ($APPEX_VER/$APPEX_BUILD, ProvidesPasskeys=true) — restricted AutoFill entitlements omitted because provisioning profiles were not supplied. Pass --require-autofill with CLAVIGER_HOST_PROFILE and CLAVIGER_EXTENSION_PROFILE for production System Settings AutoFill activation." >&2
+fi
 
 # 4. Optional notarization & stapling of .app before DMG packaging
 APP_SUBMISSION_ID=""

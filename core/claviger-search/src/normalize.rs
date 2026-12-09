@@ -9,7 +9,7 @@ use crate::{
     pinyin_data::{contextual_primary_pinyin, is_cjk, pinyin_readings, to_simplified},
 };
 
-/// Returns true if `c` is a Unicode combining diacritical mark (Mn) to be stripped.
+/// Returns true if `c` is a Unicode combining diacritical mark (Mn) or Arabic harakat/tashkeel to be stripped.
 #[inline]
 fn is_combining_diacritic(c: char) -> bool {
     let cp = c as u32;
@@ -18,9 +18,96 @@ fn is_combining_diacritic(c: char) -> bool {
         || (0x1DC0..=0x1DFF).contains(&cp)
         || (0x20D0..=0x20FF).contains(&cp)
         || (0xFE20..=0xFE2F).contains(&cp)
+        // Arabic harakat / tashkeel / tatweel
+        || (0x064B..=0x065F).contains(&cp)
+        || cp == 0x0670
+        || cp == 0x0640
 }
 
-/// Folds fullwidth ASCII (`U+FF01..=U+FF5E`), Latin accented letters, common ligatures,
+/// Folds halfwidth Katakana (`U+FF66..=U+FF9F`) into its base Hiragana equivalent.
+#[inline]
+fn halfwidth_katakana_to_hiragana(c: char) -> Option<char> {
+    let cp = c as u32;
+    if !(0xFF66..=0xFF9D).contains(&cp) {
+        return None;
+    }
+    const TABLE: [char; 56] = [
+        'を', 'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'ゃ', 'ゅ', 'ょ', 'っ', 'ー', 'あ', 'い', 'う',
+        'え', 'お', 'か', 'き', 'く', 'け', 'こ', 'さ', 'し', 'す', 'せ', 'そ', 'た', 'ち',
+        'つ', 'て', 'と', 'な', 'に', 'ぬ', 'ね', 'の', 'は', 'ひ', 'ふ', 'へ', 'ほ', 'ま',
+        'み', 'む', 'め', 'も', 'や', 'ゆ', 'よ', 'ら', 'り', 'る', 'れ', 'ろ', 'わ', 'ん',
+    ];
+    Some(TABLE[(cp - 0xFF66) as usize])
+}
+
+/// Combines a base Hiragana character with a halfwidth dakuten (`ﾞ`) or handakuten (`ﾟ`).
+#[inline]
+fn apply_kana_voicing(base: char, mark: char) -> Option<char> {
+    match mark {
+        'ﾞ' | '\u{3099}' => match base {
+            'か' => Some('が'), 'き' => Some('ぎ'), 'く' => Some('ぐ'), 'け' => Some('げ'), 'こ' => Some('ご'),
+            'さ' => Some('ざ'), 'し' => Some('じ'), 'す' => Some('ず'), 'せ' => Some('ぜ'), 'そ' => Some('ぞ'),
+            'た' => Some('だ'), 'ち' => Some('ぢ'), 'つ' => Some('づ'), 'て' => Some('で'), 'と' => Some('ど'),
+            'は' => Some('ば'), 'ひ' => Some('び'), 'ふ' => Some('ぶ'), 'へ' => Some('べ'), 'ほ' => Some('ぼ'),
+            'う' => Some('ゔ'),
+            _ => None,
+        },
+        'ﾟ' | '\u{309A}' => match base {
+            'は' => Some('ぱ'), 'ひ' => Some('ぴ'), 'ふ' => Some('ぷ'), 'へ' => Some('ぺ'), 'ほ' => Some('ぽ'),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Folds Vietnamese Latin Extended Additional (`U+1EA0..=U+1EFF`) and horn vowels (`Ơ`/`Ư`) to ASCII.
+#[inline]
+fn fold_vietnamese_latin(c: char) -> Option<char> {
+    let cp = c as u32;
+    match cp {
+        0x01A0 | 0x01A1 => Some('o'), // Ơ, ơ
+        0x01AF | 0x01B0 => Some('u'), // Ư, ư
+        0x1EA0..=0x1EB7 => Some('a'), // Ạ..ặ
+        0x1EB8..=0x1EC7 => Some('e'), // Ẹ..ệ
+        0x1EC8..=0x1ECB => Some('i'), // Ỉ..ị
+        0x1ECC..=0x1EE3 => Some('o'), // Ọ..ợ
+        0x1EE4..=0x1EF1 => Some('u'), // Ụ..ự
+        0x1EF2..=0x1EF9 => Some('y'), // Ỳ..ỹ
+        _ => None,
+    }
+}
+
+/// Folds Greek accented / polytonic vowels and final sigma (`ς`) to unaccented lowercase Greek.
+#[inline]
+fn fold_greek_char(c: char) -> Option<char> {
+    match c {
+        'Ά' | 'ά' | 'Α' | 'α' | 'ἀ'..='Ἇ' | 'ὰ' | 'ά' | 'ᾰ'..='ᾴ' | 'ᾶ' | 'ᾷ' => Some('α'),
+        'Έ' | 'έ' | 'Ε' | 'ε' | 'ἐ'..='Ἕ' | 'ὲ' | 'έ' => Some('ε'),
+        'Ή' | 'ή' | 'Η' | 'η' | 'ἠ'..='ἧ' | 'Ἠ'..='Ἧ' | 'ὴ' | 'ή' | 'ῆ' | 'ῇ' => Some('η'),
+        'Ί' | 'ί' | 'Ϊ' | 'ϊ' | 'ΐ' | 'Ι' | 'ι' | 'ἰ'..='ἷ' | 'Ἰ'..='Ἷ' | 'ὶ' | 'ί' | 'ῐ'..='ῗ' => Some('ι'),
+        'Ό' | 'ό' | 'Ο' | 'ο' | 'ὀ'..='Ὅ' | 'ὸ' | 'ό' => Some('ο'),
+        'Ύ' | 'ύ' | 'Ϋ' | 'ϋ' | 'ΰ' | 'Υ' | 'υ' | 'ὐ'..='ὗ' | 'Ὑ'..='Ὗ' | 'ὺ' | 'ύ' | 'ῠ'..='ῧ' => Some('υ'),
+        'Ώ' | 'ώ' | 'Ω' | 'ω' | 'ὠ'..='ὧ' | 'Ὠ'..='Ὧ' | 'ὼ' | 'ώ' | 'ῶ' | 'ῷ' => Some('ω'),
+        'ς' | 'Σ' | 'σ' => Some('σ'),
+        _ => None,
+    }
+}
+
+/// Folds Arabic alef variants, teh-marbuta, alef-maksura, and Arabic-Indic digits.
+#[inline]
+fn fold_arabic_char(c: char) -> Option<char> {
+    match c {
+        'إ' | 'أ' | 'آ' | 'ٱ' => Some('ا'),
+        'ة' => Some('ه'),
+        'ى' => Some('ي'),
+        '٠' => Some('0'), '١' => Some('1'), '٢' => Some('2'), '٣' => Some('3'), '٤' => Some('4'),
+        '٥' => Some('5'), '٦' => Some('6'), '٧' => Some('7'), '٨' => Some('8'), '٩' => Some('9'),
+        _ => None,
+    }
+}
+
+/// Folds fullwidth ASCII (`U+FF01..=U+FF5E`), Latin/Vietnamese accented letters, ligatures,
+/// Japanese Katakana -> Hiragana, Cyrillic `ё`->`е`, Greek tonic stripping, Arabic normalization,
 /// and Traditional->Simplified Hanzi into lowercase base characters.
 fn fold_non_ascii_char(c: char, out: &mut impl FnMut(char)) {
     if is_combining_diacritic(c) {
@@ -40,6 +127,38 @@ fn fold_non_ascii_char(c: char, out: &mut impl FnMut(char)) {
     }
     if cp == 0x3000 || cp == 0x00A0 {
         out(' ');
+        return;
+    }
+    // Fullwidth Katakana (`ァ`..`ヶ`, U+30A1..=U+30F6) -> Hiragana (`ぁ`..`ゖ`, U+3041..=U+3096)
+    if (0x30A1..=0x30F6).contains(&cp) {
+        if let Some(hira) = char::from_u32(cp - 0x60) {
+            out(hira);
+            return;
+        }
+    }
+    // Halfwidth Katakana -> Hiragana
+    if let Some(hira) = halfwidth_katakana_to_hiragana(c) {
+        out(hira);
+        return;
+    }
+    if c == 'ﾞ' || c == 'ﾟ' {
+        return;
+    }
+    // Cyrillic ё/Ё -> е
+    if c == 'ё' || c == 'Ё' {
+        out('е');
+        return;
+    }
+    if let Some(ar) = fold_arabic_char(c) {
+        out(ar);
+        return;
+    }
+    if let Some(gr) = fold_greek_char(c) {
+        out(gr);
+        return;
+    }
+    if let Some(vi) = fold_vietnamese_latin(c) {
+        out(vi);
         return;
     }
     // Common typographic ligatures & multi-char Latin folds
@@ -160,15 +279,26 @@ pub struct HanziCharInfo {
     pub readings: Vec<&'static str>,
 }
 
-/// Fast ASCII-aware normalizer: fullwidth/NFKC + strip diacritics + lowercase + Traditional->Simplified.
+/// Fast ASCII-aware normalizer: fullwidth/NFKC + strip diacritics + lowercase + Traditional->Simplified
+/// + Katakana->Hiragana (including halfwidth dakuten/handakuten) + Cyrillic/Greek/Arabic/Vietnamese folding.
 pub fn normalize_simple(input: &str) -> String {
     if input.is_ascii() {
         return input.to_ascii_lowercase();
     }
     let mut out = String::with_capacity(input.len());
-    for c in input.chars() {
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
         if c.is_ascii() {
             out.push(c.to_ascii_lowercase());
+        } else if let Some(hira) = halfwidth_katakana_to_hiragana(c) {
+            if let Some(&next) = chars.peek() {
+                if let Some(voiced) = apply_kana_voicing(hira, next) {
+                    chars.next();
+                    out.push(voiced);
+                    continue;
+                }
+            }
+            out.push(hira);
         } else {
             fold_non_ascii_char(c, &mut |fc| out.push(fc));
         }
@@ -211,6 +341,17 @@ pub fn normalize_with_spans(input: &str) -> Vec<MappedChar> {
                 utf16_end,
                 was_upper: orig_ch.is_ascii_uppercase(),
             });
+        } else if (orig_ch == 'ﾞ' || orig_ch == 'ﾟ' || orig_ch == '\u{3099}' || orig_ch == '\u{309A}')
+            && out.last().is_some()
+        {
+            if let Some(last) = out.last_mut() {
+                if let Some(voiced) = apply_kana_voicing(last.ch, orig_ch) {
+                    last.ch = voiced;
+                    last.byte_end = byte_end;
+                    last.utf16_end = utf16_end;
+                    continue;
+                }
+            }
         } else {
             let was_upper = orig_ch.is_uppercase();
             fold_non_ascii_char(orig_ch, &mut |mapped| {
@@ -644,4 +785,305 @@ pub fn merge_highlight_ranges(mut ranges: Vec<HighlightRange>) -> Vec<HighlightR
         merged.push(r);
     }
     merged
+}
+
+// ---------------------------------------------------------------------------
+// Global Multilingual Transliteration & Compound Expansion (OmniSearch v3)
+// ---------------------------------------------------------------------------
+
+fn push_unique(out: &mut Vec<String>, token: String) {
+    if !token.is_empty() && !out.iter().any(|existing| existing == &token) {
+        out.push(token);
+    }
+}
+
+/// Emits hyphen/dot-joined compound tokens (`1-password` -> `1password`, `e-mail` -> `email`).
+pub fn collect_compound_tokens(raw: &str, out: &mut Vec<String>) {
+    if !raw.contains('-') && !raw.contains('.') && !raw.contains('_') {
+        return;
+    }
+    let norm = normalize_simple(raw);
+    for word in norm.split_whitespace() {
+        if word.contains('-') || word.contains('.') || word.contains('_') {
+            let joined: String = word
+                .chars()
+                .filter(|&c| c != '-' && c != '.' && c != '_')
+                .collect();
+            if joined.len() >= 2 && joined != word {
+                push_unique(out, joined);
+            }
+        }
+    }
+}
+
+fn hiragana_to_romaji(chars: &[char], kunrei: bool) -> String {
+    let mut out = String::with_capacity(chars.len() * 2);
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        // Small tsu (っ) geminates the following consonant.
+        if c == 'っ' {
+            if let Some(&next) = chars.get(i + 1) {
+                let next_rom = single_kana_romaji(next, kunrei);
+                if let Some(first_c) = next_rom.chars().next() {
+                    if first_c.is_ascii_alphabetic() {
+                        out.push(if first_c == 'c' && !kunrei { 't' } else { first_c });
+                    }
+                }
+            }
+            i += 1;
+            continue;
+        }
+        // Long vowel mark (ー) repeats previous vowel if present.
+        if c == 'ー' {
+            if let Some(last) = out.chars().last() {
+                if matches!(last, 'a' | 'i' | 'u' | 'e' | 'o') {
+                    out.push(last);
+                }
+            }
+            i += 1;
+            continue;
+        }
+        // Palatalized digraphs (きゃ, しゅ, ちょ, etc.)
+        if let Some(&next) = chars.get(i + 1) {
+            if matches!(next, 'ゃ' | 'ゅ' | 'ょ') {
+                let vowel = match next {
+                    'ゃ' => "a",
+                    'ゅ' => "u",
+                    _ => "o",
+                };
+                let prefix = match (c, kunrei) {
+                    ('き', _) => Some("ky"),
+                    ('ぎ', _) => Some("gy"),
+                    ('し', false) => Some("sh"),
+                    ('し', true) => Some("sy"),
+                    ('じ', false) => Some("j"),
+                    ('じ', true) => Some("zy"),
+                    ('ち', false) => Some("ch"),
+                    ('ち', true) => Some("ty"),
+                    ('に', _) => Some("ny"),
+                    ('ひ', _) => Some("hy"),
+                    ('び', _) => Some("by"),
+                    ('ぴ', _) => Some("py"),
+                    ('み', _) => Some("my"),
+                    ('り', _) => Some("ry"),
+                    _ => None,
+                };
+                if let Some(p) = prefix {
+                    out.push_str(p);
+                    out.push_str(vowel);
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+        out.push_str(single_kana_romaji(c, kunrei));
+        i += 1;
+    }
+    out
+}
+
+fn single_kana_romaji(c: char, kunrei: bool) -> &'static str {
+    match c {
+        'あ' | 'ぁ' => "a", 'い' | 'ぃ' => "i", 'う' | 'ぅ' => "u", 'え' | 'ぇ' => "e", 'お' | 'ぉ' => "o",
+        'か' => "ka", 'き' => "ki", 'く' => "ku", 'け' => "ke", 'こ' => "ko",
+        'が' => "ga", 'ぎ' => "gi", 'ぐ' => "gu", 'げ' => "ge", 'ご' => "go",
+        'さ' => "sa",
+        'し' => if kunrei { "si" } else { "shi" },
+        'す' => "su", 'せ' => "se", 'そ' => "so",
+        'ざ' => "za",
+        'じ' => if kunrei { "zi" } else { "ji" },
+        'ず' => "zu", 'ぜ' => "ze", 'ぞ' => "zo",
+        'た' => "ta",
+        'ち' => if kunrei { "ti" } else { "chi" },
+        'つ' => if kunrei { "tu" } else { "tsu" },
+        'て' => "te", 'と' => "to",
+        'だ' => "da",
+        'ぢ' => if kunrei { "di" } else { "ji" },
+        'づ' => if kunrei { "du" } else { "zu" },
+        'で' => "de", 'ど' => "do",
+        'な' => "na", 'に' => "ni", 'ぬ' => "nu", 'ね' => "ne", 'の' => "no",
+        'は' => "ha", 'ひ' => "hi",
+        'ふ' => if kunrei { "hu" } else { "fu" },
+        'へ' => "he", 'ほ' => "ho",
+        'ば' => "ba", 'び' => "bi", 'ぶ' => "bu", 'べ' => "be", 'ぼ' => "bo",
+        'ぱ' => "pa", 'ぴ' => "pi", 'ぷ' => "pu", 'ぺ' => "pe", 'ぽ' => "po",
+        'ま' => "ma", 'み' => "mi", 'む' => "mu", 'め' => "me", 'も' => "mo",
+        'や' | 'ゃ' => "ya", 'ゆ' | 'ゅ' => "yu", 'よ' | 'ょ' => "yo",
+        'ら' => "ra", 'り' => "ri", 'る' => "ru", 'れ' => "re", 'ろ' => "ro",
+        'わ' | 'ゎ' => "wa", 'ゐ' => "wi", 'ゑ' => "we", 'を' => "wo", 'ん' => "n",
+        'ゔ' => "vu",
+        _ => "",
+    }
+}
+
+fn decompose_hangul_run(chars: &[char], out: &mut Vec<String>) {
+    const CHOSEONG_JAMO: [char; 19] = [
+        'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ',
+        'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+    ];
+    const INITIAL_RR: [&str; 19] = [
+        "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t",
+        "p", "h",
+    ];
+    const MEDIAL_RR: [&str; 21] = [
+        "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo",
+        "we", "wi", "yu", "eu", "ui", "i",
+    ];
+    const FINAL_RR: [&str; 28] = [
+        "", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "p", "l", "t", "p", "l", "m", "p",
+        "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t",
+    ];
+
+    let mut choseong = String::with_capacity(chars.len() * 3);
+    let mut rr = String::with_capacity(chars.len() * 3);
+    let mut rr_alt = String::with_capacity(chars.len() * 3);
+    let mut has_alt = false;
+
+    for &c in chars {
+        let cp = c as u32;
+        if !(0xAC00..=0xD7A3).contains(&cp) {
+            continue;
+        }
+        let s = (cp - 0xAC00) as usize;
+        let l = s / 588;
+        let v = (s % 588) / 28;
+        let t = s % 28;
+        choseong.push(CHOSEONG_JAMO[l]);
+
+        rr.push_str(INITIAL_RR[l]);
+        rr.push_str(MEDIAL_RR[v]);
+        rr.push_str(FINAL_RR[t]);
+
+        // Common English-style romanization variant: ㅅ before ㅣ/ㅑ/ㅕ/ㅛ/ㅠ -> "sh" (e.g. 신한 -> shinhan)
+        if l == 9 && matches!(v, 2 | 6 | 12 | 17 | 20) {
+            rr_alt.push_str("sh");
+            has_alt = true;
+        } else {
+            rr_alt.push_str(INITIAL_RR[l]);
+        }
+        rr_alt.push_str(MEDIAL_RR[v]);
+        rr_alt.push_str(FINAL_RR[t]);
+    }
+
+    push_unique(out, choseong);
+    push_unique(out, rr);
+    if has_alt {
+        push_unique(out, rr_alt);
+    }
+}
+
+fn transliterate_cyrillic(chars: &[char]) -> String {
+    let mut out = String::with_capacity(chars.len() * 2);
+    for &c in chars {
+        let s = match c {
+            'а' => "a", 'б' => "b", 'в' => "v", 'г' => "g", 'д' => "d", 'е' | 'ё' => "e",
+            'ж' => "zh", 'з' => "z", 'и' => "i", 'й' => "y", 'к' => "k", 'л' => "l", 'м' => "m",
+            'н' => "n", 'о' => "o", 'п' => "p", 'р' => "r", 'с' => "s", 'т' => "t", 'у' => "u",
+            'ф' => "f", 'х' => "kh", 'ц' => "ts", 'ч' => "ch", 'ш' => "sh", 'щ' => "shch",
+            'ъ' | 'ь' => "", 'ы' => "y", 'э' => "e", 'ю' => "yu", 'я' => "ya",
+            'і' => "i", 'ї' => "yi", 'є' => "ye", 'ґ' => "g",
+            _ => continue,
+        };
+        out.push_str(s);
+    }
+    out
+}
+
+fn transliterate_greek(chars: &[char]) -> String {
+    let mut out = String::with_capacity(chars.len() * 2);
+    for &c in chars {
+        let s = match c {
+            'α' => "a", 'β' => "v", 'γ' => "g", 'δ' => "d", 'ε' => "e", 'ζ' => "z", 'η' => "i",
+            'θ' => "th", 'ι' => "i", 'κ' => "k", 'λ' => "l", 'μ' => "m", 'ν' => "n", 'ξ' => "x",
+            'ο' => "o", 'π' => "p", 'ρ' => "r", 'σ' | 'ς' => "s", 'τ' => "t", 'υ' => "y",
+            'φ' => "f", 'χ' => "ch", 'ψ' => "ps", 'ω' => "o",
+            _ => continue,
+        };
+        out.push_str(s);
+    }
+    out
+}
+
+/// Generates multilingual transliteration & alternate-spelling index tokens from raw text:
+/// - Hyphen/dot compound tokens (`1-password` -> `1password`, `e-mail` -> `email`)
+/// - German umlaut digraphs (`ä`->`ae`, `ö`->`oe`, `ü`->`ue`)
+/// - Japanese Hiragana/Katakana -> Hepburn & Kunrei Romaji
+/// - Korean Hangul -> Choseong initials (`ㅋㅋㅇ`) & Revised Romanization (`kakao`, `shinhan`)
+/// - Cyrillic -> Latin (`Яндекс` -> `yandex`, `Сбербанк` -> `sberbank`)
+/// - Greek -> Latin (`Εθνική` -> `ethniki`)
+pub fn collect_multilingual_tokens(raw: &str, out: &mut Vec<String>) {
+    collect_compound_tokens(raw, out);
+    if raw.is_ascii() {
+        return;
+    }
+
+    // German umlaut digraph expansion (ä->ae, ö->oe, ü->ue)
+    if raw.chars().any(|c| matches!(c, 'ä' | 'Ä' | 'ö' | 'Ö' | 'ü' | 'Ü')) {
+        let mut expanded = String::with_capacity(raw.len() + 4);
+        for c in raw.chars() {
+            match c {
+                'ä' | 'Ä' => expanded.push_str("ae"),
+                'ö' | 'Ö' => expanded.push_str("oe"),
+                'ü' | 'Ü' => expanded.push_str("ue"),
+                other => {
+                    if other.is_ascii() {
+                        expanded.push(other.to_ascii_lowercase());
+                    } else {
+                        fold_non_ascii_char(other, &mut |fc| expanded.push(fc));
+                    }
+                }
+            }
+        }
+        for tok in expanded.split(|c: char| !c.is_alphanumeric()) {
+            if !tok.is_empty() {
+                push_unique(out, tok.to_owned());
+            }
+        }
+    }
+
+    let norm = normalize_simple(raw);
+    let norm_chars: Vec<char> = norm.chars().collect();
+    let len = norm_chars.len();
+    let mut i = 0usize;
+
+    while i < len {
+        let c = norm_chars[i];
+        let cp = c as u32;
+        if (0x3041..=0x3096).contains(&cp) || c == 'ー' {
+            let start = i;
+            while i < len
+                && ((0x3041..=0x3096).contains(&(norm_chars[i] as u32)) || norm_chars[i] == 'ー')
+            {
+                i += 1;
+            }
+            let slice = &norm_chars[start..i];
+            push_unique(out, hiragana_to_romaji(slice, false));
+            push_unique(out, hiragana_to_romaji(slice, true));
+        } else if (0xAC00..=0xD7A3).contains(&cp) {
+            let start = i;
+            while i < len && (0xAC00..=0xD7A3).contains(&(norm_chars[i] as u32)) {
+                i += 1;
+            }
+            decompose_hangul_run(&norm_chars[start..i], out);
+        } else if (0x0400..=0x04FF).contains(&cp) {
+            let start = i;
+            while i < len && (0x0400..=0x04FF).contains(&(norm_chars[i] as u32)) {
+                i += 1;
+            }
+            let latin = transliterate_cyrillic(&norm_chars[start..i]);
+            if latin.contains("ks") {
+                push_unique(out, latin.replace("ks", "x"));
+            }
+            push_unique(out, latin);
+        } else if (0x0370..=0x03FF).contains(&cp) {
+            let start = i;
+            while i < len && (0x0370..=0x03FF).contains(&(norm_chars[i] as u32)) {
+                i += 1;
+            }
+            push_unique(out, transliterate_greek(&norm_chars[start..i]));
+        } else {
+            i += 1;
+        }
+    }
 }

@@ -92,4 +92,54 @@ describe("90-second Save / Update offer manager & zeroization", () => {
     );
     assert.equal(res, null);
   });
+
+  it("commits custom Item Title and Folder overrides and defaults to No Folder when omitted", async () => {
+    const timers = createFakeTimers();
+    const mgr = new SaveOfferManager({ setBadgeText: () => {} }, { timers });
+    const sender = { frameId: 0, url: "https://portal.example.com/signin", tab: { id: 12 } };
+
+    const offer = await mgr.armFromSubmission(
+      12,
+      { username: "caesar", password: "strong-password", title: "Example Portal" },
+      [],
+      sender,
+    );
+    assert.equal(offer.defaultName, "Example Portal");
+    assert.equal(offer.folderId, null);
+
+    let savedPayload = null;
+    await mgr.commit(
+      12,
+      {
+        createLogin: async (p) => { savedPayload = p; return { saved: true, id: "new-1" }; },
+        updateLoginPassword: async () => { throw new Error("unexpected update"); },
+      },
+      offer.offerId,
+      { name: "Work Portal", folderId: "folder-work-1" },
+    );
+    assert.equal(savedPayload.name, "Work Portal");
+    assert.equal(savedPayload.folderId, "folder-work-1");
+    assert.equal(mgr.lastZeroized.at(-1).defaultName, "");
+    assert.equal(mgr.lastZeroized.at(-1).folderId, null);
+
+    // No Folder (empty string) omits folderId cleanly
+    const offer2 = await mgr.armFromSubmission(
+      12,
+      { username: "caesar2", password: "strong-password-2" },
+      [],
+      sender,
+    );
+    let savedNoFolder = null;
+    await mgr.commit(
+      12,
+      {
+        createLogin: async (p) => { savedNoFolder = p; return { saved: true, id: "new-2" }; },
+        updateLoginPassword: async () => { throw new Error("unexpected update"); },
+      },
+      offer2.offerId,
+      { name: "Personal Portal", folderId: "" },
+    );
+    assert.equal(savedNoFolder.name, "Personal Portal");
+    assert.equal("folderId" in savedNoFolder, false);
+  });
 });

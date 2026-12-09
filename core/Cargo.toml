@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "claviger-search",
     "claviger-policy",
+    "claviger-import",
+    "claviger-ssh-agent",
 ]
 exclude = [
     "native-messaging",

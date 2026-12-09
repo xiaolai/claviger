@@ -1,5 +1,7 @@
 # Claviger CLI for macOS
 
+> **Deprecation Notice:** The legacy 4-command Swift CLI stub in `apps/cli/Sources/` is deprecated. `scripts/build-cli.sh` now builds and stages the unified Rust `claviger-cli` from `core/portable-cli/` (supporting `list`, `search`, `get`, `read claviger://...`, `run --env-file`, `totp`, `health`, `import`, and local `.claviger` vaults via `--vault` / `CLAVIGER_VAULT`). The Swift target remains in `Package.swift` for backwards compatibility.
+
 Build the local executable with `scripts/build-cli.sh`. It prints the executable path. The CLI uses the same HTTPS transport and vault decryption as the Claviger app.
 
 ```sh

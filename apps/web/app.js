@@ -71,6 +71,9 @@ const editor = document.querySelector("#editor");
 const editForm = document.querySelector("#edit-form");
 const editField = document.querySelector("#edit-field");
 const editName = document.querySelector("#edit-name");
+const editText = document.querySelector("#edit-text");
+const editTextLabel = document.querySelector("#edit-text-label");
+const editTextTitle = document.querySelector("#edit-text-title");
 const editNotes = document.querySelector("#edit-notes");
 const editPassword = document.querySelector("#edit-password");
 const editPasswordToggle = document.querySelector("#edit-password-toggle");
@@ -522,6 +525,424 @@ document.addEventListener("visibilitychange", () => handleVisibilityChange(docum
 document.addEventListener("pointerdown", () => extendIdle());
 document.addEventListener("keydown", () => extendIdle());
 
+// === CLAVIGER_WEB_PURE_HELPERS_START ===
+const TWO_FA_ELIGIBLE_DOMAINS = new Set([
+  "github.com", "google.com", "apple.com", "amazon.com", "aws.amazon.com",
+  "cloudflare.com", "stripe.com", "microsoft.com", "live.com", "gitlab.com",
+  "bitbucket.org", "discord.com", "slack.com", "dropbox.com", "notion.so",
+  "linear.app", "figma.com", "vercel.com", "netlify.com", "digitalocean.com",
+  "paypal.com", "coinbase.com", "binance.com", "kraken.com", "x.com",
+  "twitter.com", "reddit.com", "linkedin.com", "npmjs.com", "pypi.org",
+  "docker.com", "fastmail.com", "proton.me", "1password.com", "tailscale.com",
+]);
+
+const STANDARD_READ_ONLY_CIPHER_KEYS = [
+  "object", "attachments", "revisionDate", "creationDate", "deletedDate",
+  "archivedDate", "edit", "viewPassword", "organizationUseTotp", "data",
+  "permissions", "Object", "Attachments", "RevisionDate", "CreationDate",
+  "DeletedDate", "ArchivedDate", "Edit", "ViewPassword", "OrganizationUseTotp",
+  "Data", "Permissions",
+];
+
+function normalizeTag(raw) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().replace(/^#+/, "").toLowerCase().replace(/[^a-z0-9_\-\u4e00-\u9fff]/g, "");
+  return cleaned.slice(0, 48);
+}
+
+function extractItemTags(item, fields = []) {
+  const seen = new Set();
+  const addTag = (raw) => {
+    const t = normalizeTag(raw);
+    if (t) seen.add(t);
+  };
+  if (Array.isArray(item?.tags)) {
+    for (const t of item.tags) addTag(t);
+  }
+  const allFields = Array.isArray(fields) ? fields : [];
+  for (const field of allFields) {
+    if (!field || field.hidden || typeof field.value !== "string") continue;
+    const label = String(field.label || field.name || "").trim().toLowerCase();
+    if (label === "tags" || label === "claviger_tags") {
+      for (const part of field.value.split(/[\s,;]+/)) addTag(part);
+    } else if (field.id === "notes" || label === "notes") {
+      const matches = field.value.match(/(?:^|\s)#([a-zA-Z0-9_\-\u4e00-\u9fff]{1,48})/g) || [];
+      for (const m of matches) addTag(m.trim());
+    }
+  }
+  return Array.from(seen);
+}
+
+function upsertTagsInNotes(notes, tags) {
+  const normalized = Array.from(new Set((tags || []).map(normalizeTag).filter(Boolean)));
+  const lines = String(notes || "").split(/\r?\n/);
+  const filtered = lines.filter((line) => !/^\s*tags:\s*(?:#[a-z0-9_\-\u4e00-\u9fff]+\s*)*$/i.test(line));
+  while (filtered.length > 0 && filtered[filtered.length - 1].trim() === "") filtered.pop();
+  if (normalized.length > 0) {
+    const tagLine = "Tags: " + normalized.map((t) => "#" + t).join(" ");
+    if (filtered.length > 0) filtered.push("");
+    filtered.push(tagLine);
+  }
+  return filtered.join("\n");
+}
+
+function isSafeMarkdownHref(rawHref) {
+  if (typeof rawHref !== "string") return false;
+  const trimmed = rawHref.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "mailto:";
+  } catch {
+    return false;
+  }
+}
+
+function parseSafeMarkdownInline(text) {
+  const tokens = [];
+  const src = String(text || "");
+  const regex = /(\[([^\]]{1,200})\]\(([^)\s]{1,1024})\)|`([^`]{1,256})`|\*\*([^*]{1,256})\*\*|\*([^*]{1,256})\*)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = regex.exec(src)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push({ type: "text", value: src.slice(lastIndex, match.index) });
+    }
+    if (match[2] !== undefined && match[3] !== undefined) {
+      if (isSafeMarkdownHref(match[3])) {
+        tokens.push({ type: "link", label: match[2], href: match[3].trim() });
+      } else {
+        tokens.push({ type: "text", value: match[2] });
+      }
+    } else if (match[4] !== undefined) {
+      tokens.push({ type: "code", value: match[4] });
+    } else if (match[5] !== undefined) {
+      tokens.push({ type: "strong", value: match[5] });
+    } else if (match[6] !== undefined) {
+      tokens.push({ type: "em", value: match[6] });
+    }
+    lastIndex = regex.lastIndex;
+  }
+  if (lastIndex < src.length) {
+    tokens.push({ type: "text", value: src.slice(lastIndex) });
+  }
+  return tokens;
+}
+
+function parseSafeMarkdownBlocks(markdown) {
+  const lines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trim() === "") {
+      i += 1;
+      continue;
+    }
+    if (line.trim().startsWith("```")) {
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.push({ type: "codeblock", value: codeLines.join("\n") });
+      continue;
+    }
+    const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+    if (headingMatch) {
+      blocks.push({ type: "heading", level: headingMatch[1].length, tokens: parseSafeMarkdownInline(headingMatch[2].trim()) });
+      i += 1;
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        items.push(parseSafeMarkdownInline(lines[i].replace(/^\s*[-*]\s+/, "").trim()));
+        i += 1;
+      }
+      blocks.push({ type: "ul", items });
+      continue;
+    }
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push(parseSafeMarkdownInline(lines[i].replace(/^\s*\d+\.\s+/, "").trim()));
+        i += 1;
+      }
+      blocks.push({ type: "ol", items });
+      continue;
+    }
+    const paraLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() !== "" &&
+      !lines[i].trim().startsWith("```") &&
+      !/^(#{1,3})\s+/.test(lines[i]) &&
+      !/^\s*[-*]\s+/.test(lines[i]) &&
+      !/^\s*\d+\.\s+/.test(lines[i])
+    ) {
+      paraLines.push(lines[i]);
+      i += 1;
+    }
+    blocks.push({ type: "paragraph", tokens: parseSafeMarkdownInline(paraLines.join(" ")) });
+  }
+  return blocks;
+}
+
+function renderSafeMarkdownNodes(container, markdown, doc = document) {
+  container.replaceChildren();
+  const appendInline = (parent, tokens) => {
+    for (const token of tokens) {
+      if (token.type === "text") {
+        parent.append(doc.createTextNode(token.value));
+      } else if (token.type === "code") {
+        const el = doc.createElement("code");
+        el.textContent = token.value;
+        parent.append(el);
+      } else if (token.type === "strong") {
+        const el = doc.createElement("strong");
+        el.textContent = token.value;
+        parent.append(el);
+      } else if (token.type === "em") {
+        const el = doc.createElement("em");
+        el.textContent = token.value;
+        parent.append(el);
+      } else if (token.type === "link" && isSafeMarkdownHref(token.href)) {
+        const a = doc.createElement("a");
+        a.className = "field-link";
+        a.href = token.href;
+        a.textContent = token.label;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        parent.append(a);
+      }
+    }
+  };
+  for (const block of parseSafeMarkdownBlocks(markdown)) {
+    if (block.type === "heading") {
+      const tag = block.level === 1 ? "h3" : block.level === 2 ? "h4" : "h5";
+      const el = doc.createElement(tag);
+      appendInline(el, block.tokens);
+      container.append(el);
+    } else if (block.type === "codeblock") {
+      const pre = doc.createElement("pre");
+      const code = doc.createElement("code");
+      code.textContent = block.value;
+      pre.append(code);
+      container.append(pre);
+    } else if (block.type === "ul" || block.type === "ol") {
+      const list = doc.createElement(block.type);
+      for (const itemTokens of block.items) {
+        const li = doc.createElement("li");
+        appendInline(li, itemTokens);
+        list.append(li);
+      }
+      container.append(list);
+    } else if (block.type === "paragraph") {
+      const p = doc.createElement("p");
+      appendInline(p, block.tokens);
+      container.append(p);
+    }
+  }
+}
+
+function normalizeHostFor2fa(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return "";
+  try {
+    const candidate = rawUrl.includes("://") ? rawUrl.trim() : "https://" + rawUrl.trim();
+    const host = new URL(candidate).hostname.toLowerCase().replace(/^www\./, "");
+    if (TWO_FA_ELIGIBLE_DOMAINS.has(host)) return host;
+    const parts = host.split(".");
+    if (parts.length >= 2) {
+      const base = parts.slice(-2).join(".");
+      if (TWO_FA_ELIGIBLE_DOMAINS.has(base)) return base;
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
+function isCardExpiringOrExpired(expMonth, expYear, now = new Date()) {
+  const month = Number.parseInt(String(expMonth || "").trim(), 10);
+  let year = Number.parseInt(String(expYear || "").trim(), 10);
+  if (!Number.isFinite(month) || month < 1 || month > 12 || !Number.isFinite(year)) return null;
+  if (year < 100) year += 2000;
+  // End of expiration month in UTC
+  const expiry = new Date(Date.UTC(year, month, 0, 23, 59, 59));
+  const diffDays = Math.ceil((expiry.getTime() - now.getTime()) / 86_400_000);
+  if (diffDays < 0) return { status: "expired", days: diffDays };
+  if (diffDays <= 60) return { status: "expiring", days: diffDays };
+  return null;
+}
+
+function analyzeWatchtowerLite(items, baseHealth = {}, now = new Date()) {
+  const reused = Array.isArray(baseHealth.reused) ? baseHealth.reused : [];
+  const short = Array.isArray(baseHealth.short) ? baseHealth.short : [];
+  const insecureHttp = [];
+  const expiringCards = [];
+  const missing2fa = [];
+
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || item.protected || item.reprompt || item.organizationId) continue;
+    const kind = String(item.kind || "").toLowerCase();
+    const uris = Array.isArray(item.uris) ? item.uris : (item.host ? [item.host] : []);
+
+    if (kind === "login") {
+      const hasInsecure = uris.some((u) => {
+        if (typeof u !== "string" || !u.trim().toLowerCase().startsWith("http://")) return false;
+        try {
+          const h = new URL(u.trim()).hostname.toLowerCase();
+          return h !== "localhost" && h !== "127.0.0.1";
+        } catch {
+          return false;
+        }
+      });
+      if (hasInsecure) insecureHttp.push({ id: item.id, name: item.name });
+
+      if (!item.hasTotp && !item.totp) {
+        const matchedDomain = uris.map(normalizeHostFor2fa).find(Boolean);
+        if (matchedDomain) {
+          missing2fa.push({ id: item.id, name: `${item.name} (${matchedDomain})` });
+        }
+      }
+    } else if (kind === "card") {
+      const status = isCardExpiringOrExpired(item.expMonth, item.expYear, now);
+      if (status) {
+        const suffix = status.status === "expired" ? "Expired" : `Expires in ${status.days}d`;
+        expiringCards.push({ id: item.id, name: `${item.name} · ${suffix}` });
+      }
+    }
+  }
+
+  return {
+    passwordsChecked: Number(baseHealth.passwordsChecked || 0),
+    shortPasswordThreshold: Number(baseHealth.shortPasswordThreshold || 15),
+    reused,
+    short,
+    insecureHttp,
+    expiringCards,
+    missing2fa,
+  };
+}
+
+function toStandardCipherCreatePayload(preparedBody) {
+  if (!preparedBody || typeof preparedBody !== "object") {
+    throw Error("Create payload is required.");
+  }
+  const cipher = {
+    organizationId: null,
+    folderId: preparedBody.folderId ?? null,
+    name: preparedBody.name,
+    notes: null,
+    favorite: preparedBody.favorite === true,
+    reprompt: 0,
+  };
+  if (!preparedBody.item) {
+    const uris = [];
+    if (preparedBody.website && preparedBody.website.uri) {
+      uris.push({
+        uri: preparedBody.website.uri,
+        uriChecksum: preparedBody.website.uriChecksum ?? null,
+        match: null,
+      });
+    }
+    cipher.type = 1;
+    cipher.login = {
+      username: preparedBody.username || null,
+      password: preparedBody.password,
+      totp: preparedBody.totp || null,
+      uris,
+    };
+    return cipher;
+  }
+  const kind = preparedBody.item.type;
+  const fields = preparedBody.item.fields || {};
+  if (kind === "secureNote") {
+    cipher.type = 2;
+    cipher.notes = fields.notes || null;
+    cipher.secureNote = { type: 0 };
+    return cipher;
+  }
+  if (kind === "card") {
+    cipher.type = 3;
+    cipher.card = { ...fields };
+    return cipher;
+  }
+  if (kind === "identity") {
+    cipher.type = 4;
+    cipher.identity = { ...fields };
+    return cipher;
+  }
+  throw Error("Unsupported item type: " + kind);
+}
+
+function applyStandardCipherEdit(baseCipher, encryptedChange, nowIso = new Date().toISOString()) {
+  const updated = JSON.parse(JSON.stringify(baseCipher || {}));
+  const field = encryptedChange?.field;
+  const value = encryptedChange?.value;
+  if (field === "name") {
+    updated.name = value;
+  } else if (field === "notes") {
+    updated.notes = value;
+  } else if (field === "clearNotes") {
+    updated.notes = null;
+  } else if (field === "favorite") {
+    updated.favorite = value === true;
+  } else if (field === "moveFolder") {
+    updated.folderId = value;
+  } else if (field === "removeFolder") {
+    updated.folderId = null;
+  } else if (field === "changePassword" || field === "password") {
+    updated.login = updated.login || {};
+    const prev = updated.login.password;
+    if (typeof prev === "string" && prev.startsWith("2.")) {
+      const history = Array.isArray(updated.passwordHistory) ? updated.passwordHistory.slice(0, 4) : [];
+      history.unshift({ password: prev, lastUsedDate: nowIso });
+      updated.passwordHistory = history;
+    }
+    updated.login.password = value;
+  } else if (field === "username") {
+    updated.login = updated.login || {};
+    updated.login.username = value;
+  } else if (field === "totp") {
+    updated.login = updated.login || {};
+    updated.login.totp = value;
+  } else if (field === "clearTotp") {
+    updated.login = updated.login || {};
+    updated.login.totp = null;
+  } else if (field === "website") {
+    updated.login = updated.login || {};
+    const uris = Array.isArray(updated.login.uris) ? updated.login.uris.slice() : [];
+    const entry = { uri: value, match: null };
+    if (uris.length === 0) uris.push(entry);
+    else uris[0] = entry;
+    updated.login.uris = uris;
+  } else if (field === "clearWebsite") {
+    updated.login = updated.login || {};
+    updated.login.uris = [];
+  } else if (typeof field === "string" && field.startsWith("card.")) {
+    updated.card = updated.card || {};
+    updated.card[field.slice(5)] = value;
+  } else if (typeof field === "string" && field.startsWith("identity.")) {
+    updated.identity = updated.identity || {};
+    updated.identity[field.slice(9)] = value;
+  } else {
+    throw Error("Unsupported standard edit field: " + field);
+  }
+  const rev = updated.revisionDate || updated.RevisionDate;
+  if (typeof rev === "string" && rev.length > 0) {
+    updated.lastKnownRevisionDate = rev;
+  }
+  for (const key of STANDARD_READ_ONLY_CIPHER_KEYS) {
+    delete updated[key];
+  }
+  return updated;
+}
+// === CLAVIGER_WEB_PURE_HELPERS_END ===
+
 const routes = new Map([
   ["prelogin", ["POST", "/identity/accounts/prelogin"]],
   ["password-token", ["POST", "/identity/connect/token"]],
@@ -530,24 +951,28 @@ const routes = new Map([
   ["capabilities", ["GET", "/claviger-capabilities.json"]],
   ["server-capabilities", ["GET", "/api/config"]],
   ["create", ["POST", "/api/ciphers/claviger-create-v1"]],
+  ["standard-create", ["POST", "/api/ciphers"]],
 ]);
 
 const validToken = (value) => typeof value === "string" && /^[!-~]+$/.test(value);
 
 async function call(operation, signal, { body, authorization = vaultSession?.authorization, authEmail, item, attachment } = {}) {
   const editing = operation === "get-edit" || operation === "save-edit";
+  const standardItem = operation === "standard-get" || operation === "standard-put";
   const lifecycle = operation === "get-lifecycle" || operation === "save-lifecycle";
   const downloading = operation === "attachment-metadata";
-  const creating = operation === "create";
+  const creating = operation === "create" || operation === "standard-create";
   const attachmentWrite = ["attachment-revision", "attachment-upload", "attachment-remove"].includes(operation);
   const removing = operation === "attachment-remove";
-  const itemRoute = editing || lifecycle || downloading || attachmentWrite;
+  const itemRoute = editing || standardItem || lifecycle || downloading || attachmentWrite;
   if (itemRoute && (typeof item !== "string" || !uuid.test(item))) throw Error("This item is unavailable.");
   if ((downloading || removing) && (typeof attachment !== "string" || !attachmentID.test(attachment))) throw Error("This attachment is unavailable.");
-  const saving = operation === "save-edit" || operation === "save-lifecycle";
+  const saving = operation === "save-edit" || operation === "save-lifecycle" || operation === "standard-put";
   const [method, path] = attachmentWrite
     ? [removing ? "DELETE" : operation === "attachment-upload" ? "POST" : "GET",
       "/api/ciphers/" + item.toLowerCase() + "/claviger-attachments-v1" + (removing ? "/" + attachment : "")]
+    : standardItem
+    ? [operation === "standard-put" ? "PUT" : "GET", "/api/ciphers/" + item.toLowerCase()]
     : itemRoute
     ? [saving ? "PATCH" : "GET", "/api/ciphers/" + item.toLowerCase() +
         (downloading ? "/attachment/" + attachment : editing ? "/claviger-edit-v1" : "/claviger-lifecycle-v1")]
@@ -693,16 +1118,20 @@ login.addEventListener("submit", async (event) => {
     const identity = { email, wrapped: envelope.wrapped, keyID: envelope.keyID, account: envelope.account, stamp: envelope.stamp };
     vaultSession = { ...identity, authorization: token.access_token,
       refreshToken: validToken(token.refresh_token) ? token.refresh_token : undefined };
-    editSession = capabilities?.conditionalEdits === true
-      ? { keyID: envelope.keyID, passwordChange: serverCapabilities?.featureStates?.["claviger-password-change"] === true }
-      : undefined;
+    editSession = {
+      keyID: envelope.keyID,
+      conditional: capabilities?.conditionalEdits === true,
+      passwordChange: capabilities?.conditionalEdits !== true ||
+        serverCapabilities?.featureStates?.["claviger-password-change"] === true,
+    };
     lifecycleSession = capabilities?.lifecycle === true
       ? identity
       : undefined;
     manageLifecycle.hidden = !lifecycleSession;
-    createSession = capabilities?.personalCreates === true
-      ? identity
-      : undefined;
+    createSession = {
+      ...identity,
+      standardOnly: capabilities?.personalCreates !== true,
+    };
     newItem.hidden = !createSession;
     attachmentSession = {
       sourceOrigin: typeof capabilities?.attachmentOrigin === "string" ? capabilities.attachmentOrigin : location.origin,
@@ -946,10 +1375,31 @@ createForm.addEventListener("submit", async (event) => {
     let matches = find(snapshot);
     let receipt;
     if (!retry || matches.length === 0) {
-      try {
-        const response = await call("create", pending.signal, { ...session, body: JSON.stringify(body) });
+      const sendStandardCreate = async () => {
+        const standardPayload = toStandardCipherCreatePayload(body);
+        const response = await call("standard-create", pending.signal, {
+          ...session,
+          body: JSON.stringify(standardPayload),
+        });
         const id = wire(response, "id");
         if (typeof id === "string" && uuid.test(id)) receipt = id;
+      };
+      try {
+        if (session.standardOnly) {
+          await sendStandardCreate();
+        } else {
+          try {
+            const response = await call("create", pending.signal, { ...session, body: JSON.stringify(body) });
+            const id = wire(response, "id");
+            if (typeof id === "string" && uuid.test(id)) receipt = id;
+          } catch (patchedError) {
+            if ([404, 405, 501].includes(patchedError.status)) {
+              await sendStandardCreate();
+            } else {
+              throw patchedError;
+            }
+          }
+        }
       } catch (error) {
         if ([400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 501].includes(error.status)) {
           createPending = undefined;
@@ -1183,9 +1633,54 @@ function selectItem(item) {
 function showHealth() {
   if (!openVault || request || health.open) return;
   healthReport.replaceChildren();
-  const { passwordsChecked, shortPasswordThreshold, reused, short } = JSON.parse(openVault.health());
-  add(healthReport, "p", `Passwords checked: ${passwordsChecked}`);
-  const sections = [["Reused passwords", reused], [`Fewer than ${shortPasswordThreshold} characters`, short]];
+  const baseHealth = JSON.parse(openVault.health());
+  const enrichedSummaries = summaries.map((item) => {
+    if (item.protected) return item;
+    let info = null;
+    try { info = JSON.parse(openVault.fields(item.id)); } catch {}
+    const fields = info?.fields || [];
+    const uris = [
+      ...(Array.isArray(item.uris) ? item.uris : []),
+      ...fields.filter((f) => !f.hidden && typeof f.value === "string" && /^https?:\/\//i.test(f.value.trim())).map((f) => f.value.trim()),
+    ];
+    const expMonth = fields.find((f) => f.id === "expMonth" || /exp.*month/i.test(f.label))?.value;
+    const expYear = fields.find((f) => f.id === "expYear" || /exp.*year/i.test(f.label))?.value;
+    return {
+      ...item,
+      uris,
+      hasTotp: Boolean(item.hasTotp || info?.totp),
+      expMonth,
+      expYear,
+    };
+  });
+  const report = analyzeWatchtowerLite(enrichedSummaries, baseHealth, new Date());
+  add(healthReport, "p", `Passwords checked: ${report.passwordsChecked}`);
+
+  const statGrid = add(healthReport, "div", "");
+  statGrid.className = "watchtower-summary-grid";
+  const stats = [
+    ["Reused", report.reused.length],
+    ["Short", report.short.length],
+    ["HTTP URLs", report.insecureHttp.length],
+    ["Expiring Cards", report.expiringCards.length],
+    ["2FA Eligible", report.missing2fa.length],
+  ];
+  for (const [label, count] of stats) {
+    const card = add(statGrid, "div", "");
+    card.className = "watchtower-stat-card" + (count > 0 ? " has-issues" : "");
+    const num = add(card, "span", String(count));
+    num.className = "watchtower-stat-count";
+    const lbl = add(card, "span", label);
+    lbl.className = "watchtower-stat-label";
+  }
+
+  const sections = [
+    ["Reused passwords", report.reused],
+    [`Fewer than ${report.shortPasswordThreshold} characters`, report.short],
+    ["Insecure http:// logins", report.insecureHttp],
+    ["Expiring or expired cards", report.expiringCards],
+    ["2FA-eligible sites without TOTP", report.missing2fa],
+  ];
   for (const [title, findings] of sections) {
     const section = add(healthReport, "section", "");
     section.setAttribute("aria-label", title);
@@ -1500,6 +1995,15 @@ function renderDetail(item) {
     const favPill = add(meta, "span", "★ Favorite");
     favPill.className = "meta-pill meta-pill-favorite";
   }
+  const itemTags = information.protected ? [] : extractItemTags(item, information.fields);
+  for (const tag of itemTags) {
+    const tagBtn = button(meta, "#" + tag, () => {
+      search.value = "#" + tag;
+      renderRows();
+    });
+    tagBtn.className = "tag-pill";
+    tagBtn.title = "Filter by #" + tag;
+  }
 
   const appendDetailFieldRow = (card, field) => {
     const row = add(card, "div", "");
@@ -1510,9 +2014,31 @@ function renderDetail(item) {
     labelEl.className = "detail-row-label";
 
     const isPasswordField = /password/i.test(field.label);
+    const isNotesField = !field.hidden && (field.id === "notes" || /^notes$/i.test(field.label));
     let text;
     let strengthMeter;
-    if (!field.hidden && isHttpUrl(field.value)) {
+    let rawToggleBtn;
+    if (isNotesField) {
+      const mdBox = add(body, "div", "");
+      mdBox.className = "md-preview";
+      renderSafeMarkdownNodes(mdBox, field.value || "");
+      const rawBox = add(body, "span", field.value || "");
+      rawBox.className = "detail-row-value mono";
+      rawBox.hidden = true;
+      text = mdBox;
+      let showingRaw = false;
+      rawToggleBtn = {
+        attach(actionsEl) {
+          const btn = button(actionsEl, "Raw", () => {
+            showingRaw = !showingRaw;
+            mdBox.hidden = showingRaw;
+            rawBox.hidden = !showingRaw;
+            btn.textContent = showingRaw ? "Preview" : "Raw";
+          });
+          btn.className = "text-btn";
+        },
+      };
+    } else if (!field.hidden && isHttpUrl(field.value)) {
       text = add(body, "a", field.value);
       text.className = "field-link";
       text.href = field.value.trim();
@@ -1531,6 +2057,7 @@ function renderDetail(item) {
 
     const actions = add(row, "div", "");
     actions.className = "detail-row-actions";
+    if (rawToggleBtn) rawToggleBtn.attach(actions);
 
     if (field.hidden) {
       let hideTimer;
@@ -2200,6 +2727,29 @@ function validateEdit(data, id) {
   return data;
 }
 
+const EXTENDED_EDIT_FIELDS = {
+  login: [
+    ["username", "Username"],
+    ["website", "Website URL"],
+    ["totp", "Authenticator Key (TOTP)"],
+  ],
+  card: [
+    ["card.cardholderName", "Cardholder Name"],
+    ["card.brand", "Brand"],
+    ["card.number", "Card Number"],
+    ["card.expMonth", "Expiration Month"],
+    ["card.expYear", "Expiration Year"],
+    ["card.code", "Security Code"],
+  ],
+  identity: [
+    ["identity.firstName", "First Name"],
+    ["identity.lastName", "Last Name"],
+    ["identity.email", "Email"],
+    ["identity.phone", "Phone"],
+    ["identity.company", "Company"],
+  ],
+};
+
 async function beginEdit(id) {
   if (request || !editSession || editor.open || verification.open) return;
   const generation = lockGeneration;
@@ -2211,17 +2761,68 @@ async function beginEdit(id) {
   const error = detail.querySelector('[role="status"]');
   error.textContent = "Opening editor…";
   try {
-    const base = validateEdit(await call("get-edit", pending.signal, { ...editSession, item: id }), id);
+    let base;
+    let standardMode = !editSession.conditional;
+    if (!standardMode) {
+      try {
+        base = validateEdit(await call("get-edit", pending.signal, { ...editSession, item: id }), id);
+      } catch (patchedErr) {
+        if ([400, 403, 404, 405, 422, 501].includes(patchedErr.status)) {
+          standardMode = true;
+        } else {
+          throw patchedErr;
+        }
+      }
+    }
+    if (standardMode) {
+      const stockCipher = await call("standard-get", pending.signal, { ...editSession, item: id });
+      if (!stockCipher || wire(stockCipher, "id") !== id) {
+        throw Error("The server returned an invalid item.");
+      }
+      base = {
+        cipher: stockCipher,
+        revision: wire(stockCipher, "revisionDate") || "",
+        metadataEdit: true,
+        editReceipt: false,
+      };
+    }
     if (generation !== lockGeneration || selected !== id) return;
-    const metadata = wire(base, "metadataEdit") === true;
+    const metadata = standardMode || wire(base, "metadataEdit") === true;
+    const cipherType = wire(base.cipher, "type");
     const login = wire(base.cipher, "login");
     const encryptedPassword = login ? wire(login, "password") : null;
-    const passwordChange = editSession.passwordChange && wire(base, "editReceipt") === true &&
-      wire(base.cipher, "type") === 1 && typeof encryptedPassword === "string" && encryptedPassword.startsWith("2.");
+    const passwordChange = standardMode
+      ? cipherType === 1
+      : (editSession.passwordChange && wire(base, "editReceipt") === true &&
+        cipherType === 1 && typeof encryptedPassword === "string" && encryptedPassword.startsWith("2."));
     const prepared = openVault.prepare_edit(id, JSON.stringify(base.cipher), password);
     const original = JSON.parse(prepared.draft());
-    editDraft = { prepared, id, revision: base.revision, original, metadata, passwordChange, proofTime, consumed: false };
+    const originalTags = extractItemTags(original, [{ id: "notes", value: original.notes ?? "" }]);
+    editDraft = {
+      prepared,
+      id,
+      revision: base.revision,
+      baseCipher: base.cipher,
+      standardMode,
+      cipherType,
+      original,
+      originalTags,
+      metadata,
+      passwordChange,
+      proofTime,
+      consumed: false,
+    };
+    editField.add(new Option("Tags (#tag)", "tags"));
     if (passwordChange) editField.add(new Option("Password", "password"));
+    if (standardMode) {
+      const extra = cipherType === 1 ? EXTENDED_EDIT_FIELDS.login
+        : cipherType === 3 ? EXTENDED_EDIT_FIELDS.card
+        : cipherType === 4 ? EXTENDED_EDIT_FIELDS.identity
+        : [];
+      for (const [key, label] of extra) {
+        editField.add(new Option(label, key));
+      }
+    }
     if (metadata) {
       editField.add(new Option("Favorite", "favorite"));
       editField.add(new Option("Folder", "folderId"));
@@ -2242,13 +2843,14 @@ async function beginEdit(id) {
     editField.value = "name";
     editName.value = original.name;
     editNotes.value = original.notes ?? "";
+    editText.value = "";
     editStatus.textContent = "";
     editor.showModal();
     error.textContent = "";
   } catch (failure) {
     if (generation !== lockGeneration || selected !== id) return;
     error.textContent = failure.status === 404 || failure.status === 405 || failure.status === 501
-      ? "This server does not offer conditional editing for the item."
+      ? "This server does not support editing this item."
       : failure.status === 401 ? "Sign in again to edit this item." : failure.message;
   } finally {
     if (request === pending) request = undefined;
@@ -2262,12 +2864,17 @@ function closeEditor() {
   draft?.prepared.free();
   editForm.reset();
   resetPasswordToggle(editPassword, editPasswordToggle, "Show new password");
-  editField.querySelector('[value="password"]')?.remove();
-  editField.querySelector('[value="favorite"]')?.remove();
-  editField.querySelector('[value="folderId"]')?.remove();
+  for (const opt of Array.from(editField.options)) {
+    if (opt.value !== "name" && opt.value !== "notes") opt.remove();
+  }
   editFolder.replaceChildren();
   editStatus.textContent = "";
   if (editor.open) editor.close();
+}
+
+function isExtendedTextField(field) {
+  return field === "tags" || field === "username" || field === "website" || field === "totp" ||
+    field.startsWith("card.") || field.startsWith("identity.");
 }
 
 function editedValue(draft) {
@@ -2285,6 +2892,19 @@ function editedValue(draft) {
     if (!target || target.disabled || target.value === (draft.original.folderId ?? "")) return undefined;
     return target.value ? { field: "moveFolder", value: target.value } : { field: "removeFolder" };
   }
+  if (field === "tags") {
+    const nextTags = editText.value.split(/[\s,;]+/).map(normalizeTag).filter(Boolean);
+    const updatedNotes = upsertTagsInNotes(draft.original.notes ?? "", nextTags);
+    if (updatedNotes === (draft.original.notes ?? "")) return undefined;
+    return updatedNotes ? { field: "notes", value: updatedNotes } : { field: "clearNotes" };
+  }
+  if (draft.standardMode && isExtendedTextField(field)) {
+    const value = editText.value.trim();
+    if (field === "website" && !value) return { field: "clearWebsite" };
+    if (field === "totp" && !value) return { field: "clearTotp" };
+    if (!value) return undefined;
+    return { field, value };
+  }
   if (field !== "name" && field !== "notes") return undefined;
   const value = field === "name" ? editName.value.trim() : editNotes.value;
   const length = new TextEncoder().encode(value).length;
@@ -2294,14 +2914,35 @@ function editedValue(draft) {
 }
 
 function updateEditorControls() {
-  document.querySelector("#edit-name-label").hidden = editField.value !== "name";
-  document.querySelector("#edit-notes-label").hidden = editField.value !== "notes";
-  document.querySelector("#edit-password-label").hidden = editField.value !== "password";
-  document.querySelector("#edit-favorite-label").hidden = editField.value !== "favorite";
-  document.querySelector("#edit-folder-label").hidden = editField.value !== "folderId";
+  const field = editField.value;
+  const extendedText = isExtendedTextField(field);
+  document.querySelector("#edit-name-label").hidden = field !== "name";
+  document.querySelector("#edit-notes-label").hidden = field !== "notes";
+  document.querySelector("#edit-password-label").hidden = field !== "password";
+  document.querySelector("#edit-favorite-label").hidden = field !== "favorite";
+  document.querySelector("#edit-folder-label").hidden = field !== "folderId";
+  if (editTextLabel) {
+    editTextLabel.hidden = !extendedText;
+    if (extendedText && editTextTitle) {
+      const selectedOption = editField.selectedOptions[0];
+      editTextTitle.textContent = field === "tags"
+        ? "Tags (space or comma separated, e.g. #work #finance)"
+        : (selectedOption?.textContent || field);
+    }
+  }
   editSave.disabled = request !== undefined || !editDraft || editDraft.consumed || !editedValue(editDraft);
   editClose.disabled = request !== undefined;
 }
+
+editField.addEventListener("change", () => {
+  if (!editDraft) return;
+  if (editField.value === "tags") {
+    editText.value = (editDraft.originalTags || []).map((t) => "#" + t).join(" ");
+  } else if (isExtendedTextField(editField.value)) {
+    editText.value = "";
+  }
+  updateEditorControls();
+});
 
 editClose.addEventListener("click", closeEditor);
 editor.addEventListener("cancel", (event) => {
@@ -2321,7 +2962,7 @@ editForm.addEventListener("submit", async (event) => {
   const passwordChange = change.field === "changePassword";
   if (passwordChange) {
     editPassword.value = "";
-    if (performance.now() - draft.proofTime >= 120_000) {
+    if (!draft.standardMode && performance.now() - draft.proofTime >= 120_000) {
       editStatus.textContent = "Reopen the editor and verify your master password again.";
       updateEditorControls();
       return;
@@ -2343,45 +2984,62 @@ editForm.addEventListener("submit", async (event) => {
     } finally {
       if (passwordChange) change.value = "";
     }
-    const confirms = (data) => {
-      const saved = validateEdit(data, draft.id);
-      if (passwordChange) {
-        return saved.revision !== draft.revision && wire(wire(saved.cipher, "login"), "password") === encrypted.value;
-      }
-      const field = { clearNotes: "notes", moveFolder: "folderId", removeFolder: "folderId" }[encrypted.field] ?? encrypted.field;
-      return saved.revision !== draft.revision && wire(saved.cipher, field) === (encrypted.value ?? null);
-    };
-    const body = { revision: draft.revision, encryptedByKeyId: session.keyID, change: encrypted };
-    if (passwordChange) body.operation = crypto.randomUUID();
-    const serialized = JSON.stringify(body);
-    const save = () => call("save-edit", pending.signal, { ...options, body: serialized });
-    let saved;
-    try {
+    let savedCipher;
+    if (draft.standardMode) {
+      const putPayload = applyStandardCipherEdit(draft.baseCipher, encrypted);
       try {
-        saved = await save();
+        savedCipher = await call("standard-put", pending.signal, { ...options, body: JSON.stringify(putPayload) });
       } catch (error) {
-        if (!passwordChange || !stillOpen() || pending.signal.aborted ||
-            !(error instanceof TypeError || [502, 503, 504].includes(error.status))) throw error;
-        saved = await save();
+        if (error.status === 409 || error.status === 428) throw Error("The item changed. Close this editor and reopen the item before saving.");
+        if (error.status === 401) throw Error("Sign in again to edit this item.");
+        throw Error("Vaultwarden could not save the edited item.");
       }
-    } catch (error) {
-      if (error.status === 409) throw Error("The item changed. Close this editor and reopen the item before saving.");
-      if (error.status === 401) throw Error("Sign in again to edit this item.");
-      if ([404, 405, 501].includes(error.status)) throw Error("This server does not offer conditional editing for the item.");
-    }
-    if (!stillOpen()) return;
-    let confirmed = false;
-    try { confirmed = confirms(saved); } catch { /* Read once to reconcile an uncertain response. */ }
-    if (!confirmed) {
+      if (!stillOpen()) return;
+      if (!savedCipher || wire(savedCipher, "id") !== draft.id) {
+        throw Error("The save could not be confirmed. Check the item before trying again.");
+      }
+    } else {
+      const confirms = (data) => {
+        const saved = validateEdit(data, draft.id);
+        if (passwordChange) {
+          return saved.revision !== draft.revision && wire(wire(saved.cipher, "login"), "password") === encrypted.value;
+        }
+        const field = { clearNotes: "notes", moveFolder: "folderId", removeFolder: "folderId" }[encrypted.field] ?? encrypted.field;
+        return saved.revision !== draft.revision && wire(saved.cipher, field) === (encrypted.value ?? null);
+      };
+      const body = { revision: draft.revision, encryptedByKeyId: session.keyID, change: encrypted };
+      if (passwordChange) body.operation = crypto.randomUUID();
+      const serialized = JSON.stringify(body);
+      const save = () => call("save-edit", pending.signal, { ...options, body: serialized });
+      let saved;
       try {
-        saved = await call("get-edit", pending.signal, options);
-        if (stillOpen()) confirmed = confirms(saved);
-      } catch { /* Leave the original draft visible for inspection. */ }
+        try {
+          saved = await save();
+        } catch (error) {
+          if (!passwordChange || !stillOpen() || pending.signal.aborted ||
+              !(error instanceof TypeError || [502, 503, 504].includes(error.status))) throw error;
+          saved = await save();
+        }
+      } catch (error) {
+        if (error.status === 409) throw Error("The item changed. Close this editor and reopen the item before saving.");
+        if (error.status === 401) throw Error("Sign in again to edit this item.");
+        if ([404, 405, 501].includes(error.status)) throw Error("This server does not offer conditional editing for the item.");
+      }
+      if (!stillOpen()) return;
+      let confirmed = false;
+      try { confirmed = confirms(saved); } catch { /* Read once to reconcile an uncertain response. */ }
+      if (!confirmed) {
+        try {
+          saved = await call("get-edit", pending.signal, options);
+          if (stillOpen()) confirmed = confirms(saved);
+        } catch { /* Leave the original draft visible for inspection. */ }
+      }
+      if (!stillOpen()) return;
+      if (!confirmed) throw Error("The save could not be confirmed. Check the item before trying again.");
+      savedCipher = saved.cipher;
     }
-    if (!stillOpen()) return;
-    if (!confirmed) throw Error("The save could not be confirmed. Check the item before trying again.");
     try {
-      openVault.apply_edit(draft.prepared, JSON.stringify(saved.cipher));
+      openVault.apply_edit(draft.prepared, JSON.stringify(savedCipher));
     } catch {
       throw Error("The edit was saved. Sign in again to display the item.");
     }

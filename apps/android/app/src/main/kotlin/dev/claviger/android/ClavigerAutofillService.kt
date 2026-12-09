@@ -1,10 +1,12 @@
 package dev.claviger.android
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.assist.AssistStructure
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
@@ -13,17 +15,25 @@ import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
+import android.service.autofill.InlinePresentation
+import android.service.autofill.Presentations
 import android.service.autofill.SaveCallback
+import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
+import android.view.inputmethod.InlineSuggestionsRequest
 import android.widget.RemoteViews
+import android.widget.inline.InlinePresentationSpec
+import androidx.annotation.RequiresApi
+import androidx.autofill.inline.v1.InlineSuggestionUi
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * In-memory cache of unlocked login items available to [ClavigerAutofillService].
@@ -580,9 +590,147 @@ internal object AutofillStructureParser {
     }
 }
 
+internal data class InlineChipModel(
+    val title: String,
+    val subtitle: String?,
+    val contentDescription: String,
+    val isPinned: Boolean = false,
+)
+
+internal object AutofillInlinePresentationSpec {
+    private const val MAX_TITLE_CHARS = 32
+    private const val MAX_SUBTITLE_CHARS = 36
+
+    fun buildChipModelForItem(item: VaultItemSummary): InlineChipModel {
+        val cleanTitle = item.name.trim().ifEmpty { "Claviger Login" }.take(MAX_TITLE_CHARS)
+        val cleanSub = item.username.trim().takeIf { it.isNotEmpty() }?.take(MAX_SUBTITLE_CHARS)
+        val desc = if (cleanSub != null) {
+            "Fill $cleanTitle for $cleanSub with Claviger"
+        } else {
+            "Fill $cleanTitle with Claviger"
+        }
+        return InlineChipModel(
+            title = cleanTitle,
+            subtitle = cleanSub,
+            contentDescription = desc,
+            isPinned = false,
+        )
+    }
+
+    fun buildChipModelForUnlock(targetLabel: String): InlineChipModel {
+        val cleanTarget = targetLabel.trim().ifEmpty { "this app" }.take(MAX_SUBTITLE_CHARS)
+        return InlineChipModel(
+            title = "Claviger",
+            subtitle = "Unlock for $cleanTarget",
+            contentDescription = "Unlock Claviger for $cleanTarget",
+            isPinned = true,
+        )
+    }
+
+    fun resolveSpecIndex(specCount: Int, maxSuggestionCount: Int, suggestionIndex: Int): Int? {
+        if (specCount <= 0 || suggestionIndex < 0) return null
+        if (maxSuggestionCount >= 0 && suggestionIndex >= maxSuggestionCount) return null
+        return if (suggestionIndex < specCount) suggestionIndex else specCount - 1
+    }
+}
+
+data class ExtractedAutofillSave(
+    val title: String,
+    val username: String,
+    val password: String,
+    val uri: String?,
+    val packageName: String?,
+)
+
+internal object AutofillSaveParser {
+    fun extractFromFields(
+        username: String?,
+        password: String?,
+        webDomain: String?,
+        webScheme: String?,
+        packageName: String?,
+    ): ExtractedAutofillSave? {
+        val cleanPassword = password?.takeIf { it.isNotEmpty() } ?: return null
+        val cleanUsername = username?.trim().orEmpty()
+        val normalizedDomain = webDomain?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        val normalizedScheme = when (webScheme?.trim()?.lowercase(Locale.ROOT)) {
+            "http" -> "http"
+            "https" -> "https"
+            else -> if (normalizedDomain != null) "https" else null
+        }
+        val cleanPackage = packageName?.trim()?.takeIf { it.isNotEmpty() }
+        val uri = when {
+            normalizedDomain != null && normalizedScheme != null -> "$normalizedScheme://$normalizedDomain"
+            cleanPackage != null -> "androidapp://$cleanPackage"
+            else -> null
+        }
+        val title = normalizedDomain
+            ?: cleanPackage?.substringAfterLast('.')?.replaceFirstChar { it.uppercaseChar() }
+            ?: "Saved Login"
+        return ExtractedAutofillSave(
+            title = title,
+            username = cleanUsername,
+            password = cleanPassword,
+            uri = uri,
+            packageName = cleanPackage,
+        )
+    }
+
+    fun parse(structure: AssistStructure): ExtractedAutofillSave? {
+        val parsed = AutofillStructureParser.parse(structure)
+        var capturedUsername: String? = null
+        var capturedPassword: String? = null
+
+        fun walk(node: AssistStructure.ViewNode) {
+            val id = node.autofillId
+            val text = node.autofillValue?.takeIf { it.isText }?.textValue?.toString()
+                ?: node.text?.toString()
+            if (id != null && !text.isNullOrEmpty()) {
+                if (id == parsed.usernameId && capturedUsername == null) {
+                    capturedUsername = text
+                }
+                if (id == parsed.passwordId && capturedPassword == null) {
+                    capturedPassword = text
+                }
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChildAt(i))
+            }
+        }
+
+        for (i in 0 until structure.windowNodeCount) {
+            structure.getWindowNodeAt(i).rootViewNode?.let(::walk)
+        }
+        return extractFromFields(
+            username = capturedUsername,
+            password = capturedPassword,
+            webDomain = parsed.webDomain,
+            webScheme = parsed.webScheme,
+            packageName = parsed.packageName,
+        )
+    }
+}
+
+internal object PendingAutofillSaveStore {
+    private val pending = AtomicReference<ExtractedAutofillSave?>(null)
+
+    fun stage(save: ExtractedAutofillSave) {
+        pending.set(save)
+    }
+
+    fun consume(): ExtractedAutofillSave? = pending.getAndSet(null)
+
+    fun peek(): ExtractedAutofillSave? = pending.get()
+
+    fun clear() {
+        pending.set(null)
+    }
+}
+
 class ClavigerAutofillService : AutofillService() {
     companion object {
         private val requestCounter = AtomicInteger(100)
+        const val ACTION_SAVE_AUTOFILL_CREDENTIAL = "dev.claviger.android.action.SAVE_AUTOFILL_CREDENTIAL"
         const val EXTRA_USERNAME_ID = "dev.claviger.android.autofill.USERNAME_ID"
         const val EXTRA_PASSWORD_ID = "dev.claviger.android.autofill.PASSWORD_ID"
         const val EXTRA_WEB_DOMAIN = "dev.claviger.android.autofill.WEB_DOMAIN"
@@ -649,7 +797,15 @@ class ClavigerAutofillService : AutofillService() {
             return
         }
 
+        val inlineRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            request.inlineSuggestionsRequest
+        } else {
+            null
+        }
+
         val responseBuilder = FillResponse.Builder()
+        attachSaveInfo(responseBuilder, parsed.usernameId, parsed.passwordId)
+
         val revokedIds = AutofillSessionCache.revokedItemIds(this)
         val cachedSnapshot = AutofillSessionCache.snapshot().filterNot { it.id in revokedIds }
         // Only offer cached suggestions automatically for verified browsers or already-enrolled native apps.
@@ -679,6 +835,8 @@ class ClavigerAutofillService : AutofillService() {
                     webDomain = verifiedWebDomain,
                     webScheme = parsed.webScheme,
                     targetPackage = verifiedPackage,
+                    inlineRequest = inlineRequest,
+                    suggestionIndex = addedCount,
                 )
                 if (dataset != null) {
                     responseBuilder.addDataset(dataset)
@@ -696,7 +854,14 @@ class ClavigerAutofillService : AutofillService() {
         }
 
         if (!unapprovedNativeApp && (cachedSnapshot.isNotEmpty() || !VaultStore(this).hasSnapshot())) {
-            callback.onSuccess(null)
+            // Even when no existing login matches, still return SaveInfo if a password field is present
+            // so Android can offer to save a brand-new login!
+            if (parsed.passwordId != null) {
+                runCatching { callback.onSuccess(responseBuilder.build()) }
+                    .onFailure { callback.onSuccess(null) }
+            } else {
+                callback.onSuccess(null)
+            }
             return
         }
         if (unapprovedNativeApp && !VaultStore(this).hasSnapshot()) {
@@ -719,25 +884,137 @@ class ClavigerAutofillService : AutofillService() {
             authIntent,
             PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE,
         )
+        val targetLabel = verifiedWebDomain?.takeIf { it.isNotBlank() }
+            ?: parsed.packageName?.takeIf { it.isNotBlank() }
+            ?: "this app"
         val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
-            val target = verifiedWebDomain?.takeIf { it.isNotBlank() }
-                ?: parsed.packageName?.takeIf { it.isNotBlank() }
-                ?: "this app"
-            setTextViewText(android.R.id.text1, "Unlock Claviger for $target")
+            setTextViewText(android.R.id.text1, "Unlock Claviger for $targetLabel")
         }
-        // Use dataset-level authentication even when locked so AutofillPromptActivity always returns
-        // a standalone ephemeral Dataset (never a cached plaintext FillResponse).
-        @Suppress("DEPRECATION")
-        val unlockDatasetBuilder = Dataset.Builder(presentation)
-        unlockDatasetBuilder.setAuthentication(pendingIntent.intentSender)
-        parsed.usernameId?.let { unlockDatasetBuilder.setValue(it, null) }
-        parsed.passwordId?.let { unlockDatasetBuilder.setValue(it, null) }
-        responseBuilder.addDataset(unlockDatasetBuilder.build())
+        val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            buildInlinePresentation(
+                inlineRequest = inlineRequest,
+                suggestionIndex = 0,
+                chip = AutofillInlinePresentationSpec.buildChipModelForUnlock(targetLabel),
+                attribution = pendingIntent,
+            )
+        } else {
+            null
+        }
+        val unlockDataset = buildAuthenticatedDataset(
+            menuPresentation = presentation,
+            inlinePresentation = inlinePresentation,
+            authSender = pendingIntent.intentSender,
+            fieldIds = listOfNotNull(parsed.usernameId, parsed.passwordId),
+        )
+        responseBuilder.addDataset(unlockDataset)
         callback.onSuccess(responseBuilder.build())
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        callback.onSuccess()
+        val structure = request.fillContexts.lastOrNull()?.structure
+        if (structure == null) {
+            callback.onFailure("No autofill context available to save.")
+            return
+        }
+        val extracted = AutofillSaveParser.parse(structure)
+        if (extracted == null) {
+            callback.onFailure("No password field found to save in Claviger.")
+            return
+        }
+        PendingAutofillSaveStore.stage(extracted)
+        val saveIntent = Intent(this, VaultActivity::class.java).apply {
+            action = ACTION_SAVE_AUTOFILL_CREDENTIAL
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            requestCounter.incrementAndGet(),
+            saveIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            callback.onSuccess(pendingIntent.intentSender)
+        } else {
+            runCatching { startActivity(saveIntent) }
+            callback.onSuccess()
+        }
+    }
+
+    private fun attachSaveInfo(
+        responseBuilder: FillResponse.Builder,
+        usernameId: AutofillId?,
+        passwordId: AutofillId?,
+    ) {
+        if (passwordId == null) return
+        val saveType = if (usernameId != null) {
+            SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
+        } else {
+            SaveInfo.SAVE_DATA_TYPE_PASSWORD
+        }
+        val saveInfoBuilder = SaveInfo.Builder(saveType, arrayOf(passwordId))
+        usernameId?.let { saveInfoBuilder.setOptionalIds(arrayOf(it)) }
+        responseBuilder.setSaveInfo(saveInfoBuilder.build())
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    @SuppressLint("RestrictedApi")
+    private fun buildInlinePresentation(
+        inlineRequest: InlineSuggestionsRequest?,
+        suggestionIndex: Int,
+        chip: InlineChipModel,
+        attribution: PendingIntent,
+    ): InlinePresentation? {
+        if (inlineRequest == null) return null
+        val specs: List<InlinePresentationSpec> = inlineRequest.inlinePresentationSpecs
+        val slot = AutofillInlinePresentationSpec.resolveSpecIndex(
+            specCount = specs.size,
+            maxSuggestionCount = inlineRequest.maxSuggestionCount,
+            suggestionIndex = suggestionIndex,
+        ) ?: return null
+        return runCatching {
+            val contentBuilder = InlineSuggestionUi.newContentBuilder(attribution)
+                .setTitle(chip.title)
+                .setContentDescription(chip.contentDescription)
+                .setStartIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+            if (!chip.subtitle.isNullOrBlank()) {
+                contentBuilder.setSubtitle(chip.subtitle)
+            }
+            InlinePresentation(contentBuilder.build().slice, specs[slot], chip.isPinned)
+        }.getOrNull()
+    }
+
+    private fun buildAuthenticatedDataset(
+        menuPresentation: RemoteViews,
+        inlinePresentation: InlinePresentation?,
+        authSender: android.content.IntentSender,
+        fieldIds: List<AutofillId>,
+    ): Dataset {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val presentationsBuilder = Presentations.Builder()
+                .setMenuPresentation(menuPresentation)
+            if (inlinePresentation != null) {
+                presentationsBuilder.setInlinePresentation(inlinePresentation)
+            }
+            val builder = Dataset.Builder(presentationsBuilder.build())
+            builder.setAuthentication(authSender)
+            for (id in fieldIds) {
+                builder.setField(id, null)
+            }
+            return builder.build()
+        }
+        @Suppress("DEPRECATION")
+        val builder = Dataset.Builder(menuPresentation)
+        builder.setAuthentication(authSender)
+        for (id in fieldIds) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlinePresentation != null) {
+                @Suppress("DEPRECATION")
+                builder.setValue(id, null, menuPresentation, inlinePresentation)
+            } else {
+                @Suppress("DEPRECATION")
+                builder.setValue(id, null)
+            }
+        }
+        return builder.build()
     }
 
     private fun buildGuardedDataset(
@@ -747,6 +1024,8 @@ class ClavigerAutofillService : AutofillService() {
         webDomain: String?,
         webScheme: String?,
         targetPackage: String?,
+        inlineRequest: InlineSuggestionsRequest?,
+        suggestionIndex: Int,
     ): Dataset? {
         val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
             val label = if (item.username.isNotBlank()) "${item.name} (${item.username})" else item.name
@@ -766,18 +1045,26 @@ class ClavigerAutofillService : AutofillService() {
             authIntent,
             PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE,
         )
-        @Suppress("DEPRECATION")
-        val builder = Dataset.Builder(presentation)
-        builder.setAuthentication(pendingIntent.intentSender)
-        var addedAny = false
-        if (usernameId != null && item.username.isNotBlank()) {
-            builder.setValue(usernameId, null)
-            addedAny = true
+        val fieldIds = buildList {
+            if (usernameId != null && item.username.isNotBlank()) add(usernameId)
+            if (passwordId != null && item.password.isNotEmpty()) add(passwordId)
         }
-        if (passwordId != null && item.password.isNotEmpty()) {
-            builder.setValue(passwordId, null)
-            addedAny = true
+        if (fieldIds.isEmpty()) return null
+        val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            buildInlinePresentation(
+                inlineRequest = inlineRequest,
+                suggestionIndex = suggestionIndex,
+                chip = AutofillInlinePresentationSpec.buildChipModelForItem(item),
+                attribution = pendingIntent,
+            )
+        } else {
+            null
         }
-        return if (addedAny) builder.build() else null
+        return buildAuthenticatedDataset(
+            menuPresentation = presentation,
+            inlinePresentation = inlinePresentation,
+            authSender = pendingIntent.intentSender,
+            fieldIds = fieldIds,
+        )
     }
 }

@@ -35,9 +35,21 @@ cp "$root/core/claviger-policy/Cargo.toml" "$policy_crate/Cargo.toml"
 for file in cipher_put.rs detail_layout.rs lib.rs origin.rs quick_actions.rs; do
     cp "$root/core/claviger-policy/src/$file" "$policy_crate/src/$file"
 done
+import_crate="$source/crates/claviger-import"
+mkdir -p "$import_crate/src"
+cp "$root/core/claviger-import/Cargo.toml" "$import_crate/Cargo.toml"
+for file in bitwarden.rs browser_csv.rs lib.rs model.rs onepux.rs zip_reader.rs; do
+    cp "$root/core/claviger-import/src/$file" "$import_crate/src/$file"
+done
+ssh_crate="$source/crates/claviger-ssh-agent"
+mkdir -p "$ssh_crate/src"
+cp "$root/core/claviger-ssh-agent/Cargo.toml" "$ssh_crate/Cargo.toml"
+for file in agent.rs keys.rs lib.rs; do
+    cp "$root/core/claviger-ssh-agent/src/$file" "$ssh_crate/src/$file"
+done
 adapter="$source/crates/claviger-native-sdk"
 mkdir -p "$adapter/src"
-for file in Cargo.toml src/lib.rs src/passkeys.rs src/policy_ffi.rs src/search_ffi.rs src/tests.rs; do
+for file in Cargo.toml src/import_ffi.rs src/lib.rs src/passkeys.rs src/policy_ffi.rs src/search_ffi.rs src/tests.rs; do
     if ! cmp -s "$root/core/native-sdk/$file" "$adapter/$file"; then
         cp "$root/core/native-sdk/$file" "$adapter/$file"
     fi
@@ -46,6 +58,27 @@ done
 lock="$source/Cargo.lock"
 tar -xOf "$archive" "sdk-internal-$revision/Cargo.lock" > "$lock"
 cat >> "$lock" <<'LOCK'
+
+[[package]]
+name = "claviger-import"
+version = "0.4.1"
+dependencies = [
+ "csv",
+ "flate2",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "claviger-ssh-agent"
+version = "0.4.1"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "serde",
+ "zeroize",
+]
 
 [[package]]
 name = "claviger-policy"
@@ -75,8 +108,10 @@ dependencies = [
  "bitwarden-vault",
  "chrono",
  "ciborium",
+ "claviger-import",
  "claviger-policy",
  "claviger-search",
+ "claviger-ssh-agent",
  "coset",
  "p256 0.13.2",
  "rand 0.10.2",
@@ -108,10 +143,10 @@ dependencies = [
 ]
 LOCK
         ;;
-    portable|portable-fixture|desktop|desktop-fixture|desktop-test|prepare-source)
+    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|prepare-source)
         portable="$source/crates/claviger-portable-cli"
         mkdir -p "$portable/src/client"
-        for file in Cargo.toml src/main.rs src/client.rs src/client/lifecycle.rs src/client/edit.rs src/client/create.rs src/client/attachment_write.rs src/lib.rs src/desktop.rs src/snapshot.rs; do
+        for file in Cargo.toml src/main.rs src/client.rs src/client/lifecycle.rs src/client/edit.rs src/client/create.rs src/client/attachment_write.rs src/lib.rs src/local_vault.rs src/desktop.rs src/snapshot.rs; do
             cp "$root/core/portable-cli/$file" "$portable/$file"
         done
         cat >> "$lock" <<'LOCK'
@@ -165,7 +200,7 @@ case "${1:-build}" in
             exit 1
         fi
         ;;
-    portable|portable-fixture|desktop|desktop-fixture|desktop-test|prepare-source)
+    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|prepare-source)
         if [[ -f "$root/upstream/native.Cargo.lock" ]] && ! cmp -s "$lock" "$root/upstream/native.Cargo.lock"; then
             printf '%s\n' 'The reconstructed Cargo lockfile did not match the source bundle.' >&2
             exit 1
@@ -358,6 +393,10 @@ case "${1:-build}" in
         features=desktop
         if [[ ${CLAVIGER_DESKTOP_WRITES:-0} == 1 ]]; then features+=,create,attachment-write; fi
         cargo test --locked --release --lib -p claviger-portable-cli --features "$features"
+        exit
+        ;;
+    portable-test)
+        cargo test --locked --release -p claviger-portable-cli
         exit
         ;;
     portable|portable-fixture)

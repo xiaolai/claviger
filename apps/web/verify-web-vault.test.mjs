@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const appJs = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+const indexHtml = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+
+function loadWebPureHelpers() {
+  const startMarker = '// === CLAVIGER_WEB_PURE_HELPERS_START ===';
+  const endMarker = '// === CLAVIGER_WEB_PURE_HELPERS_END ===';
+  const start = appJs.indexOf(startMarker);
+  const end = appJs.indexOf(endMarker);
+  assert.ok(start !== -1 && end > start, 'Pure helper markers must exist in apps/web/app.js');
+  const snippet = appJs.slice(start + startMarker.length, end);
+  const exportsObj = {};
+  const sandbox = {
+    exports: exportsObj,
+    URL,
+    Date,
+    Set,
+    Array,
+    Object,
+    Number,
+    String,
+    JSON,
+    Math,
+    Error,
+  };
+  vm.runInNewContext(
+    `${snippet}
+exports.normalizeTag = normalizeTag;
+exports.extractItemTags = extractItemTags;
+exports.upsertTagsInNotes = upsertTagsInNotes;
+exports.isSafeMarkdownHref = isSafeMarkdownHref;
+exports.parseSafeMarkdownBlocks = parseSafeMarkdownBlocks;
+exports.renderSafeMarkdownNodes = renderSafeMarkdownNodes;
+exports.isCardExpiringOrExpired = isCardExpiringOrExpired;
+exports.analyzeWatchtowerLite = analyzeWatchtowerLite;
+exports.toStandardCipherCreatePayload = toStandardCipherCreatePayload;
+exports.applyStandardCipherEdit = applyStandardCipherEdit;`,
+    sandbox,
+    { filename: 'apps/web/app.js#pure-helpers' },
+  );
+  return exportsObj;
+}
+
+const helpers = loadWebPureHelpers();
+
+function makeMockDocument() {
+  function makeNode(tag) {
+    return {
+      tagName: tag,
+      className: '',
+      href: '',
+      target: '',
+      rel: '',
+      textContent: '',
+      children: [],
+      append(...nodes) {
+        this.children.push(...nodes);
+      },
+      replaceChildren(...nodes) {
+        this.children = [...nodes];
+      },
+    };
+  }
+  return {
+    createElement: (tag) => makeNode(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+  };
+}
+
+test('Tags UI helpers extract, normalize, and upsert #tags cleanly without clobbering notes', () => {
+  const tags = helpers.extractItemTags(
+    { tags: ['#Work', 'finance'] },
+    [
+      { label: 'tags', value: 'ops, #infra', hidden: false },
+      { id: 'notes', label: 'Notes', value: 'Server config #production #财务', hidden: false },
+    ],
+  );
+  assert.deepEqual(tags, ['work', 'finance', 'ops', 'infra', 'production', '财务']);
+
+  const withTags = helpers.upsertTagsInNotes('Primary backup codes\nLine 2', ['#Work', '2fa', 'work']);
+  assert.equal(withTags, 'Primary backup codes\nLine 2\n\nTags: #work #2fa');
+
+  const updatedTags = helpers.upsertTagsInNotes(withTags, ['personal']);
+  assert.equal(updatedTags, 'Primary backup codes\nLine 2\n\nTags: #personal');
+
+  const clearedTags = helpers.upsertTagsInNotes(updatedTags, []);
+  assert.equal(clearedTags, 'Primary backup codes\nLine 2');
+});
+
+test('Safe Markdown renderer handles headings, lists, code, links and blocks all XSS payloads', () => {
+  const md = [
+    '# Recovery Guide',
+    '',
+    '- Step **one** with `otpauth`',
+    '- [Docs](https://claviger.dev/docs)',
+    '- [Evil](javascript:alert(1))',
+    '- [Data](data:text/html,<script>alert(1)</script>)',
+    '',
+    '<script>alert("xss")</script><img src=x onerror=alert(1)>',
+    '',
+    '```',
+    'ssh-ed25519 AAAA...',
+    '```',
+  ].join('\n');
+
+  const doc = makeMockDocument();
+  const root = doc.createElement('div');
+  helpers.renderSafeMarkdownNodes(root, md, doc);
+
+  assert.equal(root.children[0].tagName, 'h3');
+  assert.equal(root.children[1].tagName, 'ul');
+  assert.equal(root.children[1].children.length, 4);
+  assert.equal(root.children[3].tagName, 'pre');
+
+  // Collect all rendered tags and hrefs recursively
+  const tagsSeen = [];
+  const hrefsSeen = [];
+  function walk(node) {
+    if (node.tagName) tagsSeen.push(node.tagName);
+    if (node.href) hrefsSeen.push(node.href);
+    for (const child of node.children || []) walk(child);
+  }
+  walk(root);
+
+  assert.ok(!tagsSeen.includes('script'), 'Must never emit <script>');
+  assert.ok(!tagsSeen.includes('img'), 'Must never emit <img>');
+  assert.deepEqual(hrefsSeen, ['https://claviger.dev/docs']);
+  assert.equal(helpers.isSafeMarkdownHref('javascript:alert(1)'), false);
+  assert.equal(helpers.isSafeMarkdownHref('data:text/html,hi'), false);
+  assert.equal(helpers.isSafeMarkdownHref('https://example.com'), true);
+});
+
+test('Watchtower Lite flags insecure HTTP, expiring cards, and 2FA-eligible logins while respecting protected items', () => {
+  const now = new Date('2026-12-09T00:00:00Z');
+  const items = [
+    { id: '1', name: 'GitHub', kind: 'login', uris: ['https://github.com/login'], hasTotp: false, protected: false },
+    { id: '2', name: 'GitHub Protected', kind: 'login', uris: ['https://github.com'], hasTotp: false, protected: true },
+    { id: '3', name: 'Legacy Router', kind: 'login', uris: ['http://router.example.com'], hasTotp: true, protected: false },
+    { id: '4', name: 'Local Dev', kind: 'login', uris: ['http://localhost:3000'], hasTotp: true, protected: false },
+    { id: '5', name: 'Expired Visa', kind: 'card', expMonth: '10', expYear: '2026', protected: false },
+    { id: '6', name: 'Expiring Amex', kind: 'card', expMonth: '01', expYear: '2027', protected: false },
+    { id: '7', name: 'Fresh Card', kind: 'card', expMonth: '12', expYear: '2029', protected: false },
+  ];
+  const report = helpers.analyzeWatchtowerLite(
+    items,
+    { passwordsChecked: 4, shortPasswordThreshold: 15, reused: [{ id: '1', name: 'GitHub' }], short: [] },
+    now,
+  );
+  assert.equal(report.passwordsChecked, 4);
+  assert.equal(report.reused.length, 1);
+  assert.equal(report.insecureHttp.length, 1);
+  assert.equal(report.insecureHttp[0].id, '3');
+  assert.equal(report.missing2fa.length, 1);
+  assert.equal(report.missing2fa[0].id, '1');
+  assert.equal(report.expiringCards.length, 2);
+  assert.ok(report.expiringCards[0].name.includes('Expired'));
+  assert.ok(report.expiringCards[1].name.includes('Expires in'));
+});
+
+test('Stock Vaultwarden create and full-field edit payloads work across Login, Card, Identity, and Folder', () => {
+  const loginPayload = helpers.toStandardCipherCreatePayload({
+    name: '2.GitHub',
+    username: '2.alice',
+    password: '2.pw',
+    totp: '2.totp',
+    website: { uri: '2.https://github.com', uriChecksum: '2.sum' },
+  });
+  assert.equal(loginPayload.type, 1);
+  assert.equal(loginPayload.login.username, '2.alice');
+  assert.equal(loginPayload.login.totp, '2.totp');
+  assert.equal(loginPayload.login.uris.length, 1);
+
+  const notePayload = helpers.toStandardCipherCreatePayload({
+    name: '2.Note',
+    item: { type: 'secureNote', fields: { notes: '2.body' } },
+  });
+  assert.equal(notePayload.type, 2);
+  assert.equal(notePayload.notes, '2.body');
+
+  let cipher = {
+    id: '33333333-3333-4333-8333-333333333333',
+    type: 1,
+    name: '2.Old',
+    revisionDate: '2026-12-09T01:00:00Z',
+    object: 'cipher',
+    login: { username: '2.old-u', password: '2.old-p', uris: [] },
+  };
+  cipher = helpers.applyStandardCipherEdit(cipher, { field: 'username', value: '2.new-u' });
+  cipher = helpers.applyStandardCipherEdit(cipher, { field: 'changePassword', value: '2.new-p' }, '2026-12-09T02:00:00Z');
+  cipher = helpers.applyStandardCipherEdit(cipher, { field: 'website', value: '2.https://example.com' });
+  cipher = helpers.applyStandardCipherEdit(cipher, { field: 'totp', value: '2.enc-totp' });
+  cipher = helpers.applyStandardCipherEdit(cipher, { field: 'moveFolder', value: '44444444-4444-4444-8444-444444444444' });
+
+  assert.equal(cipher.lastKnownRevisionDate, '2026-12-09T01:00:00Z');
+  assert.equal(cipher.revisionDate, undefined);
+  assert.equal(cipher.object, undefined);
+  assert.equal(cipher.login.username, '2.new-u');
+  assert.equal(cipher.login.password, '2.new-p');
+  assert.equal(cipher.passwordHistory[0].password, '2.old-p');
+  assert.equal(cipher.login.uris[0].uri, '2.https://example.com');
+  assert.equal(cipher.login.totp, '2.enc-totp');
+  assert.equal(cipher.folderId, '44444444-4444-4444-8444-444444444444');
+
+  const cardCipher = helpers.applyStandardCipherEdit(
+    { id: 'c1', type: 3, card: {} },
+    { field: 'card.cardholderName', value: '2.Alice' },
+  );
+  assert.equal(cardCipher.card.cardholderName, '2.Alice');
+
+  const idCipher = helpers.applyStandardCipherEdit(
+    { id: 'i1', type: 4, identity: {} },
+    { field: 'identity.email', value: '2.alice@example.com' },
+  );
+  assert.equal(idCipher.identity.email, '2.alice@example.com');
+});
+
+test('Web Vault index.html preserves strict CSP and exposes new editor/health hooks', () => {
+  assert.ok(indexHtml.includes("default-src 'none'"));
+  assert.ok(indexHtml.includes('id="edit-text"'));
+  assert.ok(indexHtml.includes('Watchtower Lite'));
+  assert.ok(!/on(?:click|load|error)=/i.test(indexHtml), 'Zero inline event handlers');
+});

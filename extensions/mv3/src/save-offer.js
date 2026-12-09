@@ -17,6 +17,8 @@ function zeroizeRecord(record) {
   record.url = "";
   record.authUrl = "";
   record.origin = "";
+  record.defaultName = "";
+  record.folderId = null;
   record.existingItemId = null;
   record.existingItemName = null;
   record.zeroized = true;
@@ -97,6 +99,17 @@ export class SaveOfferManager {
     const armedAt = this.timers.now();
     const expiresAt = armedAt + this.ttlMs;
     const offerId = this.nextOfferId++;
+    let defaultHost = "";
+    try {
+      defaultHost = new URL(trustedOrigin).hostname;
+    } catch {
+      defaultHost = "";
+    }
+    const defaultName =
+      (match?.name && String(match.name).trim()) ||
+      (capture?.title && String(capture.title).trim()) ||
+      defaultHost;
+    const folderId = match?.folderId ? String(match.folderId) : null;
     const record = {
       offerId,
       tabId,
@@ -106,6 +119,8 @@ export class SaveOfferManager {
       authUrl: senderUrl,
       username,
       password,
+      defaultName,
+      folderId,
       existingItemId: match ? match.id : null,
       existingItemName: match ? match.name : null,
       armedAt,
@@ -138,6 +153,8 @@ export class SaveOfferManager {
       origin: rec.origin,
       url: rec.url,
       username: rec.username,
+      defaultName: rec.defaultName,
+      folderId: rec.folderId,
       existingItemId: rec.existingItemId,
       existingItemName: rec.existingItemName,
       armedAt: rec.armedAt,
@@ -146,7 +163,7 @@ export class SaveOfferManager {
     };
   }
 
-  async commit(tabId, writer, expectedOfferId = null) {
+  async commit(tabId, writer, expectedOfferId = null, overrides = {}) {
     const rec = this.offers.get(tabId);
     if (!rec || rec.zeroized) return null;
     if (this.timers.now() >= rec.expiresAt) {
@@ -156,6 +173,12 @@ export class SaveOfferManager {
     if (expectedOfferId !== null && expectedOfferId !== undefined && rec.offerId !== expectedOfferId) {
       return null;
     }
+    const rawName = typeof overrides?.name === "string" ? overrides.name.trim() : "";
+    const resolvedName = rawName || rec.defaultName || "";
+    const hasFolderOverride = overrides && Object.prototype.hasOwnProperty.call(overrides, "folderId");
+    const rawFolderId = hasFolderOverride ? overrides.folderId : rec.folderId;
+    const resolvedFolderId =
+      typeof rawFolderId === "string" && rawFolderId.trim() ? rawFolderId.trim() : null;
     const payload = {
       mode: rec.mode,
       itemId: rec.existingItemId,
@@ -163,6 +186,8 @@ export class SaveOfferManager {
       url: rec.mode === "update" && rec.existingItemId ? (rec.authUrl || rec.url) : rec.url,
       username: rec.username,
       password: rec.password,
+      ...(resolvedName ? { name: resolvedName } : {}),
+      ...(resolvedFolderId !== null ? { folderId: resolvedFolderId } : {}),
     };
     const committedOfferId = rec.offerId;
     const result =

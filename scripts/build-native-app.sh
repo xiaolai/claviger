@@ -122,4 +122,57 @@ else
     codesign "${sign_opts[@]}" "$app" >&2
 fi
 codesign --verify --deep --strict "$app"
+
+verify_appex_autofill_doctor() {
+    local host_app="$1"
+    local appex="$host_app/Contents/PlugIns/ClavigerPasswordProvider.appex"
+    local require_autofill="${CLAVIGER_REQUIRE_AUTOFILL:-0}"
+
+    if [ ! -d "$appex" ]; then
+        if [ "$require_autofill" = "1" ]; then
+            printf '%s\n' 'FAIL [autofill-doctor]: ClavigerPasswordProvider.appex is missing from Claviger.app/Contents/PlugIns/.' >&2
+            return 1
+        fi
+        if [ -z "${1_fixture_mode:-}" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
+            printf '%s\n' 'WARN [autofill-doctor]: ClavigerPasswordProvider.appex not embedded.' >&2
+        fi
+        return 0
+    fi
+
+    local host_ver host_build appex_ver appex_build provides_passkeys
+    host_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$host_app/Contents/Info.plist" 2>/dev/null || true)"
+    host_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$host_app/Contents/Info.plist" 2>/dev/null || true)"
+    appex_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$appex/Contents/Info.plist" 2>/dev/null || true)"
+    appex_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$appex/Contents/Info.plist" 2>/dev/null || true)"
+    provides_passkeys="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasskeys' "$appex/Contents/Info.plist" 2>/dev/null || true)"
+
+    if [ "$host_ver" != "$appex_ver" ] || [ "$host_build" != "$appex_build" ]; then
+        printf 'FAIL [autofill-doctor]: Version mismatch between host (%s/%s) and ClavigerPasswordProvider.appex (%s/%s).\n' \
+            "$host_ver" "$host_build" "$appex_ver" "$appex_build" >&2
+        return 1
+    fi
+    if [ "$provides_passkeys" != "true" ]; then
+        printf 'FAIL [autofill-doctor]: ClavigerPasswordProvider.appex Info.plist must declare ProvidesPasskeys=true (got %s).\n' \
+            "${provides_passkeys:-<missing>}" >&2
+        return 1
+    fi
+
+    local ents
+    ents="$(codesign -d --entitlements - --xml "$appex" 2>/dev/null || true)"
+    if printf '%s' "$ents" | grep -q "com.apple.developer.authentication-services.autofill-credential-provider" && [ -f "$appex/Contents/embedded.provisionprofile" ]; then
+        printf 'PASS [autofill-doctor]: ClavigerPasswordProvider.appex (%s/%s) verified with ProvidesPasskeys=true, embedded provisioning profile, and AutoFill entitlement.\n' \
+            "$appex_ver" "$appex_build" >&2
+    elif [ "$require_autofill" = "1" ]; then
+        printf '%s\n' 'FAIL [autofill-doctor]: --require-autofill / CLAVIGER_REQUIRE_AUTOFILL=1 requested, but com.apple.developer.authentication-services.autofill-credential-provider entitlement or embedded.provisionprofile is missing.' >&2
+        printf '%s\n' '  Fix: supply CLAVIGER_SIGN_IDENTITY="Developer ID Application: ...", CLAVIGER_HOST_PROFILE=/path/to/host.provisionprofile, and CLAVIGER_EXTENSION_PROFILE=/path/to/ext.provisionprofile.' >&2
+        return 1
+    else
+        printf 'WARN [autofill-doctor]: AMFI-safe fallback active for ClavigerPasswordProvider.appex (%s/%s, ProvidesPasskeys=true). Restricted AutoFill entitlements were omitted because provisioning profiles were not supplied; set CLAVIGER_SIGN_IDENTITY, CLAVIGER_HOST_PROFILE, and CLAVIGER_EXTENSION_PROFILE (or pass --require-autofill) for System Settings AutoFill activation.\n' \
+            "$appex_ver" "$appex_build" >&2
+    fi
+}
+
+if [ -z "${1:-}" ]; then
+    verify_appex_autofill_doctor "$app"
+fi
 printf '%s\n' "$app"
