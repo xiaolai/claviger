@@ -267,11 +267,24 @@ public final class PINUnlockStore: @unchecked Sendable {
     }
 
     private func keychainQuery(for accountKey: String) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: accountKey,
             kSecAttrSynchronizable as String: false
         ]
+        #if os(iOS)
+        if let group = VaultStorage.resolvedSharedKeychainAccessGroup {
+            query[kSecAttrAccessGroup as String] = group
+        }
+        #elseif os(macOS)
+        if VaultStorage.hasDataProtectionEntitlement {
+            query[kSecUseDataProtectionKeychain as String] = true
+            if let group = VaultStorage.resolvedSharedKeychainAccessGroup {
+                query[kSecAttrAccessGroup as String] = group
+            }
+        }
+        #endif
+        return query
     }
 }

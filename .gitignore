@@ -3,6 +3,8 @@
 /.native-build/
 __pycache__/
 .env
+/apps/apple/ClavigerMac.xcodeproj/
+/apps/apple/Support/AppStoreProviderInfo.plist
 /apps/apple/Mobile/ClavigerMobile.xcodeproj/
 /apps/apple/Mobile/ClavigerMobileProvider.xcodeproj/
 /apps/apple/Mobile/Support/PasswordProviderInfo.plist

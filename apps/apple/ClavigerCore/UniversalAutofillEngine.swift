@@ -1,7 +1,9 @@
 import Foundation
 #if os(macOS)
 import AppKit
+#if !CLAVIGER_APP_STORE
 import ApplicationServices
+#endif
 #endif
 
 public enum AutofillURLSource: String, Codable, Sendable, Equatable {
@@ -778,6 +780,70 @@ public enum UniversalAutofillEngine {
     // MARK: - macOS AXUIElement Universal Autofill & Zero-Extension Browser URL Reader
 
     #if os(macOS)
+    #if CLAVIGER_APP_STORE
+    public static func isAccessibilityTrusted() -> Bool {
+        false
+    }
+
+    public static func resolveContext(
+        appName: String?,
+        bundleID: String?,
+        pid: pid_t?,
+        extensionTabURL: URL?,
+        extensionTabTitle: String?
+    ) -> AutofillContext {
+        if isKnownBrowser(bundleID: bundleID), let extensionTabURL {
+            return AutofillContext(
+                appName: appName,
+                bundleID: bundleID,
+                activeTabURL: extensionTabURL,
+                activeTabTitle: extensionTabTitle,
+                urlSource: .extensionIPC
+            )
+        }
+        return AutofillContext(
+            appName: appName,
+            bundleID: bundleID,
+            activeTabURL: nil,
+            activeTabTitle: nil,
+            urlSource: .none
+        )
+    }
+
+    public static func readFocusedWebAreaURL(for pid: pid_t) -> URL? {
+        nil
+    }
+
+    public static func readWebAreaURL(for pid: pid_t) -> URL? {
+        nil
+    }
+
+    public static func readActiveBrowserURL(for pid: pid_t, bundleID: String) -> URL? {
+        nil
+    }
+
+    public static func focusedElementIsInWebArea(pid: pid_t) -> Bool {
+        true
+    }
+
+    public static func focusedElementMatchesBrowserOrigin(
+        pid: pid_t,
+        expectedOrigin: URL,
+        authorizedURIRules: [SavedURIRule] = []
+    ) -> Bool {
+        false
+    }
+
+    public static func fillCredentials(
+        pid: pid_t,
+        username: String?,
+        password: String?,
+        expectedBrowserOrigin: URL? = nil,
+        authorizedURIRules: [SavedURIRule] = []
+    ) -> UniversalAutofillResult {
+        .fallbackToClipboard(reason: .accessibilityPermissionDenied)
+    }
+    #else
     public static func isAccessibilityTrusted() -> Bool {
         AXIsProcessTrusted()
     }
@@ -1248,5 +1314,6 @@ public enum UniversalAutofillEngine {
         let err = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
         return err == .success && settable.boolValue
     }
+    #endif
     #endif
 }

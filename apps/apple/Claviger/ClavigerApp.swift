@@ -242,7 +242,13 @@ struct ClavigerApp: App {
         #else
         let profile = "Claviger"
         #endif
-        _model = State(initialValue: VaultModel(stateDirectory: base.appendingPathComponent(profile, isDirectory: true), fixtureCA: nil))
+        let stateDirectory: URL
+        if let groupContainer = ClavigerAppGroup.macOSContainerURL() {
+            stateDirectory = groupContainer.appendingPathComponent(profile, isDirectory: true)
+        } else {
+            stateDirectory = base.appendingPathComponent(profile, isDirectory: true)
+        }
+        _model = State(initialValue: VaultModel(stateDirectory: stateDirectory, fixtureCA: nil))
         #endif
     }
 
@@ -262,8 +268,10 @@ struct ClavigerApp: App {
                         QuickAccessController.shared.configure(model: model) {
                             ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
                         }
+                        #if !CLAVIGER_APP_STORE
                         NativeMessagingBridge.shared.start(model: model)
                         BiometricCLIBridge.shared.start(model: model)
+                        #endif
                     }
                     startAtLogin = await Task.detached(priority: .utility) {
                         SMAppService.mainApp.status == .enabled

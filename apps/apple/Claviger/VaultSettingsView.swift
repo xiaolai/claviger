@@ -1,5 +1,7 @@
 import AppKit
+#if !CLAVIGER_APP_STORE
 import ApplicationServices
+#endif
 import ClavigerCore
 import ServiceManagement
 import SwiftUI
@@ -416,6 +418,11 @@ struct SettingsDetailView: View {
                     }
                 }
             }
+            #if CLAVIGER_APP_STORE
+            Text("Quick Access copies credentials to your auto-clearing clipboard. Enable Claviger in macOS Passwords & AutoFill below to fill passwords and passkeys directly in Safari and apps.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            #else
             Toggle("Auto-Paste into Active App", isOn: Binding(
                 get: { prefs.quickAccessAutoPaste },
                 set: { enabled in
@@ -430,6 +437,7 @@ struct SettingsDetailView: View {
                 }
             ))
             .disabled(!prefs.quickAccessEnabled)
+            #endif
         }
 
         Section("System AutoFill") {
@@ -667,6 +675,15 @@ struct SettingsDetailView: View {
 
     @ViewBuilder
     private var developerPane: some View {
+        #if CLAVIGER_APP_STORE
+        Section("Mac App Store Sandbox") {
+            Text("SSH key storage, Ed25519/ECDSA key generation, and OpenSSH key import are fully supported inside your vault.")
+                .font(.callout)
+            Text("External UNIX socket bridges (SSH_AUTH_SOCK, claviger-cli --biometric, and browser Native Messaging) are unavailable in the sandboxed Mac App Store edition. Use macOS System AutoFill & Passkeys for browser fill, or install the direct Developer ID edition from GitHub Releases for local CLI and SSH agent sockets.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        #else
         Section("SSH Agent (SSH_AUTH_SOCK)") {
             LabeledContent("Socket Path") {
                 Text(SSHKeySupport.defaultAgentSocketPath)
@@ -752,6 +769,7 @@ struct SettingsDetailView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        #endif
     }
 
     private func exportEmergencyKitPDF() {

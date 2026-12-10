@@ -124,7 +124,7 @@ struct VaultStorage: Sendable {
     let directory: URL
     private let keychainAccount: String
     private let legacyKeychainAccount: String?
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     private let usesSharedKeychainGroup: Bool
     #endif
     private let service: String
@@ -140,6 +140,17 @@ struct VaultStorage: Sendable {
         if let sharedRoot = CredentialProviderRequest.sharedStateDirectory()?.standardizedFileURL {
             let sharedCanonical = Self.canonicalPath(sharedRoot.path)
             usesSharedKeychainGroup = canonical == sharedCanonical || canonical.hasPrefix(sharedCanonical + "/")
+        } else {
+            usesSharedKeychainGroup = false
+        }
+        #elseif os(macOS)
+        keychainAccount = Self.pathBinding(path)
+        legacyKeychainAccount = nil
+        if Self.hasDataProtectionEntitlement,
+           Self.resolvedSharedKeychainAccessGroup != nil,
+           let groupRoot = ClavigerAppGroup.macOSContainerURL()?.standardizedFileURL {
+            let groupPath = groupRoot.path
+            usesSharedKeychainGroup = path == groupPath || path.hasPrefix(groupPath + "/")
         } else {
             usesSharedKeychainGroup = false
         }
@@ -312,7 +323,7 @@ struct VaultStorage: Sendable {
     private var keychainQuery: [String: Any] { keychainQuery(for: keychainAccount) }
 
     #if os(iOS)
-    private static let sharedKeychainAccessGroup: String? = {
+    static let resolvedSharedKeychainAccessGroup: String? = {
         let probeService = "pro.claviger.ios.access-group-probe"
         let probeAccount = "prefix"
         let query: [String: Any] = [
@@ -345,6 +356,11 @@ struct VaultStorage: Sendable {
         }
         return nil
     }()
+    #elseif os(macOS)
+    static var resolvedSharedKeychainAccessGroup: String? {
+        guard hasDataProtectionEntitlement else { return nil }
+        return ClavigerAppGroup.macOSKeychainAccessGroup()
+    }
     #endif
 
     private func keychainQuery(for account: String) -> [String: Any] {
@@ -354,7 +370,12 @@ struct VaultStorage: Sendable {
             kSecAttrAccount as String: account,
         ]
         #if os(iOS)
-        if usesSharedKeychainGroup, let group = Self.sharedKeychainAccessGroup {
+        if usesSharedKeychainGroup, let group = Self.resolvedSharedKeychainAccessGroup {
+            query[kSecAttrAccessGroup as String] = group
+        }
+        #elseif os(macOS)
+        if usesSharedKeychainGroup, let group = Self.resolvedSharedKeychainAccessGroup {
+            query[kSecUseDataProtectionKeychain as String] = true
             query[kSecAttrAccessGroup as String] = group
         }
         #endif
@@ -366,7 +387,7 @@ struct VaultStorage: Sendable {
     }
 
     #if os(macOS) || os(iOS)
-    private static var hasDataProtectionEntitlement: Bool {
+    static var hasDataProtectionEntitlement: Bool {
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil), let bundle = Bundle.main.bundleIdentifier,
               let identifier = SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil) as? String,
@@ -415,6 +436,11 @@ struct VaultStorage: Sendable {
         if Self.hasDataProtectionEntitlement {
             q[kSecUseDataProtectionKeychain as String] = true
         }
+        #if os(iOS) || os(macOS)
+        if usesSharedKeychainGroup, let group = Self.resolvedSharedKeychainAccessGroup {
+            q[kSecAttrAccessGroup as String] = group
+        }
+        #endif
         return q
     }
 

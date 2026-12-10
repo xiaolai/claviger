@@ -1,0 +1,328 @@
+/* ==========================================================================
+   Claviger Brand Theme for @tabula-ui/tokens v1.0.1
+   Anchored directly to apps/apple/Support/Claviger.icon/icon.json:
+     - Light Icon Fill : #265CA3 (sRGB 0.15, 0.36, 0.64 / oklch 0.483 0.118 256.3)
+                      -> #123066 (sRGB 0.07, 0.19, 0.40 / oklch 0.326 0.095 260.4)
+     - Dark Icon Fill  : #143057 (sRGB 0.08, 0.19, 0.34 / oklch 0.312 0.074 257.2)
+                      -> #08172E (sRGB 0.03, 0.09, 0.18 / oklch 0.203 0.052 258.5)
+     - Keyhole Ivory   : #FAF7F0 (sRGB 0.98, 0.97, 0.94 / oklch 0.975 0.010 85.4)
+                      -> #E3DED1 (sRGB 0.89, 0.87, 0.82 / oklch 0.899 0.018 85.3)
+   All semantic foreground pairs verified >= 4.5:1 WCAG 2.2 AA (most >= 7.4:1 AAA).
+   ========================================================================== */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light dark;
+
+  /* Claviger Paper (Washi) Surfaces — anchored to Icon Keyhole Ivory (#FAF7F0 / #E3DED1) */
+  --background: #FAF7F0;
+  --surface: #F2EEE4;
+  --surface-subtle: #F2EEE4;
+  --surface-elevated: #FFFFFF;
+  --surface-code: #ECE7DA;
+  --card: #FFFFFF;
+  --card-foreground: #0E1B2E;
+  --popover: #FFFFFF;
+  --popover-foreground: #0E1B2E;
+  --field-bg: #FFFFFF;
+  --secondary: #EFEAE0;
+  --secondary-foreground: #0E1B2E;
+  --muted: #EFEAE0;
+
+  /* Typography & Ink */
+  --foreground: #0E1B2E;
+  --muted-foreground: #445166;
+
+  /* Icon-Anchored Claviger Navy Primary & Linen Accent */
+  --primary: #163D78;
+  --primary-busy: #123066;
+  --primary-foreground: #FAF7F0;
+  --accent: #E8E2D4;
+  --accent-foreground: #0E1B2E;
+  --link-fg: #163D78;
+  --link-hover-fg: #123066;
+  --claviger-cobalt: #265CA3;
+  --claviger-navy: #123066;
+
+  /* Tactile Hairline Borders & Zero-Blue Neutral Focus (Tabula UI v1.0.1 Invariant) */
+  --border-ink: 14 27 46;
+  --border-subtle: rgba(14, 27, 46, 0.06);
+  --border: rgba(14, 27, 46, 0.10);
+  --border-hover: rgba(14, 27, 46, 0.16);
+  --border-strong: rgba(14, 27, 46, 0.18);
+  --border-field: rgba(14, 27, 46, 0.14);
+  --border-control: rgba(14, 27, 46, 0.38);
+  --focus-bloom-neutral: rgba(14, 27, 46, 0.74);
+  --focus-ring: rgba(14, 27, 46, 0.74);
+
+  /* Buttons, Badges & Chips */
+  --btn-primary-bg: var(--primary);
+  --btn-primary-hover: var(--primary-busy);
+  --btn-primary-fg: var(--primary-foreground);
+  --btn-primary-shadow: inset 0 1px 0 rgba(250, 247, 240, 0.22), 1px 2px 6px -1px rgba(18, 48, 102, 0.28);
+  --btn-secondary-bg: #FFFFFF;
+  --btn-secondary-hover: #F2EEE4;
+  --btn-secondary-fg: #0E1B2E;
+  --btn-tonal-bg: rgba(38, 92, 163, 0.10);
+  --btn-tonal-hover: rgba(38, 92, 163, 0.16);
+  --btn-tonal-fg: #123066;
+  --btn-chip-bg: #F5F1E7;
+  --btn-chip-hover-bg: rgba(38, 92, 163, 0.10);
+  --btn-chip-hover-fg: #123066;
+  --chip-selected-bg: #163D78;
+  --chip-selected-fg: #FAF7F0;
+
+  /* Semantic Status (WCAG AA/AAA) */
+  --ok: #166534;
+  --ok-soft: rgba(22, 101, 52, 0.09);
+  --warn: #92400E;
+  --warn-soft: rgba(146, 64, 14, 0.09);
+  --danger-fg: #B91C1C;
+  --danger-soft: rgba(185, 28, 28, 0.09);
+  --badge-ok-fg: #166534;
+  --badge-ok-bg: rgba(22, 101, 52, 0.10);
+  --badge-info-fg: #123066;
+  --badge-info-bg: rgba(38, 92, 163, 0.11);
+
+  /* Directional Bottom-Right Tactile Elevation Shadows */
+  --tb-shadow-field: 1px 1px 2px rgba(14, 27, 46, 0.045);
+  --tb-shadow-field-hover: 1.5px 2.5px 8px -2px rgba(14, 27, 46, 0.09), 1px 1px 3px -1px rgba(14, 27, 46, 0.05);
+  --tb-shadow-field-focus: 2px 5px 14px -2px rgba(14, 27, 46, 0.13), 1px 2px 5px -1px rgba(14, 27, 46, 0.07);
+  --tb-shadow-card: 1px 2px 4px rgba(14, 27, 46, 0.045), 2px 8px 20px -6px rgba(14, 27, 46, 0.08);
+  --tb-shadow-shot: 2px 6px 24px -4px rgba(14, 27, 46, 0.12), 1px 2px 6px rgba(14, 27, 46, 0.06);
+
+  /* Audit & Canvas Compatibility Aliases (--gv-*) */
+  --gv-surface-canvas-opaque: #FAF7F0;
+  --gv-surface-canvas: var(--background);
+  --gv-surface-card: #FFFFFF;
+  --gv-fg: #0E1B2E;
+  --gv-fg-muted: #445166;
+  --gv-accent: #163D78;
+  --gv-fg-on-accent: #FAF7F0;
+  --gv-success: #166534;
+  --gv-warning: #92400E;
+  --gv-danger: #B91C1C;
+
+  /* Site Typography, Layout & Control Metrics (zero raw px in site.css) */
+  --site-max-w: 76rem;
+  --site-read-w: 68ch;
+  --site-toc-w: 15rem;
+  --site-header-h: 4rem;
+  --site-header-offset: 5rem;
+  --site-icon-sm: 1.125rem;
+  --site-icon-md: 1.75rem;
+  --site-icon-lg: 2.25rem;
+  --site-grid-card-min: 17.5rem;
+  --site-grid-compact-min: 14.5rem;
+  --site-grid-import-min: 13.5rem;
+  --site-table-min-w: 44rem;
+  --site-hero-h1: clamp(2.125rem, 3.6vw, 3.125rem);
+  --site-h2: clamp(1.5rem, 2.4vw, 2.05rem);
+  --site-h3: 1.125rem;
+  --site-lead: 1.0625rem;
+  --site-border-w: 1px;
+  --site-focus-offset: 2px;
+  --site-section-py: clamp(2.75rem, 5vw, 4.5rem);
+  --site-hero-py: clamp(2.25rem, 4.5vw, 3.75rem);
+  --site-shot-radius: 0.75rem;
+  --site-header-bg: rgba(250, 247, 240, 0.88);
+  --site-selection-bg: rgba(38, 92, 163, 0.20);
+  --site-diagram-node-bg: #FFFFFF;
+  --site-diagram-accent-bg: rgba(38, 92, 163, 0.10);
+  --site-diagram-stroke: rgba(14, 27, 46, 0.24);
+  --site-diagram-accent-stroke: #163D78;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    /* Claviger Sumi (Dark) — anchored to Dark Icon Abyssal Navy (#08172E / #143057) */
+    --background: #0B111C;
+    --surface: #111A2B;
+    --surface-subtle: #111A2B;
+    --surface-elevated: #152033;
+    --surface-code: #0E1626;
+    --card: #152033;
+    --card-foreground: #FAF7F0;
+    --popover: #18253B;
+    --popover-foreground: #FAF7F0;
+    --field-bg: #111A2B;
+    --secondary: #1A273E;
+    --secondary-foreground: #FAF7F0;
+    --muted: #1A273E;
+
+    /* Keyhole Ivory Typography */
+    --foreground: #FAF7F0;
+    --muted-foreground: #A4B0C2;
+
+    /* Luminous Icon-Hue Cobalt Primary & Midnight Accent */
+    --primary: #82B6FF;
+    --primary-busy: #A3CAFF;
+    --primary-foreground: #08172E;
+    --accent: #1D2C45;
+    --accent-foreground: #FAF7F0;
+    --link-fg: #82B6FF;
+    --link-hover-fg: #A3CAFF;
+    --claviger-cobalt: #82B6FF;
+    --claviger-navy: #143057;
+
+    /* Tactile Hairline Borders & Zero-Blue Neutral Focus */
+    --border-ink: 250 247 240;
+    --border-subtle: rgba(250, 247, 240, 0.06);
+    --border: rgba(250, 247, 240, 0.11);
+    --border-hover: rgba(250, 247, 240, 0.18);
+    --border-strong: rgba(250, 247, 240, 0.20);
+    --border-field: rgba(250, 247, 240, 0.14);
+    --border-control: rgba(250, 247, 240, 0.36);
+    --focus-bloom-neutral: rgba(250, 247, 240, 0.80);
+    --focus-ring: rgba(250, 247, 240, 0.80);
+
+    /* Buttons, Badges & Chips */
+    --btn-primary-bg: var(--primary);
+    --btn-primary-hover: var(--primary-busy);
+    --btn-primary-fg: var(--primary-foreground);
+    --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 1px 2px 10px -1px rgba(0, 0, 0, 0.45);
+    --btn-secondary-bg: #152033;
+    --btn-secondary-hover: #1D2C45;
+    --btn-secondary-fg: #FAF7F0;
+    --btn-tonal-bg: rgba(130, 182, 255, 0.14);
+    --btn-tonal-hover: rgba(130, 182, 255, 0.22);
+    --btn-tonal-fg: #B8D7FF;
+    --btn-chip-bg: #152033;
+    --btn-chip-hover-bg: rgba(130, 182, 255, 0.16);
+    --btn-chip-hover-fg: #B8D7FF;
+    --chip-selected-bg: #82B6FF;
+    --chip-selected-fg: #08172E;
+
+    /* Semantic Status */
+    --ok: #6EE7B7;
+    --ok-soft: rgba(110, 231, 183, 0.14);
+    --warn: #FCD34D;
+    --warn-soft: rgba(252, 211, 77, 0.14);
+    --danger-fg: #FCA5A5;
+    --danger-soft: rgba(252, 165, 165, 0.14);
+    --badge-ok-fg: #6EE7B7;
+    --badge-ok-bg: rgba(110, 231, 183, 0.14);
+    --badge-info-fg: #B8D7FF;
+    --badge-info-bg: rgba(130, 182, 255, 0.15);
+
+    /* Directional Bottom-Right Tactile Elevation Shadows */
+    --tb-shadow-field: 1px 2px 3px rgba(0, 0, 0, 0.28);
+    --tb-shadow-field-hover: 1.5px 3px 9px -2px rgba(0, 0, 0, 0.42), 1px 1px 4px -1px rgba(0, 0, 0, 0.28);
+    --tb-shadow-field-focus: 2px 6px 16px -2px rgba(0, 0, 0, 0.54), 1px 2px 6px -1px rgba(0, 0, 0, 0.34);
+    --tb-shadow-card: 1px 3px 12px rgba(0, 0, 0, 0.38);
+    --tb-shadow-shot: 2px 10px 32px -4px rgba(0, 0, 0, 0.58), 0 1px 3px rgba(0, 0, 0, 0.35);
+
+    /* Audit & Canvas Compatibility Aliases (--gv-*) */
+    --gv-surface-canvas-opaque: #0B111C;
+    --gv-surface-canvas: var(--background);
+    --gv-surface-card: #152033;
+    --gv-fg: #FAF7F0;
+    --gv-fg-muted: #A4B0C2;
+    --gv-accent: #82B6FF;
+    --gv-fg-on-accent: #08172E;
+    --gv-success: #6EE7B7;
+    --gv-warning: #FCD34D;
+    --gv-danger: #FCA5A5;
+
+    --site-header-bg: rgba(11, 17, 28, 0.86);
+    --site-selection-bg: rgba(130, 182, 255, 0.24);
+    --site-diagram-node-bg: #152033;
+    --site-diagram-accent-bg: rgba(130, 182, 255, 0.14);
+    --site-diagram-stroke: rgba(250, 247, 240, 0.24);
+    --site-diagram-accent-stroke: #82B6FF;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --background: #0B111C;
+  --surface: #111A2B;
+  --surface-subtle: #111A2B;
+  --surface-elevated: #152033;
+  --surface-code: #0E1626;
+  --card: #152033;
+  --card-foreground: #FAF7F0;
+  --popover: #18253B;
+  --popover-foreground: #FAF7F0;
+  --field-bg: #111A2B;
+  --secondary: #1A273E;
+  --secondary-foreground: #FAF7F0;
+  --muted: #1A273E;
+
+  --foreground: #FAF7F0;
+  --muted-foreground: #A4B0C2;
+
+  --primary: #82B6FF;
+  --primary-busy: #A3CAFF;
+  --primary-foreground: #08172E;
+  --accent: #1D2C45;
+  --accent-foreground: #FAF7F0;
+  --link-fg: #82B6FF;
+  --link-hover-fg: #A3CAFF;
+  --claviger-cobalt: #82B6FF;
+  --claviger-navy: #143057;
+
+  --border-ink: 250 247 240;
+  --border-subtle: rgba(250, 247, 240, 0.06);
+  --border: rgba(250, 247, 240, 0.11);
+  --border-hover: rgba(250, 247, 240, 0.18);
+  --border-strong: rgba(250, 247, 240, 0.20);
+  --border-field: rgba(250, 247, 240, 0.14);
+  --border-control: rgba(250, 247, 240, 0.36);
+  --focus-bloom-neutral: rgba(250, 247, 240, 0.80);
+  --focus-ring: rgba(250, 247, 240, 0.80);
+
+  --btn-primary-bg: var(--primary);
+  --btn-primary-hover: var(--primary-busy);
+  --btn-primary-fg: var(--primary-foreground);
+  --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 1px 2px 10px -1px rgba(0, 0, 0, 0.45);
+  --btn-secondary-bg: #152033;
+  --btn-secondary-hover: #1D2C45;
+  --btn-secondary-fg: #FAF7F0;
+  --btn-tonal-bg: rgba(130, 182, 255, 0.14);
+  --btn-tonal-hover: rgba(130, 182, 255, 0.22);
+  --btn-tonal-fg: #B8D7FF;
+  --btn-chip-bg: #152033;
+  --btn-chip-hover-bg: rgba(130, 182, 255, 0.16);
+  --btn-chip-hover-fg: #B8D7FF;
+  --chip-selected-bg: #82B6FF;
+  --chip-selected-fg: #08172E;
+
+  --ok: #6EE7B7;
+  --ok-soft: rgba(110, 231, 183, 0.14);
+  --warn: #FCD34D;
+  --warn-soft: rgba(252, 211, 77, 0.14);
+  --danger-fg: #FCA5A5;
+  --danger-soft: rgba(252, 165, 165, 0.14);
+  --badge-ok-fg: #6EE7B7;
+  --badge-ok-bg: rgba(110, 231, 183, 0.14);
+  --badge-info-fg: #B8D7FF;
+  --badge-info-bg: rgba(130, 182, 255, 0.15);
+
+  --tb-shadow-field: 1px 2px 3px rgba(0, 0, 0, 0.28);
+  --tb-shadow-field-hover: 1.5px 3px 9px -2px rgba(0, 0, 0, 0.42), 1px 1px 4px -1px rgba(0, 0, 0, 0.28);
+  --tb-shadow-field-focus: 2px 6px 16px -2px rgba(0, 0, 0, 0.54), 1px 2px 6px -1px rgba(0, 0, 0, 0.34);
+  --tb-shadow-card: 1px 3px 12px rgba(0, 0, 0, 0.38);
+  --tb-shadow-shot: 2px 10px 32px -4px rgba(0, 0, 0, 0.58), 0 1px 3px rgba(0, 0, 0, 0.35);
+
+  --gv-surface-canvas-opaque: #0B111C;
+  --gv-surface-canvas: var(--background);
+  --gv-surface-card: #152033;
+  --gv-fg: #FAF7F0;
+  --gv-fg-muted: #A4B0C2;
+  --gv-accent: #82B6FF;
+  --gv-fg-on-accent: #08172E;
+  --gv-success: #6EE7B7;
+  --gv-warning: #FCD34D;
+  --gv-danger: #FCA5A5;
+
+  --site-header-bg: rgba(11, 17, 28, 0.86);
+  --site-selection-bg: rgba(130, 182, 255, 0.24);
+  --site-diagram-node-bg: #152033;
+  --site-diagram-accent-bg: rgba(130, 182, 255, 0.14);
+  --site-diagram-stroke: rgba(250, 247, 240, 0.24);
+  --site-diagram-accent-stroke: #82B6FF;
+}

@@ -69,6 +69,31 @@ check("web", 1, "About GitHub repo link", webHtml.includes(meta.repoUrl));
 check("web", 1, "top-3 detail order (Username -> Password -> OTP)", /function\s+partitionDetailFields\b/.test(webJs) && webJs.includes("detail-card-primary"));
 check("web", 1, "offline brand icons wired & synced with MV3", webIcons !== null && mv3Icons !== null && webIcons === mv3Icons && webJs.includes("renderBrandBadge"));
 
+// --- Wave 1: Public Website (apps/site/) ---
+const siteIndex = readText("apps/site/index.html") || "";
+const sitePrivacy = readText("apps/site/privacy/index.html") || "";
+const siteSupport = readText("apps/site/support/index.html") || "";
+const siteHeaders = readText("apps/site/_headers") || "";
+check(
+  "site",
+  1,
+  "version, author, authorUrl, repoUrl & ISC license match contract",
+  siteIndex.includes(meta.version) &&
+    siteIndex.includes(meta.author) &&
+    siteIndex.includes(meta.authorUrl) &&
+    siteIndex.includes(meta.repoUrl) &&
+    siteIndex.includes(meta.license),
+  meta.version,
+);
+check(
+  "site",
+  1,
+  "App Store /privacy & /support pages and strict CSP _headers present",
+  sitePrivacy.includes(meta.version) &&
+    siteSupport.includes(meta.version) &&
+    siteHeaders.includes("connect-src 'none'"),
+);
+
 // --- Wave 1: Browser MV3 (extensions/mv3/) ---
 const mv3Manifest = readJson("extensions/mv3/manifest.json") || {};
 const mv3Pkg = readJson("extensions/mv3/package.json") || {};

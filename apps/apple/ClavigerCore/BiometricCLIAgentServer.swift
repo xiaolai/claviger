@@ -119,8 +119,21 @@ public final class BiometricCLIAgentServer: @unchecked Sendable {
            !env.isEmpty {
             return env
         }
+        #if os(macOS)
+        #if CLAVIGER_APP_STORE
+        if let container = ClavigerAppGroup.macOSContainerURL() {
+            return container.appendingPathComponent("claviger-cli.sock", isDirectory: false).path
+        }
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("claviger-cli.sock", isDirectory: false).path
+        #else
         return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claviger/cli-agent.sock").path
+        #endif
+        #else
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("claviger-cli.sock", isDirectory: false).path
+        #endif
     }
 
     public var isRunning: Bool {

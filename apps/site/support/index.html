@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Support &amp; Setup Guide — Claviger</title>
+    <meta
+      name="description"
+      content="Setup instructions for macOS, iOS, Android, Browser MV3 extension, vault import, backup recovery, and checksum verification for Claviger v0.4.1."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="canonical" href="https://claviger.pro/support" />
+    <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
+    <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
+    <script src="/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css" />
+    <link rel="stylesheet" href="/styles/site.css" />
+    <script type="module" src="/js/site.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href="/">
+          <img
+            class="brand-mark"
+            src="/assets/brand/claviger-mark.svg"
+            alt="Claviger icon"
+            width="28"
+            height="28"
+          />
+          <span class="brand-name">Claviger</span>
+          <span class="version-pill">v0.4.1</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary">
+          <a class="nav-link" href="/#downloads">Platforms</a>
+          <a class="nav-link" href="/#security">Security</a>
+          <a class="nav-link" href="/support" aria-current="page">Support</a>
+          <a class="nav-link" href="/privacy">Privacy</a>
+          <a
+            class="nav-link"
+            href="https://github.com/xiaolai/claviger"
+            rel="noopener noreferrer"
+          >GitHub</a>
+        </nav>
+
+        <div class="header-controls">
+          <button
+            class="control-btn"
+            type="button"
+            data-theme-toggle
+            aria-pressed="false"
+            aria-label="Switch to Sumi dark theme"
+          >
+            <svg class="control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+            </svg>
+            <span data-theme-label>Paper</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="container read-shell">
+        <aside class="toc-aside" aria-label="Support topics">
+          <p class="toc-title">Support topics</p>
+          <ul class="toc-list">
+            <li><a href="#channels">Support Channels</a></li>
+            <li><a href="#setup-faq">Platform Setup FAQ</a></li>
+            <li><a href="#migration">Import &amp; Recovery</a></li>
+            <li><a href="#verify-releases">Verify Downloads</a></li>
+          </ul>
+        </aside>
+
+        <article class="prose-article">
+          <h1>Support &amp; Setup Guide</h1>
+          <p class="prose-meta">
+            Claviger v0.4.1 · Open-Source Documentation &amp; Troubleshooting
+          </p>
+
+          <div class="prose-callout">
+            <p>
+              Need help configuring AutoFill, importing a vault, or reporting a bug? Start with the platform guides below or open an issue on GitHub.
+            </p>
+          </div>
+
+          <section id="channels" class="prose-section">
+            <h2>Support &amp; Security Channels</h2>
+            <div class="channel-grid">
+              <a class="channel-card" href="https://github.com/xiaolai/claviger/issues" rel="noopener noreferrer">
+                <strong>GitHub Issues</strong>
+                <span>Bug reports, platform troubleshooting, and feature requests.</span>
+              </a>
+              <a class="channel-card" href="https://github.com/xiaolai/claviger/security/advisories/new" rel="noopener noreferrer">
+                <strong>Private Security Advisories</strong>
+                <span>Responsible vulnerability disclosure per SECURITY.md.</span>
+              </a>
+              <a class="channel-card" href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">
+                <strong>GitHub Releases</strong>
+                <span>Signed v0.4.1 binaries, SHA256SUMS, and changelogs.</span>
+              </a>
+              <a class="channel-card" href="https://lixiaolai.com" rel="noopener noreferrer">
+                <strong>Maintainer (@xiaolai)</strong>
+                <span>Project author homepage and updates at lixiaolai.com.</span>
+              </a>
+            </div>
+          </section>
+
+          <section id="setup-faq" class="prose-section">
+            <h2>Platform Setup &amp; AutoFill FAQ</h2>
+            <div class="faq-list">
+              <details class="faq-item" open>
+                <summary>macOS: How do I enable AutoFill, Passkeys, and Quick Access (⌘\)?</summary>
+                <div class="faq-body">
+                  <p>
+                    Open System Settings -&gt; General -&gt; AutoFill &amp; Passwords and enable Claviger (ClavigerPasswordProvider.appex). Press ⌘\ anywhere to summon Quick Access — its Carbon global hotkey works even inside Secure Event Input password fields. Grant optional Accessibility access only if you want direct keystroke typing.
+                  </p>
+                </div>
+              </details>
+
+              <details class="faq-item">
+                <summary>iOS &amp; iPadOS: How do I set up AutoFill, Passkeys, and Face ID?</summary>
+                <div class="faq-body">
+                  <p>
+                    Open Settings -&gt; General -&gt; AutoFill &amp; Passwords, enable AutoFill Passwords and Passkeys, and select Claviger (pro.claviger.ios). Inside Claviger, enable Face ID unlock and use the built-in camera scanner to add otpauth:// TOTP codes locally.
+                  </p>
+                </div>
+              </details>
+
+              <details class="faq-item">
+                <summary>Android 14+: How do I enable Credential Manager for Passkeys and Autofill?</summary>
+                <div class="faq-body">
+                  <p>
+                    Open Settings -&gt; Passwords, passkeys &amp; accounts (or Additional providers) and choose Claviger (pro.claviger.android). Claviger supports Credential Manager passkeys and autofill across 26 Android browsers plus native apps.
+                  </p>
+                </div>
+              </details>
+
+              <details class="faq-item">
+                <summary>Browser MV3 Extension: How do I pair Chrome, Brave, Edge, or Arc?</summary>
+                <div class="faq-body">
+                  <p>
+                    Download claviger-mv3-0.4.1.zip from GitHub Releases, load it in your browser extensions page, and install the native messaging host manifest (pro.claviger.native_host) from the desktop app settings. Use ⌘⇧L / Ctrl+Shift+L to autofill or ⌘\ / Ctrl+\ for Quick Access.
+                  </p>
+                </div>
+              </details>
+            </div>
+          </section>
+
+          <section id="migration" class="prose-section">
+            <h2>Vault Import, Sync &amp; Recovery</h2>
+            <div class="faq-list">
+              <details class="faq-item">
+                <summary>Which password managers can I import from?</summary>
+                <div class="faq-body">
+                  <p>
+                    claviger-import runs 100% locally with a dry-run preview and duplicate detection for 1Password (.1pux), Bitwarden / Vaultwarden (JSON &amp; CSV), Apple Passwords / Safari (CSV), and Chrome / Edge / Brave (CSV). You can import inside the app wizard or via claviger-cli import.
+                  </p>
+                </div>
+              </details>
+
+              <details class="faq-item">
+                <summary>How do I sync, back up, and recover a local .claviger vault?</summary>
+                <div class="faq-body">
+                  <p>
+                    Place your .claviger file inside iCloud Drive, Syncthing, or a NAS folder — Claviger uses atomic writes and deterministic 3-way merge to avoid sync conflicts. If you enable a .clavigerkey keyfile, store a separate backup and print the Cryptographic Emergency Kit PDF. Because Claviger is zero-knowledge, a forgotten master password cannot be reset or recovered by anyone.
+                  </p>
+                </div>
+              </details>
+            </div>
+          </section>
+
+          <section id="verify-releases" class="prose-section">
+            <h2>Verifying Signed Releases</h2>
+            <p>
+              Before installing a release archive, verify its SHA-256 digest and optional Sigstore Cosign signature against the official release assets:
+            </p>
+            <div class="verify-panel">
+              <div class="code-block-head">
+                <span class="code-block-title">Verify release checksums &amp; signature (v0.4.1)</span>
+                <button
+                  class="copy-mini-btn"
+                  type="button"
+                  data-copy-target="supportVerifyCmd"
+                >Copy</button>
+              </div>
+              <pre class="code-pre"><code id="supportVerifyCmd">shasum -a 256 -c Claviger-0.4.1.dmg.sha256
+cosign verify-blob --key claviger-release.pub --bundle SHA256SUMS.sigstore.json SHA256SUMS</code></pre>
+            </div>
+          </section>
+        </article>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <span>Claviger v0.4.1 · ISC License · Built by</span>
+          <a href="https://lixiaolai.com" rel="noopener noreferrer">@xiaolai</a>
+        </div>
+        <div class="footer-links">
+          <a href="/">Home</a>
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/support">Support</a>
+          <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">Releases</a>
+          <a
+            href="https://github.com/xiaolai/claviger/security/advisories/new"
+            rel="noopener noreferrer"
+          >Security Advisories</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

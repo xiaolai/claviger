@@ -110,7 +110,13 @@ final class ClavigerPreferences {
         didSet { defaults.set(quickAccessEnabled, forKey: "pref.quickAccessEnabled") }
     }
     var quickAccessAutoPaste: Bool {
-        didSet { defaults.set(quickAccessAutoPaste, forKey: "pref.quickAccessAutoPaste") }
+        didSet {
+            #if CLAVIGER_APP_STORE
+            if quickAccessAutoPaste { quickAccessAutoPaste = false }
+            #else
+            defaults.set(quickAccessAutoPaste, forKey: "pref.quickAccessAutoPaste")
+            #endif
+        }
     }
     var quickAccessKeyCode: UInt32 {
         didSet { defaults.set(Int(quickAccessKeyCode), forKey: "pref.quickAccessKeyCode") }
@@ -179,7 +185,11 @@ final class ClavigerPreferences {
     private init() {
         keepRunningInMenuBar = defaults.object(forKey: "pref.keepRunningInMenuBar") as? Bool ?? true
         quickAccessEnabled = defaults.object(forKey: "pref.quickAccessEnabled") as? Bool ?? true
+        #if CLAVIGER_APP_STORE
+        quickAccessAutoPaste = false
+        #else
         quickAccessAutoPaste = defaults.object(forKey: "pref.quickAccessAutoPaste") as? Bool ?? false
+        #endif
         if let savedCode = defaults.object(forKey: "pref.quickAccessKeyCode") as? Int,
            let savedMods = defaults.object(forKey: "pref.quickAccessModifiers") as? Int,
            savedMods != 0 {

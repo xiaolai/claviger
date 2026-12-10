@@ -1,5 +1,7 @@
 import AppKit
+#if !CLAVIGER_APP_STORE
 import ApplicationServices
+#endif
 import ClavigerCore
 import SwiftUI
 

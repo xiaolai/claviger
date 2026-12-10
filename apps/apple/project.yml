@@ -1,0 +1,119 @@
+name: ClavigerMac
+options:
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    MARKETING_VERSION: "0.4.1"
+    CURRENT_PROJECT_VERSION: "337"
+    DEAD_CODE_STRIPPING: YES
+    DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+    ENABLE_HARDENED_RUNTIME: YES
+    CLAVIGER_MAC_BUNDLE_ID: pro.claviger.macos
+schemes:
+  Claviger:
+    build:
+      targets:
+        Claviger: all
+    archive:
+      config: Release
+targets:
+  ClavigerCore:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: ClavigerCore
+    dependencies:
+      - sdk: AuthenticationServices.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+    settings:
+      base:
+        SKIP_INSTALL: YES
+        DEAD_CODE_STRIPPING: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CLAVIGER_WRITE_BUILD CLAVIGER_APP_STORE"
+        OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(SRCROOT)/CredentialProvider/Support/Core.modulemap"
+  Claviger:
+    type: application
+    platform: macOS
+    sources:
+      - path: Claviger
+      - path: Support/Claviger.icon
+        buildPhase: resources
+      - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    postCompileScripts:
+      - name: Install Menu Bar Icons
+        basedOnDependencyAnalysis: false
+        script: |
+          mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          install -m 644 "${SRCROOT}/Support/icon18_safari.png" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/MenuBarIcon.png"
+          install -m 644 "${SRCROOT}/Support/icon18_safari@2x.png" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/MenuBarIcon@2x.png"
+    dependencies:
+      - target: ClavigerCore
+      - target: ClavigerPasswordProvider
+        embed: true
+      - sdk: AuthenticationServices.framework
+      - sdk: Carbon.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: Security.framework
+      - sdk: ServiceManagement.framework
+      - sdk: SystemConfiguration.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(CLAVIGER_MAC_BUNDLE_ID)"
+        PRODUCT_NAME: Claviger
+        ASSETCATALOG_COMPILER_APPICON_NAME: Claviger
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Support/AppStoreInfo.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Claviger
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        INFOPLIST_KEY_NSHumanReadableCopyright: "© @xiaolai (https://lixiaolai.com) · ISC License"
+        INFOPLIST_KEY_NSHighResolutionCapable: YES
+        CODE_SIGN_ENTITLEMENTS: Support/AppStoreHost.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: "$(CLAVIGER_HOST_PROFILE)"
+        DEAD_CODE_STRIPPING: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CLAVIGER_WRITE_BUILD CLAVIGER_APP_STORE"
+        OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(SRCROOT)/CredentialProvider/Support/Core.modulemap"
+        OTHER_LDFLAGS: "$(inherited)"
+  ClavigerPasswordProvider:
+    type: app-extension
+    platform: macOS
+    sources:
+      - CredentialProvider/ProviderViewController.swift
+      - CredentialProvider/CredentialIdentityStoreSync.swift
+      - CredentialProvider/CredentialProviderMetrics.swift
+      - ClavigerCore
+      - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: Support/AppStoreProviderInfo.plist
+      properties:
+        CFBundleDisplayName: Claviger
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: true
+        NSExtension:
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasskeys: true
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ProviderViewController
+    dependencies:
+      - sdk: AuthenticationServices.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(CLAVIGER_MAC_BUNDLE_ID).autofill"
+        PRODUCT_NAME: ClavigerPasswordProvider
+        CODE_SIGN_ENTITLEMENTS: Support/AppStoreProvider.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: "$(CLAVIGER_EXTENSION_PROFILE)"
+        DEAD_CODE_STRIPPING: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CLAVIGER_WRITE_BUILD CLAVIGER_APP_STORE"
+        OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(SRCROOT)/CredentialProvider/Support/Core.modulemap"
+        OTHER_LDFLAGS: "$(inherited)"

@@ -21,6 +21,9 @@ final class QuickAccessHUDController {
     }
 
     func showAccessibilityFallback(copiedLabel: String) {
+        #if CLAVIGER_APP_STORE
+        showMessage("\(copiedLabel) copied")
+        #else
         present(
             message: "\(copiedLabel) copied — enable Accessibility in System Settings to fill directly",
             systemImage: "hand.raised.circle.fill",
@@ -29,6 +32,7 @@ final class QuickAccessHUDController {
         ) {
             Self.openAccessibilitySettings()
         }
+        #endif
     }
 
     func dismiss() {
@@ -37,11 +41,13 @@ final class QuickAccessHUDController {
         panel?.orderOut(nil)
     }
 
+    #if !CLAVIGER_APP_STORE
     static func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
     }
+    #endif
 
     private func present(
         message: String,

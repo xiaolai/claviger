@@ -312,7 +312,7 @@ private final class MobileSession {
     }
 
     func renderEmergencyKitPDFData() throws -> Data {
-        guard let account = vault?.account else { throw PilotError.locked }
+        guard vault != nil, let account else { throw PilotError.locked }
         let content = EmergencyKitContent(
             vaultName: isLocalVault ? account.email : (URL(string: account.server)?.host ?? "Vaultwarden"),
             isLocalVault: isLocalVault,

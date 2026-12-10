@@ -1,5 +1,45 @@
 import AuthenticationServices
 import Foundation
+#if os(macOS)
+import Security
+#endif
+
+public enum ClavigerAppGroup {
+    public static let iosIdentifier = "group.pro.claviger.ios"
+
+    #if os(macOS)
+    public static func macOSIdentifier() -> String? {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(
+                  task,
+                  "com.apple.security.application-groups" as CFString,
+                  nil
+              ) as? [String],
+              !groups.isEmpty else {
+            return nil
+        }
+        return groups.first(where: { $0.contains("pro.claviger") }) ?? groups.first
+    }
+
+    public static func macOSContainerURL(fileManager: FileManager = .default) -> URL? {
+        guard let identifier = macOSIdentifier() else { return nil }
+        return fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+    }
+
+    public static func macOSKeychainAccessGroup() -> String? {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(
+                  task,
+                  "keychain-access-groups" as CFString,
+                  nil
+              ) as? [String],
+              !groups.isEmpty else {
+            return nil
+        }
+        return groups.first(where: { $0.contains("pro.claviger") }) ?? groups.first
+    }
+    #endif
+}
 
 enum CredentialProviderRequest: Sendable {
     case password(CredentialTarget, recordID: UUID?)
@@ -75,7 +115,7 @@ enum CredentialProviderRequest: Sendable {
         }
     }
 
-    static let appGroupIdentifier = "group.pro.claviger.ios"
+    static let appGroupIdentifier = ClavigerAppGroup.iosIdentifier
 
     static func sharedStateDirectory(fileManager: FileManager = .default) -> URL? {
         #if os(iOS)
@@ -83,6 +123,13 @@ enum CredentialProviderRequest: Sendable {
             return container.appendingPathComponent("Claviger", isDirectory: true)
         }
         #elseif os(macOS)
+        if let groupContainer = ClavigerAppGroup.macOSContainerURL(fileManager: fileManager) {
+            #if CLAVIGER_WRITE_BUILD
+            return groupContainer.appendingPathComponent("Claviger Vault", isDirectory: true)
+            #else
+            return groupContainer.appendingPathComponent("Claviger", isDirectory: true)
+            #endif
+        }
         if let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
             #if CLAVIGER_WRITE_BUILD
             let preferred = appSupport.appendingPathComponent("Claviger Vault", isDirectory: true)

@@ -943,9 +943,17 @@ public final class NativeMessagingServer: @unchecked Sendable {
     }
 
     public static var defaultSocketURL: URL {
+        #if CLAVIGER_APP_STORE
+        if let container = ClavigerAppGroup.macOSContainerURL() {
+            return container.appendingPathComponent("claviger-nm.sock", isDirectory: false)
+        }
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("claviger-nm.sock", isDirectory: false)
+        #else
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claviger", isDirectory: true)
             .appendingPathComponent("nm.sock", isDirectory: false)
+        #endif
     }
 
     private final class ClientConnection: @unchecked Sendable {

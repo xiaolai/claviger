@@ -143,8 +143,13 @@ public struct VaultEndpoint: Equatable, Sendable {
                  allowWebsitePasskey: Bool = false, allowAttachmentWrite: Bool = false) throws -> URLRequest {
         guard let url = URL(string: canonical + operation.route) else { throw PilotError.invalidServer }
         var request = URLRequest(url: url)
+        #if os(iOS)
+        let clientAgent = "Claviger iOS"
+        #else
+        let clientAgent = "Claviger macOS"
+        #endif
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Claviger macOS", forHTTPHeaderField: "User-Agent")
+        request.setValue(clientAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("desktop", forHTTPHeaderField: "Bitwarden-Client-Name")
         request.setValue("2026.11.1", forHTTPHeaderField: "Bitwarden-Client-Version")
         request.setValue("7", forHTTPHeaderField: "Device-Type")
@@ -157,7 +162,7 @@ public struct VaultEndpoint: Equatable, Sendable {
             var form = [
                 "grant_type": "password", "username": email, "password": hash, "scope": "api offline_access",
                 "client_id": "desktop", "deviceType": "7", "deviceIdentifier": device.uuidString.lowercased(),
-                "deviceName": "Claviger macOS",
+                "deviceName": clientAgent,
             ]
             if !otp.isEmpty {
                 form["twoFactorProvider"] = "0"

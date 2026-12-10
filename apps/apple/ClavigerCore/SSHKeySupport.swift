@@ -125,8 +125,21 @@ public enum SSHKeySupport {
            !env.isEmpty {
             return env
         }
+        #if os(macOS)
+        #if CLAVIGER_APP_STORE
+        if let container = ClavigerAppGroup.macOSContainerURL() {
+            return container.appendingPathComponent("agent.sock", isDirectory: false).path
+        }
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("agent.sock", isDirectory: false).path
+        #else
         return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claviger/agent.sock").path
+        #endif
+        #else
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("agent.sock", isDirectory: false).path
+        #endif
     }
 
     public static var shellExportSnippet: String {

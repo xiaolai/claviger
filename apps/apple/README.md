@@ -32,7 +32,7 @@ scripts/build-macos-credential-provider.sh /tmp/ClavigerCredentialHost.app \
   --signing "$APPLE_TEAM" "$AUTOFILL_HOST_PROFILE" "$AUTOFILL_EXTENSION_PROFILE"
 ```
 
-The profiles must authorize AutoFill Credential Provider for both `org.claviger.credentialhost` and `org.claviger.credentialhost.passwords`. The build verifies the nested signatures. Use a separate test account, enable the provider in Password AutoFill settings and check password fill through the system selector. [Apple entitlement reference](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.authentication-services.autofill-credential-provider)
+The profiles must authorize AutoFill Credential Provider for both `pro.claviger.macos` and `pro.claviger.macos.autofill`. The build verifies the nested signatures. Use a separate test account, enable the provider in Password AutoFill settings and check password fill through the system selector. [Apple entitlement reference](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.authentication-services.autofill-credential-provider)
 
 ## Disposable fixture
 

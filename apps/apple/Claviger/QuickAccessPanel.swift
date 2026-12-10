@@ -1,5 +1,7 @@
 import AppKit
+#if !CLAVIGER_APP_STORE
 import ApplicationServices
+#endif
 import Carbon.HIToolbox
 import ClavigerCore
 import Observation
@@ -468,6 +470,12 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     }
 
     func dismissAndPaste(copiedLabel: String? = nil) {
+        #if CLAVIGER_APP_STORE
+        dismiss(reactivatePrevious: true)
+        if let copiedLabel {
+            QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+        }
+        #else
         let trusted = UniversalAutofillEngine.isAccessibilityTrusted()
         let shouldPaste = ClavigerPreferences.shared.quickAccessAutoPaste && trusted
         let targetApp = previousApp
@@ -530,6 +538,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
             }
         }
+        #endif
     }
 
     func dismissAndUniversalAutofill(
@@ -538,6 +547,18 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         authorizedItem: ItemSummary? = nil,
         authorizedURL: URL? = nil
     ) {
+        #if CLAVIGER_APP_STORE
+        _ = authorizedItem
+        _ = authorizedURL
+        let cleanUser = username?.isEmpty == false ? username : nil
+        let cleanPass = password?.isEmpty == false ? password : nil
+        let copiedLabel = cleanPass != nil ? "Password" : "Username"
+        dismiss(reactivatePrevious: true)
+        if let fallback = cleanPass ?? cleanUser {
+            model?.copySecret(fallback, label: copiedLabel)
+            QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+        }
+        #else
         let targetApp = previousApp
         let capturedNonBrowserWebOrigin = initialNonBrowserWebOrigin
         let trusted = UniversalAutofillEngine.isAccessibilityTrusted()
@@ -696,6 +717,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 break
             }
         }
+        #endif
     }
 
     func openItemInMainWindow(_ itemID: UUID) {

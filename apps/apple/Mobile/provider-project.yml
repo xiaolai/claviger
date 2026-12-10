@@ -1,6 +1,9 @@
 include:
   - project.yml
 name: ClavigerMobileProvider
+settings:
+  base:
+    DEAD_CODE_STRIPPING: YES
 targets:
   ClavigerMobile:
     dependencies:
@@ -10,6 +13,7 @@ targets:
       base:
         CODE_SIGN_ENTITLEMENTS: Support/PasswordProvider.entitlements
         PROVISIONING_PROFILE_SPECIFIER: "$(CLAVIGER_HOST_PROFILE)"
+        DEAD_CODE_STRIPPING: YES
   ClavigerMobilePasswordProvider:
     type: app-extension
     platform: iOS
@@ -18,12 +22,15 @@ targets:
       - MobileMetrics.swift
       - CredentialIdentityIndexer.swift
       - ../ClavigerCore
+      - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: Support/PasswordProviderInfo.plist
       properties:
         CFBundleDisplayName: Claviger
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: true
         NSExtension:
           NSExtensionAttributes:
             ASCredentialProviderExtensionCapabilities:
@@ -40,4 +47,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: "$(CLAVIGER_MOBILE_BUNDLE_ID).autofill"
         CODE_SIGN_ENTITLEMENTS: Support/PasswordProvider.entitlements
         PROVISIONING_PROFILE_SPECIFIER: "$(CLAVIGER_EXTENSION_PROFILE)"
+        DEAD_CODE_STRIPPING: YES
         OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(SRCROOT)/Support/module.modulemap"

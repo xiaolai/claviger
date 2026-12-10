@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Privacy Policy — Claviger</title>
+    <meta
+      name="description"
+      content="Claviger collects zero telemetry, zero analytics, and zero personal data. Read the full privacy policy for macOS, iOS, Android, HarmonyOS NEXT, Desktop, Browser, and CLI."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="canonical" href="https://claviger.pro/privacy" />
+    <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
+    <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
+    <script src="/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css" />
+    <link rel="stylesheet" href="/styles/site.css" />
+    <script type="module" src="/js/site.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href="/">
+          <img
+            class="brand-mark"
+            src="/assets/brand/claviger-mark.svg"
+            alt="Claviger icon"
+            width="28"
+            height="28"
+          />
+          <span class="brand-name">Claviger</span>
+          <span class="version-pill">v0.4.1</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary">
+          <a class="nav-link" href="/#downloads">Platforms</a>
+          <a class="nav-link" href="/#security">Security</a>
+          <a class="nav-link" href="/support">Support</a>
+          <a class="nav-link" href="/privacy" aria-current="page">Privacy</a>
+          <a
+            class="nav-link"
+            href="https://github.com/xiaolai/claviger"
+            rel="noopener noreferrer"
+          >GitHub</a>
+        </nav>
+
+        <div class="header-controls">
+          <button
+            class="control-btn"
+            type="button"
+            data-theme-toggle
+            aria-pressed="false"
+            aria-label="Switch to Sumi dark theme"
+          >
+            <svg class="control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+            </svg>
+            <span data-theme-label>Paper</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="container read-shell">
+        <aside class="toc-aside" aria-label="Page sections">
+          <p class="toc-title">On this page</p>
+          <ul class="toc-list">
+            <li><a href="#scope">1. Scope</a></li>
+            <li><a href="#zero-collection">2. Zero Data Collection</a></li>
+            <li><a href="#encryption">3. On-Device Encryption</a></li>
+            <li><a href="#self-hosted">4. Self-Hosted Servers</a></li>
+            <li><a href="#permissions">5. Device Permissions</a></li>
+            <li><a href="#hibp">6. Optional HIBP Check</a></li>
+            <li><a href="#icons-site">7. Offline Icons &amp; Site</a></li>
+            <li><a href="#contact">8. Verification &amp; Contact</a></li>
+          </ul>
+        </aside>
+
+        <article class="prose-article">
+          <h1>Privacy Policy</h1>
+          <p class="prose-meta">
+            Effective Date: December 2026 · Version 0.4.1 · App Store Connect: Data Not Collected
+          </p>
+
+          <div class="prose-callout">
+            <p>
+              Short version: Claviger collects zero personal data, zero telemetry, zero analytics, and zero crash reports. Your vault stays on your device or on the Vaultwarden server you configure.
+            </p>
+          </div>
+
+          <section id="scope" class="prose-section">
+            <h2>1. Scope</h2>
+            <p>
+              This policy applies to all Claviger applications — including macOS (pro.claviger.macos), iOS and iPadOS (pro.claviger.ios), Android (pro.claviger.android), HarmonyOS NEXT, Windows, Linux, Browser MV3 and legacy extensions, the self-hosted Web Vault, claviger-cli — and this website at https://claviger.pro.
+            </p>
+          </section>
+
+          <section id="zero-collection" class="prose-section">
+            <h2>2. Zero Telemetry &amp; Zero Data Collection</h2>
+            <p>
+              Claviger does not collect, sell, share, or transmit personal information, usage telemetry, diagnostic crash logs, advertising identifiers, or device fingerprints. No third-party analytics SDKs are linked in any Claviger app.
+            </p>
+          </section>
+
+          <section id="encryption" class="prose-section">
+            <h2>3. On-Device Encryption &amp; Storage</h2>
+            <p>
+              Standalone .claviger vaults are encrypted locally using Argon2id and AES-256-GCM AEAD (with optional 256-bit .clavigerkey files). Encrypted offline caches and local vaults remain exclusively on your device or in a sync folder you choose (such as iCloud Drive or Syncthing). Unlock keys are protected by your OS credential store (Apple Keychain / Secure Enclave, Android Keystore, Windows Credential store, or Linux libsecret).
+            </p>
+          </section>
+
+          <section id="self-hosted" class="prose-section">
+            <h2>4. User-Configured Servers (Vaultwarden / Bitwarden)</h2>
+            <p>
+              If you sign in to a self-hosted Vaultwarden or Bitwarden-compatible server, Claviger connects directly to the HTTPS endpoint you enter. Encryption and decryption occur strictly on your device; your master password and plaintext vault items never leave your device.
+            </p>
+          </section>
+
+          <section id="permissions" class="prose-section">
+            <h2>5. Device Permission Disclosures</h2>
+            <ul>
+              <li>
+                Camera (iOS, Android, HarmonyOS): Used solely on-device to scan otpauth:// authenticator QR codes. No images or video leave your device.
+              </li>
+              <li>
+                Face ID / Touch ID / Biometrics: Used locally via OS APIs to gate vault unlock. Biometric templates never leave the Secure Enclave or OS hardware keystore.
+              </li>
+              <li>
+                AutoFill &amp; Passkey Extensions: Indexes secret-free domain and passkey metadata locally for system AutoFill; credentials decrypt only when you select and authenticate them.
+              </li>
+              <li>
+                macOS Accessibility (Optional): Requested only if you explicitly enable Quick Access direct keystroke fill.
+              </li>
+            </ul>
+          </section>
+
+          <section id="hibp" class="prose-section">
+            <h2>6. Optional Breach Check (HIBP k-Anonymity)</h2>
+            <p>
+              Watchtower runs 100% locally by default. Only if you explicitly trigger an online breach check does Claviger send the first 5 uppercase hexadecimal characters of a password's SHA-1 hash to api.pwnedpasswords.com/range/&lt;prefix&gt;. Full hashes and plaintext passwords are never transmitted, and reprompt-protected items are excluded.
+            </p>
+          </section>
+
+          <section id="icons-site" class="prose-section">
+            <h2>7. Offline Brand Icons &amp; Website Zero-Network Guarantee</h2>
+            <p>
+              Claviger bundles 321 offline brand SVGs inside the app so it never queries external favicon servers with domains from your vault. This website (claviger.pro) sets zero cookies, loads zero third-party scripts or fonts, and enforces Content-Security-Policy: connect-src 'none'.
+            </p>
+          </section>
+
+          <section id="contact" class="prose-section">
+            <h2>8. Open-Source Audit &amp; Privacy Contact</h2>
+            <p>
+              Every claim above can be verified directly in the public ISC-licensed repository at github.com/xiaolai/claviger. For privacy questions, open a GitHub Issue or submit a private report via GitHub Security Advisories.
+            </p>
+            <p>
+              <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">https://github.com/xiaolai/claviger</a> ·
+              <a href="https://github.com/xiaolai/claviger/issues" rel="noopener noreferrer">GitHub Issues</a> ·
+              <a href="https://github.com/xiaolai/claviger/security/advisories/new" rel="noopener noreferrer">Security Advisories</a>
+            </p>
+          </section>
+        </article>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <span>Claviger v0.4.1 · ISC License · Built by</span>
+          <a href="https://lixiaolai.com" rel="noopener noreferrer">@xiaolai</a>
+        </div>
+        <div class="footer-links">
+          <a href="/">Home</a>
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/support">Support</a>
+          <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">Releases</a>
+          <a
+            href="https://github.com/xiaolai/claviger/security/advisories/new"
+            rel="noopener noreferrer"
+          >Security Advisories</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

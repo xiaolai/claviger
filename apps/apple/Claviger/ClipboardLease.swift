@@ -208,6 +208,9 @@ final class ClipboardLease {
 @MainActor
 enum TransientClipboardPaste {
     static func postCommandV(to targetPID: pid_t? = nil) {
+        #if CLAVIGER_APP_STORE
+        _ = targetPID
+        #else
         guard let source = CGEventSource(stateID: .hidSystemState),
               let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else {
@@ -222,5 +225,6 @@ enum TransientClipboardPaste {
             keyDown.post(tap: .cghidEventTap)
             keyUp.post(tap: .cghidEventTap)
         }
+        #endif
     }
 }
