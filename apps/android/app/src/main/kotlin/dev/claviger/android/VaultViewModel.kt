@@ -567,6 +567,9 @@ class VaultViewModel(
     private val foldStateMachine = FoldToLockStateMachine(lockOnFold = true)
     private var clipboardClearCallback: (() -> Unit)? = null
     private var pendingLocalVault: PendingLocalVault? = null
+    // The document picker may recreate the Activity. Retain only the encrypted file, never the password.
+    private var pendingLocalVaultCreation: ByteArray? = null
+    private var pendingLocalVaultExport: ByteArray? = null
     private var sessionEpoch: Long = 0L
     private var repromptTokenSeq: Long = 0L
     private var nativeSearchHandle: NativeSdk.SearchHandle? = null
@@ -1316,6 +1319,20 @@ class VaultViewModel(
     fun setLocalVaultName(name: String?) {
         _uiState.update { it.copy(localVaultName = name) }
     }
+
+    internal fun prepareLocalVaultCreation(sealed: ByteArray) {
+        pendingLocalVaultCreation = sealed
+    }
+
+    internal fun takeLocalVaultCreation(): ByteArray? =
+        pendingLocalVaultCreation.also { pendingLocalVaultCreation = null }
+
+    internal fun prepareLocalVaultExport(sealed: ByteArray) {
+        pendingLocalVaultExport = sealed
+    }
+
+    internal fun takeLocalVaultExport(): ByteArray? =
+        pendingLocalVaultExport.also { pendingLocalVaultExport = null }
 
     internal fun pendingLocalVault(): PendingLocalVault? = pendingLocalVault
 

@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,6 +109,17 @@ class VaultActivity : FragmentActivity() {
         }
     }
 
+    private val createLocalVaultLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val sealed = viewModel.takeLocalVaultCreation()
+        when {
+            uri == null -> viewModel.setAuthenticating(false)
+            sealed == null -> viewModel.setAuthenticating(false, "Vault creation was interrupted. Please start again.")
+            else -> saveNewLocalVault(uri, sealed)
+        }
+    }
+
     private val openKeyfileLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -142,8 +154,13 @@ class VaultActivity : FragmentActivity() {
     private val exportLocalVaultLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
+        val sealed = viewModel.takeLocalVaultExport()
         if (uri != null) {
-            exportEncryptedLocalVaultToUri(uri)
+            if (sealed != null) {
+                saveLocalVaultExport(uri, sealed)
+            } else {
+                viewModel.setStatusMessage("Backup export was interrupted. Please start again.")
+            }
         }
     }
 
@@ -256,6 +273,7 @@ class VaultActivity : FragmentActivity() {
                     onOpenLocalVault = {
                         openLocalVaultLauncher.launch(arrayOf("*/*"))
                     },
+                    onCreateLocalVault = ::createLocalVault,
                     onClearPendingLocalVault = viewModel::clearPendingLocalVault,
                     onClearAuthError = viewModel::clearAuthError,
                     onUnlockWithBiometrics = {
@@ -407,7 +425,7 @@ class VaultActivity : FragmentActivity() {
                     onCreateFolder = { name -> createVaultFolder(name) },
                     onRenameFolder = { id, newName -> renameVaultFolder(id, newName) },
                     onDeleteFolder = { id -> deleteVaultFolder(id) },
-                    onExportLocalVault = { exportLocalVaultLauncher.launch("claviger-vault.claviger") },
+                    onExportLocalVault = ::prepareEncryptedLocalVaultExport,
                     onSelectVault = viewModel::selectVault,
                 )
             }
@@ -512,6 +530,53 @@ class VaultActivity : FragmentActivity() {
             .putString(PREF_GEN_SEPARATOR, options.passphraseSeparator)
             .putBoolean(PREF_GEN_CAPITALIZE, options.passphraseCapitalize)
             .apply()
+    }
+
+    private fun createLocalVault(masterPassword: String) {
+        val state = viewModel.uiState.value
+        // Creating a new vault must not silently replace an existing cached vault.
+        if (state.unlocked || state.isAuthenticating || state.effectiveHasCachedVault || vaultStore.hasSnapshot()) return
+        viewModel.setAuthenticating(true)
+        viewModel.setStatusMessage("Preparing encrypted vault…")
+        lifecycleScope.launch {
+            try {
+                val sealed = withContext(Dispatchers.Default) {
+                    LocalVaultCreate.createEncryptedBytes(masterPassword)
+                }
+                viewModel.prepareLocalVaultCreation(sealed)
+                viewModel.setStatusMessage(null)
+                createLocalVaultLauncher.launch(LocalVaultCreate.DEFAULT_FILE_NAME)
+            } catch (e: CancellationException) {
+                viewModel.setStatusMessage(null)
+                viewModel.setAuthenticating(false)
+                throw e
+            } catch (_: Exception) {
+                viewModel.takeLocalVaultCreation()
+                viewModel.setStatusMessage(null)
+                viewModel.setAuthenticating(false, "Unable to prepare the new vault or open the save picker.")
+            }
+        }
+    }
+
+    private fun saveNewLocalVault(uri: Uri, sealed: ByteArray) {
+        lifecycleScope.launch {
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    val displayName = resolveDocumentName(uri) ?: LocalVaultCreate.DEFAULT_FILE_NAME
+                    val vault = LocalVaultImport.parseAndValidate(sealed, displayName)
+                    writeSealedVaultDocument(uri, sealed)
+                    vault
+                }
+                viewModel.stagePendingLocalVault(loaded)
+                viewModel.setAuthenticating(false)
+                viewModel.setStatusMessage("Created ${loaded.fileName}. Enter your master password to unlock.")
+            } catch (e: CancellationException) {
+                viewModel.setAuthenticating(false)
+                throw e
+            } catch (_: Exception) {
+                viewModel.setAuthenticating(false, "Unable to save the new vault. Choose a different location and try again.")
+            }
+        }
     }
 
     private fun importLocalVaultFile(uri: Uri) {
@@ -1749,12 +1814,9 @@ class VaultActivity : FragmentActivity() {
         }
     }
 
-    private fun exportEncryptedLocalVaultToUri(uri: Uri) {
-        val session = viewModel.activeClientSession()
-        if (session == null) {
-            viewModel.setStatusMessage("Unlock your vault before exporting.")
-            return
-        }
+    private fun prepareEncryptedLocalVaultExport() {
+        if (viewModel.uiState.value.isMutating) return
+        val session = viewModel.activeClientSession() ?: return
         val pwBytes = if (viewModel.currentUnlockMethod() == UnlockMethod.MasterPassword) {
             viewModel.exportUnlockKeyCopy()
         } else {
@@ -1764,29 +1826,45 @@ class VaultActivity : FragmentActivity() {
             viewModel.setStatusMessage("Unlock with your master password to export an encrypted .claviger archive.")
             return
         }
+        val epoch = viewModel.currentSessionEpoch()
         viewModel.setMutating(true)
         lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    val pw = String(pwBytes, Charsets.UTF_8)
-                    val sealed = LocalVaultMutationSupport.sealSnapshotBytes(
-                        snapshot = session.snapshot,
-                        masterPassword = pw,
-                    )
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(sealed)
-                        out.flush()
-                    } ?: throw IllegalStateException("Unable to open destination file.")
+                val sealed = withContext(Dispatchers.Default) {
+                    LocalVaultMutationSupport.sealSnapshotBytes(session.snapshot, String(pwBytes, Charsets.UTF_8))
                 }
-                viewModel.setMutating(false)
-                viewModel.setStatusMessage("Encrypted .claviger vault exported")
-            } catch (e: Exception) {
-                viewModel.setMutating(false)
-                viewModel.setStatusMessage(e.message?.takeIf { it.isNotBlank() } ?: "Unable to export vault.")
+                if (!viewModel.isSessionEpochCurrent(epoch)) return@launch
+                // Files can background and lock Claviger; only the encrypted bytes cross that boundary.
+                viewModel.prepareLocalVaultExport(sealed)
+                exportLocalVaultLauncher.launch("claviger-vault.claviger")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                viewModel.takeLocalVaultExport()
+                viewModel.setStatusMessage("Unable to prepare the encrypted backup or open the save picker.")
             } finally {
                 pwBytes.fill(0)
+                if (viewModel.isSessionEpochCurrent(epoch)) viewModel.setMutating(false)
             }
         }
+    }
+
+    private fun saveLocalVaultExport(uri: Uri, sealed: ByteArray) {
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { writeSealedVaultDocument(uri, sealed) }
+                viewModel.setStatusMessage("Encrypted .claviger vault exported")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                viewModel.setStatusMessage("Unable to save the encrypted backup.")
+            }
+        }
+    }
+
+    private fun writeSealedVaultDocument(uri: Uri, sealed: ByteArray) {
+        contentResolver.openOutputStream(uri, "w")?.use { it.write(sealed) }
+            ?: throw IllegalStateException("Unable to open the destination file.")
     }
 
     private fun createVaultFolder(name: String) {

@@ -25,6 +25,12 @@ python3 scripts/sign-android-release.py verify Claviger.apk \
 
 The signer checks the release package ID, rejects debug and instrumentation builds, verifies 16 KiB ZIP alignment, and stages the output after signature verification. Add the resulting APK to the project’s release checksum manifest.
 
+## Create a local vault
+
+On the Android setup screen, choose **Local Vault → Create New Vault**. Set and confirm a master password, then use Android's file picker to save the encrypted `.claviger` file. Enter the master password to unlock it. Neither a server nor another device is required. To use an existing vault, choose **Open Local Vault File** instead.
+
+Android keeps subsequent edits on the device; it does not update the file selected at setup. In Settings, tap **Export** under **Encrypted Backup (.claviger)** to save a fresh backup before signing out, reinstalling, or moving to another device.
+
 ## Passwords and passkeys (Android 14+ Credential Manager)
 
 On Android 14 or later, open **Password and passkey settings** and select Claviger as the preferred credential provider. Claviger supports passkey creation and sign-in across **26 privileged browsers** (including Chrome, Brave, Edge, Firefox, Vivaldi, DuckDuckGo, Samsung Internet, Opera, and Chromium variants) as well as **native Android apps** (`android:apk-key-hash:` origins).
