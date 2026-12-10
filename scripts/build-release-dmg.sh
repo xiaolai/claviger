@@ -13,7 +13,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$REPO_ROOT/dist"
 DEFAULT_VERSION="$(sed -n 's/.*<key>CFBundleShortVersionString<\/key><string>\([^<]*\)<\/string>.*/\1/p' "$REPO_ROOT/scripts/build-native-app.sh" | head -n 1)"
-APP_VERSION="${DEFAULT_VERSION:-0.4.1}"
+APP_VERSION="${DEFAULT_VERSION:-0.4.2}"
 NO_NOTARIZE=0
 REQUIRE_AUTOFILL="${CLAVIGER_REQUIRE_AUTOFILL:-0}"
 

@@ -1572,10 +1572,10 @@ private struct ItemListRow: View {
 }
 
 private struct InspectorSectionCard<Content: View>: View {
-    let title: String?
+    let title: LocalizedStringKey?
     @ViewBuilder let content: () -> Content
 
-    init(title: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(title: LocalizedStringKey? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.content = content
     }
@@ -1798,6 +1798,21 @@ private struct ItemInspectorView: View {
                             .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
                         }
                     }
+
+                    if detail.creationDate != nil || detail.revisionDate != nil {
+                        InspectorSectionCard(title: "Item Information") {
+                            if let created = detail.creationDate {
+                                timestampRow("Created", date: created)
+                            }
+                            if detail.creationDate != nil, detail.revisionDate != nil {
+                                Divider()
+                                    .padding(.leading, ClavigerMetrics.Row.inspectorPaddingH)
+                            }
+                            if let modified = detail.revisionDate {
+                                timestampRow("Modified", date: modified)
+                            }
+                        }
+                    }
                 }
                 .padding(.horizontal, ClavigerMetrics.Spacing.xl)
                 .padding(.vertical, ClavigerMetrics.Spacing.lg)
@@ -1807,6 +1822,19 @@ private struct ItemInspectorView: View {
             .accessibilityIdentifier("item-inspector-scroll")
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func timestampRow(_ label: LocalizedStringKey, date: Date) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: ClavigerMetrics.Spacing.md) {
+            Text(label)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: ClavigerMetrics.Spacing.none)
+            Text(date, format: .dateTime.year().month().day().hour().minute())
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
+        .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "claviger-search"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 publish = false
 description = "RAM-only, zero-disk-leak, zeroizing OmniSearch v2 engine for Claviger"

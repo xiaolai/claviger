@@ -982,6 +982,8 @@ class VaultActivity : FragmentActivity() {
                         kind = kind,
                         reprompt = obj.optBoolean("reprompt", false),
                         lifecycleState = state,
+                        creationDate = obj.optItemTimestamp("creationDate"),
+                        revisionDate = obj.optItemTimestamp("revisionDate"),
                     ),
                 )
             }
@@ -1175,6 +1177,8 @@ class VaultActivity : FragmentActivity() {
             lifecycleState = "active",
             folderId = folderId,
             collectionIds = collectionIds,
+            creationDate = obj.optItemTimestamp("creationDate"),
+            revisionDate = obj.optItemTimestamp("revisionDate"),
         )
     }
 

@@ -35,6 +35,7 @@ targets:
           NSExtensionAttributes:
             ASCredentialProviderExtensionCapabilities:
               ProvidesPasskeys: true
+              ProvidesOneTimeCodes: true
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PasswordProvider
     dependencies:

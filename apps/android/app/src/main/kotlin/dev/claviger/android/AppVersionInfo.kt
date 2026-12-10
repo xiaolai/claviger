@@ -4,7 +4,7 @@ package dev.claviger.android
  * Formats Claviger Android app version, build number, and optional git SHA for Settings & diagnostics.
  */
 object AppVersionInfo {
-    const val FALLBACK_VERSION_NAME = "0.4.1"
+    const val FALLBACK_VERSION_NAME = "0.4.2"
     const val AUTHOR_HANDLE = "@xiaolai"
     const val AUTHOR_URL = "https://lixiaolai.com"
     const val AUTHOR_DISPLAY = "@xiaolai (https://lixiaolai.com)"

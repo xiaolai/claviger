@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Claviger",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Fast, zero-storage password & passkey autofill backed directly by Claviger Desktop.",
   "icons": {
     "16": "icons/claviger-16.png",

@@ -3189,6 +3189,7 @@ private struct MobileItem: View {
     }
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let item: ItemSummary
     let model: MobileSession
     let secretMaskGeneration: Int
@@ -3215,6 +3216,14 @@ private struct MobileItem: View {
 
     private var liveSummary: ItemSummary {
         model.vault?.items.first(where: { $0.id == item.id }) ?? item
+    }
+
+    private var bottomScrollClearance: CGFloat {
+        // Keep the final rows above the floating tab bar on compact devices.
+        if #available(iOS 26, *), horizontalSizeClass == .compact {
+            return MobileMetrics.Spacing.compactDetailScrollBottom
+        }
+        return MobileMetrics.Spacing.none
     }
 
     var body: some View {
@@ -3285,9 +3294,21 @@ private struct MobileItem: View {
                 }
 
                 MobileAttachments(detail: detail, model: model, writeState: $attachmentWriteState).id(item.id)
+
+                if detail.creationDate != nil || detail.revisionDate != nil {
+                    Section("Item Information") {
+                        if let created = detail.creationDate {
+                            timestampRow("Created", date: created)
+                        }
+                        if let modified = detail.revisionDate {
+                            timestampRow("Modified", date: modified)
+                        }
+                    }
+                }
             }
         }
         .listStyle(.insetGrouped)
+        .safeAreaPadding(.bottom, bottomScrollClearance)
         .navigationTitle(liveSummary.name)
         .navigationBarTitleDisplayMode(.inline)
         #if CLAVIGER_WRITE_BUILD
@@ -3778,6 +3799,14 @@ private struct MobileItem: View {
             }
             .padding(.vertical, MobileMetrics.Spacing.xs)
         }
+    }
+
+    private func timestampRow(_ label: LocalizedStringKey, date: Date) -> some View {
+        LabeledContent(label) {
+            Text(date, format: .dateTime.year().month().day().hour().minute())
+                .multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private struct DetailRefresh: Equatable {

@@ -3444,6 +3444,49 @@ public actor VaultSession {
         return ProviderPassword(username: username, password: password)
     }
 
+    /// Live TOTP for system one-time-code AutoFill. Never returns the seed.
+    public func providerOneTimeCode(
+        item id: UUID, for target: CredentialTarget?, passwordProof: String?, biometricVerified: Bool = false
+    ) async throws -> String {
+        let selected = try item(id)
+        if let target {
+            guard !busy, matchesCredential(selected, target: target) else { throw PilotError.unavailable }
+        } else {
+            guard !busy, isProviderEligibleLogin(selected), selected.totp?.isEmpty == false else {
+                throw PilotError.unavailable
+            }
+        }
+        if biometricVerified || !selected.reprompt {
+            guard let seed = selected.totp, !seed.isEmpty else { throw PilotError.unavailable }
+            let code = try NativeSDK.totp(seed: seed, at: Date()).code
+            guard !code.isEmpty else { throw PilotError.unavailable }
+            let refreshed = try item(id)
+            if let target {
+                guard matchesCredential(refreshed, target: target) else { throw PilotError.unavailable }
+            } else {
+                guard isProviderEligibleLogin(refreshed) else { throw PilotError.unavailable }
+            }
+            guard refreshed.totp == seed else { throw PilotError.unavailable }
+            return code
+        }
+        var disclosure = try request(.copyTOTP, item: id)
+        if case .prompt(let authorization) = disclosure {
+            guard let passwordProof, !passwordProof.isEmpty else {
+                cancelDisclosure()
+                throw PilotError.wrongPassword
+            }
+            disclosure = try await authorize(authorization, password: passwordProof)
+        }
+        guard case .value(let code) = disclosure, !code.isEmpty else { throw PilotError.unavailable }
+        let refreshed = try item(id)
+        if let target {
+            guard matchesCredential(refreshed, target: target) else { throw PilotError.unavailable }
+        } else {
+            guard isProviderEligibleLogin(refreshed) else { throw PilotError.unavailable }
+        }
+        return code
+    }
+
     private func matchesCredential(_ item: DecryptedVault.Item, target: CredentialTarget) -> Bool {
         isProviderEligibleLogin(item) && item.credentialURIs?.contains(where: { $0.matches(target) }) == true
     }

@@ -230,6 +230,12 @@ final class PasswordProvider: ASCredentialProviderViewController {
         prepare(CredentialProviderRequest(services: prioritized))
     }
 
+    @available(iOS 18.0, *)
+    override func prepareOneTimeCodeCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
+        let prioritized = CredentialIdentityIndexer.prioritizedServiceIdentifiers(serviceIdentifiers)
+        prepare(CredentialProviderRequest(oneTimeCodeServices: prioritized))
+    }
+
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier],
                                         requestParameters: ASPasskeyCredentialRequestParameters) {
         prepare(CredentialProviderRequest(parameters: requestParameters))
@@ -305,12 +311,58 @@ final class PasswordProvider: ASCredentialProviderViewController {
         requestGeneration &+= 1
         didFinishRequest = false
         isCompletingRequest = false
+        if #available(iOS 18.0, *), credentialRequest.type == .oneTimeCode {
+            provideOneTimeCodeWithoutUserInteraction(for: credentialRequest)
+            return
+        }
         if credentialRequest.type == .password,
            let identity = credentialRequest.credentialIdentity as? ASPasswordCredentialIdentity {
             provideCredentialWithoutUserInteraction(for: identity)
             return
         }
         stop(.userInteractionRequired)
+    }
+
+    @available(iOS 18.0, *)
+    private func provideOneTimeCodeWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
+        guard let otpRequest = CredentialProviderRequest(systemRequest: credentialRequest) else {
+            stop(.credentialIdentityNotFound)
+            return
+        }
+        guard let current = session else {
+            stop(.userInteractionRequired)
+            return
+        }
+        let generation = requestGeneration
+        let verified = biometricVerified
+        Task {
+            do {
+                let matches = try await otpRequest.choices(in: current)
+                guard generation == requestGeneration else { return }
+                guard let match = matches.first, matches.count == 1, !match.requiresPassword else {
+                    stop(.userInteractionRequired)
+                    return
+                }
+                let response = try await otpRequest.response(
+                    in: current,
+                    for: match,
+                    password: "",
+                    biometricVerified: verified
+                )
+                guard generation == requestGeneration, !didFinishRequest else { return }
+                isCompletingRequest = true
+                let cleanup = invalidate()
+                let cleanupGeneration = requestGeneration
+                await cleanup?.value
+                guard cleanupGeneration == requestGeneration, !didFinishRequest else { return }
+                isCompletingRequest = false
+                didFinishRequest = true
+                response.complete(in: extensionContext)
+            } catch {
+                guard generation == requestGeneration else { return }
+                stop(.userInteractionRequired)
+            }
+        }
     }
 
     private func prepare(_ request: CredentialProviderRequest?, directSelection: Bool = false) {
@@ -565,9 +617,14 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
     private func handleUnlocked(presentation: VaultPresentation, matches: [CredentialProviderChoice]) {
         itemSummaries = Dictionary(presentation.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        allLoginItems = presentation.items
+        let logins = presentation.items
             .filter { $0.kind == .login }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if case .oneTimeCode = request {
+            allLoginItems = logins.filter(\.hasTOTP)
+        } else {
+            allLoginItems = logins
+        }
 
         if isDirectCredentialSelection, matches.count == 1, !matches[0].requiresPassword {
             busy = false
@@ -596,14 +653,17 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
     private var canUseSearchAllFallback: Bool {
         guard let request else { return false }
-        if case .password = request { return true }
-        return false
+        switch request {
+        case .password, .oneTimeCode: return true
+        case .passkey, .registerPasskey: return false
+        }
     }
 
     private func subtitle(for candidate: CredentialProviderChoice) -> String? {
         let itemID: UUID?
         switch candidate.selection {
         case .password(let selected): itemID = selected.id
+        case .oneTimeCode(let selected): itemID = selected.id
         case .passkey(_, let id, _): itemID = id
         case .registerPasskey(let id): itemID = id
         }
@@ -832,9 +892,16 @@ final class PasswordProvider: ASCredentialProviderViewController {
         updateControls()
         Task {
             do {
+                let fillingOneTimeCode: Bool
+                if case .oneTimeCode = request {
+                    fillingOneTimeCode = true
+                } else {
+                    fillingOneTimeCode = false
+                }
                 let detail = try await session.detail(for: item.id)
                 let username = detail.fields.first(where: { $0.id == "username" })?.value ?? item.subtitle ?? ""
-                var disclosure = try await session.request(.reveal(field: "password"), item: item.id)
+                let operation: ItemOperation = fillingOneTimeCode ? .copyTOTP : .reveal(field: "password")
+                var disclosure = try await session.request(operation, item: item.id)
                 if case .prompt(let ticket) = disclosure {
                     guard !password.isEmpty else {
                         await session.cancelDisclosure()
@@ -853,10 +920,17 @@ final class PasswordProvider: ASCredentialProviderViewController {
                 guard cleanupGeneration == requestGeneration, !didFinishRequest else { return }
                 isCompletingRequest = false
                 didFinishRequest = true
-                extensionContext.completeRequest(
-                    withSelectedCredential: ASPasswordCredential(user: username, password: secret),
-                    completionHandler: nil
-                )
+                if #available(iOS 18.0, *), fillingOneTimeCode {
+                    extensionContext.completeOneTimeCodeRequest(
+                        using: ASOneTimeCodeCredential(code: secret),
+                        completionHandler: nil
+                    )
+                } else {
+                    extensionContext.completeRequest(
+                        withSelectedCredential: ASPasswordCredential(user: username, password: secret),
+                        completionHandler: nil
+                    )
+                }
             } catch {
                 guard generation == requestGeneration else { return }
                 busy = false

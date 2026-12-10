@@ -4,6 +4,15 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.security.MessageDigest
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.temporal.TemporalQueries
+import java.util.Locale
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 enum class VaultCategory(val label: String) {
     All("All"),
@@ -118,7 +128,27 @@ data class VaultItemSummary(
     val tags: List<String> = emptyList(),
     val vaultId: String = "primary",
     val vaultLabel: String = "",
+    val creationDate: Instant? = null,
+    val revisionDate: Instant? = null,
 )
+
+internal fun JSONObject.optItemTimestamp(key: String): Instant? {
+    val value = opt(key) as? String ?: return null
+    return try {
+        val dateTime = DateTimeFormatter.ISO_DATE_TIME.parse(value)
+        // Some Apple local vaults stored UTC timestamps without a zone suffix.
+        val offset = dateTime.query(TemporalQueries.offset()) ?: ZoneOffset.UTC
+        LocalDateTime.from(dateTime).toInstant(offset)
+    } catch (_: DateTimeException) {
+        null
+    }
+}
+
+internal fun formatItemTimestamp(timestamp: Instant, locale: Locale, zone: ZoneId): String =
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        .withLocale(locale)
+        .withZone(zone)
+        .format(timestamp)
 
 /**
  * In-memory dirty edit draft preserved across fold/unfold/rotate transitions.

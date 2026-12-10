@@ -46,13 +46,16 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
     public let searchNotes: String?
     public let tags: [String]
     public let vaultName: String?
+    public let creationDate: Date?
+    public let revisionDate: Date?
 
     public init(id: UUID, name: String, kind: ItemKind, favorite: Bool, folderID: UUID?, reprompt: Bool,
                 collectionIDs: [UUID], subtitle: String? = nil, host: String? = nil, hasTOTP: Bool = false,
                 hasPassword: Bool = false,
                 uriRules: [SavedURIRule] = [], folderName: String? = nil, collectionNames: [String] = [],
                 searchHosts: [String] = [], searchMetadata: [String] = [], searchNotes: String? = nil,
-                tags: [String] = [], vaultName: String? = nil) {
+                tags: [String] = [], vaultName: String? = nil,
+                creationDate: Date? = nil, revisionDate: Date? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -60,6 +63,8 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
         self.folderID = folderID
         self.reprompt = reprompt
         self.collectionIDs = collectionIDs
+        self.creationDate = creationDate
+        self.revisionDate = revisionDate
         let cleanFolder = folderName?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.folderName = (cleanFolder?.isEmpty == false) ? cleanFolder : nil
         self.collectionNames = collectionNames
@@ -144,7 +149,9 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
             searchMetadata: searchMetadata,
             searchNotes: searchNotes,
             tags: tags,
-            vaultName: newVaultName
+            vaultName: newVaultName,
+            creationDate: creationDate,
+            revisionDate: revisionDate
         )
     }
 
@@ -427,6 +434,8 @@ public struct ItemDetail: Sendable {
     public let attachments: [VaultAttachment]
     public let passwordHistory: [PasswordHistoryEntry]
     public let passkeys: [PasskeySummary]
+    public var creationDate: Date? { summary.creationDate }
+    public var revisionDate: Date? { summary.revisionDate }
 
     public init(summary: ItemSummary, fields: [ItemField], hasTOTP: Bool, attachments: [VaultAttachment],
                 passwordHistory: [PasswordHistoryEntry] = [], passkeys: [PasskeySummary] = []) {
@@ -988,7 +997,9 @@ struct DecryptedVault: Decodable, Sendable {
                 searchHosts: hosts,
                 searchMetadata: reprompt ? [] : safeSearchMetadata,
                 searchNotes: reprompt ? nil : safeSearchNotes,
-                tags: reprompt ? [] : safeTags
+                tags: reprompt ? [] : safeTags,
+                creationDate: parseVaultTimestamp(creationDate),
+                revisionDate: parseVaultTimestamp(revisionDate)
             )
         }
 
@@ -1322,6 +1333,17 @@ struct DecryptedVault: Decodable, Sendable {
         return .init(items: personal, folders: folders, collections: nil, inactive: inactive,
                      unavailable: unavailable + items.count - personal.count)
     }
+}
+
+private func parseVaultTimestamp(_ value: String?) -> Date? {
+    guard let value else { return nil }
+    let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    let standard = Date.ISO8601FormatStyle()
+    // Some Apple local vaults stored UTC timestamps without a zone suffix.
+    return (try? fractional.parse(value))
+        ?? (try? standard.parse(value))
+        ?? (try? fractional.parse(value + "Z"))
+        ?? (try? standard.parse(value + "Z"))
 }
 
 func wireDecoder() -> JSONDecoder {

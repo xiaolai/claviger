@@ -1,7 +1,7 @@
 {
   modelVersion: "5.0.0",
   name: "claviger-harmonyos",
-  version: "0.4.1",
+  version: "0.4.2",
   description: "Claviger Password Manager for HarmonyOS NEXT (API 12, ArkTS Stage Model)",
   dependencies: {},
   devDependencies: {

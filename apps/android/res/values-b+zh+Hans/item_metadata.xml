@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="item_information">项目信息</string>
+    <string name="item_created">创建时间</string>
+    <string name="item_modified">修改时间</string>
+</resources>

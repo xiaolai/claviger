@@ -18,6 +18,7 @@ enum MobileMetrics {
         static let screen: CGFloat = 20
         static let xl: CGFloat = 24
         static let screenDouble: CGFloat = 40
+        static let compactDetailScrollBottom: CGFloat = 88
     }
 
     enum Stroke {

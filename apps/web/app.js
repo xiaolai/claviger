@@ -18,7 +18,7 @@ const securitySettingsButton = document.querySelector("#security-settings");
 const securityDialog = document.querySelector("#security-dialog");
 const autoLockSelect = document.querySelector("#auto-lock-timeout");
 const appVersionLabel = document.querySelector("#app-version");
-const APP_VERSION = "0.4.1";
+const APP_VERSION = "0.4.2";
 const APP_METADATA = Object.freeze({
   version: APP_VERSION,
   author: "@xiaolai",

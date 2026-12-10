@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 cask "claviger" do
-  version "0.4.1"
+  version "0.4.2"
   sha256 :no_check # Replace with SHA-256 from dist/Claviger-<version>.dmg.sha256 before publishing
 
   url "https://github.com/xiaolai/claviger/releases/download/v#{version}/Claviger-#{version}.dmg",

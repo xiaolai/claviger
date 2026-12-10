@@ -769,7 +769,7 @@ check(
 
 // 14. Wave 1B parity: canonical @xiaolai / GitHub About metadata & 321 offline brand vector icons
 const appMetadataRaw = readText('entry/src/main/ets/model/AppMetadata.ets') || '';
-check('AppMetadata defines version 0.4.1', appMetadataRaw.includes("APP_VERSION: string = '0.4.1'"));
+check('AppMetadata defines version 0.4.2', appMetadataRaw.includes("APP_VERSION: string = '0.4.2'"));
 check('AppMetadata defines @xiaolai author handle', appMetadataRaw.includes("APP_AUTHOR_HANDLE: string = '@xiaolai'"));
 check('AppMetadata defines https://lixiaolai.com author URL', appMetadataRaw.includes("APP_AUTHOR_URL: string = 'https://lixiaolai.com'"));
 check('AppMetadata defines https://github.com/xiaolai/claviger repo URL', appMetadataRaw.includes("APP_REPOSITORY_URL: string = 'https://github.com/xiaolai/claviger'"));

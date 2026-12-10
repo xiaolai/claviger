@@ -16,7 +16,7 @@ let package = Package(
         .executable(name: "claviger-cli", targets: ["ClavigerCLI"]),
     ],
     targets: [
-        .target(name: "CClavigerSDK", path: "apps/apple/Support"),
+        .target(name: "CClavigerSDK", path: "apps/apple/Support", exclude: ["ItemMetadata"]),
         .target(name: "ClavigerCore", dependencies: ["CClavigerSDK"], path: "apps/apple/ClavigerCore",
                 swiftSettings: fixtureSettings + writeSettings + appStoreSettings,
                 linkerSettings: [.unsafeFlags([nativeArchive]), .linkedFramework("Security"), .linkedFramework("SystemConfiguration")]),

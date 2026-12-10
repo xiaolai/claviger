@@ -17,8 +17,8 @@ if [[ ${1:-} == --fixture ]]; then fixture=true; shift; fi
 if [[ ${1:-} == --writes ]]; then writer=true; shift; fi
 [[ $# -eq 1 && ! -e $1 ]] || { printf '%s\n' 'Usage: build-android-app.sh [--fixture] [--writes] <new unsigned APK>' >&2; exit 2; }
 output=$1
-version_code=${CLAVIGER_ANDROID_VERSION_CODE-3}
-version_name=${CLAVIGER_ANDROID_VERSION_NAME-0.4.1}
+version_code=${CLAVIGER_ANDROID_VERSION_CODE-4}
+version_name=${CLAVIGER_ANDROID_VERSION_NAME-0.4.2}
 if [[ ! $version_code =~ ^[1-9][0-9]{0,9}$ ]] || (( version_code > 2147483647 )) || [[ -z $version_name ]]; then
     printf '%s\n' 'Use a positive Android version code and a nonempty version name.' >&2
     exit 2

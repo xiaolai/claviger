@@ -10,7 +10,7 @@
     <title>Support &amp; Setup Guide — Claviger</title>
     <meta
       name="description"
-      content="Setup instructions for macOS, iOS, Android, Browser MV3 extension, vault import, backup recovery, and checksum verification for Claviger v0.4.1."
+      content="Setup instructions for macOS, iOS, Android, Browser MV3 extension, vault import, backup recovery, and checksum verification for Claviger v0.4.2."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href="https://claviger.pro/support" />
@@ -37,7 +37,7 @@
             height="28"
           />
           <span class="brand-name">Claviger</span>
-          <span class="version-pill">v0.4.1</span>
+          <span class="version-pill">v0.4.2</span>
         </a>
 
         <nav class="header-nav" aria-label="Primary">
@@ -85,7 +85,7 @@
         <article class="prose-article">
           <h1>Support &amp; Setup Guide</h1>
           <p class="prose-meta">
-            Claviger v0.4.1 · Open-Source Documentation &amp; Troubleshooting
+            Claviger v0.4.2 · Open-Source Documentation &amp; Troubleshooting
           </p>
 
           <div class="prose-callout">
@@ -107,7 +107,7 @@
               </a>
               <a class="channel-card" href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">
                 <strong>GitHub Releases</strong>
-                <span>Signed v0.4.1 binaries, SHA256SUMS, and changelogs.</span>
+                <span>Signed v0.4.2 binaries, SHA256SUMS, and changelogs.</span>
               </a>
               <a class="channel-card" href="https://lixiaolai.com" rel="noopener noreferrer">
                 <strong>Maintainer (@xiaolai)</strong>
@@ -150,7 +150,7 @@
                 <summary>Browser MV3 Extension: How do I pair Chrome, Brave, Edge, or Arc?</summary>
                 <div class="faq-body">
                   <p>
-                    Download claviger-mv3-0.4.1.zip from GitHub Releases, load it in your browser extensions page, and install the native messaging host manifest (pro.claviger.native_host) from the desktop app settings. Use ⌘⇧L / Ctrl+Shift+L to autofill or ⌘\ / Ctrl+\ for Quick Access.
+                    Download claviger-mv3-0.4.2.zip from GitHub Releases, load it in your browser extensions page, and install the native messaging host manifest (pro.claviger.native_host) from the desktop app settings. Use ⌘⇧L / Ctrl+Shift+L to autofill or ⌘\ / Ctrl+\ for Quick Access.
                   </p>
                 </div>
               </details>
@@ -187,14 +187,14 @@
             </p>
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Verify release checksums &amp; signature (v0.4.1)</span>
+                <span class="code-block-title">Verify release checksums &amp; signature (v0.4.2)</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="supportVerifyCmd"
                 >Copy</button>
               </div>
-              <pre class="code-pre"><code id="supportVerifyCmd">shasum -a 256 -c Claviger-0.4.1.dmg.sha256
+              <pre class="code-pre"><code id="supportVerifyCmd">shasum -a 256 -c Claviger-0.4.2.dmg.sha256
 cosign verify-blob --key claviger-release.pub --bundle SHA256SUMS.sigstore.json SHA256SUMS</code></pre>
             </div>
           </section>
@@ -205,7 +205,7 @@ cosign verify-blob --key claviger-release.pub --bundle SHA256SUMS.sigstore.json 
     <footer class="site-footer">
       <div class="container footer-inner">
         <div>
-          <span>Claviger v0.4.1 · ISC License · Built by</span>
+          <span>Claviger v0.4.2 · ISC License · Built by</span>
           <a href="https://lixiaolai.com" rel="noopener noreferrer">@xiaolai</a>
         </div>
         <div class="footer-links">

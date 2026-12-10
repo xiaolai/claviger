@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="item_information">Item Information</string>
+    <string name="item_created">Created</string>
+    <string name="item_modified">Modified</string>
+</resources>

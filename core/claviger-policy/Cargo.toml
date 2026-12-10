@@ -1,6 +1,6 @@
 [package]
 name = "claviger-policy"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 publish = false
 description = "Shared cross-platform policy engine for Claviger (detail layout, quick actions, curated PSL origin matching, standard Vaultwarden PUT /api/ciphers builder)"

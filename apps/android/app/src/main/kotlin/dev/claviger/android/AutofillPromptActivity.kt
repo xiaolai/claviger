@@ -1,6 +1,7 @@
 package dev.claviger.android
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -61,6 +62,7 @@ class AutofillPromptActivity : FragmentActivity() {
 
         val usernameId = readAutofillId(ClavigerAutofillService.EXTRA_USERNAME_ID)
         val passwordId = readAutofillId(ClavigerAutofillService.EXTRA_PASSWORD_ID)
+        val otpIds = readAutofillIds(ClavigerAutofillService.EXTRA_OTP_IDS)
         val webDomain = runCatching { intent?.getStringExtra(ClavigerAutofillService.EXTRA_WEB_DOMAIN) }.getOrNull()
         val webScheme = runCatching { intent?.getStringExtra(ClavigerAutofillService.EXTRA_WEB_SCHEME) }.getOrNull()
         val targetPackage = runCatching { intent?.getStringExtra(ClavigerAutofillService.EXTRA_PACKAGE_NAME) }.getOrNull()
@@ -79,13 +81,14 @@ class AutofillPromptActivity : FragmentActivity() {
             )
             val chosen = liveMatches.firstOrNull {
                 it.id == selectedItemId &&
-                    AutofillCredentialMatcher.hasFillableValue(it, usernameId, passwordId)
+                    AutofillCredentialMatcher.hasFillableValue(it, usernameId, passwordId, otpIds)
             }
             if (chosen != null) {
                 completeWithSingleDataset(
                     item = chosen,
                     usernameId = usernameId,
                     passwordId = passwordId,
+                    otpIds = otpIds,
                     fromLiveSession = true,
                     liveWebDomain = webDomain,
                     livePackageName = targetPackage,
@@ -203,7 +206,12 @@ class AutofillPromptActivity : FragmentActivity() {
                                                 val fillableLogins = logins
                                                     .filterNot { it.id in revokedIds }
                                                     .filter { item ->
-                                                        AutofillCredentialMatcher.hasFillableValue(item, usernameId, passwordId)
+                                                        AutofillCredentialMatcher.hasFillableValue(
+                                                            item,
+                                                            usernameId,
+                                                            passwordId,
+                                                            otpIds,
+                                                        )
                                                     }
                                                 allFillableLogins = fillableLogins
                                                 val matched = AutofillCredentialMatcher.match(
@@ -222,6 +230,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                                             item = chosen,
                                                             usernameId = usernameId,
                                                             passwordId = passwordId,
+                                                            otpIds = otpIds,
                                                             expectedAccount = account,
                                                             expectedLockGen = unlockGen,
                                                             expectedContentVer = unlockContentVer,
@@ -236,6 +245,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                                         item = matched.first(),
                                                         usernameId = usernameId,
                                                         passwordId = passwordId,
+                                                        otpIds = otpIds,
                                                         expectedAccount = account,
                                                         expectedLockGen = unlockGen,
                                                         expectedContentVer = unlockContentVer,
@@ -312,6 +322,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                                     item = item,
                                                     usernameId = usernameId,
                                                     passwordId = passwordId,
+                                                    otpIds = otpIds,
                                                     expectedAccount = unlockedAccount,
                                                     expectedLockGen = unlockedLockGen,
                                                     expectedContentVer = unlockedContentVer,
@@ -386,6 +397,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                                 item = item,
                                                 usernameId = usernameId,
                                                 passwordId = passwordId,
+                                                otpIds = otpIds,
                                                 expectedAccount = unlockedAccount,
                                                 expectedLockGen = unlockedLockGen,
                                                 expectedContentVer = unlockedContentVer,
@@ -437,6 +449,17 @@ class AutofillPromptActivity : FragmentActivity() {
         }.getOrNull()
     }
 
+    @Suppress("DEPRECATION")
+    private fun readAutofillIds(extraKey: String): List<AutofillId> {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent?.getParcelableArrayListExtra(extraKey, AutofillId::class.java)
+            } else {
+                intent?.getParcelableArrayListExtra<AutofillId>(extraKey)
+            }
+        }.getOrNull().orEmpty()
+    }
+
     /**
      * Completes dataset-level authentication (`Dataset.Builder.setAuthentication`)
      * by returning the selected [Dataset] directly after verifying session & deadline.
@@ -451,6 +474,7 @@ class AutofillPromptActivity : FragmentActivity() {
         item: VaultItemSummary,
         usernameId: AutofillId?,
         passwordId: AutofillId?,
+        otpIds: List<AutofillId> = emptyList(),
         expectedAccount: String? = null,
         expectedLockGen: Long? = null,
         expectedContentVer: Long? = null,
@@ -471,6 +495,7 @@ class AutofillPromptActivity : FragmentActivity() {
             val stillMatches = liveItem != null &&
                 liveItem.username == item.username &&
                 liveItem.password == item.password &&
+                liveItem.totpSecret == item.totpSecret &&
                 liveItem.uris == item.uris &&
                 liveItem.uriRules == item.uriRules &&
                 AutofillCredentialMatcher.match(
@@ -518,13 +543,26 @@ class AutofillPromptActivity : FragmentActivity() {
         @Suppress("DEPRECATION")
         val builder = Dataset.Builder(presentation)
         var addedField = false
+        var filledLogin = false
         if (usernameId != null && item.username.isNotBlank()) {
             builder.setValue(usernameId, AutofillValue.forText(item.username))
             addedField = true
+            filledLogin = true
         }
         if (passwordId != null && item.password.isNotEmpty()) {
             builder.setValue(passwordId, AutofillValue.forText(item.password))
             addedField = true
+            filledLogin = true
+        }
+        val otpValues = AutofillOtpFill.values(item.totpSecret, otpIds.size)
+        if (otpValues != null && otpValues.size == otpIds.size) {
+            otpIds.zip(otpValues).forEach { (id, value) ->
+                builder.setValue(id, AutofillValue.forText(value))
+            }
+            addedField = true
+        }
+        if (filledLogin) {
+            copyLoginTotp(item)
         }
         if (!addedField) {
             setResult(Activity.RESULT_CANCELED)
@@ -540,7 +578,28 @@ class AutofillPromptActivity : FragmentActivity() {
         finish()
     }
 
+    /**
+     * Copies the live TOTP when a login (username or password) is filled.
+     * [ClipboardAutoClearManager] marks the clip with [android.content.ClipDescription.EXTRA_IS_SENSITIVE].
+     */
+    private fun copyLoginTotp(item: VaultItemSummary) {
+        val code = AutofillOtpFill.codeForLoginClipboard(item.totpSecret) ?: return
+        val clearSec = getSharedPreferences("claviger_prefs", Context.MODE_PRIVATE)
+            .getInt(
+                VaultViewModel.PREF_CLIPBOARD_CLEAR_SEC,
+                VaultViewModel.DEFAULT_CLIPBOARD_CLEAR_SEC,
+            )
+        ClipboardAutoClearManager.getInstance(applicationContext)
+            .copySensitive("TOTP", code, clearSec)
+    }
+
     private fun parseLoginsForAutofill(vault: JSONObject?): List<VaultItemSummary> {
+        return AutofillLoginParser.parse(vault)
+    }
+}
+
+internal object AutofillLoginParser {
+    fun parse(vault: JSONObject?): List<VaultItemSummary> {
         val rawItems = vault?.optJSONArray("items") ?: return emptyList()
         val result = ArrayList<VaultItemSummary>()
         for (i in 0 until rawItems.length()) {
@@ -552,6 +611,7 @@ class AutofillPromptActivity : FragmentActivity() {
             if (!isLogin) continue
             var username = ""
             var password = ""
+            var totpSecret: String? = null
             val uris = mutableListOf<String>()
             val uriRules = mutableListOf<VaultUriRule>()
             val fields = obj.optJSONArray("fields")
@@ -562,6 +622,10 @@ class AutofillPromptActivity : FragmentActivity() {
                     when {
                         fieldIdLower == "username" -> username = f.optString("value", "")
                         fieldIdLower == "password" -> password = f.optString("value", "")
+                        fieldIdLower == "totp" -> {
+                            val value = f.optString("value", "")
+                            if (value.isNotBlank()) totpSecret = value
+                        }
                         fieldIdLower == "uri" || fieldIdLower == "url" ||
                             fieldIdLower.startsWith("uri-") || fieldIdLower.startsWith("url-") -> {
                             val v = f.optString("value", "").trim()
@@ -594,7 +658,11 @@ class AutofillPromptActivity : FragmentActivity() {
                     }
                 }
             }
-            if (username.isNotBlank() || password.isNotEmpty()) {
+            if (totpSecret.isNullOrBlank()) {
+                val topLevel = obj.optString("totp", "")
+                if (topLevel.isNotBlank()) totpSecret = topLevel
+            }
+            if (username.isNotBlank() || password.isNotEmpty() || !totpSecret.isNullOrBlank()) {
                 result.add(
                     VaultItemSummary(
                         id = id,
@@ -606,6 +674,8 @@ class AutofillPromptActivity : FragmentActivity() {
                         uri = uris.firstOrNull().orEmpty(),
                         uris = uris,
                         uriRules = uriRules,
+                        totpSecret = totpSecret,
+                        hasTotp = !totpSecret.isNullOrBlank(),
                     ),
                 )
             }

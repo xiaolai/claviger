@@ -101,6 +101,11 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         prepare(CredentialProviderRequest(services: serviceIdentifiers))
     }
 
+    @available(macOS 15.0, *)
+    override func prepareOneTimeCodeCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
+        prepare(CredentialProviderRequest(oneTimeCodeServices: serviceIdentifiers))
+    }
+
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier],
                                         requestParameters: ASPasskeyCredentialRequestParameters) {
         prepare(CredentialProviderRequest(parameters: requestParameters))
@@ -334,8 +339,10 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
 
     private var canUseSearchAllFallback: Bool {
         guard let request else { return false }
-        if case .password = request { return true }
-        return false
+        switch request {
+        case .password, .oneTimeCode: return true
+        case .passkey, .registerPasskey: return false
+        }
     }
 
     private func handleUnlocked(eligibleLogins: [ItemSummary], matches results: [CredentialProviderChoice]) {
@@ -359,7 +366,11 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
             }
         }
         matches = results
-        allLoginItems = eligibleLogins
+        if case .oneTimeCode = request {
+            allLoginItems = eligibleLogins.filter(\.hasTOTP)
+        } else {
+            allLoginItems = eligibleLogins
+        }
         if matches.isEmpty {
             if canUseSearchAllFallback && !allLoginItems.isEmpty {
                 searchingAll = true
@@ -454,18 +465,43 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         if searchingAll {
             guard let fallbackItem = selectedFallbackItem else { return }
             fillButton.isEnabled = false
+            let fillingOneTimeCode: Bool
+            if case .oneTimeCode = request {
+                fillingOneTimeCode = true
+            } else {
+                fillingOneTimeCode = false
+            }
             Task {
                 do {
-                    let disclosed = try await current.revealProviderFallbackPassword(
-                        item: fallbackItem.id,
-                        passwordProof: entered.isEmpty ? nil : entered
-                    )
-                    guard revision == generation else { return }
-                    invalidate()
-                    extensionContext.completeRequest(
-                        withSelectedCredential: ASPasswordCredential(user: disclosed.username, password: disclosed.password),
-                        completionHandler: nil
-                    )
+                    if fillingOneTimeCode {
+                        guard #available(macOS 15.0, *) else { throw PilotError.unavailable }
+                        var disclosure = try await current.request(.copyTOTP, item: fallbackItem.id)
+                        if case .prompt(let ticket) = disclosure {
+                            guard !entered.isEmpty else {
+                                await current.cancelDisclosure()
+                                throw PilotError.wrongPassword
+                            }
+                            disclosure = try await current.authorize(ticket, password: entered)
+                        }
+                        guard revision == generation else { return }
+                        guard case .value(let code) = disclosure, !code.isEmpty else { throw PilotError.unavailable }
+                        invalidate()
+                        extensionContext.completeOneTimeCodeRequest(
+                            using: ASOneTimeCodeCredential(code: code),
+                            completionHandler: nil
+                        )
+                    } else {
+                        let disclosed = try await current.revealProviderFallbackPassword(
+                            item: fallbackItem.id,
+                            passwordProof: entered.isEmpty ? nil : entered
+                        )
+                        guard revision == generation else { return }
+                        invalidate()
+                        extensionContext.completeRequest(
+                            withSelectedCredential: ASPasswordCredential(user: disclosed.username, password: disclosed.password),
+                            completionHandler: nil
+                        )
+                    }
                 } catch {
                     guard revision == generation else { return }
                     status.stringValue = error.localizedDescription

@@ -1,6 +1,6 @@
 [package]
 name = "claviger-import"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 publish = false
 description = "Universal zero-network vault importer for Claviger (.1pux, Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, Apple Passwords CSV)"

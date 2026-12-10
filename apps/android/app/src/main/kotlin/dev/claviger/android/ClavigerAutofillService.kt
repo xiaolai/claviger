@@ -82,7 +82,7 @@ internal object AutofillSessionCache {
             it.kind == VaultCategory.Logins &&
                 !it.reprompt &&
                 it.lifecycleState == "active" &&
-                (it.username.isNotBlank() || it.password.isNotEmpty())
+                (it.username.isNotBlank() || it.password.isNotEmpty() || !it.totpSecret.isNullOrBlank())
         }
     }
 
@@ -178,12 +178,125 @@ internal data class AutofillParsedFields(
     val webDomain: String?,
     val packageName: String?,
     val webScheme: String? = null,
+    val otpIds: List<AutofillId> = emptyList(),
 ) {
     val hasFillableFields: Boolean
-        get() = usernameId != null || passwordId != null
+        get() = usernameId != null || passwordId != null || otpIds.isNotEmpty()
 
     val allIds: Array<AutofillId>
-        get() = listOfNotNull(usernameId, passwordId).toTypedArray()
+        get() = (listOfNotNull(usernameId, passwordId) + otpIds).distinct().toTypedArray()
+}
+
+/**
+ * Framework-free description of one text input, so OTP detection can be unit-tested
+ * without an [AssistStructure].
+ */
+internal data class AutofillOtpFieldSignal(
+    val hints: List<String> = emptyList(),
+    val idEntry: String = "",
+    val hintText: String = "",
+    val htmlAutocomplete: String = "",
+    val isNumeric: Boolean = false,
+    val maxLength: Int = -1,
+    val isFocused: Boolean = false,
+    val blocksSegment: Boolean = false,
+)
+
+internal object AutofillOtpDetector {
+    const val MIN_SEGMENTED_BOXES = 4
+    const val MAX_SEGMENTED_BOXES = 8
+
+    private val EXPLICIT_TOKENS = listOf(
+        "2faappotp",
+        "one-time-code",
+        "one_time_code",
+        "otp",
+        "totp",
+        "verification",
+    )
+
+    fun isExplicit(signal: AutofillOtpFieldSignal): Boolean {
+        val blobs = buildList {
+            addAll(signal.hints)
+            add(signal.idEntry)
+            add(signal.hintText)
+            add(signal.htmlAutocomplete)
+        }
+        return blobs.any { blob ->
+            val lowered = blob.lowercase(Locale.ROOT)
+            EXPLICIT_TOKENS.any { token -> token in lowered }
+        }
+    }
+
+    fun isOneCharNumeric(signal: AutofillOtpFieldSignal): Boolean {
+        return signal.maxLength == 1 && (signal.isNumeric || isExplicit(signal))
+    }
+
+    /**
+     * Picks either one single-box OTP field or one 4–8 box digit group.
+     * A focused field wins. Otherwise an explicit single box wins over a segmented group.
+     */
+    fun selectIndices(signals: List<AutofillOtpFieldSignal>): List<Int> {
+        if (signals.isEmpty()) return emptyList()
+        val explicitSingles = signals.mapIndexedNotNull { index, signal ->
+            if (!signal.blocksSegment && isExplicit(signal) && signal.maxLength != 1) index else null
+        }
+        val oneChar = signals.indices.filter { index ->
+            val signal = signals[index]
+            !signal.blocksSegment && (isOneCharNumeric(signal) || (isExplicit(signal) && signal.maxLength == 1))
+        }
+        val runs = contiguousRuns(oneChar).filter { it.size in MIN_SEGMENTED_BOXES..MAX_SEGMENTED_BOXES }
+        val focused = signals.indexOfFirst { it.isFocused }.takeIf { it >= 0 }
+        if (focused != null) {
+            if (focused in explicitSingles) return listOf(focused)
+            runs.firstOrNull { focused in it }?.let { return it }
+        }
+        if (explicitSingles.isNotEmpty()) return listOf(explicitSingles.first())
+        return runs.firstOrNull().orEmpty()
+    }
+
+    private fun contiguousRuns(indices: List<Int>): List<List<Int>> {
+        if (indices.isEmpty()) return emptyList()
+        val runs = mutableListOf<MutableList<Int>>()
+        var current = mutableListOf(indices.first())
+        for (index in indices.drop(1)) {
+            if (index == current.last() + 1) {
+                current.add(index)
+            } else {
+                runs.add(current)
+                current = mutableListOf(index)
+            }
+        }
+        runs.add(current)
+        return runs
+    }
+}
+
+internal object AutofillOtpFill {
+    fun codeForLoginClipboard(
+        secret: String?,
+        epochSeconds: Long = System.currentTimeMillis() / 1000L,
+    ): String? {
+        val raw = secret?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val digits = TotpGenerator.generate(raw, epochSeconds)?.rawCode?.filter { it.isDigit() }.orEmpty()
+        return digits.takeIf { it.isNotEmpty() }
+    }
+
+    fun values(
+        secret: String?,
+        slotCount: Int,
+        epochSeconds: Long = System.currentTimeMillis() / 1000L,
+    ): List<String>? {
+        if (slotCount <= 0) return null
+        val code = codeForLoginClipboard(secret, epochSeconds) ?: return null
+        if (slotCount == 1) return listOf(code)
+        if (slotCount !in AutofillOtpDetector.MIN_SEGMENTED_BOXES..AutofillOtpDetector.MAX_SEGMENTED_BOXES) {
+            return null
+        }
+        if (code.length != slotCount) return null
+        return code.map { it.toString() }
+    }
 }
 
 internal object AutofillCredentialMatcher {
@@ -365,10 +478,12 @@ internal object AutofillCredentialMatcher {
         item: VaultItemSummary,
         usernameId: AutofillId?,
         passwordId: AutofillId?,
+        otpIds: List<AutofillId> = emptyList(),
     ): Boolean {
         val canFillUser = usernameId != null && item.username.isNotBlank()
         val canFillPass = passwordId != null && item.password.isNotEmpty()
-        return canFillUser || canFillPass
+        val canFillOtp = otpIds.isNotEmpty() && !item.totpSecret.isNullOrBlank()
+        return canFillUser || canFillPass || canFillOtp
     }
 
     private fun matchesUriRule(
@@ -454,9 +569,11 @@ internal object AutofillStructureParser {
     private data class CandidateField(
         val id: AutofillId,
         val isPassword: Boolean,
+        val isUsername: Boolean,
         val isFocused: Boolean,
         val documentDomain: String?,
         val documentScheme: String?,
+        val signal: AutofillOtpFieldSignal,
     )
 
     fun parse(structure: AssistStructure): AutofillParsedFields {
@@ -485,7 +602,29 @@ internal object AutofillStructureParser {
 
                 val isTextClass = inputClass == InputType.TYPE_CLASS_TEXT
                 val isNumberClass = inputClass == InputType.TYPE_CLASS_NUMBER
+                val isPhoneClass = inputClass == InputType.TYPE_CLASS_PHONE
                 val isUriInput = isTextClass && variation == InputType.TYPE_TEXT_VARIATION_URI
+                val htmlAutocomplete = htmlAttribute(node, "autocomplete").orEmpty()
+                val htmlInputMode = htmlAttribute(node, "inputmode")?.lowercase(Locale.ROOT).orEmpty()
+                val htmlMaxLength = htmlAttribute(node, "maxlength")?.toIntOrNull()
+                val viewMaxLength = node.maxTextLength
+                val maxLength = when {
+                    viewMaxLength > 0 -> viewMaxLength
+                    htmlMaxLength != null && htmlMaxLength > 0 -> htmlMaxLength
+                    else -> -1
+                }
+                val isNumeric = isNumberClass || isPhoneClass ||
+                    htmlInputMode == "numeric" || htmlInputMode == "decimal" || htmlInputMode == "tel"
+                val probed = AutofillOtpFieldSignal(
+                    hints = hints,
+                    idEntry = idEntry,
+                    hintText = hintText,
+                    htmlAutocomplete = htmlAutocomplete,
+                    isNumeric = isNumeric,
+                    maxLength = maxLength,
+                    isFocused = node.isFocused,
+                )
+                val explicitOtp = AutofillOtpDetector.isExplicit(probed)
 
                 val isPasswordInput = (isTextClass && (
                     variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
@@ -493,7 +632,7 @@ internal object AutofillStructureParser {
                         variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                     )) || (isNumberClass && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
 
-                val isPassword = !isUriInput && (
+                val isPassword = !explicitOtp && !isUriInput && (
                     hints.any { it == View.AUTOFILL_HINT_PASSWORD || it.contains("password") } ||
                         isPasswordInput ||
                         PASSWORD_KEYWORDS.any { idEntry.contains(it) || hintText.contains(it) }
@@ -504,7 +643,7 @@ internal object AutofillStructureParser {
                         variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
                     )
 
-                val isUsername = !isPassword && !isUriInput && (
+                val isUsername = !explicitOtp && !isPassword && !isUriInput && (
                     hints.any {
                         it == View.AUTOFILL_HINT_USERNAME ||
                             it == View.AUTOFILL_HINT_EMAIL_ADDRESS ||
@@ -515,10 +654,20 @@ internal object AutofillStructureParser {
                         USERNAME_KEYWORDS.any { idEntry.contains(it) || hintText.contains(it) }
                     )
 
-                if (isPassword) {
-                    candidates.add(CandidateField(autofillId, isPassword = true, isFocused = node.isFocused, documentDomain = nodeDomain, documentScheme = nodeScheme))
-                } else if (isUsername) {
-                    candidates.add(CandidateField(autofillId, isPassword = false, isFocused = node.isFocused, documentDomain = nodeDomain, documentScheme = nodeScheme))
+                val signal = probed.copy(blocksSegment = isPassword || isUsername)
+                val oneChar = AutofillOtpDetector.isOneCharNumeric(signal)
+                if (!isUriInput && (isPassword || isUsername || explicitOtp || oneChar)) {
+                    candidates.add(
+                        CandidateField(
+                            id = autofillId,
+                            isPassword = isPassword,
+                            isUsername = isUsername,
+                            isFocused = node.isFocused,
+                            documentDomain = nodeDomain,
+                            documentScheme = nodeScheme,
+                            signal = signal,
+                        ),
+                    )
                 }
             }
             for (i in 0 until node.childCount) {
@@ -577,8 +726,10 @@ internal object AutofillStructureParser {
 
         val passwordId = scopedCandidates.firstOrNull { it.isPassword && it.isFocused }?.id
             ?: scopedCandidates.firstOrNull { it.isPassword }?.id
-        val usernameId = scopedCandidates.firstOrNull { !it.isPassword && it.isFocused }?.id
-            ?: scopedCandidates.firstOrNull { !it.isPassword }?.id
+        val usernameId = scopedCandidates.firstOrNull { it.isUsername && it.isFocused }?.id
+            ?: scopedCandidates.firstOrNull { it.isUsername }?.id
+        val otpIndexes = AutofillOtpDetector.selectIndices(scopedCandidates.map { it.signal })
+        val otpIds = otpIndexes.map { scopedCandidates[it].id }
 
         return AutofillParsedFields(
             usernameId = usernameId,
@@ -586,7 +737,13 @@ internal object AutofillStructureParser {
             webDomain = selectedDomain,
             packageName = packageName,
             webScheme = selectedScheme,
+            otpIds = otpIds,
         )
+    }
+
+    private fun htmlAttribute(node: AssistStructure.ViewNode, name: String): String? {
+        val attributes = node.htmlInfo?.attributes ?: return null
+        return attributes.firstOrNull { it.first.equals(name, ignoreCase = true) }?.second
     }
 }
 
@@ -738,6 +895,7 @@ class ClavigerAutofillService : AutofillService() {
         const val EXTRA_PACKAGE_NAME = "dev.claviger.android.autofill.PACKAGE_NAME"
         const val EXTRA_SELECTED_ITEM_ID = "dev.claviger.android.autofill.SELECTED_ITEM_ID"
         const val EXTRA_NEEDS_APP_APPROVAL = "dev.claviger.android.autofill.NEEDS_APP_APPROVAL"
+        const val EXTRA_OTP_IDS = "dev.claviger.android.autofill.OTP_IDS"
     }
 
     override fun onFillRequest(
@@ -818,7 +976,12 @@ class ClavigerAutofillService : AutofillService() {
                 packageName = verifiedPackage,
                 webScheme = parsed.webScheme,
             ).filter { item ->
-                AutofillCredentialMatcher.hasFillableValue(item, parsed.usernameId, parsed.passwordId)
+                AutofillCredentialMatcher.hasFillableValue(
+                    item,
+                    parsed.usernameId,
+                    parsed.passwordId,
+                    parsed.otpIds,
+                )
             }
         }
 
@@ -832,6 +995,7 @@ class ClavigerAutofillService : AutofillService() {
                     item = item,
                     usernameId = parsed.usernameId,
                     passwordId = parsed.passwordId,
+                    otpIds = parsed.otpIds,
                     webDomain = verifiedWebDomain,
                     webScheme = parsed.webScheme,
                     targetPackage = verifiedPackage,
@@ -873,6 +1037,7 @@ class ClavigerAutofillService : AutofillService() {
         val authIntent = Intent(this, AutofillPromptActivity::class.java).apply {
             parsed.usernameId?.let { putExtra(EXTRA_USERNAME_ID, it) }
             parsed.passwordId?.let { putExtra(EXTRA_PASSWORD_ID, it) }
+            putOtpIds(this, parsed.otpIds)
             verifiedWebDomain?.let { putExtra(EXTRA_WEB_DOMAIN, it) }
             parsed.webScheme?.let { putExtra(EXTRA_WEB_SCHEME, it) }
             promptPackage?.let { putExtra(EXTRA_PACKAGE_NAME, it) }
@@ -904,7 +1069,7 @@ class ClavigerAutofillService : AutofillService() {
             menuPresentation = presentation,
             inlinePresentation = inlinePresentation,
             authSender = pendingIntent.intentSender,
-            fieldIds = listOfNotNull(parsed.usernameId, parsed.passwordId),
+            fieldIds = listOfNotNull(parsed.usernameId, parsed.passwordId) + parsed.otpIds,
         )
         responseBuilder.addDataset(unlockDataset)
         callback.onSuccess(responseBuilder.build())
@@ -1017,10 +1182,16 @@ class ClavigerAutofillService : AutofillService() {
         return builder.build()
     }
 
+    private fun putOtpIds(intent: Intent, otpIds: List<AutofillId>) {
+        if (otpIds.isEmpty()) return
+        intent.putParcelableArrayListExtra(EXTRA_OTP_IDS, ArrayList(otpIds))
+    }
+
     private fun buildGuardedDataset(
         item: VaultItemSummary,
         usernameId: AutofillId?,
         passwordId: AutofillId?,
+        otpIds: List<AutofillId>,
         webDomain: String?,
         webScheme: String?,
         targetPackage: String?,
@@ -1034,6 +1205,7 @@ class ClavigerAutofillService : AutofillService() {
         val authIntent = Intent(this, AutofillPromptActivity::class.java).apply {
             usernameId?.let { putExtra(EXTRA_USERNAME_ID, it) }
             passwordId?.let { putExtra(EXTRA_PASSWORD_ID, it) }
+            putOtpIds(this, otpIds)
             webDomain?.let { putExtra(EXTRA_WEB_DOMAIN, it) }
             webScheme?.let { putExtra(EXTRA_WEB_SCHEME, it) }
             targetPackage?.let { putExtra(EXTRA_PACKAGE_NAME, it) }
@@ -1045,9 +1217,11 @@ class ClavigerAutofillService : AutofillService() {
             authIntent,
             PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE,
         )
+        val canFillOtp = otpIds.isNotEmpty() && !item.totpSecret.isNullOrBlank()
         val fieldIds = buildList {
             if (usernameId != null && item.username.isNotBlank()) add(usernameId)
             if (passwordId != null && item.password.isNotEmpty()) add(passwordId)
+            if (canFillOtp) addAll(otpIds)
         }
         if (fieldIds.isEmpty()) return null
         val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

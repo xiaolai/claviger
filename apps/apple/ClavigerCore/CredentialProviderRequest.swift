@@ -43,12 +43,23 @@ public enum ClavigerAppGroup {
 
 enum CredentialProviderRequest: Sendable {
     case password(CredentialTarget, recordID: UUID?)
+    case oneTimeCode(CredentialTarget?, recordID: UUID?)
     case passkey(WebsitePasskeyRequest, recordID: UUID?)
     case registerPasskey(WebsitePasskeyRegistrationRequest)
 
     init?(services: [ASCredentialServiceIdentifier], recordID: UUID? = nil) {
         guard let target = CredentialTarget(systemServices: services) else { return nil }
         self = .password(target, recordID: recordID)
+    }
+
+    /// System one-time-code AutoFill. An empty service list still shows every TOTP login.
+    init?(oneTimeCodeServices services: [ASCredentialServiceIdentifier], recordID: UUID? = nil) {
+        if services.isEmpty {
+            self = .oneTimeCode(nil, recordID: recordID)
+            return
+        }
+        guard let target = CredentialTarget(systemServices: services) else { return nil }
+        self = .oneTimeCode(target, recordID: recordID)
     }
 
     init?(registrationRequest: any ASCredentialRequest) {
@@ -76,6 +87,13 @@ enum CredentialProviderRequest: Sendable {
     }
 
     init?(systemRequest: any ASCredentialRequest) {
+        if #available(macOS 15.0, iOS 18.0, *), systemRequest.type == .oneTimeCode {
+            guard let identity = systemRequest.credentialIdentity as? ASOneTimeCodeCredentialIdentity else { return nil }
+            let recordID = identity.recordIdentifier.flatMap(UUID.init(uuidString:))
+            guard identity.recordIdentifier == nil || recordID != nil else { return nil }
+            self.init(oneTimeCodeServices: [identity.serviceIdentifier], recordID: recordID)
+            return
+        }
         switch systemRequest.type {
         case .password:
             guard let identity = systemRequest.credentialIdentity as? ASPasswordCredentialIdentity,
@@ -102,6 +120,7 @@ enum CredentialProviderRequest: Sendable {
     var label: String? {
         switch self {
         case .password(let target, _): target.serviceLabel
+        case .oneTimeCode(let target, _): target?.serviceLabel ?? "one-time code"
         case .passkey(let request, _): request.relyingPartyID
         case .registerPasskey(let request): request.relyingPartyID
         }
@@ -110,6 +129,7 @@ enum CredentialProviderRequest: Sendable {
     var actionTitle: String {
         switch self {
         case .password: "Fill password"
+        case .oneTimeCode: "Fill verification code"
         case .passkey: "Use passkey"
         case .registerPasskey: "Save passkey"
         }
@@ -174,6 +194,22 @@ enum CredentialProviderRequest: Sendable {
             return CredentialCandidate.labelled(candidates).map {
                 CredentialProviderChoice(label: $0.label, selection: .password($0.candidate))
             }
+        case .oneTimeCode(let target, let recordID):
+            let eligible = try await session.providerEligibleLogins()
+            let totpIDs = Set(eligible.filter(\.hasTOTP).map(\.id))
+            let candidates: [CredentialCandidate]
+            if let target {
+                candidates = try await session.credentialCandidates(for: target)
+                    .filter { (recordID == nil || $0.id == recordID) && totpIDs.contains($0.id) }
+            } else {
+                candidates = eligible
+                    .filter { $0.hasTOTP && (recordID == nil || $0.id == recordID) }
+                    .map { CredentialCandidate(id: $0.id, title: $0.name, requiresPassword: $0.reprompt) }
+            }
+            let ordered = candidates.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            return CredentialCandidate.labelled(ordered).map {
+                CredentialProviderChoice(label: $0.label, selection: .oneTimeCode($0.candidate))
+            }
         case .passkey(let challenge, let recordID):
             let offer = try await session.websitePasskeyOffer(for: challenge)
             let candidates = offer.choices.filter { recordID == nil || $0.itemID == recordID }
@@ -204,6 +240,10 @@ enum CredentialProviderRequest: Sendable {
         case (.password(let target, _), .password(let selected)):
             return .password(try await session.credential(item: selected.id, for: target,
                 passwordProof: password, biometricVerified: biometricVerified))
+        case (.oneTimeCode(let target, _), .oneTimeCode(let selected)):
+            let code = try await session.providerOneTimeCode(item: selected.id, for: target,
+                passwordProof: password, biometricVerified: biometricVerified)
+            return .oneTimeCode(code)
         case (.passkey(let challenge, _), .passkey(let offer, let item, let id)):
             let assertion = try await session.assertWebsitePasskey(offerID: offer, item: item,
                 credentialID: id, passwordProof: password, biometricVerified: biometricVerified)
@@ -221,6 +261,7 @@ enum CredentialProviderRequest: Sendable {
 struct CredentialProviderChoice: Sendable {
     enum Selection: Sendable {
         case password(CredentialCandidate)
+        case oneTimeCode(CredentialCandidate)
         case passkey(UUID, UUID, Data)
         case registerPasskey(UUID?)
     }
@@ -231,6 +272,7 @@ struct CredentialProviderChoice: Sendable {
     var requiresPassword: Bool {
         switch selection {
         case .password(let selected): selected.requiresPassword
+        case .oneTimeCode(let selected): selected.requiresPassword
         case .passkey, .registerPasskey: true
         }
     }
@@ -248,6 +290,7 @@ struct CredentialProviderChoice: Sendable {
 
 enum CredentialProviderResponse: Sendable {
     case password(ProviderPassword)
+    case oneTimeCode(String)
     case passkey(WebsitePasskeyRequest, WebsitePasskeyAssertion)
     case registration(WebsitePasskeyRegistrationRequest, WebsitePasskeyRegistration)
 
@@ -263,6 +306,9 @@ enum CredentialProviderResponse: Sendable {
         case .password(let value):
             context.completeRequest(withSelectedCredential: ASPasswordCredential(user: value.username,
                 password: value.password), completionHandler: nil)
+        case .oneTimeCode(let code):
+            guard #available(macOS 15.0, iOS 18.0, *) else { return }
+            context.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil)
         case .passkey(let request, let assertion):
             context.completeAssertionRequest(using: ASPasskeyAssertionCredential(
                 userHandle: assertion.userHandle ?? Data(), relyingParty: request.relyingPartyID,

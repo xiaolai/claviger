@@ -10,7 +10,7 @@ set -euo pipefail
 #
 # Options:
 #   --team-id <id>                      Apple Developer Team ID (defaults to $APPLE_TEAM_ID)
-#   --version <ver>                     Override MARKETING_VERSION (default: 0.4.1)
+#   --version <ver>                     Override MARKETING_VERSION (default: 0.4.2)
 #   --build-number <n>                  Override CURRENT_PROJECT_VERSION (default: git rev-list --count HEAD)
 #   --output <dir>                      Output directory (default: .native-build/appstore-macos)
 #   --archive-only                      Stop after creating & verifying .xcarchive (skip -exportArchive)

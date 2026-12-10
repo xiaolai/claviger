@@ -25,7 +25,10 @@ import Testing
         details: .login(NewLogin(username: "caesar@rome.test", password: "initial-password-123", website: "https://github.com"))
     )
     #expect(afterCreate.items.count == 1)
-    let itemID = try #require(afterCreate.items.first?.id)
+    let item = try #require(afterCreate.items.first)
+    let itemID = item.id
+    let creationDate = try #require(item.creationDate)
+    #expect(item.revisionDate == creationDate)
 
     #expect(afterCreate.itemCreation == .saved(itemID))
     let ready = try await session.acknowledgeCreate()
@@ -45,6 +48,10 @@ import Testing
     let afterEdit = try await session.saveItemEdits(draft.id, changes: [.password("rotated-password-456")])
     #expect(afterEdit.items.count == 1)
     let detail = try await session.detail(for: itemID)
+    let revisionDate = try #require(detail.revisionDate)
+    #expect(detail.creationDate == creationDate)
+    #expect(revisionDate >= creationDate)
+    #expect(afterEdit.items.first?.revisionDate == revisionDate)
     #expect(detail.passwordHistory.count == 1)
     #expect(detail.passwordHistory.first?.password == "initial-password-123")
 

@@ -2,6 +2,20 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [0.4.2] - 2026-12-11
+
+### Highlights
+- **Native OTP/TOTP AutoFill (Android & Apple):**
+  - **Android (`ClavigerAutofillService` & `AutofillPromptActivity`):** Added single-box and 4–8 box segmented OTP field detection (`one-time-code`, `2faAppOTP`, `otp`/`totp` hints, and 1-char numeric field groups), live TOTP code computation and direct fill, plus sensitive-flagged (`EXTRA_IS_SENSITIVE=true`) TOTP clipboard copy on login fill.
+  - **Apple (iOS & macOS `ClavigerPasswordProvider`):** Enabled `ASOneTimeCodeCredential` (`SupportsOneTimeCode = true`) so system AutoFill natively fills Claviger TOTP codes.
+- **Localized Item Creation & Modification Timestamps:**
+  - Surfaced item `creationDate` and `revisionDate` across macOS, iOS, and Android Item Detail views as a localized Created / Modified metadata section.
+- **Quick Access & Android Passkey UX:**
+  - Armed macOS Quick Access Touch ID automatically on present and upgraded MV3 3-step AutoFill.
+  - Improved Android passkey unlock prompt to reuse an active unlocked vault session or auto-trigger BiometricPrompt immediately on launch.
+- **Personal Deploy Fix:**
+  - Fixed `scripts/deploy-personal.sh` to invoke Gradle inside `apps/android` rather than the pre-reorganization `android` directory.
+
 ## [0.4.1] - 2026-12-09
 
 ### Highlights

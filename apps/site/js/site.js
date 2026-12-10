@@ -22,8 +22,8 @@ const OS_DOWNLOADS = {
     note: "Linux · Native GTK4 C17 + libsecret + shared Rust core",
   },
   default: {
-    cta: "Download Claviger v0.4.1",
-    note: "v0.4.1 · Signed releases with SHA256SUMS & Cosign bundles",
+    cta: "Download Claviger v0.4.2",
+    note: "v0.4.2 · Signed releases with SHA256SUMS & Cosign bundles",
   },
 };
 

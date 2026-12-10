@@ -45,7 +45,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>$bundle_name</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.4.1</string>
+    <key>CFBundleShortVersionString</key><string>0.4.2</string>
     <key>CFBundleVersion</key><string>$build_number</string>
     <key>ClavigerBuildSHA</key><string>$git_sha</string>
     <key>NSHumanReadableCopyright</key><string>© @xiaolai (https://lixiaolai.com) · ISC License</string>
@@ -64,6 +64,10 @@ for key in CFBundleIconFile CFBundleIconName; do
 done
 install -m 644 "$root/apps/apple/Support/icon18_safari.png" "$app/Contents/Resources/MenuBarIcon.png"
 install -m 644 "$root/apps/apple/Support/icon18_safari@2x.png" "$app/Contents/Resources/MenuBarIcon@2x.png"
+for localization in "$root/apps/apple/Support/ItemMetadata/"*.lproj; do
+    install -d "$app/Contents/Resources/${localization##*/}"
+    install -m 644 "$localization/Localizable.strings" "$app/Contents/Resources/${localization##*/}/"
+done
 
 native_host_dest="$app/Contents/Helpers/claviger-native-host"
 rm -f "$native_host_dest"
@@ -98,7 +102,7 @@ if [ -z "${1:-}" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
         test -x "$built_appex/Contents/MacOS/ClavigerPasswordProvider"
         mkdir -p "$app/Contents/PlugIns"
         cp -R "$built_appex" "$appex_dest"
-        plutil -replace CFBundleShortVersionString -string "0.4.1" "$appex_dest/Contents/Info.plist"
+        plutil -replace CFBundleShortVersionString -string "0.4.2" "$appex_dest/Contents/Info.plist"
         plutil -replace CFBundleVersion -string "$build_number" "$appex_dest/Contents/Info.plist"
     else
         printf '%s\n' '[build-native-app] Warning: xcodegen/xcodebuild not found; skipping ClavigerPasswordProvider.appex embedding.' >&2

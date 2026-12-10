@@ -11,7 +11,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 DEFAULT_VERSION="$(sed -n 's/.*<key>CFBundleShortVersionString<\/key><string>\([^<]*\)<\/string>.*/\1/p' "$REPO_ROOT/scripts/build-native-app.sh" | head -n 1)"
-VERSION="${DEFAULT_VERSION:-0.4.1}"
+VERSION="${DEFAULT_VERSION:-0.4.2}"
 BASE_REF="origin/main"
 RELEASE_BRANCH=""
 DRY_RUN=0

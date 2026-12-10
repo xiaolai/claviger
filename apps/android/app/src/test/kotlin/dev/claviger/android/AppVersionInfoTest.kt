@@ -20,7 +20,7 @@ class AppVersionInfoTest {
     @Test
     fun formatDisplayAppliesFallbacksForBlankOrNonPositiveValues() {
         assertEquals(
-            "Version 0.4.1 (1)",
+            "Version 0.4.2 (1)",
             AppVersionInfo.formatDisplay("   ", 0, "  "),
         )
     }
@@ -40,7 +40,7 @@ class AppVersionInfoTest {
 
     @Test
     fun exposesCanonicalAuthorAndRepositoryMetadata() {
-        assertEquals("0.4.1", AppVersionInfo.FALLBACK_VERSION_NAME)
+        assertEquals("0.4.2", AppVersionInfo.FALLBACK_VERSION_NAME)
         assertEquals("@xiaolai", AppVersionInfo.AUTHOR_HANDLE)
         assertEquals("https://lixiaolai.com", AppVersionInfo.AUTHOR_URL)
         assertEquals("@xiaolai (https://lixiaolai.com)", AppVersionInfo.AUTHOR_DISPLAY)

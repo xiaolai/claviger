@@ -130,10 +130,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -153,6 +155,7 @@ import androidx.window.layout.FoldingFeature
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.net.URI
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 enum class VaultNavSection(val label: String, val icon: ImageVector) {
@@ -2914,7 +2917,43 @@ private fun VaultInspectorPane(
                     }
                 }
             }
+
+            ItemTimestampSection(item)
         }
+    }
+}
+
+@Composable
+private fun ItemTimestampSection(item: VaultItemSummary) {
+    val creationDate = item.creationDate
+    val revisionDate = item.revisionDate
+    if (creationDate == null && revisionDate == null) return
+
+    val locale = LocalConfiguration.current.locales[0]
+    val zone = ZoneId.systemDefault()
+    InspectorSectionCard(title = stringResource(R.string.item_information)) {
+        if (creationDate != null) {
+            val value = remember(creationDate, locale, zone) { formatItemTimestamp(creationDate, locale, zone) }
+            ItemTimestampRow(stringResource(R.string.item_created), value)
+        }
+        if (revisionDate != null) {
+            if (creationDate != null) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            val value = remember(revisionDate, locale, zone) { formatItemTimestamp(revisionDate, locale, zone) }
+            ItemTimestampRow(stringResource(R.string.item_modified), value)
+        }
+    }
+}
+
+@Composable
+private fun ItemTimestampRow(label: String, value: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { }
+            .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.sm),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

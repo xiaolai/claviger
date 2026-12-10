@@ -1,6 +1,6 @@
 {
   "name": "claviger-browser-native",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "Original Claviger Chrome MV3 Extension communicating over Native Messaging (pro.claviger.native_host)",
