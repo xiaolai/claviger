@@ -365,16 +365,31 @@ internal object LocalVaultImport {
         } else {
             ByteArray(32).also { rng.nextBytes(it) }.let { Base64.getEncoder().encodeToString(it) }
         }
-        val ivBytes = ByteArray(12).also { rng.nextBytes(it) }
-        val ivB64 = Base64.getEncoder().encodeToString(ivBytes)
-        val hasKeyfile = keyfileData != null
         val effectiveSalt = effectiveSaltB64(finalSaltB64, keyfileData)
         val derived = keyDeriver(masterPassword, effectiveSalt, kdf)
+        return try {
+            sealEnvelopeWithKey(plaintextJson, kdf, finalSaltB64, keyfileData != null, derived.envelopeKeyBytes)
+        } finally {
+            derived.envelopeKeyBytes.fill(0)
+        }
+    }
+
+    /** Uses an already-derived envelope key. The caller owns and clears the key bytes. */
+    internal fun sealEnvelopeWithKey(
+        plaintextJson: String,
+        kdf: LocalVaultKdf,
+        saltB64: String,
+        hasKeyfile: Boolean,
+        envelopeKey: ByteArray,
+    ): ByteArray {
+        require(envelopeKey.size == 32) { "Invalid local vault envelope key length." }
+        val ivBytes = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val ivB64 = Base64.getEncoder().encodeToString(ivBytes)
         val draftEnvelope = LocalVaultEnvelopeData(
             magic = MAGIC,
             version = EXPECTED_VERSION,
             kdf = kdf,
-            salt = finalSaltB64,
+            salt = saltB64,
             iv = ivB64,
             ciphertext = "",
             hasKeyfile = hasKeyfile,
@@ -384,13 +399,12 @@ internal object LocalVaultImport {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(
                 Cipher.ENCRYPT_MODE,
-                SecretKeySpec(derived.envelopeKeyBytes, "AES"),
+                SecretKeySpec(envelopeKey, "AES"),
                 GCMParameterSpec(128, ivBytes),
             )
             cipher.updateAAD(draftEnvelope.canonicalAAD())
             cipher.doFinal(plaintextBytes)
         } finally {
-            derived.envelopeKeyBytes.fill(0)
             plaintextBytes.fill(0)
         }
         val ctB64 = Base64.getEncoder().encodeToString(combinedCiphertext)
@@ -398,7 +412,7 @@ internal object LocalVaultImport {
             .put("magic", MAGIC)
             .put("version", EXPECTED_VERSION)
             .put("kdf", kdf.toJsonObject())
-            .put("salt", finalSaltB64)
+            .put("salt", saltB64)
             .put("iv", ivB64)
             .put("ciphertext", ctB64)
         if (hasKeyfile) {
