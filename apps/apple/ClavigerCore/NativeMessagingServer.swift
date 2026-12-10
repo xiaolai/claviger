@@ -8,9 +8,10 @@ public struct NativeMessagingActiveTab: Codable, Sendable, Equatable {
     public let url: String
     public let title: String?
     public let origin: String?
+    public let tabId: Int?
     public let updatedAt: Date
 
-    public init(url: String, title: String? = nil, origin: String? = nil, updatedAt: Date = Date()) {
+    public init(url: String, title: String? = nil, origin: String? = nil, tabId: Int? = nil, updatedAt: Date = Date()) {
         self.url = url
         self.title = title
         self.origin = origin ?? URL(string: url).flatMap { parsed -> String? in
@@ -20,6 +21,7 @@ public struct NativeMessagingActiveTab: Codable, Sendable, Equatable {
             }
             return "\(scheme)://\(host)"
         }
+        self.tabId = tabId
         self.updatedAt = updatedAt
     }
 
@@ -302,6 +304,11 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
     public let allowedCredentialIds: [String]?
     public let excludedCredentialIds: [String]?
     public let clientDataJSON: String?
+    public let fillRequestId: String?
+    public let ok: Bool?
+    public let filledCount: Int?
+    public let totpCopied: Bool?
+    public let error: String?
     public let isJsonRpc: Bool
 
     private struct ParamsPayload: Codable, Sendable, Equatable {
@@ -329,6 +336,12 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         let allowedCredentialIds: [String]?
         let excludedCredentialIds: [String]?
         let clientDataJSON: String?
+        let requestId: String?
+        let fillRequestId: String?
+        let ok: Bool?
+        let filledCount: Int?
+        let totpCopied: Bool?
+        let error: String?
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -337,6 +350,7 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         case mode, userAction, tabId, query, tabTitle, limit
         case rpId, rpName, credentialId, userHandle, userName, userDisplayName
         case allowedCredentialIds, excludedCredentialIds, clientDataJSON
+        case fillRequestId, ok, filledCount, totpCopied, error
     }
 
     public init(
@@ -366,6 +380,11 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         allowedCredentialIds: [String]? = nil,
         excludedCredentialIds: [String]? = nil,
         clientDataJSON: String? = nil,
+        fillRequestId: String? = nil,
+        ok: Bool? = nil,
+        filledCount: Int? = nil,
+        totpCopied: Bool? = nil,
+        error: String? = nil,
         isJsonRpc: Bool = false
     ) {
         self.type = type
@@ -394,6 +413,11 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         self.allowedCredentialIds = allowedCredentialIds
         self.excludedCredentialIds = excludedCredentialIds
         self.clientDataJSON = clientDataJSON
+        self.fillRequestId = fillRequestId
+        self.ok = ok
+        self.filledCount = filledCount
+        self.totpCopied = totpCopied
+        self.error = error
         self.isJsonRpc = isJsonRpc
     }
 
@@ -452,6 +476,11 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
         self.allowedCredentialIds = try params?.allowedCredentialIds ?? container.decodeIfPresent([String].self, forKey: .allowedCredentialIds)
         self.excludedCredentialIds = try params?.excludedCredentialIds ?? container.decodeIfPresent([String].self, forKey: .excludedCredentialIds)
         self.clientDataJSON = try params?.clientDataJSON ?? container.decodeIfPresent(String.self, forKey: .clientDataJSON)
+        self.fillRequestId = try params?.fillRequestId ?? params?.requestId ?? container.decodeIfPresent(String.self, forKey: .fillRequestId)
+        self.ok = try params?.ok ?? container.decodeIfPresent(Bool.self, forKey: .ok)
+        self.filledCount = try params?.filledCount ?? container.decodeIfPresent(Int.self, forKey: .filledCount)
+        self.totpCopied = try params?.totpCopied ?? container.decodeIfPresent(Bool.self, forKey: .totpCopied)
+        self.error = try params?.error ?? container.decodeIfPresent(String.self, forKey: .error)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -483,7 +512,13 @@ public struct NativeMessagingRequest: Codable, Sendable, Equatable {
                 userDisplayName: userDisplayName,
                 allowedCredentialIds: allowedCredentialIds,
                 excludedCredentialIds: excludedCredentialIds,
-                clientDataJSON: clientDataJSON
+                clientDataJSON: clientDataJSON,
+                requestId: fillRequestId,
+                fillRequestId: fillRequestId,
+                ok: ok,
+                filledCount: filledCount,
+                totpCopied: totpCopied,
+                error: error
             )
             try container.encode(params, forKey: .params)
         } else {
@@ -808,6 +843,38 @@ public struct NativeMessagingEvent: Codable, Sendable, Equatable {
     }
 }
 
+public struct QuickAccessFillRequestEvent: Codable, Sendable, Equatable {
+    public let type: String
+    public let event: String
+    public let requestId: String
+    public let tabId: Int
+    public let origin: String
+    public let itemId: UUID
+
+    public init(requestId: String, tabId: Int, origin: String, itemId: UUID) {
+        self.type = "event"
+        self.event = "quickAccess.fillRequested"
+        self.requestId = requestId
+        self.tabId = tabId
+        self.origin = origin
+        self.itemId = itemId
+    }
+}
+
+public struct QuickAccessFillResult: Sendable, Equatable {
+    public let ok: Bool
+    public let filledCount: Int
+    public let totpCopied: Bool
+    public let error: String?
+
+    public init(ok: Bool, filledCount: Int = 0, totpCopied: Bool = false, error: String? = nil) {
+        self.ok = ok
+        self.filledCount = filledCount
+        self.totpCopied = totpCopied
+        self.error = error
+    }
+}
+
 public protocol NativeMessagingVaultDelegate: Sendable {
     func nativeMessagingStatus() async -> NativeMessagingStatus
     func nativeMessagingMatches(for originURL: URL) async -> [NativeMessagingMatch]
@@ -1026,6 +1093,7 @@ public final class NativeMessagingServer: @unchecked Sendable {
     private var running = false
     private var delegate: (any NativeMessagingVaultDelegate)?
     private var activeClients: [Int32: ClientConnection] = [:]
+    private var pendingQuickAccessFills: [String: CheckedContinuation<QuickAccessFillResult?, Never>] = [:]
     private var latestActiveTab: NativeMessagingActiveTab?
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -1148,7 +1216,13 @@ public final class NativeMessagingServer: @unchecked Sendable {
         running = false
         let clients = Array(activeClients.values)
         activeClients.removeAll()
+        let pendingFills = Array(pendingQuickAccessFills.values)
+        pendingQuickAccessFills.removeAll()
         stateLock.unlock()
+
+        for continuation in pendingFills {
+            continuation.resume(returning: nil)
+        }
 
         if fd >= 0 {
             Darwin.shutdown(fd, SHUT_RDWR)
@@ -1174,6 +1248,53 @@ public final class NativeMessagingServer: @unchecked Sendable {
                 _ = client.writeFrame(payload, nonBlocking: true)
             }
         }
+    }
+
+    public func requestQuickAccessFill(
+        tabId: Int,
+        origin: String,
+        itemId: UUID,
+        timeoutMs: Int = 350
+    ) async -> QuickAccessFillResult? {
+        let clients = stateLock.withLock { Array(activeClients.values) }
+        guard !clients.isEmpty else { return nil }
+
+        let requestId = "qa_\(UUID().uuidString)"
+        let event = QuickAccessFillRequestEvent(
+            requestId: requestId,
+            tabId: tabId,
+            origin: origin,
+            itemId: itemId
+        )
+        guard let payload = try? encoder.encode(event) else { return nil }
+
+        return await withCheckedContinuation { (continuation: CheckedContinuation<QuickAccessFillResult?, Never>) in
+            stateLock.withLock {
+                pendingQuickAccessFills[requestId] = continuation
+            }
+
+            broadcastQueue.async {
+                for client in clients {
+                    _ = client.writeFrame(payload, nonBlocking: true)
+                }
+            }
+
+            let delayMs = max(50, timeoutMs)
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(delayMs))
+                self?.completePendingQuickAccessFill(requestId: requestId, result: nil)
+            }
+        }
+    }
+
+    @discardableResult
+    public func completePendingQuickAccessFill(requestId: String, result: QuickAccessFillResult?) -> Bool {
+        stateLock.lock()
+        let continuation = pendingQuickAccessFills.removeValue(forKey: requestId)
+        stateLock.unlock()
+        guard let continuation else { return false }
+        continuation.resume(returning: result)
+        return true
     }
 
     public func handleRequestData(_ data: Data) async -> Data {
@@ -1391,6 +1512,19 @@ public final class NativeMessagingServer: @unchecked Sendable {
             )
             switch result {
             case .success(let payload):
+                if request.userAction == "fillUsername" {
+                    return NativeMessagingResponse(
+                        ok: true,
+                        type: request.type,
+                        requestId: request.requestId,
+                        itemId: payload.itemId,
+                        username: payload.username,
+                        password: "",
+                        totp: nil,
+                        totpCopied: false,
+                        value: payload.username
+                    )
+                }
                 let resolvedValue: String?
                 switch request.userAction {
                 case "copyUsername": resolvedValue = payload.username
@@ -1506,7 +1640,7 @@ public final class NativeMessagingServer: @unchecked Sendable {
             guard let rawURL = request.url ?? request.origin, !rawURL.isEmpty else {
                 return .failure(type: request.type, requestId: request.requestId, error: "Missing url")
             }
-            let tab = NativeMessagingActiveTab(url: rawURL, title: request.title)
+            let tab = NativeMessagingActiveTab(url: rawURL, title: request.title, tabId: request.tabId)
             stateLock.withLock { latestActiveTab = tab }
             await currentDelegate.nativeMessagingActiveTabUpdated(tab)
             return NativeMessagingResponse(
@@ -1514,6 +1648,24 @@ public final class NativeMessagingServer: @unchecked Sendable {
                 type: request.type,
                 requestId: request.requestId,
                 activeTab: tab,
+                acknowledged: true
+            )
+
+        case "quickAccess.fillResult":
+            guard let targetID = request.fillRequestId ?? request.requestId, !targetID.isEmpty else {
+                return .failure(type: request.type, requestId: request.requestId, error: "Missing requestId")
+            }
+            let fillResult = QuickAccessFillResult(
+                ok: request.ok ?? false,
+                filledCount: request.filledCount ?? 0,
+                totpCopied: request.totpCopied ?? false,
+                error: request.error
+            )
+            _ = completePendingQuickAccessFill(requestId: targetID, result: fillResult)
+            return NativeMessagingResponse(
+                ok: true,
+                type: request.type,
+                requestId: request.requestId,
                 acknowledged: true
             )
 

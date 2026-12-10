@@ -5,9 +5,14 @@
  * classification and React `_valueTracker`-safe filling across `<input>` and `<select>` elements.
  */
 
-const USERNAME_HINT_RE = /\b(user(name)?|email|e-mail|login|account|identifier|apple[-_]?id)\b/i;
-const OTP_HINT_RE = /\b(otp|totp|2fa|mfa|one[-_]?time|verification[-_]?code|auth[-_]?code|token)\b/i;
-const SIGNUP_HINT_RE = /\b(new[-_]?pass|confirm[-_]?pass|repeat[-_]?pass|signup|register|create[-_]?account)\b/i;
+const USERNAME_HINT_RE = /\b(user\s*name|username|user|email|e\s*mail|login|acct|account|identifier|apple\s*id|uname|user\s*id|login\s*id|member\s*id|sign\s*in)\b/i;
+const OTP_HINT_RE = /\b(otp|totp|2fa|mfa|one\s*time|verification\s*code|verify\s*code|auth\s*code|two\s*factor|passcode|authenticator|token)\b/i;
+const OTP_SECURITY_CODE_RE = /\bsecurity\s*code\b/i;
+const OTP_GROUP_CONTEXT_RE = /\b(otp|totp|2fa|mfa|one\s*time|verif|code|pin|digit|passcode|auth|token|security)\b/i;
+const SIGNUP_HINT_RE = /\b(new\s*pass|confirm\s*pass|repeat\s*pass|password\s*confirm|signup|sign\s*up|register|create\s*account)\b/i;
+const LOGIN_CTA_RE = /\b(sign\s*in|log\s*in|continue|next|verify)\b/i;
+const LOGIN_FORM_RE = /\b(login|log\s*in|signin|sign\s*in|auth|account)\b/i;
+const SEARCH_HINT_RE = /\b(search|searchbox|find\s+a\s+domain|domain\s+search)\b/i;
 
 // Credit Card heuristics
 const CC_NUMBER_RE = /\b(card[-_\s]?num(ber)?|cc[-_\s]?num(ber)?|credit[-_\s]?card([-_\s]?num(ber)?)?|cardnumber)\b/i;
@@ -85,19 +90,54 @@ function parseAutocompleteToken(raw) {
   return "";
 }
 
-function getFieldHintText(el) {
+function tokenizeHintString(raw) {
+  return String(raw || "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[_\-./:]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getDescribedByText(el) {
+  const ids = String(el?.getAttribute?.("aria-describedby") || "").trim().split(/\s+/).filter(Boolean);
+  if (ids.length === 0) return "";
+  const root = el.getRootNode?.() || el.ownerDocument;
+  const doc = el.ownerDocument;
+  const texts = [];
+  for (const id of ids) {
+    const node =
+      (typeof root?.getElementById === "function" ? root.getElementById(id) : null) ||
+      (typeof doc?.getElementById === "function" ? doc.getElementById(id) : null);
+    if (node?.textContent) texts.push(node.textContent);
+  }
+  return texts.join(" ");
+}
+
+export function normalizeHintText(el) {
   const parts = [
-    el.name || "",
-    el.id || "",
-    el.placeholder || "",
-    el.getAttribute?.("aria-label") || "",
+    el?.name || "",
+    el?.id || "",
+    el?.placeholder || "",
+    el?.getAttribute?.("aria-label") || "",
+    el?.getAttribute?.("data-testid") || "",
+    el?.getAttribute?.("data-test") || "",
+    el?.getAttribute?.("data-cy") || "",
+    el?.getAttribute?.("data-pw") || "",
+    getDescribedByText(el),
   ];
-  if (el.labels && el.labels.length > 0) {
+  if (el?.labels && el.labels.length > 0) {
     for (const lbl of el.labels) {
       if (lbl?.textContent) parts.push(lbl.textContent);
     }
   }
-  return parts.join(" ");
+  const raw = parts.filter(Boolean).join(" ");
+  const normalized = tokenizeHintString(raw);
+  return normalized && normalized !== raw ? `${raw} ${normalized}` : raw;
+}
+
+function getFieldHintText(el) {
+  return normalizeHintText(el);
 }
 
 /** Return high-level autofill category for a classified field kind. */
@@ -162,7 +202,7 @@ export function isEligibleInput(input) {
 function formHasPasswordInput(el) {
   const form = el?.form;
   if (!form || typeof form.querySelectorAll !== "function") return false;
-  for (const candidate of form.querySelectorAll("input")) {
+  for (const candidate of collectElementsInRoot(form, "input")) {
     if (candidate === el || !isEligibleInput(candidate)) continue;
     const t = (candidate.type || "").toLowerCase();
     const ac = parseAutocompleteToken(candidate.autocomplete);
@@ -176,7 +216,7 @@ function formHasPasswordInput(el) {
 function formHasNonEmailIdentityField(el) {
   const form = el?.form;
   if (!form || typeof form.querySelectorAll !== "function") return false;
-  for (const candidate of form.querySelectorAll("input, select")) {
+  for (const candidate of collectElementsInRoot(form, "input, select")) {
     if (candidate === el || !isEligibleInput(candidate)) continue;
     const ac = parseAutocompleteToken(candidate.autocomplete);
     if (
@@ -195,6 +235,139 @@ function formHasNonEmailIdentityField(el) {
   return false;
 }
 
+function formHasCreditCardContext(el) {
+  const form = el?.form;
+  if (!form || typeof form.querySelectorAll !== "function") return false;
+  for (const candidate of collectElementsInRoot(form, "input, select")) {
+    if (candidate === el) continue;
+    const ac = parseAutocompleteToken(candidate.autocomplete);
+    if (ac.startsWith("cc-")) return true;
+    const hint = getFieldHintText(candidate);
+    if (CC_NUMBER_RE.test(hint) || CC_EXP_RE.test(hint) || CC_EXP_MONTH_RE.test(hint) || CC_EXP_YEAR_RE.test(hint)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function formHasLoginCta(el) {
+  const container = el?.form;
+  if (!container || typeof container.querySelectorAll !== "function") return false;
+  const controls = container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']");
+  for (const ctrl of controls) {
+    const label = `${ctrl?.textContent || ""} ${ctrl?.value || ""} ${ctrl?.getAttribute?.("aria-label") || ""}`.trim();
+    if (LOGIN_CTA_RE.test(label)) return true;
+  }
+  return false;
+}
+
+function formLooksLikeLogin(el) {
+  const form = el?.form;
+  if (!form) return false;
+  const meta = tokenizeHintString([
+    form.id || "",
+    form.name || "",
+    typeof form.className === "string" ? form.className : "",
+    form.getAttribute?.("action") || "",
+    form.getAttribute?.("data-testid") || "",
+    form.getAttribute?.("aria-label") || "",
+  ].join(" "));
+  return LOGIN_FORM_RE.test(meta);
+}
+
+function collectElementsInRoot(root, selector) {
+  const seen = new Set();
+  const out = [];
+  for (const searchRoot of collectSearchRoots(root)) {
+    if (!searchRoot || typeof searchRoot.querySelectorAll !== "function") continue;
+    for (const el of searchRoot.querySelectorAll(selector)) {
+      if (el && !seen.has(el)) {
+        seen.add(el);
+        out.push(el);
+      }
+    }
+  }
+  return out;
+}
+
+function getEffectiveMaxLength(el) {
+  if (!el) return -1;
+  if (typeof el.maxLength === "number" && el.maxLength > 0) return el.maxLength;
+  const attr = el.getAttribute?.("maxlength");
+  if (attr !== null && attr !== undefined && attr !== "") {
+    const parsed = Number.parseInt(String(attr), 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return -1;
+}
+
+function isSingleCharOtpCandidate(el) {
+  if (!el || isSelectElement(el) || !isEligibleInput(el)) return false;
+  const type = (el.type || "text").toLowerCase();
+  if (type === "password" || type === "search" || type === "email" || type === "url") return false;
+  const role = (el.getAttribute?.("role") || "").toLowerCase();
+  if (role === "searchbox") return false;
+  return getEffectiveMaxLength(el) === 1;
+}
+
+/**
+ * Detect a 4-to-8 box segmented OTP group (`maxlength="1"`) containing `anchorEl`.
+ * Returns the ordered array of box inputs, or `[]` if `anchorEl` is not part of a segmented OTP group.
+ */
+export function findOtpInputGroup(anchorEl) {
+  if (!isSingleCharOtpCandidate(anchorEl)) return [];
+
+  const containers = [];
+  if (anchorEl.form) containers.push(anchorEl.form);
+  let cursor = anchorEl.parentElement || anchorEl.parentNode;
+  for (let depth = 0; depth < 4 && cursor; depth++) {
+    if (typeof cursor.querySelectorAll === "function" && !containers.includes(cursor)) {
+      containers.push(cursor);
+    }
+    cursor = cursor.parentElement || cursor.parentNode;
+  }
+  const rootNode = anchorEl.getRootNode?.();
+  if (rootNode && typeof rootNode.querySelectorAll === "function" && !containers.includes(rootNode)) {
+    containers.push(rootNode);
+  }
+
+  for (const container of containers) {
+    const candidates = collectElementsInRoot(container, "input").filter(isSingleCharOtpCandidate);
+    if (candidates.length < 4 || candidates.length > 8) continue;
+    if (!candidates.includes(anchorEl)) continue;
+
+    const containerMeta = tokenizeHintString([
+      container.id || "",
+      typeof container.className === "string" ? container.className : "",
+      container.getAttribute?.("aria-label") || "",
+      container.getAttribute?.("data-testid") || "",
+    ].join(" "));
+
+    const hasOtpSignal =
+      OTP_GROUP_CONTEXT_RE.test(containerMeta) ||
+      candidates.some((box) => {
+        const ac = parseAutocompleteToken(box.autocomplete);
+        const type = (box.type || "text").toLowerCase();
+        const inputMode = (box.inputMode || box.getAttribute?.("inputmode") || "").toLowerCase();
+        const pattern = String(box.pattern || box.getAttribute?.("pattern") || "");
+        const hint = getFieldHintText(box);
+        return (
+          ac === "one-time-code" ||
+          inputMode === "numeric" ||
+          type === "tel" ||
+          type === "number" ||
+          /\[0-9\]|\\d/.test(pattern) ||
+          OTP_GROUP_CONTEXT_RE.test(hint)
+        );
+      });
+
+    if (hasOtpSignal) {
+      return candidates;
+    }
+  }
+  return [];
+}
+
 /**
  * Classify an `<input>` or `<select>` into:
  * - Login/OTP: `loginPassword`, `signupNewPassword`, `totpOtp`, `usernameStep`
@@ -210,9 +383,34 @@ export function classifyInput(input) {
   const ac = parseAutocompleteToken(input.autocomplete);
   const hint = getFieldHintText(input);
 
-  // 1. OTP / 2FA
-  if (!isSelect && (ac === "one-time-code" || (type !== "password" && OTP_HINT_RE.test(hint)))) {
-    return "totpOtp";
+  // 0. Reject search boxes & combobox site-search fields unless explicitly tagged with auth autocomplete
+  if (!isSelect) {
+    const role = (input.getAttribute?.("role") || "").toLowerCase();
+    const inputMode = (input.inputMode || input.getAttribute?.("inputmode") || "").toLowerCase();
+    const ariaAuto = (input.getAttribute?.("aria-autocomplete") || "").toLowerCase();
+    const hasExplicitAuthAC =
+      ac === "username" || ac === "current-password" || ac === "new-password" || ac === "one-time-code";
+    if (!hasExplicitAuthAC) {
+      if (type === "search" || role === "searchbox" || inputMode === "search" || ariaAuto === "list") {
+        return null;
+      }
+      if (type === "text" && SEARCH_HINT_RE.test(hint) && !formHasPasswordInput(input)) {
+        return null;
+      }
+    }
+  }
+
+  // 1. OTP / 2FA (single field or 4-to-8 box segmented OTP group)
+  if (!isSelect) {
+    if (ac === "one-time-code" || (type !== "password" && OTP_HINT_RE.test(hint))) {
+      return "totpOtp";
+    }
+    if (type !== "password" && OTP_SECURITY_CODE_RE.test(hint) && !formHasCreditCardContext(input) && formLooksLikeLogin(input)) {
+      return "totpOtp";
+    }
+    if (findOtpInputGroup(input).length >= 4) {
+      return "totpOtp";
+    }
   }
 
   // 2. Password / Signup password
@@ -254,7 +452,14 @@ export function classifyInput(input) {
   if (ac === "country" || ac === "country-name") return "country";
   if (ac === "tel" || ac === "tel-national") return "tel";
   if (!isSelect && ac === "email") {
-    return formHasPasswordInput(input) ? "usernameStep" : "email";
+    if (formHasPasswordInput(input)) return "usernameStep";
+    if (
+      !formHasNonEmailIdentityField(input) &&
+      (formHasLoginCta(input) || formLooksLikeLogin(input) || /\b(login|sign\s*in|user|acct|account)\b/i.test(hint))
+    ) {
+      return "usernameStep";
+    }
+    return "email";
   }
 
   // 6. Identity safe heuristics (before generic username fallback so "first_name" isn't lost)
@@ -284,13 +489,13 @@ export function classifyInput(input) {
   return null;
 }
 
-/** Find paired username/password/confirm inputs around a focused or submitted input. */
+/** Find paired username/password/confirm inputs around a focused or submitted input (Shadow DOM aware). */
 export function findFormPair(anchorInput) {
-  const root = anchorInput.form || anchorInput.getRootNode?.() || anchorInput.ownerDocument;
+  const root = anchorInput?.form || anchorInput?.getRootNode?.() || anchorInput?.ownerDocument;
   if (!root || typeof root.querySelectorAll !== "function") {
     return { usernameInput: null, passwordInput: null, confirmInput: null, isSignup: false };
   }
-  const inputs = Array.from(root.querySelectorAll("input")).filter(isEligibleInput);
+  const inputs = collectElementsInRoot(root, "input").filter(isEligibleInput);
   const passwords = inputs.filter((el) => {
     const kind = classifyInput(el);
     return kind === "loginPassword" || kind === "signupNewPassword";
@@ -317,6 +522,83 @@ export function findFormPair(anchorInput) {
     usernameInput = usernames[0];
   }
   return { usernameInput, passwordInput, confirmInput, isSignup };
+}
+
+/**
+ * Find the highest-priority login/OTP input in `root`, skipping searchboxes and non-auth inputs.
+ * Priority: valid classified `active` -> empty OTP -> login/signup password -> usernameStep -> any OTP.
+ */
+export function findBestLoginTarget(root = typeof document !== "undefined" ? document : null, active = null) {
+  if (active && active.isConnected !== false && classifyInput(active)) {
+    return active;
+  }
+  if (!root) return null;
+  const inputs = collectElementsInRoot(root, "input").filter(isEligibleInput);
+  let emptyOtp = null;
+  let anyOtp = null;
+  let emptyPass = null;
+  let anyPass = null;
+  let emptyUser = null;
+  let anyUser = null;
+
+  for (const el of inputs) {
+    const kind = classifyInput(el);
+    if (!kind) continue;
+    const isEmpty = !String(el.value || "").trim();
+    if (kind === "totpOtp") {
+      const group = findOtpInputGroup(el);
+      const firstBox = group.length >= 4 ? group[0] : el;
+      const groupEmpty = group.length >= 4 ? group.every((b) => !String(b.value || "").trim()) : isEmpty;
+      if (!anyOtp) anyOtp = firstBox;
+      if (!emptyOtp && groupEmpty) emptyOtp = firstBox;
+    } else if (kind === "loginPassword" || kind === "signupNewPassword") {
+      if (!anyPass) anyPass = el;
+      if (!emptyPass && isEmpty) emptyPass = el;
+    } else if (kind === "usernameStep") {
+      if (!anyUser) anyUser = el;
+      if (!emptyUser && isEmpty) emptyUser = el;
+    }
+  }
+  return emptyOtp || emptyPass || anyPass || emptyUser || anyUser || anyOtp || null;
+}
+
+/** Inspect current DOM (including open ShadowRoots) for multi-step login progression state. */
+export function detectStepState(root = typeof document !== "undefined" ? document : null) {
+  const empty = {
+    hasUsername: false,
+    hasPassword: false,
+    hasOtp: false,
+    emptyUsernameTarget: null,
+    emptyPasswordTarget: null,
+    emptyOtpTarget: null,
+  };
+  if (!root) return empty;
+  const inputs = collectElementsInRoot(root, "input").filter(isEligibleInput);
+  for (const el of inputs) {
+    const kind = classifyInput(el);
+    if (!kind) continue;
+    const isEmpty = !String(el.value || "").trim();
+    if (kind === "usernameStep") {
+      empty.hasUsername = true;
+      if (!empty.emptyUsernameTarget && isEmpty) empty.emptyUsernameTarget = el;
+    } else if (kind === "loginPassword" || kind === "signupNewPassword") {
+      empty.hasPassword = true;
+      if (!empty.emptyPasswordTarget && isEmpty) empty.emptyPasswordTarget = el;
+    } else if (kind === "totpOtp") {
+      empty.hasOtp = true;
+      if (!empty.emptyOtpTarget) {
+        const group = findOtpInputGroup(el);
+        if (group.length >= 4) {
+          if (group.every((b) => !String(b.value || "").trim())) {
+            empty.emptyOtpTarget = group[0];
+          }
+        } else if (isEmpty) {
+          empty.emptyOtpTarget = el;
+        }
+      }
+    }
+  }
+  return empty;
 }
 
 /**
@@ -462,11 +744,51 @@ function collectFormFields(anchorEl) {
   if (!root || typeof root.querySelectorAll !== "function") {
     return anchorEl ? [anchorEl] : [];
   }
-  const fields = Array.from(root.querySelectorAll("input, select")).filter(isEligibleInput);
+  const fields = collectElementsInRoot(root, "input, select").filter(isEligibleInput);
   if (anchorEl && !fields.includes(anchorEl) && isEligibleInput(anchorEl)) {
     fields.unshift(anchorEl);
   }
   return fields;
+}
+
+/**
+ * Fill either a single OTP input or a 4-to-8 box segmented OTP input group digit-by-digit.
+ */
+export function fillOtpFields(targetInput, rawCode) {
+  const code = String(rawCode ?? "").replace(/\s+/g, "");
+  if (!targetInput || !code) {
+    return { filledOtp: false, filledCount: 0, segmented: false };
+  }
+  const group = findOtpInputGroup(targetInput);
+  if (group.length >= 4 && code.length >= 4) {
+    const count = Math.min(group.length, code.length);
+    let filled = 0;
+    const win = targetInput.ownerDocument?.defaultView || globalThis;
+    const KeyEvt = win?.KeyboardEvent || globalThis.KeyboardEvent;
+    for (let i = 0; i < count; i++) {
+      const box = group[i];
+      const ch = code[i];
+      try {
+        box.focus?.();
+      } catch {
+        // Ignore focus errors in mock DOM
+      }
+      if (setNativeInputValue(box, ch)) {
+        filled++;
+        if (typeof box.dispatchEvent === "function" && typeof KeyEvt === "function") {
+          try {
+            box.dispatchEvent(new KeyEvt("keydown", { key: ch, bubbles: true, composed: true }));
+            box.dispatchEvent(new KeyEvt("keyup", { key: ch, bubbles: true, composed: true }));
+          } catch {
+            // Ignore KeyboardEvent constructor issues in mock DOM
+          }
+        }
+      }
+    }
+    return { filledOtp: filled > 0, filledCount: filled, segmented: true };
+  }
+  const ok = setNativeInputValue(targetInput, code);
+  return { filledOtp: ok, filledCount: ok ? 1 : 0, segmented: false };
 }
 
 /** Fill Credit Card fields (cc-name, cc-number, cc-exp, cc-exp-month, cc-exp-year, cc-csc). */
@@ -564,12 +886,13 @@ export function fillCredentialFields(targetInput, secret) {
   }
 
   if (kind === "totpOtp" && secret.totp) {
-    const filledOtp = setNativeInputValue(targetInput, secret.totp);
+    const otpRes = fillOtpFields(targetInput, secret.totp);
     return {
       filledUsername: false,
       filledPassword: false,
-      filledOtp,
-      filledCount: filledOtp ? 1 : 0,
+      filledOtp: otpRes.filledOtp,
+      segmentedOtp: otpRes.segmented,
+      filledCount: otpRes.filledCount,
     };
   }
 

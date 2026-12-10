@@ -7,10 +7,14 @@ import { normalizeAllowedOrigin } from "./origin.js";
 import {
   classifyInput,
   collectSearchRoots,
+  detectStepState,
   fillCardFields,
   fillCredentialFields,
   fillIdentityFields,
+  fillOtpFields,
+  findBestLoginTarget,
   findFormPair,
+  findOtpInputGroup,
   getFieldCategory,
 } from "./dom-autofill.js";
 
@@ -228,6 +232,7 @@ const PASSKEY_CSS = `${SHARED_HOST_CSS}
 let activeInput = null;
 let dropdownHost = null;
 let dropdownShadow = null;
+let dropdownMenu = null;
 let toastHost = null;
 let passkeyHost = null;
 let activeIndex = 0;
@@ -235,6 +240,26 @@ let currentRows = [];
 const fieldIcons = new Map();
 let iconRepositionRaf = null;
 let iconSyncRaf = null;
+let multiStepProbeTimer = null;
+let multiStepProbeInFlight = false;
+let suppressFocusDropdownUntil = 0;
+let lastCapturedSubmit = { key: "", at: 0 };
+
+function isAllowedFrameForAutofill() {
+  if (typeof window === "undefined") return false;
+  if (!normalizeAllowedOrigin(window.location.href)) return false;
+  if (window === window.top) return true;
+  try {
+    // Fast same-origin subframe check; same-site cross-subdomain subframes are also verified by background.js
+    const topOrigin = window.top?.location?.origin;
+    if (topOrigin && normalizeAllowedOrigin(topOrigin) === normalizeAllowedOrigin(window.location.origin)) {
+      return true;
+    }
+  } catch {
+    // Cross-origin or same-site subdomain iframe: allow messaging background.js which enforces verifyFrameContext
+  }
+  return true;
+}
 
 function sendBg(msg) {
   return chrome.runtime.sendMessage(msg);
@@ -327,6 +352,10 @@ export function attachFieldIcon(input, options = {}) {
   if (!input || input.tagName?.toUpperCase() === "SELECT") return null;
   const kind = classifyInput(input);
   if (!kind) return null;
+  // Never overlay trailing icons inside 1-character segmented OTP boxes (they collide with centered digits).
+  if (kind === "totpOtp" && (input.maxLength === 1 || findOtpInputGroup(input).length >= 4)) {
+    return null;
+  }
 
   if (fieldIcons.has(input)) {
     const existing = fieldIcons.get(input);
@@ -408,7 +437,7 @@ function scheduleRepositionFieldIcons() {
 /** Scan document + open ShadowRoots and attach/reposition trailing icons on all classified inputs. */
 export function syncFieldIcons(root = typeof document !== "undefined" ? document : null, options = {}) {
   if (!root) return 0;
-  if (typeof window !== "undefined" && !options.skipTopFrameCheck && window !== window.top) return 0;
+  if (typeof window !== "undefined" && !options.skipTopFrameCheck && !isAllowedFrameForAutofill()) return 0;
   if (typeof window !== "undefined" && !options.skipOriginCheck && !normalizeAllowedOrigin(window.location.href)) return 0;
 
   const seen = new Set();
@@ -442,8 +471,19 @@ function closeDropdown() {
   if (dropdownHost?.parentNode) dropdownHost.parentNode.removeChild(dropdownHost);
   dropdownHost = null;
   dropdownShadow = null;
+  dropdownMenu = null;
   currentRows = [];
   activeIndex = 0;
+}
+
+function repositionDropdown() {
+  if (!dropdownMenu || !activeInput) return;
+  const connected = typeof activeInput.isConnected === "boolean" ? activeInput.isConnected : document.contains(activeInput);
+  if (!connected) {
+    closeDropdown();
+    return;
+  }
+  positionMenu(dropdownMenu, activeInput);
 }
 
 function monogramText(label) {
@@ -714,6 +754,7 @@ function renderDropdown(input, kind, response, options = {}) {
   style.textContent = DROPDOWN_CSS;
   const menu = document.createElement("div");
   menu.className = "menu";
+  dropdownMenu = menu;
   positionMenu(menu, input);
 
   const category = getFieldCategory(kind);
@@ -739,9 +780,23 @@ function renderDropdown(input, kind, response, options = {}) {
       sub: response?.state?.connected ? "Vault is locked" : "Open Claviger Desktop",
       cta: true,
       onSelect: async () => {
+        if (!response?.state?.connected) {
+          showToast(
+            "Claviger Desktop bridge not connected",
+            "Check Claviger Settings > AutoFill to install the browser native host.",
+          );
+          closeDropdown();
+          return;
+        }
         const res = await sendBg({ type: "claviger:unlockTouchID" });
         if (res?.ok && res.state?.phase === "open") {
           void openForInput(input);
+        } else {
+          showToast(
+            "Could not unlock Claviger",
+            res?.error || "Unlock Claviger Desktop and try again.",
+          );
+          closeDropdown();
         }
       },
     });
@@ -750,17 +805,26 @@ function renderDropdown(input, kind, response, options = {}) {
       menu.appendChild(buildGeneratorPopover(input));
     }
 
-    const items = response.items || [];
+    const activeFlowItemId = response.activeMultiStepFlow?.itemId || null;
+    const rawItems = response.items || [];
+    const items =
+      kind === "totpOtp" && activeFlowItemId
+        ? [...rawItems].sort((a, b) => (a.id === activeFlowItemId ? -1 : b.id === activeFlowItemId ? 1 : 0))
+        : rawItems;
+
     for (const item of items) {
       const label = item.name || item.username || (category === "card" ? "Card" : category === "identity" ? "Identity" : "Login");
+      const isActiveFlowItem = kind === "totpOtp" && activeFlowItemId && item.id === activeFlowItemId;
       const subText =
         category === "card"
           ? item.brand || item.username || "Fill credit card"
           : category === "identity"
             ? item.username || "Fill identity"
-            : kind === "totpOtp" && item.hasTOTP
-              ? `${item.username} · Fill 1-time code`
-              : item.username || "";
+            : isActiveFlowItem
+              ? "Fill 1-time code (active sign-in)"
+              : kind === "totpOtp" && item.hasTOTP
+                ? `${item.username} · Fill 1-time code`
+                : item.username || "";
       rows.push({
         badge: category === "card" ? "💳" : category === "identity" ? "🪪" : monogramText(label),
         title: label,
@@ -785,13 +849,28 @@ function renderDropdown(input, kind, response, options = {}) {
           }
           if (kind === "totpOtp") {
             const otp = await sendBg({ type: "claviger:getTotp", itemId: item.id });
-            if (otp?.ok && otp.totp?.code && window.location.href === initialHref) {
-              fillCredentialFields(input, { totp: otp.totp.code });
+            const code = otp?.totp?.code || otp?.totp?.totp || otp?.totp?.value;
+            if (otp?.ok && code && window.location.href === initialHref) {
+              const otpRes = fillOtpFields(input, code);
+              if (otpRes.filledOtp) {
+                showToast("Filled 1-time code", `Filled 1-time code for ${label}`);
+              }
             }
             closeDropdown();
             return;
           }
-          const res = await sendBg({ type: "claviger:resolveFill", itemId: item.id, userAction: "fill" });
+          const pair = findFormPair(input);
+          const hasPasswordField = Boolean(pair.passwordInput);
+          const userAction = kind === "usernameStep" && !hasPasswordField ? "fillUsername" : "fill";
+          const res = await sendBg({
+            type: "claviger:resolveFill",
+            itemId: item.id,
+            itemName: label,
+            hasTOTP: Boolean(item.hasTOTP),
+            fieldKind: kind,
+            hasPasswordField,
+            userAction,
+          });
           if (res?.ok && res.secret && window.location.href === initialHref) {
             fillCredentialFields(input, res.secret);
             if (res.secret.username) {
@@ -880,7 +959,7 @@ function renderDropdown(input, kind, response, options = {}) {
 }
 
 export async function openForInput(input) {
-  if (window !== window.top) return;
+  if (!isAllowedFrameForAutofill()) return;
   if (!normalizeAllowedOrigin(window.location.href)) return;
   const kind = classifyInput(input);
   if (!kind) return;
@@ -890,12 +969,66 @@ export async function openForInput(input) {
     category === "card" || category === "identity"
       ? await sendBg({ type: "claviger:queryCategory", category })
       : await sendBg({ type: "claviger:queryOrigin" });
+  if (response?.ok === false) return;
   if (activeInput === input) {
     renderDropdown(input, kind, response);
   }
 }
 
+export async function probeMultiStepNow() {
+  if (multiStepProbeInFlight) return null;
+  if (!isAllowedFrameForAutofill()) return null;
+  const step = detectStepState(document);
+  if (!step.emptyPasswordTarget && !step.emptyOtpTarget) return null;
+  multiStepProbeInFlight = true;
+  try {
+    const res = await sendBg({
+      type: "claviger:probeMultiStep",
+      hasEmptyPassword: Boolean(step.emptyPasswordTarget),
+      hasEmptyOtp: Boolean(step.emptyOtpTarget),
+    });
+    if (!res?.ok || !res.action) return null;
+    const fresh = detectStepState(document);
+    if (res.action === "fillPassword" && res.secret?.password && fresh.emptyPasswordTarget) {
+      suppressFocusDropdownUntil = Date.now() + 400;
+      const filled = fillCredentialFields(fresh.emptyPasswordTarget, res.secret);
+      closeDropdown();
+      if (filled.filledPassword) {
+        if (res.secret.totpCopied) {
+          showToast("Password filled · 1-time code copied", "Ready to paste (auto-clears in 30s)");
+        } else {
+          showToast("Password filled", res.itemName ? `Filled password for ${res.itemName}` : "Filled saved password");
+        }
+      }
+      return { action: "fillPassword", filled };
+    }
+    if (res.action === "fillOtp" && res.totp && fresh.emptyOtpTarget) {
+      suppressFocusDropdownUntil = Date.now() + 400;
+      const filled = fillOtpFields(fresh.emptyOtpTarget, res.totp);
+      closeDropdown();
+      if (filled.filledOtp) {
+        showToast("Filled 1-time code", res.itemName ? `Filled 1-time code for ${res.itemName}` : "One-time code filled");
+      }
+      return { action: "fillOtp", filled };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    multiStepProbeInFlight = false;
+  }
+}
+
+function scheduleMultiStepProbe(delayMs = 60) {
+  if (multiStepProbeTimer !== null) return;
+  multiStepProbeTimer = setTimeout(() => {
+    multiStepProbeTimer = null;
+    void probeMultiStepNow();
+  }, delayMs);
+}
+
 function captureFormSubmission(anchor) {
+  if (window !== window.top) return;
   const pair = findFormPair(anchor);
   const username = pair.usernameInput?.value?.trim() || "";
   const password = pair.passwordInput?.value || "";
@@ -904,6 +1037,13 @@ function captureFormSubmission(anchor) {
     return;
   }
   if (!password) return;
+
+  const dedupeKey = `${window.location.origin}|${username}|${password.length}`;
+  const now = Date.now();
+  if (lastCapturedSubmit.key === dedupeKey && now - lastCapturedSubmit.at < 2000) {
+    return;
+  }
+  lastCapturedSubmit = { key: dedupeKey, at: now };
 
   void sendBg({
     type: "claviger:reportSubmit",
@@ -1089,6 +1229,7 @@ function postWebAuthnReply(nonce, requestId, payload) {
 }
 
 async function handleMainWorldWebAuthnMessage(data) {
+  if (window !== window.top) return;
   const { nonce, requestId, op } = data;
   if (op === "webauthn.get") {
     const queryRes = await sendBg({
@@ -1180,7 +1321,8 @@ if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.r
     });
   }, false);
   document.addEventListener("focusin", (e) => {
-    if (window !== window.top) return;
+    if (!isAllowedFrameForAutofill()) return;
+    if (Date.now() < suppressFocusDropdownUntil) return;
     const target = e.composedPath?.()[0] || e.target;
     if (target instanceof HTMLInputElement && classifyInput(target)) {
       void openForInput(target);
@@ -1189,11 +1331,23 @@ if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.r
     }
   }, true);
 
+  document.addEventListener("mousedown", (e) => {
+    if (!dropdownHost) return;
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
+    if (path.includes(dropdownHost) || (activeInput && path.includes(activeInput))) {
+      return;
+    }
+    for (const entry of fieldIcons.values()) {
+      if (path.includes(entry.host)) return;
+    }
+    closeDropdown();
+  }, true);
+
   document.addEventListener("keydown", (e) => {
-    if (window !== window.top) return;
+    if (!isAllowedFrameForAutofill()) return;
     // ⌘\ (macOS) or Ctrl+\ triggers Claviger inline autofill
     if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
-      const target = activeInput || document.activeElement;
+      const target = findBestLoginTarget(document, activeInput || document.activeElement);
       if (target instanceof HTMLInputElement && classifyInput(target)) {
         e.preventDefault();
         void openForInput(target);
@@ -1217,8 +1371,25 @@ if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.r
 
   document.addEventListener("submit", (e) => {
     if (!e.isTrusted) return;
-    const input = e.target?.querySelector?.("input[type='password'], input[type='email'], input[type='text']");
-    if (input) captureFormSubmission(input);
+    const target = findBestLoginTarget(e.target, null);
+    if (target) captureFormSubmission(target);
+  }, true);
+
+  // Capture SPA Step-1 Next/Continue clicks and Vue/Nuxt onsubmit="return false;" button submissions
+  document.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    const rawTarget = e.composedPath?.()[0] || e.target;
+    const btn = rawTarget?.closest?.("button, [role='button'], input[type='submit'], input[type='button']");
+    if (!btn) return;
+    const container = btn.form || btn.closest?.("form") || btn.parentElement?.parentElement || document;
+    const anchor = findBestLoginTarget(container, null);
+    if (!anchor) return;
+    const pair = findFormPair(anchor);
+    if (pair.usernameInput && !pair.passwordInput && pair.usernameInput.value?.trim()) {
+      void sendBg({ type: "claviger:stepOneUsername", username: pair.usernameInput.value.trim() });
+    } else if (pair.passwordInput?.value) {
+      captureFormSubmission(anchor);
+    }
   }, true);
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -1234,11 +1405,12 @@ if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.r
         sendResponse?.({ ok: false, error: "url_mismatch" });
         return;
       }
-      const target = activeInput || document.querySelector("input[type='password'], input[type='email'], input");
+      const target = findBestLoginTarget(document, activeInput);
       if (!target) {
         sendResponse?.({ ok: false, error: "no_target_input" });
         return;
       }
+      const pair = findFormPair(target);
       const result = fillCredentialFields(target, msg.secret);
       const filledCount =
         typeof result?.filledCount === "number"
@@ -1248,23 +1420,49 @@ if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.r
             (result?.filledOtp ? 1 : 0);
       sendResponse?.(
         filledCount > 0
-          ? { ok: true, filledCount }
+          ? {
+              ok: true,
+              filledCount,
+              filledUsername: Boolean(result?.filledUsername),
+              filledPassword: Boolean(result?.filledPassword),
+              filledOtp: Boolean(result?.filledOtp),
+              hasPasswordField: Boolean(pair.passwordInput),
+            }
           : { ok: false, error: "no_fields_filled", filledCount: 0 },
       );
     } else if (msg?.type === "claviger:triggerShortcut") {
-      const target = activeInput || document.querySelector("input[type='password'], input[type='email'], input");
+      const target = findBestLoginTarget(document, activeInput);
       if (target) void openForInput(target);
     }
   });
 
-  // Persistent trailing in-field Claviger icons: passive scroll/resize repositioning + SPA observer
-  if (window === window.top && normalizeAllowedOrigin(window.location.href)) {
+  // Persistent trailing in-field Claviger icons + SPA / CSS-transition multi-step observer
+  if (isAllowedFrameForAutofill() && normalizeAllowedOrigin(window.location.href)) {
     syncFieldIcons();
-    window.addEventListener("scroll", scheduleRepositionFieldIcons, { capture: true, passive: true });
-    window.addEventListener("resize", scheduleRepositionFieldIcons, { passive: true });
+    scheduleMultiStepProbe(60);
+    setTimeout(() => scheduleMultiStepProbe(0), 250);
+    window.addEventListener("scroll", () => {
+      scheduleRepositionFieldIcons();
+      repositionDropdown();
+    }, { capture: true, passive: true });
+    window.addEventListener("resize", () => {
+      scheduleRepositionFieldIcons();
+      repositionDropdown();
+    }, { passive: true });
+    document.addEventListener("transitionend", () => {
+      scheduleSyncFieldIcons();
+      scheduleMultiStepProbe(60);
+    }, true);
+    document.addEventListener("animationend", () => {
+      scheduleSyncFieldIcons();
+      scheduleMultiStepProbe(60);
+    }, true);
     if (typeof MutationObserver === "function" && document.documentElement) {
-      const domObserver = new MutationObserver(() => scheduleSyncFieldIcons());
-      domObserver.observe(document.documentElement, { childList: true, subtree: true });
+      const domObserver = new MutationObserver(() => {
+        scheduleSyncFieldIcons();
+        scheduleMultiStepProbe(60);
+      });
+      domObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden", "disabled"] });
     }
   }
 }

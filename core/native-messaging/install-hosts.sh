@@ -5,7 +5,11 @@ set -euo pipefail
 
 HOST_NAME="pro.claviger.native_host"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BINARY_PATH="${SCRIPT_DIR}/target/release/claviger-native-host"
+DEFAULT_BINARY_PATH="${SCRIPT_DIR}/target/release/claviger-native-host"
+if [[ ! -x "${DEFAULT_BINARY_PATH}" && -x "/Applications/Claviger.app/Contents/Helpers/claviger-native-host" ]]; then
+  DEFAULT_BINARY_PATH="/Applications/Claviger.app/Contents/Helpers/claviger-native-host"
+fi
+BINARY_PATH="${DEFAULT_BINARY_PATH}"
 EXTENSION_ID="${CLAVIGER_EXTENSION_ID:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
 TARGET_ROOT=""
 UNINSTALL=0

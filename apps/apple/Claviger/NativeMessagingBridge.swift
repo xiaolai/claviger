@@ -34,6 +34,27 @@ final class NativeMessagingBridge {
         server.broadcastStatus(status)
     }
 
+    var isExtensionConnected: Bool {
+        server.connectedClientCount > 0
+    }
+
+    func requestExtensionFill(
+        tabId: Int,
+        origin: URL,
+        itemId: UUID,
+        timeoutMs: Int = 350
+    ) async -> QuickAccessFillResult? {
+        guard isExtensionConnected else { return nil }
+        guard let scheme = origin.scheme?.lowercased(), let host = origin.host?.lowercased() else { return nil }
+        let originStr = origin.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
+        return await server.requestQuickAccessFill(
+            tabId: tabId,
+            origin: originStr,
+            itemId: itemId,
+            timeoutMs: timeoutMs
+        )
+    }
+
     fileprivate func currentStatus() -> NativeMessagingStatus {
         guard let model else {
             return NativeMessagingStatus(unlocked: false, phase: "signedOut")

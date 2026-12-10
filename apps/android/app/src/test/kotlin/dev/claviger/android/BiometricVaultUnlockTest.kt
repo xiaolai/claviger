@@ -5,8 +5,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 
 class BiometricVaultUnlockTest {
 
@@ -34,6 +36,30 @@ class BiometricVaultUnlockTest {
     @Test(expected = IllegalArgumentException::class)
     fun biometricEnvelope_rejectsNon12ByteIv() {
         BiometricEnvelope.encode(ByteArray(16), byteArrayOf(1, 2, 3))
+    }
+
+    @Test
+    fun credentialPromptCanBorrowOnlyWhileVaultSessionIsUnlockedAndWithinDeadline() {
+        var elapsed = 10_000L
+        val vm = VaultViewModel(clockElapsedMs = { elapsed })
+        val session = VaultClient.Session(JSONObject(), JSONObject(), null, null)
+
+        assertNull(vm.clientSessionForCredentialPrompt())
+        vm.setAutoLockTimeoutSeconds(5)
+        vm.attachSession(session, emptyList())
+        assertSame(session, vm.clientSessionForCredentialPrompt())
+
+        vm.onAppBackgrounded()
+        elapsed += 4_999
+        assertSame(session, vm.clientSessionForCredentialPrompt())
+        elapsed++
+        assertNull(vm.clientSessionForCredentialPrompt())
+
+        vm.onAppForegrounded()
+        assertFalse(vm.uiState.value.unlocked)
+        vm.attachSession(VaultClient.Session(JSONObject(), JSONObject(), null, null), emptyList())
+        vm.lock()
+        assertNull(vm.clientSessionForCredentialPrompt())
     }
 
     @Test

@@ -1305,6 +1305,81 @@ enum FixtureLocalSoak {
         ])
     }
 
+    static func captureQuickAccessLocked(model: VaultModel, outputPath: String) async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-qa-capture-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let vaultURL = dir.appendingPathComponent("qa-fixture.claviger")
+        let ephemeralPhrase = "qa-" + UUID().uuidString
+        model.createLocalVault(at: vaultURL, password: ephemeralPhrase)
+        for _ in 0..<80 {
+            if model.phase == .open && !model.pending { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard model.phase == .open else {
+            logger.error("QA_CAPTURE failed to create local vault")
+            NSApp.terminate(nil)
+            return
+        }
+        model.enrollPIN("123456", length: .six)
+        for _ in 0..<40 {
+            if model.pinEnrolled && !model.pending { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        model.lock()
+        for _ in 0..<40 {
+            if model.phase == .locked && !model.pending { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        // Enable Touch ID visual ready state on headless test Mac mini without blocking on biometric hardware modal.
+        model.touchIDEnrolled = true
+        model.touchIDHardwareAvailable = true
+        model.isTouchIDPromptActive = false
+        model.alert = nil
+
+        QuickAccessController.shared.show()
+        try? await Task.sleep(for: .milliseconds(450))
+        // If auto-arm fired on a Mac without hardware, keep locked panel visible in ready state for visual capture.
+        model.cancelTouchIDPromptIfActive()
+        model.touchIDEnrolled = true
+        model.touchIDHardwareAvailable = true
+        model.alert = nil
+        QuickAccessController.shared.syncPanelSize()
+        try? await Task.sleep(for: .milliseconds(250))
+
+        if let panel = QuickAccessController.shared.activePanelForFixture {
+            panel.makeKeyAndOrderFront(nil)
+            panel.displayIfNeeded()
+            try? await Task.sleep(for: .milliseconds(150))
+            let winID = panel.windowNumber
+            var captured = false
+            if winID > 0 {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                proc.arguments = ["-x", "-o", "-l", String(winID), outputPath]
+                try? proc.run()
+                proc.waitUntilExit()
+                if proc.terminationStatus == 0,
+                   let attrs = try? FileManager.default.attributesOfItem(atPath: outputPath),
+                   let size = attrs[.size] as? Int, size > 1024 {
+                    captured = true
+                }
+            }
+            if !captured, let contentView = panel.contentView {
+                let bounds = contentView.bounds
+                if let rep = contentView.bitmapImageRepForCachingDisplay(in: bounds) {
+                    contentView.cacheDisplay(in: bounds, to: rep)
+                    if let png = rep.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: outputPath))
+                    }
+                }
+            }
+        }
+        QuickAccessController.shared.dismiss(reactivatePrevious: false)
+        try? FileManager.default.removeItem(at: dir)
+        ClavigerAppDelegate.explicitQuitFromMenuBar = true
+        NSApp.terminate(nil)
+    }
+
     private static func writeResult(_ url: URL?, payload: [String: Any]) {
         guard let url, let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else {
             return

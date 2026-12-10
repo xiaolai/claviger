@@ -175,6 +175,8 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     private var choosingKeyfile = false
     private var isPresenting = false
     private var sessionState = QuickAccessSessionState()
+    private var touchIDAutoPromptPolicy = QuickAccessTouchIDAutoPromptPolicy()
+    private var deferredFailClosedGeneration: UInt64?
     private var didBecomeActiveObserver: NSObjectProtocol?
 
     private func installDidBecomeActiveObserverIfNeeded() {
@@ -188,6 +190,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 guard let self, self.sessionState.isPresented, let panel = self.panel else { return }
                 panel.makeKeyAndOrderFront(nil)
                 self.focusPrimaryField(in: panel, selectAll: false)
+                self.maybeAutoTriggerBiometricUnlock()
             }
         }
     }
@@ -326,14 +329,72 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             guard let self, let panel,
                   self.sessionState.presentationGeneration == generation,
                   self.panel === panel else { return }
+            let biometricActive = self.model?.isTouchIDPromptActive ?? false
+            if biometricActive {
+                self.deferredFailClosedGeneration = generation
+                return
+            }
             if QuickAccessPresentationPolicy.shouldFailClosedDismiss(
                 isPresented: self.sessionState.isPresented,
                 panelVisible: panel.isVisible,
                 appIsActive: NSApp.isActive,
                 panelIsKeyWindow: panel.isKeyWindow,
-                allowsNonActivatingKeyWindow: self.activeActivationMode == .nonActivatingOverSecureInput
+                allowsNonActivatingKeyWindow: self.activeActivationMode == .nonActivatingOverSecureInput,
+                isBiometricPromptActive: false
             ) {
                 self.dismiss(reactivatePrevious: false)
+            }
+        }
+    }
+
+    func maybeAutoTriggerBiometricUnlock() {
+        guard let model, let panel, sessionState.isPresented else { return }
+        let canAccept = canAcceptPanelFocus && (panel.isKeyWindow || activeActivationMode == .nonActivatingOverSecureInput)
+        guard touchIDAutoPromptPolicy.shouldAutoTrigger(
+            openToken: sessionState.openToken,
+            phaseIsLocked: model.phase == .locked,
+            touchIDEnrolled: model.touchIDEnrolled,
+            touchIDHardwareAvailable: model.touchIDHardwareAvailable,
+            pending: model.pending,
+            panelVisible: panel.isVisible,
+            canAcceptFocus: canAccept
+        ) else {
+            return
+        }
+        model.unlockWithTouchID()
+    }
+
+    func handleVaultUnlocked() {
+        touchIDAutoPromptPolicy.clearCooldownOnUnlock()
+        deferredFailClosedGeneration = nil
+    }
+
+    func handleBiometricPromptFinished(wasCancelled: Bool) {
+        guard sessionState.isPresented, let panel, let model else { return }
+        if wasCancelled {
+            touchIDAutoPromptPolicy.recordCancel(now: Date())
+            if model.phase == .locked {
+                activateAndFocus(panel, selectAll: false)
+                let role: QuickAccessFocusRole = model.pinEnrolled ? .pin : .masterPassword
+                requestPrimaryFocus(preferredRole: role, selectAll: false)
+            }
+        }
+        if let deferredGen = deferredFailClosedGeneration, deferredGen == sessionState.presentationGeneration {
+            deferredFailClosedGeneration = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, weak panel] in
+                guard let self, let panel,
+                      self.sessionState.presentationGeneration == deferredGen,
+                      self.panel === panel else { return }
+                if QuickAccessPresentationPolicy.shouldFailClosedDismiss(
+                    isPresented: self.sessionState.isPresented,
+                    panelVisible: panel.isVisible,
+                    appIsActive: NSApp.isActive,
+                    panelIsKeyWindow: panel.isKeyWindow,
+                    allowsNonActivatingKeyWindow: self.activeActivationMode == .nonActivatingOverSecureInput,
+                    isBiometricPromptActive: self.model?.isTouchIDPromptActive ?? false
+                ) {
+                    self.dismiss(reactivatePrevious: false)
+                }
             }
         }
     }
@@ -366,6 +427,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         case .nonActivatingOverSecureInput:
             panel.makeKeyAndOrderFront(nil)
             focusPrimaryField(in: panel, selectAll: selectAll)
+            maybeAutoTriggerBiometricUnlock()
         case .activating:
             NSApp.unhide(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -373,6 +435,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             if NSApp.isActive {
                 panel.makeKeyAndOrderFront(nil)
                 focusPrimaryField(in: panel, selectAll: selectAll)
+                maybeAutoTriggerBiometricUnlock()
             }
         }
     }
@@ -382,7 +445,9 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         activeFillHandoffTask = nil
         _ = sessionState.endDismiss()
         isPresenting = false
+        deferredFailClosedGeneration = nil
         context.isPresented = false
+        model?.cancelTouchIDPromptIfActive()
         model?.cancelPrompt()
         let target = previousApp
         previousApp = nil
@@ -544,10 +609,12 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     func dismissAndUniversalAutofill(
         username: String?,
         password: String?,
+        totp: String? = nil,
         authorizedItem: ItemSummary? = nil,
         authorizedURL: URL? = nil
     ) {
         #if CLAVIGER_APP_STORE
+        _ = totp
         _ = authorizedItem
         _ = authorizedURL
         let cleanUser = username?.isEmpty == false ? username : nil
@@ -561,46 +628,64 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         #else
         let targetApp = previousApp
         let capturedNonBrowserWebOrigin = initialNonBrowserWebOrigin
+        let capturedURLSource = context.urlSource
+        let capturedExtensionTab: NativeMessagingActiveTab? = {
+            guard let tab = extensionActiveTab,
+                  Date().timeIntervalSince(tab.updatedAt) < ClavigerMetrics.QuickAccess.extensionActiveTabMaxAge else {
+                return nil
+            }
+            return tab
+        }()
         let trusted = UniversalAutofillEngine.isAccessibilityTrusted()
         let allowAutoPaste = ClavigerPreferences.shared.quickAccessAutoPaste
         let cleanUser = username?.isEmpty == false ? username : nil
         let cleanPass = password?.isEmpty == false ? password : nil
+        let cleanTotp = totp?.isEmpty == false ? totp : nil
         let copiedLabel = cleanPass != nil ? "Password" : "Username"
         let initialRevision = model?.revision
         let initialVaultGeneration = model?.vaultGeneration
+        let initialBrowserURL = authorizedURL ?? context.activeTabURL
         dismiss(reactivatePrevious: true)
 
-        let preflight = UniversalAutofillEngine.planDirectFill(
-            accessibilityTrusted: trusted,
-            hasTargetApp: targetApp != nil,
-            axResult: nil,
-            username: cleanUser,
-            password: cleanPass,
-            allowSyntheticPaste: allowAutoPaste
-        )
+        let canDelegateToExtension = targetApp?.bundleIdentifier.map { UniversalAutofillEngine.isKnownBrowser(bundleID: $0) } == true &&
+            capturedURLSource == .extensionIPC &&
+            NativeMessagingBridge.shared.isExtensionConnected &&
+            capturedExtensionTab?.tabId != nil &&
+            authorizedItem?.id != nil &&
+            initialBrowserURL != nil
 
-        switch preflight {
-        case .noCredentials:
-            return
-        case .clipboardFallbackNoTargetApp(let text):
-            Self.logger.notice("autofill preflight=noTargetApp")
-            model?.copySecret(text, label: copiedLabel)
-            QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
-            return
-        case .clipboardFallbackNeedsAccessibility(let text):
-            Self.logger.notice("autofill preflight=needsAccessibility")
-            model?.copySecret(text, label: copiedLabel)
-            QuickAccessHUDController.shared.showAccessibilityFallback(copiedLabel: copiedLabel)
-            return
-        case .accessibilityDirect, .pasteWithClipboardRestore, .clipboardFallbackAutoPasteDisabled:
-            break
+        if !canDelegateToExtension {
+            let preflight = UniversalAutofillEngine.planDirectFill(
+                accessibilityTrusted: trusted,
+                hasTargetApp: targetApp != nil,
+                axResult: nil,
+                username: cleanUser,
+                password: cleanPass,
+                allowSyntheticPaste: allowAutoPaste
+            )
+
+            switch preflight {
+            case .noCredentials:
+                return
+            case .clipboardFallbackNoTargetApp(let text):
+                Self.logger.notice("autofill preflight=noTargetApp")
+                model?.copySecret(text, label: copiedLabel)
+                QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                return
+            case .clipboardFallbackNeedsAccessibility(let text):
+                Self.logger.notice("autofill preflight=needsAccessibility")
+                model?.copySecret(text, label: copiedLabel)
+                QuickAccessHUDController.shared.showAccessibilityFallback(copiedLabel: copiedLabel)
+                return
+            case .accessibilityDirect, .pasteWithClipboardRestore, .clipboardFallbackAutoPasteDisabled:
+                break
+            }
         }
 
         guard let targetApp else { return }
         let pid = targetApp.processIdentifier
         let targetBundleID = targetApp.bundleIdentifier
         let targetName = targetApp.localizedName ?? "app"
-        let initialBrowserURL = authorizedURL ?? context.activeTabURL
         let authorizedURIRules = authorizedItem?.uriRules ?? []
 
         activeFillHandoffTask = Task { @MainActor [weak self] in
@@ -620,6 +705,32 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 }
                 return
             }
+
+            if canDelegateToExtension,
+               let tabId = capturedExtensionTab?.tabId,
+               let originURL = initialBrowserURL,
+               let itemId = authorizedItem?.id {
+                if let extResult = await NativeMessagingBridge.shared.requestExtensionFill(
+                    tabId: tabId,
+                    origin: originURL,
+                    itemId: itemId,
+                    timeoutMs: 350
+                ), extResult.ok {
+                    Self.logger.notice("autofill ok=extensionIPC filled=\(extResult.filledCount, privacy: .public) totpCopied=\(extResult.totpCopied, privacy: .public)")
+                    QuickAccessHUDController.shared.showMessage(
+                        extResult.totpCopied ? "Filled via extension · 1-time code copied" : "Filled via extension"
+                    )
+                    return
+                }
+                if !trusted {
+                    if let fallback = cleanPass ?? cleanUser {
+                        model.copySecret(fallback, label: copiedLabel)
+                        QuickAccessHUDController.shared.showAccessibilityFallback(copiedLabel: copiedLabel)
+                    }
+                    return
+                }
+            }
+
             // For known browsers, require a verified matching tab origin and saved URI rule authorization.
             if !self.browserOriginMatches(
                 pid: pid,
@@ -669,6 +780,9 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 if wantedPass && !filledPassword, let pass = cleanPass {
                     model.copySecret(pass, label: "Password")
                     QuickAccessHUDController.shared.showMessage("Username filled · Password copied")
+                } else if filledPassword, let cleanTotp {
+                    model.copySecret(cleanTotp, label: "One-time code")
+                    QuickAccessHUDController.shared.showMessage("Filled login · TOTP copied")
                 } else if wantedUser && !filledUsername && filledPassword {
                     QuickAccessHUDController.shared.showMessage("Password filled into \(targetName)")
                 } else {
@@ -730,15 +844,17 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         guard let panel, notification.object as? NSPanel === panel, panel.isVisible else { return }
         if canAcceptPanelFocus {
             focusPrimaryField(in: panel, selectAll: false)
+            maybeAutoTriggerBiometricUnlock()
         }
         DispatchQueue.main.async { [weak self, weak panel] in
             guard let self, let panel, self.panel === panel, panel.isVisible, self.canAcceptPanelFocus else { return }
             self.focusPrimaryField(in: panel, selectAll: false)
+            self.maybeAutoTriggerBiometricUnlock()
         }
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        guard !isPresenting, panel?.attachedSheet == nil, !choosingKeyfile else { return }
+        guard !isPresenting, panel?.attachedSheet == nil, !choosingKeyfile, model?.isTouchIDPromptActive != true else { return }
         dismiss(reactivatePrevious: false)
     }
 
@@ -810,10 +926,11 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             onDismissAndPaste: { [weak self] label in
                 self?.dismissAndPaste(copiedLabel: label)
             },
-            onDismissAndAutofill: { [weak self] username, password, authorizedItem, authorizedURL in
+            onDismissAndAutofill: { [weak self] username, password, totp, authorizedItem, authorizedURL in
                 self?.dismissAndUniversalAutofill(
                     username: username,
                     password: password,
+                    totp: totp,
                     authorizedItem: authorizedItem,
                     authorizedURL: authorizedURL
                 )

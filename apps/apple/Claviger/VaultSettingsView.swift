@@ -91,6 +91,10 @@ struct SettingsDetailView: View {
     @State private var copiedSSHSnippet = false
     @State private var copiedCLISnippet = false
     @State private var biometricCLIRunning = BiometricCLIBridge.shared.isRunning
+    #if !CLAVIGER_APP_STORE
+    @State private var browserExtensionID = UserDefaults.standard.string(forKey: "pref.browserExtensionID") ?? ""
+    @State private var browserHostStatus: String?
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
@@ -450,6 +454,39 @@ struct SettingsDetailView: View {
             }
         }
 
+        #if !CLAVIGER_APP_STORE
+        Section("Browser Extension (Chrome / Brave / Arc / Edge)") {
+            LabeledContent("Extension Bridge") {
+                Text(NativeMessagingBridge.shared.isExtensionConnected ? "Connected" : "Waiting for browser extension")
+                    .foregroundStyle(NativeMessagingBridge.shared.isExtensionConnected ? .green : .secondary)
+            }
+            LabeledContent("Extension ID") {
+                TextField("32-character Chrome extension ID", text: $browserExtensionID)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospaced())
+                    .onChange(of: browserExtensionID) {
+                        UserDefaults.standard.set(browserExtensionID.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "pref.browserExtensionID")
+                    }
+            }
+            HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                Button("Install Native Host…") {
+                    installBrowserNativeHostManifests()
+                }
+                .disabled(!isValidBrowserExtensionID(browserExtensionID))
+                if let helperURL = bundledNativeHostHelperURL() {
+                    Button("Reveal Native Host…") {
+                        NSWorkspace.shared.activateFileViewerSelecting([helperURL])
+                    }
+                }
+            }
+            if let browserHostStatus {
+                Text(browserHostStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        #endif
+
         Section("URI Matching") {
             Picker("Default URI match detection", selection: $prefs.defaultURIMatch) {
                 Text("Base Domain").tag(0)
@@ -483,6 +520,66 @@ struct SettingsDetailView: View {
                 .foregroundStyle(.secondary)
         }
     }
+
+    #if !CLAVIGER_APP_STORE
+    private func isValidBrowserExtensionID(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard trimmed.count == 32 else { return false }
+        return trimmed.unicodeScalars.allSatisfy { $0.value >= 97 && $0.value <= 112 }
+    }
+
+    private func bundledNativeHostHelperURL() -> URL? {
+        let candidate = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers/claviger-native-host", isDirectory: false)
+        return FileManager.default.isExecutableFile(atPath: candidate.path) ? candidate : nil
+    }
+
+    private func installBrowserNativeHostManifests() {
+        let extID = browserExtensionID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard isValidBrowserExtensionID(extID) else {
+            browserHostStatus = "Enter a valid 32-character Chromium extension ID (a–p)."
+            return
+        }
+        guard let helperURL = bundledNativeHostHelperURL() else {
+            browserHostStatus = "Native host helper not found inside Claviger.app/Contents/Helpers."
+            return
+        }
+        let manifest: [String: Any] = [
+            "name": "pro.claviger.native_host",
+            "description": "Claviger Desktop Native Messaging Host",
+            "path": helperURL.path,
+            "type": "stdio",
+            "allowed_origins": ["chrome-extension://\(extID)/"],
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys]) else {
+            browserHostStatus = "Could not serialize native messaging host manifest."
+            return
+        }
+        let support = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+        let browserSubdirs = [
+            "Google/Chrome/NativeMessagingHosts",
+            "BraveSoftware/Brave-Browser/NativeMessagingHosts",
+            "Arc/User Data/NativeMessagingHosts",
+            "Microsoft Edge/NativeMessagingHosts",
+        ]
+        var installedCount = 0
+        for rel in browserSubdirs {
+            let dir = support.appendingPathComponent(rel, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let dest = dir.appendingPathComponent("pro.claviger.native_host.json", isDirectory: false)
+                try data.write(to: dest, options: .atomic)
+                installedCount += 1
+            } catch {
+                // Skip inaccessible browser profile directories
+            }
+        }
+        browserHostStatus = installedCount > 0
+            ? "Installed native host manifest for \(installedCount) browsers. Reload the Claviger extension to connect."
+            : "Could not write native host manifests."
+    }
+    #endif
 
     @ViewBuilder
     private var syncAccountPane: some View {

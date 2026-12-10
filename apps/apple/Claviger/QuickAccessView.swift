@@ -36,7 +36,7 @@ struct QuickAccessView: View {
     let onDismissWithCopyFeedback: (String) -> Void
     let onChooseKeyfile: (@escaping (URL) -> Void) -> Void
     let onDismissAndPaste: (String?) -> Void
-    let onDismissAndAutofill: (String?, String?, ItemSummary?, URL?) -> Void
+    let onDismissAndAutofill: (String?, String?, String?, ItemSummary?, URL?) -> Void
     let onOpenInMainWindow: (UUID) -> Void
 
     @State private var query = ""
@@ -124,11 +124,26 @@ struct QuickAccessView: View {
                 selectedIndex = 0
                 recomputeRanking()
                 registerKeyActionHandler()
+                QuickAccessController.shared.handleVaultUnlocked()
                 requestPrimaryFocus()
             } else {
                 cachedRanking = QuickAccessRankingResult(items: [], pinnedCount: 0)
                 context.keyActionHandler = nil
                 requestPrimaryFocus()
+                if model.phase == .locked {
+                    QuickAccessController.shared.maybeAutoTriggerBiometricUnlock()
+                }
+            }
+        }
+        .onChange(of: model.touchIDEnrolled) {
+            if model.phase == .locked {
+                QuickAccessController.shared.maybeAutoTriggerBiometricUnlock()
+            }
+        }
+        .onChange(of: model.isTouchIDPromptActive) { oldValue, newValue in
+            if oldValue && !newValue {
+                let wasCancelled = model.lastTouchIDCancelledAt != nil && model.phase == .locked
+                QuickAccessController.shared.handleBiometricPromptFinished(wasCancelled: wasCancelled)
             }
         }
         .onChange(of: query) {
@@ -212,6 +227,8 @@ struct QuickAccessView: View {
                 Spacer()
                 if model.phase == .locked && model.touchIDEnrolled {
                     Button("Touch ID", systemImage: "touchid", action: model.unlockWithTouchID)
+                        .keyboardShortcut("t", modifiers: [.command])
+                        .help("Unlock with Touch ID (⌘T or ⏎)")
                         .disabled(model.pending)
                 }
             }
@@ -240,20 +257,27 @@ struct QuickAccessView: View {
                             role: .pin,
                             isSecure: true,
                             isBordered: true,
-                            isEnabled: !model.pending,
+                            isEnabled: !model.isPasswordOrPINPending,
                             onTextChange: { raw in
                                 if let code = pinInputState.update(
                                     raw: raw,
                                     length: model.pinLength,
-                                    pending: model.pending
+                                    pending: model.isPasswordOrPINPending
                                 ) {
                                     model.unlockWithPIN(code)
                                 }
                             },
                             onSubmit: {
+                                if pinInputState.digits.isEmpty,
+                                   model.touchIDEnrolled,
+                                   model.touchIDHardwareAvailable,
+                                   !model.pending {
+                                    model.unlockWithTouchID()
+                                    return
+                                }
                                 if let code = pinInputState.submitIfValid(
                                     length: model.pinLength,
-                                    pending: model.pending
+                                    pending: model.isPasswordOrPINPending
                                 ) {
                                     model.unlockWithPIN(code)
                                 }
@@ -264,14 +288,14 @@ struct QuickAccessView: View {
                         Button("Unlock with PIN") {
                             if let code = pinInputState.submitIfValid(
                                 length: model.pinLength,
-                                pending: model.pending
+                                pending: model.isPasswordOrPINPending
                             ) {
                                 model.unlockWithPIN(code)
                             }
                         }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("quick-access-pin-button")
-                        .disabled(model.pending || !pinInputState.isReady(for: model.pinLength))
+                        .disabled(model.isPasswordOrPINPending || !pinInputState.isReady(for: model.pinLength))
                     }
                 }
                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
@@ -281,20 +305,27 @@ struct QuickAccessView: View {
                         role: .masterPassword,
                         isSecure: true,
                         isBordered: true,
-                        isEnabled: !model.pending,
+                        isEnabled: !model.isPasswordOrPINPending,
                         onSubmit: {
-                            guard !unlockPassword.isEmpty, !model.pending else { return }
+                            if unlockPassword.isEmpty,
+                               model.touchIDEnrolled,
+                               model.touchIDHardwareAvailable,
+                               !model.pending {
+                                model.unlockWithTouchID()
+                                return
+                            }
+                            guard !unlockPassword.isEmpty, !model.isPasswordOrPINPending else { return }
                             model.unlock(unlockPassword, keyfileURL: selectedKeyfileURL)
                         },
                         onCancel: { onDismiss(true) }
                     )
                     .frame(height: ClavigerMetrics.QuickAccess.nativeFieldHeight)
                     Button("Unlock") {
-                        guard !unlockPassword.isEmpty, !model.pending else { return }
+                        guard !unlockPassword.isEmpty, !model.isPasswordOrPINPending else { return }
                         model.unlock(unlockPassword, keyfileURL: selectedKeyfileURL)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(unlockPassword.isEmpty || model.pending)
+                    .disabled(unlockPassword.isEmpty || model.isPasswordOrPINPending)
                 }
             }
 
@@ -305,7 +336,7 @@ struct QuickAccessView: View {
 
             Spacer(minLength: ClavigerMetrics.Spacing.none)
 
-            Text("Esc Close")
+            Text(lockedFooterHint)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -314,7 +345,17 @@ struct QuickAccessView: View {
         .padding(ClavigerMetrics.QuickAccess.lockedPadding)
         .onAppear {
             requestPrimaryFocus()
+            if model.phase == .locked {
+                QuickAccessController.shared.maybeAutoTriggerBiometricUnlock()
+            }
         }
+    }
+
+    private var lockedFooterHint: String {
+        if model.phase == .locked && model.touchIDEnrolled && model.touchIDHardwareAvailable {
+            return model.isTouchIDPromptActive ? "Listening for Touch ID…" : "Esc Close · ⏎ Touch ID"
+        }
+        return "Esc Close"
     }
 
     private var unlockedContent: some View {
@@ -1046,7 +1087,7 @@ struct QuickAccessView: View {
                 let resolved = await model.resolveLoginForAutofill(itemID: item.id)
                 switch resolved {
                 case .success(let payload):
-                    onDismissAndAutofill(payload.username, payload.password, item, authorizedURL)
+                    onDismissAndAutofill(payload.username, payload.password, payload.totp, item, authorizedURL)
                 case .failure(.repromptRequired):
                     copySelected(primaryOperation(for: item), autoPaste: !isBrowserTarget)
                 case .failure:

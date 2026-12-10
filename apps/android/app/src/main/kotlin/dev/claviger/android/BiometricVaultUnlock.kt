@@ -13,7 +13,6 @@ import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Pure serialization format for an AES/GCM/NoPadding wrapped unlock key:
@@ -32,14 +31,8 @@ object BiometricEnvelope {
         return out
     }
 
-    fun decode(blob: ByteArray): Pair<ByteArray, ByteArray>? {
-        if (blob.size <= 1 + GCM_IV_LENGTH) return null
-        val ivLen = blob[0].toInt() and 0xFF
-        if (ivLen != GCM_IV_LENGTH || blob.size <= 1 + ivLen) return null
-        val iv = blob.copyOfRange(1, 1 + ivLen)
-        val ciphertext = blob.copyOfRange(1 + ivLen, blob.size)
-        return iv to ciphertext
-    }
+    fun decode(blob: ByteArray): Pair<ByteArray, ByteArray>? =
+        BiometricKeyStore.decodeEnvelope(blob)?.let { (iv, ciphertext) -> iv to ciphertext }
 }
 
 /**
@@ -50,17 +43,11 @@ object BiometricEnvelope {
  */
 class BiometricVaultUnlock(private val context: Context) {
     companion object {
-        private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-        private const val KEY_ALIAS = "dev.claviger.android.biometric_unlock_key"
-        private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val GCM_TAG_BITS = 128
-        private const val PREFS_NAME = "claviger_biometric_store"
-        private const val KEY_WRAPPED_BLOB = "wrapped_unlock_key"
-        const val PREF_BIOMETRIC_ENABLED = "pref_biometric_unlock"
+        const val PREF_BIOMETRIC_ENABLED = BiometricKeyStore.UNLOCK_ENABLED
     }
 
     private val prefs by lazy {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.getSharedPreferences(BiometricKeyStore.PREFS_NAME, Context.MODE_PRIVATE)
     }
 
     fun isBiometricAvailable(): Boolean {
@@ -93,25 +80,25 @@ class BiometricVaultUnlock(private val context: Context) {
         }
     }
 
-    fun hasEnrolledWrappedKey(): Boolean = !prefs.getString(KEY_WRAPPED_BLOB, null).isNullOrBlank()
+    fun hasEnrolledWrappedKey(): Boolean = !prefs.getString(BiometricKeyStore.KEY_WRAPPED_BLOB, null).isNullOrBlank()
 
     fun clearEnrolledKey() {
-        prefs.edit().remove(KEY_WRAPPED_BLOB).apply()
+        prefs.edit().remove(BiometricKeyStore.KEY_WRAPPED_BLOB).apply()
         runCatching {
-            val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-            if (ks.containsAlias(KEY_ALIAS)) {
-                ks.deleteEntry(KEY_ALIAS)
+            val ks = KeyStore.getInstance(BiometricKeyStore.PROVIDER).apply { load(null) }
+            if (ks.containsAlias(BiometricKeyStore.KEY_ALIAS)) {
+                ks.deleteEntry(BiometricKeyStore.KEY_ALIAS)
             }
         }
     }
 
     private fun getOrCreateSecretKey(): SecretKey {
-        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val ks = KeyStore.getInstance(BiometricKeyStore.PROVIDER).apply { load(null) }
+        (ks.getKey(BiometricKeyStore.KEY_ALIAS, null) as? SecretKey)?.let { return it }
 
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, BiometricKeyStore.PROVIDER)
         val builder = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
+            BiometricKeyStore.KEY_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -139,7 +126,7 @@ class BiometricVaultUnlock(private val context: Context) {
         onError: (String) -> Unit,
     ) {
         val cipher = runCatching {
-            Cipher.getInstance(TRANSFORMATION).apply {
+            Cipher.getInstance(BiometricKeyStore.TRANSFORMATION).apply {
                 init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
             }
         }.getOrElse {
@@ -160,7 +147,7 @@ class BiometricVaultUnlock(private val context: Context) {
                         val encrypted = authedCipher.doFinal(unlockKey)
                         val blob = BiometricEnvelope.encode(authedCipher.iv, encrypted)
                         prefs.edit()
-                            .putString(KEY_WRAPPED_BLOB, Base64.encodeToString(blob, Base64.NO_WRAP))
+                            .putString(BiometricKeyStore.KEY_WRAPPED_BLOB, Base64.encodeToString(blob, Base64.NO_WRAP))
                             .apply()
                     }.onSuccess {
                         onSuccess()
@@ -193,25 +180,7 @@ class BiometricVaultUnlock(private val context: Context) {
         onUnlocked: (ByteArray) -> Unit,
         onError: (String) -> Unit,
     ) {
-        val encoded = prefs.getString(KEY_WRAPPED_BLOB, null)
-        if (encoded.isNullOrBlank()) {
-            onError("No biometric key enrolled")
-            return
-        }
-        val decoded = runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()
-        val (iv, ciphertext) = decoded?.let { BiometricEnvelope.decode(it) } ?: run {
-            onError("Corrupted biometric envelope")
-            return
-        }
-
-        val cipher = runCatching {
-            val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-            val key = ks.getKey(KEY_ALIAS, null) as? SecretKey
-                ?: error("Keystore key invalidated or missing")
-            Cipher.getInstance(TRANSFORMATION).apply {
-                init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-            }
-        }.getOrElse {
+        val unlock = runCatching { BiometricKeyStore.prepareUnlock(context) }.getOrElse {
             onError(it.message ?: "Failed to initialize decrypt cipher")
             return
         }
@@ -221,12 +190,8 @@ class BiometricVaultUnlock(private val context: Context) {
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    val authedCipher = result.cryptoObject?.cipher ?: run {
-                        onError("Missing authenticated cipher")
-                        return
-                    }
                     runCatching {
-                        authedCipher.doFinal(ciphertext)
+                        unlock.unwrap(result.cryptoObject?.cipher)
                     }.onSuccess { plaintext ->
                         onUnlocked(plaintext)
                     }.onFailure {
@@ -250,6 +215,6 @@ class BiometricVaultUnlock(private val context: Context) {
         }
         val info = infoBuilder.build()
 
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(unlock.cipher))
     }
 }

@@ -6,8 +6,8 @@
  * to Claviger.app with strict origin and frame verification.
  */
 
-import { normalizeAllowedOrigin, verifyFrameContext } from "./origin.js";
-import { SaveOfferManager } from "./save-offer.js";
+import { getBaseDomain, normalizeAllowedOrigin, verifyFrameContext } from "./origin.js";
+import { SaveOfferManager, WORKFLOW_TTL_MS } from "./save-offer.js";
 
 export const NATIVE_HOST_NAME = "pro.claviger.native_host";
 const RPC_TIMEOUT_MS = 15_000;
@@ -57,6 +57,10 @@ const saveOffers = new SaveOfferManager(badgeAdapter);
 const knownVaultItems = new Map();
 const knownVaultFolders = new Map();
 const tabTopDocumentIds = new Map();
+// Strictly in-memory (zero chrome.storage) tab-scoped multi-step continuation & fill-digest maps.
+// NEVER stores plaintext passwords or TOTP secrets.
+const pendingMultiStepFlows = new Map();
+const recentFillDigests = new Map();
 const OFFSCREEN_CLIPBOARD_URL = "popup.html?offscreen=1";
 const CLIPBOARD_CLEAR_ALARM = "claviger:clearClipboard";
 const CLIPBOARD_STATE_SESSION_KEY = "claviger:clipboardState";
@@ -78,6 +82,273 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(hashBuffer))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+function resolveFlowScope(rawUrlOrOrigin) {
+  const origin = normalizeAllowedOrigin(rawUrlOrOrigin);
+  if (!origin) return null;
+  try {
+    const hostname = new URL(origin).hostname;
+    return { origin, baseDomain: getBaseDomain(hostname) };
+  } catch {
+    return null;
+  }
+}
+
+function flowScopeMatches(scopeA, rawUrlOrOrigin) {
+  if (!scopeA) return false;
+  const scopeB = resolveFlowScope(rawUrlOrOrigin);
+  if (!scopeB) return false;
+  if (scopeA.baseDomain && scopeB.baseDomain) {
+    return scopeA.baseDomain === scopeB.baseDomain;
+  }
+  return scopeA.origin === scopeB.origin;
+}
+
+export function clearMultiStepFlow(tabId) {
+  const existing = pendingMultiStepFlows.get(tabId);
+  if (existing?.timer) {
+    clearTimeout(existing.timer);
+  }
+  pendingMultiStepFlows.delete(tabId);
+}
+
+export function clearAllMultiStepFlows() {
+  for (const [, flow] of pendingMultiStepFlows) {
+    if (flow?.timer) clearTimeout(flow.timer);
+  }
+  pendingMultiStepFlows.clear();
+  recentFillDigests.clear();
+}
+
+export function handleTabUrlChanged(tabId, nextUrl) {
+  const flow = pendingMultiStepFlows.get(tabId);
+  if (flow && !flowScopeMatches(flow, nextUrl)) {
+    clearMultiStepFlow(tabId);
+    recentFillDigests.delete(tabId);
+    return true;
+  }
+  return false;
+}
+
+export function getPendingMultiStepFlow(tabId) {
+  const flow = pendingMultiStepFlows.get(tabId);
+  if (!flow) return null;
+  if (Date.now() >= flow.expiresAt) {
+    clearMultiStepFlow(tabId);
+    return null;
+  }
+  return {
+    tabId: flow.tabId,
+    baseDomain: flow.baseDomain,
+    origin: flow.origin,
+    itemId: flow.itemId,
+    itemName: flow.itemName,
+    username: flow.username,
+    hasTotp: flow.hasTotp,
+    stage: flow.stage,
+    expiresAt: flow.expiresAt,
+  };
+}
+
+function armMultiStepFlow(tabId, { origin, itemId, itemName = "", username = "", hasTotp = false, stage }) {
+  if (tabId === undefined || tabId === null || !itemId || !stage) return null;
+  const scope = resolveFlowScope(origin);
+  if (!scope) return null;
+  clearMultiStepFlow(tabId);
+  const expiresAt = Date.now() + WORKFLOW_TTL_MS;
+  const timer = setTimeout(() => {
+    clearMultiStepFlow(tabId);
+  }, WORKFLOW_TTL_MS);
+  const record = {
+    tabId,
+    baseDomain: scope.baseDomain,
+    origin: scope.origin,
+    itemId: String(itemId),
+    itemName: String(itemName || ""),
+    username: String(username || ""),
+    hasTotp: Boolean(hasTotp),
+    stage,
+    expiresAt,
+    inFlight: false,
+    otpAttemptedDocs: new Set(),
+    timer,
+  };
+  pendingMultiStepFlows.set(tabId, record);
+  return getPendingMultiStepFlow(tabId);
+}
+
+function refreshMultiStepFlowTimer(flow) {
+  if (!flow) return;
+  if (flow.timer) clearTimeout(flow.timer);
+  flow.expiresAt = Date.now() + WORKFLOW_TTL_MS;
+  flow.timer = setTimeout(() => {
+    clearMultiStepFlow(flow.tabId);
+  }, WORKFLOW_TTL_MS);
+}
+
+async function recordRecentFillDigest(tabId, origin, username, password) {
+  if (tabId === undefined || tabId === null || !password) return;
+  const scope = resolveFlowScope(origin);
+  if (!scope) return;
+  const normalizedUser = String(username || "").trim().toLowerCase();
+  const digest = await sha256Hex(`${normalizedUser}\n${String(password)}`);
+  recentFillDigests.set(tabId, {
+    origin: scope.origin,
+    baseDomain: scope.baseDomain,
+    digest,
+    expiresAt: Date.now() + WORKFLOW_TTL_MS,
+  });
+}
+
+async function isRecentFillSubmission(tabId, origin, username, password) {
+  const entry = recentFillDigests.get(tabId);
+  if (!entry) return false;
+  if (Date.now() > entry.expiresAt) {
+    recentFillDigests.delete(tabId);
+    return false;
+  }
+  if (!flowScopeMatches(entry, origin)) return false;
+  if (!password) return false;
+  const normalizedUser = String(username || "").trim().toLowerCase();
+  const digest = await sha256Hex(`${normalizedUser}\n${String(password)}`);
+  return digest === entry.digest;
+}
+
+async function resolveVerifiedTopOrigin(tabId, sender) {
+  if (typeof chrome !== "undefined" && typeof chrome.webNavigation?.getFrame === "function") {
+    const binding = await getTopFrameBinding(tabId);
+    return binding;
+  }
+  const fallbackUrl = sender?.tab?.url || sender?.url || "";
+  return {
+    origin: normalizeAllowedOrigin(fallbackUrl),
+    url: fallbackUrl || null,
+    documentId: sender?.documentId || null,
+  };
+}
+
+async function handleQuickAccessFillRequest(msg) {
+  const requestId = typeof msg?.requestId === "string" ? msg.requestId : "";
+  const tabId = msg?.tabId;
+  const itemId = typeof msg?.itemId === "string" ? msg.itemId : "";
+  const expectedOrigin = normalizeAllowedOrigin(msg?.origin || "");
+
+  const report = async (payload) => {
+    if (!requestId) return;
+    try {
+      await sendNativeRpc("quickAccess.fillResult", {
+        requestId,
+        fillRequestId: requestId,
+        ...payload,
+      });
+    } catch {
+      // Non-fatal if desktop host already timed out and fell back to AX
+    }
+  };
+
+  if (vaultState.phase !== "open" || tabId === undefined || tabId === null || !itemId || !expectedOrigin) {
+    await report({ ok: false, filledCount: 0, totpCopied: false, error: "invalid_quick_access_fill_request" });
+    return;
+  }
+
+  try {
+    const preBinding = await getTopFrameBinding(tabId);
+    const verifiedPreOrigin = preBinding.origin || normalizeAllowedOrigin((await chrome.tabs?.get?.(tabId))?.url || "");
+    if (!verifiedPreOrigin || verifiedPreOrigin !== expectedOrigin) {
+      await report({ ok: false, filledCount: 0, totpCopied: false, error: "origin_mismatch" });
+      return;
+    }
+
+    const secret = await sendNativeRpc("vault.resolveFill", {
+      itemId,
+      origin: verifiedPreOrigin,
+      url: preBinding.url || verifiedPreOrigin,
+      userAction: "fill",
+    });
+
+    const postBinding = await getTopFrameBinding(tabId);
+    const verifiedPostOrigin = postBinding.origin || normalizeAllowedOrigin((await chrome.tabs?.get?.(tabId))?.url || "");
+    if (!verifiedPostOrigin || verifiedPostOrigin !== expectedOrigin) {
+      await report({ ok: false, filledCount: 0, totpCopied: false, error: "tab_navigated" });
+      return;
+    }
+    if (preBinding.documentId && postBinding.documentId && postBinding.documentId !== preBinding.documentId) {
+      await report({ ok: false, filledCount: 0, totpCopied: false, error: "document_changed" });
+      return;
+    }
+
+    const targetOpts = postBinding.documentId
+      ? { frameId: 0, documentId: postBinding.documentId }
+      : { frameId: 0 };
+    const ack = await chrome.tabs.sendMessage(
+      tabId,
+      { type: "claviger:applyFill", expectedOrigin, expectedUrl: preBinding.url || null, secret },
+      targetOpts,
+    );
+    if (ack?.ok !== true) {
+      await report({
+        ok: false,
+        filledCount: 0,
+        totpCopied: false,
+        error: ack?.error || "no_fields_filled",
+      });
+      return;
+    }
+
+    await armFlowAfterApplyFill(tabId, expectedOrigin, itemId, secret, ack);
+    await report({
+      ok: true,
+      filledCount: Number(ack.filledCount) || 1,
+      totpCopied: Boolean(secret?.totpCopied),
+      error: null,
+    });
+  } catch (err) {
+    await report({
+      ok: false,
+      filledCount: 0,
+      totpCopied: false,
+      error: err?.message || "quick_access_fill_failed",
+    });
+  }
+}
+
+async function armFlowAfterApplyFill(tabId, origin, itemId, secret, ack) {
+  const meta = knownVaultItems.get(itemId);
+  const itemName = meta?.name || secret?.name || "";
+  const username = secret?.username || meta?.username || "";
+  const hasTotp = Boolean(meta?.hasTOTP || secret?.totp || secret?.totpCopied);
+
+  if (ack?.filledPassword && secret?.password) {
+    if (username) {
+      saveOffers.rememberStepOneUsername(tabId, origin, username);
+    }
+    await recordRecentFillDigest(tabId, origin, username, secret.password);
+    if (hasTotp) {
+      armMultiStepFlow(tabId, {
+        origin,
+        itemId,
+        itemName,
+        username,
+        hasTotp: true,
+        stage: "awaiting_otp",
+      });
+    } else {
+      clearMultiStepFlow(tabId);
+    }
+  } else if (ack?.filledUsername && !ack?.hasPasswordField) {
+    if (username) {
+      saveOffers.rememberStepOneUsername(tabId, origin, username);
+    }
+    armMultiStepFlow(tabId, {
+      origin,
+      itemId,
+      itemName,
+      username,
+      hasTotp,
+      stage: "awaiting_password",
+    });
+  }
 }
 
 async function loadClipboardState() {
@@ -523,10 +794,13 @@ export function handleNativeMessage(msg) {
     if (vaultState.phase !== "open") {
       knownVaultItems.clear();
       knownVaultFolders.clear();
+      clearAllMultiStepFlows();
       void clearAndCancelBackgroundClipboardClear();
       void saveOffers.clearAll();
     }
     updateGlobalBadge();
+  } else if (msg.type === "event" && msg.event === "quickAccess.fillRequested") {
+    void handleQuickAccessFillRequest(msg);
   } else if (msg.type === "event" && msg.event === "host.unavailable") {
     vaultState = {
       ...vaultState,
@@ -538,6 +812,7 @@ export function handleNativeMessage(msg) {
     };
     knownVaultItems.clear();
     knownVaultFolders.clear();
+    clearAllMultiStepFlows();
     void clearAndCancelBackgroundClipboardClear();
     updateGlobalBadge();
   }
@@ -568,6 +843,7 @@ function connectNativeHost() {
       pendingRequests.clear();
       knownVaultItems.clear();
       knownVaultFolders.clear();
+      clearAllMultiStepFlows();
       void clearAndCancelBackgroundClipboardClear();
       void saveOffers.clearAll();
       updateGlobalBadge();
@@ -660,9 +936,11 @@ export async function handleRuntimeMessage(msg, sender = {}) {
             rememberVaultItems(items, check.origin);
             rememberVaultFolders(res);
           }
-          return { ok: true, state: vaultState, items };
+          const flow = getPendingMultiStepFlow(tabId);
+          const activeMultiStepFlow = flow && flowScopeMatches(flow, check.origin) ? flow : null;
+          return { ok: true, state: vaultState, items, activeMultiStepFlow };
         } catch (err) {
-          return { ok: true, state: { ...vaultState, connected: false, error: err.message }, items: [] };
+          return { ok: true, state: { ...vaultState, connected: false, error: err.message }, items: [], activeMultiStepFlow: null };
         }
       }
       case "claviger:queryCategory": {
@@ -698,13 +976,180 @@ export async function handleRuntimeMessage(msg, sender = {}) {
         return { ok: true, folders: listKnownFolders() };
       }
       case "claviger:resolveFill": {
+        const isUsernameOnly =
+          msg.userAction === "fillUsername" ||
+          (msg.fieldKind === "usernameStep" && msg.hasPasswordField === false);
+        const effectiveAction = isUsernameOnly ? "fillUsername" : (msg.userAction || "fill");
         const res = await sendNativeRpc("vault.resolveFill", {
           itemId: msg.itemId,
           origin: check.origin,
           url: sender.url || check.origin,
-          userAction: msg.userAction || "fill",
+          userAction: effectiveAction,
         });
+        const meta = knownVaultItems.get(msg.itemId);
+        const itemName = msg.itemName || meta?.name || res?.name || "";
+        const resolvedUsername = res?.username || meta?.username || "";
+        const hasTotp = Boolean(msg.hasTOTP || meta?.hasTOTP || res?.totp || res?.totpCopied);
+
+        if (isUsernameOnly) {
+          if (resolvedUsername) {
+            saveOffers.rememberStepOneUsername(tabId, check.origin, resolvedUsername);
+          }
+          armMultiStepFlow(tabId, {
+            origin: check.origin,
+            itemId: msg.itemId,
+            itemName,
+            username: resolvedUsername,
+            hasTotp,
+            stage: "awaiting_password",
+          });
+          // Never expose password or prematurely copy TOTP on a username-only Step 1 fill
+          const safeSecret = {
+            ...res,
+            username: resolvedUsername,
+            password: "",
+            totp: null,
+            totpCopied: false,
+          };
+          return { ok: true, secret: safeSecret, stage: "awaiting_password" };
+        }
+
+        if (effectiveAction === "fill" && res?.password) {
+          if (resolvedUsername) {
+            saveOffers.rememberStepOneUsername(tabId, check.origin, resolvedUsername);
+          }
+          await recordRecentFillDigest(tabId, check.origin, resolvedUsername, res.password);
+          if (hasTotp) {
+            armMultiStepFlow(tabId, {
+              origin: check.origin,
+              itemId: msg.itemId,
+              itemName,
+              username: resolvedUsername,
+              hasTotp: true,
+              stage: "awaiting_otp",
+            });
+          } else {
+            clearMultiStepFlow(tabId);
+          }
+        }
         return { ok: true, secret: res };
+      }
+      case "claviger:probeMultiStep": {
+        if (vaultState.phase !== "open" || tabId === undefined || tabId === null) {
+          return { ok: true, action: null };
+        }
+        const flow = pendingMultiStepFlows.get(tabId);
+        if (!flow) {
+          return { ok: true, action: null };
+        }
+        if (Date.now() >= flow.expiresAt) {
+          clearMultiStepFlow(tabId);
+          return { ok: true, action: null };
+        }
+        const preTop = await resolveVerifiedTopOrigin(tabId, sender);
+        if (!preTop.origin || !flowScopeMatches(flow, preTop.origin) || !flowScopeMatches(flow, check.origin)) {
+          clearMultiStepFlow(tabId);
+          return { ok: true, action: null };
+        }
+        if (flow.inFlight) {
+          return { ok: true, action: null };
+        }
+
+        if (flow.stage === "awaiting_password" && msg.hasEmptyPassword) {
+          flow.inFlight = true;
+          try {
+            const res = await sendNativeRpc("vault.resolveFill", {
+              itemId: flow.itemId,
+              origin: check.origin,
+              url: sender.url || check.origin,
+              userAction: "fill",
+            });
+            const postTop = await resolveVerifiedTopOrigin(tabId, sender);
+            if (
+              vaultState.phase !== "open" ||
+              pendingMultiStepFlows.get(tabId) !== flow ||
+              !postTop.origin ||
+              !flowScopeMatches(flow, postTop.origin) ||
+              ((sender.frameId ?? 0) === 0 && preTop.documentId && postTop.documentId && postTop.documentId !== preTop.documentId)
+            ) {
+              clearMultiStepFlow(tabId);
+              return { ok: true, action: null };
+            }
+            const resolvedUser = res?.username || flow.username || "";
+            if (resolvedUser) {
+              saveOffers.rememberStepOneUsername(tabId, check.origin, resolvedUser);
+            }
+            if (res?.password) {
+              await recordRecentFillDigest(tabId, check.origin, resolvedUser, res.password);
+            }
+            flow.hasTotp = flow.hasTotp || Boolean(res?.totp || res?.totpCopied);
+            if (flow.hasTotp) {
+              flow.stage = "awaiting_otp";
+              flow.origin = check.origin;
+              refreshMultiStepFlowTimer(flow);
+            } else {
+              clearMultiStepFlow(tabId);
+            }
+            return {
+              ok: true,
+              action: "fillPassword",
+              itemName: flow.itemName,
+              secret: {
+                username: resolvedUser,
+                password: res?.password || "",
+                totpCopied: Boolean(res?.totpCopied),
+              },
+            };
+          } catch {
+            return { ok: true, action: null };
+          } finally {
+            flow.inFlight = false;
+          }
+        }
+
+        if (flow.stage === "awaiting_otp" && flow.hasTotp && msg.hasEmptyOtp) {
+          const docKey = sender.documentId || sender.url || check.origin;
+          if (flow.otpAttemptedDocs.has(docKey)) {
+            return { ok: true, action: null };
+          }
+          flow.otpAttemptedDocs.add(docKey);
+          flow.inFlight = true;
+          try {
+            const res = await sendNativeRpc("vault.totp", {
+              itemId: flow.itemId,
+              origin: check.origin,
+              url: sender.url || check.origin,
+            });
+            const postTop = await resolveVerifiedTopOrigin(tabId, sender);
+            if (
+              vaultState.phase !== "open" ||
+              pendingMultiStepFlows.get(tabId) !== flow ||
+              !postTop.origin ||
+              !flowScopeMatches(flow, postTop.origin) ||
+              ((sender.frameId ?? 0) === 0 && preTop.documentId && postTop.documentId && postTop.documentId !== preTop.documentId)
+            ) {
+              clearMultiStepFlow(tabId);
+              return { ok: true, action: null };
+            }
+            const code = String(res?.code || res?.totp || res?.value || "").trim();
+            if (!code) {
+              return { ok: true, action: null };
+            }
+            clearMultiStepFlow(tabId);
+            return {
+              ok: true,
+              action: "fillOtp",
+              itemName: flow.itemName,
+              totp: code,
+            };
+          } catch {
+            return { ok: true, action: null };
+          } finally {
+            flow.inFlight = false;
+          }
+        }
+
+        return { ok: true, action: null };
       }
       case "claviger:getTotp": {
         const res = await sendNativeRpc("vault.totp", {
@@ -729,6 +1174,11 @@ export async function handleRuntimeMessage(msg, sender = {}) {
         return { ok: true };
       }
       case "claviger:reportSubmit": {
+        const effectiveUsername =
+          (msg.capture?.username || "").trim() || saveOffers.getStepOneUsername(tabId, check.origin);
+        if (await isRecentFillSubmission(tabId, check.origin, effectiveUsername, msg.capture?.password)) {
+          return { ok: true, offer: null, suppressed: true, folders: listKnownFolders() };
+        }
         let existing = [];
         try {
           const q = await sendNativeRpc("vault.queryOrigin", { origin: check.origin, url: sender.url || check.origin });
@@ -1042,6 +1492,7 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       vaultState = { ...vaultState, phase: "locked" };
       knownVaultItems.clear();
       knownVaultFolders.clear();
+      clearAllMultiStepFlows();
       await clearAndCancelBackgroundClipboardClear();
       await saveOffers.clearAll();
       updateGlobalBadge();
@@ -1139,6 +1590,7 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       if (ack?.ok !== true) {
         return { ok: false, error: ack?.error || "Blocked: content script did not confirm autofill" };
       }
+      await armFlowAfterApplyFill(msg.tabId, expectedOrigin, msg.itemId, secret, ack);
       return { ok: true, totpCopied: Boolean(secret?.totpCopied) };
     }
     case "popup:copyField": {
@@ -1210,6 +1662,7 @@ if (typeof chrome !== "undefined" && chrome.runtime) {
       tabTopDocumentIds.delete(tabId);
     }
     if (changeInfo.url) {
+      handleTabUrlChanged(tabId, changeInfo.url);
       void saveOffers.clearTab(tabId);
       if (tab.active) void relayActiveTabOrigin(tab);
     }
@@ -1217,6 +1670,8 @@ if (typeof chrome !== "undefined" && chrome.runtime) {
 
   chrome.tabs?.onRemoved?.addListener((tabId) => {
     tabTopDocumentIds.delete(tabId);
+    clearMultiStepFlow(tabId);
+    recentFillDigests.delete(tabId);
     void saveOffers.clearTab(tabId);
   });
 

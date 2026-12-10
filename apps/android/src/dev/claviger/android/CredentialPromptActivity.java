@@ -1,7 +1,10 @@
 package dev.claviger.android;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.content.Intent;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.credentials.Credential;
 import android.credentials.CreateCredentialException;
 import android.credentials.CreateCredentialResponse;
@@ -10,8 +13,11 @@ import android.credentials.GetCredentialResponse;
 import android.service.credentials.CredentialProviderService;
 import android.service.credentials.CreateCredentialRequest;
 import android.service.credentials.GetCredentialRequest;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.text.InputType;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -19,14 +25,21 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+@TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public final class CredentialPromptActivity extends Activity {
+    // Set by the main vault UI with a weak reference to its session owner.
+    static Supplier<VaultClient.Session> unlockedVault = () -> null;
+
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout layout;
     private URI origin;
@@ -35,6 +48,9 @@ public final class CredentialPromptActivity extends Activity {
     private WebsitePasskey passkey;
     private WebsitePasskeyRegistration registration;
     private JSONArray passkeyChoices;
+    private VaultClient.Session borrowedSession;
+    private CancellationSignal biometricCancellation;
+    private boolean startPasskeyUnlock;
     private volatile int generation;
 
     @Override public void onCreate(Bundle state) {
@@ -55,7 +71,23 @@ public final class CredentialPromptActivity extends Activity {
             return;
         }
         storage = new VaultStore(this);
-        renderUnlock("");
+        if (passkey == null) {
+            renderUnlock("");
+        } else {
+            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN |
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            startPasskeyUnlock = true;
+            render("Opening vault…");
+        }
+    }
+
+    @Override public void onPostResume() {
+        super.onPostResume();
+        if (!startPasskeyUnlock) return;
+        startPasskeyUnlock = false;
+        VaultClient.Session active = unlockedVault.get();
+        if (active == null) offerBiometricUnlock();
+        else openForMatches(null, active);
     }
 
     private void prepareRegistration(Intent intent) {
@@ -94,6 +126,9 @@ public final class CredentialPromptActivity extends Activity {
     @Override public void onStop() {
         super.onStop();
         ++generation;
+        CancellationSignal pending = biometricCancellation;
+        biometricCancellation = null;
+        if (pending != null) pending.cancel();
         closeSession();
         if (!isFinishing()) finish();
     }
@@ -108,7 +143,8 @@ public final class CredentialPromptActivity extends Activity {
         if (session != null) {
             VaultClient.Session previous = session;
             session = null;
-            worker.execute(previous::close);
+            if (borrowedSession == null) worker.execute(previous::close);
+            borrowedSession = null;
         }
     }
 
@@ -116,10 +152,12 @@ public final class CredentialPromptActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
+        if (passkey != null) layout.setFocusableInTouchMode(true);
         int padding = (int)(24 * getResources().getDisplayMetrics().density);
         layout.setPadding(padding, padding, padding, padding);
         scroll.addView(layout);
         setContentView(scroll);
+        if (passkey != null) layout.requestFocus();
         text(registration != null ? "Save a passkey for " + registration.relyingParty :
                 passkey == null ? "Passwords for " + origin.toASCIIString() :
                 "Passkeys for " + passkey.relyingParty).setTextSize(23);
@@ -254,49 +292,141 @@ public final class CredentialPromptActivity extends Activity {
         finish();
     }
 
+    private void offerBiometricUnlock() {
+        if (!CredentialService.currentChallenge(getIntent())) {
+            reject(GetCredentialException.TYPE_NO_CREDENTIAL);
+            return;
+        }
+        if (!getSharedPreferences("claviger_prefs", MODE_PRIVATE)
+                .getBoolean(BiometricKeyStore.UNLOCK_ENABLED, false)) {
+            renderUnlock("");
+            return;
+        }
+        try {
+            BiometricManager manager = getSystemService(BiometricManager.class);
+            int authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG;
+            if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+                authenticators |= BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+                if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+                    renderUnlock("");
+                    return;
+                }
+            }
+            BiometricKeyStore unlock = BiometricKeyStore.prepareUnlock(this);
+            CancellationSignal cancellation = new CancellationSignal();
+            BiometricPrompt.Builder prompt = new BiometricPrompt.Builder(this)
+                    .setTitle("Unlock Claviger")
+                    .setSubtitle("Unlock your vault to find matching passkeys")
+                    .setAllowedAuthenticators(authenticators);
+            if ((authenticators & BiometricManager.Authenticators.DEVICE_CREDENTIAL) == 0) {
+                prompt.setNegativeButton("Use Master Password", getMainExecutor(),
+                        (dialog, which) -> biometricFallback(cancellation, ""));
+            }
+            biometricCancellation = cancellation;
+            prompt.build().authenticate(new BiometricPrompt.CryptoObject(unlock.cipher),
+                    cancellation, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                        @Override public void onAuthenticationError(int code, CharSequence message) {
+                            biometricFallback(cancellation, "");
+                        }
+
+                        @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            if (biometricCancellation != cancellation || isFinishing()) return;
+                            try {
+                                BiometricPrompt.CryptoObject crypto = result.getCryptoObject();
+                                byte[] password = unlock.unwrap(crypto == null ? null : crypto.getCipher());
+                                try {
+                                    biometricCancellation = null;
+                                    openForMatches(new String(password, StandardCharsets.UTF_8), null);
+                                } finally {
+                                    Arrays.fill(password, (byte)0);
+                                }
+                            } catch (Exception error) {
+                                biometricFallback(cancellation, "Enter your master password to unlock the vault.");
+                            }
+                        }
+                    });
+        } catch (Exception error) {
+            biometricCancellation = null;
+            renderUnlock("Enter your master password to unlock the vault.");
+        }
+    }
+
+    private void biometricFallback(CancellationSignal cancellation, String status) {
+        if (biometricCancellation != cancellation || isFinishing()) return;
+        biometricCancellation = null;
+        if (CredentialService.currentChallenge(getIntent())) renderUnlock(status);
+        else reject(GetCredentialException.TYPE_NO_CREDENTIAL);
+    }
+
     private void renderUnlock(String status) {
         render(status);
-        EditText proof = secret("Master password");
-        action("Unlock offline", () -> {
+        EditText proof = passkey == null ? secret("Master password") :
+                secret("Master Password", "Enter Master Password");
+        action(passkey == null ? "Unlock offline" : "Unlock vault", () -> {
             String entered = proof.getText().toString();
+            if (entered.isEmpty()) return;
             proof.getText().clear();
             render("Opening vault…");
-            int version = generation;
-            worker.execute(() -> {
-                try {
-                    if (!CredentialService.currentChallenge(getIntent())) {
-                        runOnUiThread(() -> reject(GetCredentialException.TYPE_NO_CREDENTIAL));
-                        return;
-                    }
-                    JSONObject encrypted = storage.read();
-                    if (encrypted == null) throw new IllegalStateException();
-                    VaultClient.Session opened = new VaultClient(null).unlock(encrypted, entered);
-                    JSONArray available;
-                    try {
-                        available = passkey == null ? null : VaultClient.websitePasskeys(opened, passkey);
-                    } catch (Exception error) {
-                        opened.close();
-                        throw error;
-                    }
-                    runOnUiThread(() -> {
-                        if (version != generation || isFinishing()) { opened.close(); return; }
-                        if (!CredentialService.currentChallenge(getIntent())) {
-                            opened.close();
-                            reject(GetCredentialException.TYPE_NO_CREDENTIAL);
-                            return;
-                        }
-                        session = opened;
-                        passkeyChoices = available;
-                        renderMatches();
-                    });
-                } catch (Exception error) {
-                    runOnUiThread(() -> {
-                        if (version == generation && !isFinishing()) renderUnlock("The encrypted vault could not be unlocked.");
-                    });
-                }
-            });
+            openForMatches(entered, null);
         });
         action("Cancel", () -> reject(GetCredentialException.TYPE_USER_CANCELED));
+    }
+
+    private void openForMatches(String password, VaultClient.Session active) {
+        int version = generation;
+        Intent intent = getIntent();
+        worker.execute(() -> {
+            VaultClient.Session opened = null;
+            try {
+                if (generation != version || !CredentialService.currentChallenge(intent)) {
+                    runOnUiThread(() -> mayShowMatches(version));
+                    return;
+                }
+                JSONObject encrypted = storage.read();
+                if (encrypted == null) throw new IllegalStateException("No cached vault.");
+                if (active == null) {
+                    opened = new VaultClient(null).unlock(encrypted, password);
+                } else {
+                    if (!encrypted.getString("server").equals(active.snapshot.getString("server")) ||
+                            !encrypted.getString("account").equals(active.snapshot.getString("account")) ||
+                            !encrypted.getString("wrappedKey").equals(active.snapshot.getString("wrappedKey"))) {
+                        throw new SecurityException("The enrolled vault changed.");
+                    }
+                    // Use the challenge-bound disk snapshot and borrow only the live native key.
+                    opened = new VaultClient.Session(encrypted, null, active.key, null);
+                }
+                JSONArray available = passkey == null ? null : VaultClient.websitePasskeys(opened, passkey);
+                VaultClient.Session accepted = opened;
+                runOnUiThread(() -> {
+                    if (!mayShowMatches(version)) {
+                        if (active == null) accepted.close();
+                        return;
+                    }
+                    if (active != null && unlockedVault.get() != active) {
+                        offerBiometricUnlock();
+                        return;
+                    }
+                    session = accepted;
+                    borrowedSession = active;
+                    passkeyChoices = available;
+                    renderMatches();
+                });
+            } catch (Exception error) {
+                if (active == null && opened != null) opened.close();
+                runOnUiThread(() -> {
+                    if (!mayShowMatches(version)) return;
+                    if (active != null) offerBiometricUnlock();
+                    else renderUnlock("The encrypted vault could not be unlocked.");
+                });
+            }
+        });
+    }
+
+    private boolean mayShowMatches(int version) {
+        if (version != generation || isFinishing()) return false;
+        if (CredentialService.currentChallenge(getIntent())) return true;
+        reject(GetCredentialException.TYPE_NO_CREDENTIAL);
+        return false;
     }
 
     private void renderMatches() {
@@ -342,11 +472,19 @@ public final class CredentialPromptActivity extends Activity {
     }
 
     private void confirmPasskey(JSONObject choice, String label) {
+        if (!borrowedSessionIsCurrent()) {
+            reject(GetCredentialException.TYPE_NO_CREDENTIAL);
+            return;
+        }
         render("Confirm the master password for " + label + ".");
         EditText proof = secret("Master password");
         action("Verify and use passkey", () -> {
             String entered = proof.getText().toString();
             if (entered.isEmpty() || session == null) return;
+            if (!borrowedSessionIsCurrent()) {
+                reject(GetCredentialException.TYPE_NO_CREDENTIAL);
+                return;
+            }
             proof.getText().clear();
             render("Verifying…");
             VaultClient.Session current = session;
@@ -423,7 +561,7 @@ public final class CredentialPromptActivity extends Activity {
 
     private void complete(Credential credential) {
         synchronized (VaultStore.class) {
-            if (!CredentialService.currentChallenge(getIntent())) {
+            if (!CredentialService.currentChallenge(getIntent()) || !borrowedSessionIsCurrent()) {
                 closeSession();
                 reject(GetCredentialException.TYPE_NO_CREDENTIAL);
                 return;
@@ -434,6 +572,10 @@ public final class CredentialPromptActivity extends Activity {
         finish();
     }
 
+    private boolean borrowedSessionIsCurrent() {
+        return borrowedSession == null || unlockedVault.get() == borrowedSession;
+    }
+
     private void reject(String type) {
         if (isFinishing()) return;
         setResult(RESULT_OK, new Intent().putExtra(CredentialProviderService.EXTRA_GET_CREDENTIAL_EXCEPTION,
@@ -441,7 +583,11 @@ public final class CredentialPromptActivity extends Activity {
         finish();
     }
 
-    private EditText secret(String label) {
+    private EditText secret(String hint) {
+        return secret(null, hint);
+    }
+
+    private EditText secret(String label, String hint) {
         int minHeight = (int)(48 * getResources().getDisplayMetrics().density);
         int gap = (int)(8 * getResources().getDisplayMetrics().density);
         LinearLayout row = new LinearLayout(this);
@@ -452,12 +598,16 @@ public final class CredentialPromptActivity extends Activity {
         rowParams.bottomMargin = gap;
 
         EditText control = new EditText(this);
-        control.setHint(label);
         control.setSingleLine(true);
         control.setMinHeight(minHeight);
         control.setSaveEnabled(false);
         control.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO);
         control.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        control.setHint(hint);
+        if (label != null) {
+            control.setId(View.generateViewId());
+            text(label).setLabelFor(control.getId());
+        }
         row.addView(control, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         Button toggle = new Button(this);

@@ -127,7 +127,7 @@ final class CredentialSelectorTest {
         data.putByteArray(WebsitePasskey.HASH, hash);
         CompletableFuture<GetCredentialResponse> signature = request(activity, ORIGIN, WebsitePasskey.TYPE, data);
         chooseOffer(context, signature, "Unlock Claviger passkeys");
-        unlock(master);
+        unlockPasskeys(master);
         click(title + " — android-registration-fixture");
         enter(master);
         click("Verify and use passkey");
@@ -228,7 +228,7 @@ final class CredentialSelectorTest {
         rejected(request(activity, origin, WebsitePasskey.TYPE, foreign));
         CompletableFuture<GetCredentialResponse> success = request(activity, origin, WebsitePasskey.TYPE, data);
         chooseOffer(context, success, "Unlock Claviger passkeys");
-        unlock(master);
+        unlockPasskeys(master);
         Predicate<AccessibilityNodeInfo> choice = node -> node.getText() != null &&
                 node.getText().toString().startsWith("Claviger Safari login ") && node.getText().toString().endsWith("safari-passkey-user");
         clickNode(waitFor(choice, "Safari-created passkey"));
@@ -317,6 +317,12 @@ final class CredentialSelectorTest {
     private void unlock(String master) {
         enter(master);
         click("Unlock offline");
+    }
+
+    private void unlockPasskeys(String master) {
+        waitFor(label("Master Password"), "master password label");
+        enter(master);
+        click("Unlock vault");
     }
 
     private void chooseOffer(Context context, CompletableFuture<GetCredentialResponse> request) throws Exception {

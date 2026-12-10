@@ -7,7 +7,7 @@ import Network
 public enum PilotError: String, LocalizedError, Equatable, Sendable {
     case invalidServer, invalidCredentials, invalidInput, authenticationCode, unsupportedMFA, reauthenticate, signInRequired
     case wrongPassword, invalidSnapshot, unsupportedKey, unsupportedPolicy, storage, storeInUse, network, locked, unavailable
-    case touchIDUnavailable, extensionMemoryLimit
+    case touchIDUnavailable, touchIDCancelled, extensionMemoryLimit
     case duplicateCreate, createRejected, createHistoryUnavailable
     case editUnsupported, editConflict, editUncertain, editSavedNeedsSync
     case attachmentIntegrity, attachmentPending, attachmentUncertain
@@ -22,6 +22,7 @@ public enum PilotError: String, LocalizedError, Equatable, Sendable {
         case .reauthenticate, .signInRequired: "Sign in again to refresh this vault."
         case .wrongPassword: "The master password was not accepted."
         case .touchIDUnavailable: "Touch ID could not unlock this vault. Use your master password."
+        case .touchIDCancelled: nil
         case .extensionMemoryLimit: "Master password unlock requires more memory than iOS AutoFill allows. Unlock with Face ID, Touch ID, PIN, or open the main Claviger app."
         case .invalidSnapshot: "Claviger could not validate the encrypted vault snapshot."
         case .unsupportedKey: "This account uses encryption settings outside the pilot’s supported range."

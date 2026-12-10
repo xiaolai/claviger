@@ -779,6 +779,35 @@ public enum UniversalAutofillEngine {
 
     // MARK: - macOS AXUIElement Universal Autofill & Zero-Extension Browser URL Reader
 
+    public static let axTraversalMaxDepth = 28
+    public static let axTraversalMaxNodes = 2000
+
+    public static func isWebSearchFieldElement(
+        subrole: String?,
+        description: String?,
+        identifier: String?,
+        roleDescription: String?,
+        inWebArea: Bool
+    ) -> Bool {
+        if subrole == "AXSearchField" {
+            return true
+        }
+        guard inWebArea else { return false }
+        let roleDesc = (roleDescription ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if roleDesc.contains("search") {
+            return true
+        }
+        let desc = (description ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if desc == "search" || desc.hasPrefix("search ") || desc.contains("searchbox") || desc.contains("search domain") {
+            return true
+        }
+        let ident = (identifier ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ident.contains("search") {
+            return true
+        }
+        return false
+    }
+
     #if os(macOS)
     #if CLAVIGER_APP_STORE
     public static func isAccessibilityTrusted() -> Bool {
@@ -1201,8 +1230,8 @@ public enum UniversalAutofillEngine {
         var blockedCrossOrigin = false
         var queue: [(element: AXUIElement, depth: Int)] = [(window, 0)]
         var index = 0
-        let maxDepth = 12
-        let maxNodes = 400
+        let maxDepth = axTraversalMaxDepth
+        let maxNodes = axTraversalMaxNodes
 
         while index < queue.count && index < maxNodes {
             let (element, depth) = queue[index]
@@ -1214,7 +1243,15 @@ public enum UniversalAutofillEngine {
             if role == (kAXTextFieldRole as String) || role == "AXSecureTextField" || role == (kAXComboBoxRole as String) {
                 let desc = stringAttribute(element, attribute: kAXDescriptionAttribute as CFString)
                 let ident = stringAttribute(element, attribute: kAXIdentifierAttribute as CFString)
-                let isSearch = subrole == (kAXSearchFieldSubrole as String)
+                let roleDesc = stringAttribute(element, attribute: kAXRoleDescriptionAttribute as CFString)
+                let inWebArea = hasWebAreaAncestor(element)
+                let isSearch = isWebSearchFieldElement(
+                    subrole: subrole,
+                    description: desc,
+                    identifier: ident,
+                    roleDescription: roleDesc,
+                    inWebArea: inWebArea
+                )
                 let isAddressBar = isAddressBarElement(role: role, subrole: subrole, description: desc, identifier: ident)
                 let enabled = boolAttribute(element, attribute: kAXEnabledAttribute as CFString) ?? true
                 if !isSearch && !isAddressBar && enabled && isValueSettable(element) {
@@ -1230,7 +1267,7 @@ public enum UniversalAutofillEngine {
                             let isFocused = boolAttribute(element, attribute: kAXFocusedAttribute as CFString) ?? false
                             result.append(CollectedAXField(element: element, isSecure: isSecure, isFocused: isFocused))
                         }
-                    } else if hasWebAreaAncestor(element) {
+                    } else if inWebArea {
                         // Fail closed for unrecognized browsers / embedded web views when no origin was verified.
                         blockedCrossOrigin = true
                     } else {

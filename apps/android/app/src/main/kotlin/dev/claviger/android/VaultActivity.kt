@@ -30,7 +30,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 import java.util.UUID
+import java.util.function.Supplier
 
 /**
  * Adaptive foldable-ready VaultActivity with real Biometric & PIN Session Unlock.
@@ -172,6 +174,12 @@ class VaultActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val sessionOwner = WeakReference(viewModel)
+            CredentialPromptActivity.unlockedVault = Supplier {
+                sessionOwner.get()?.clientSessionForCredentialPrompt()
+            }
+        }
 
         biometricUnlock = BiometricVaultUnlock(this)
         pinUnlock = PinVaultUnlock(SharedPreferencesPinStorage(this))

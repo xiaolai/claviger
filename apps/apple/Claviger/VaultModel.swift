@@ -24,6 +24,9 @@ final class VaultModel {
 
     var phase = Phase.starting
     var pending = false
+    var isTouchIDPromptActive = false
+    var lastTouchIDCancelledAt: Date?
+    var isPasswordOrPINPending: Bool { pending && !isTouchIDPromptActive }
     var syncing = false
     var alert: String?
     var status: String?
@@ -115,6 +118,8 @@ final class VaultModel {
     @ObservationIgnored private var healthTask: Task<Void, Never>?
     @ObservationIgnored private var healthTaskGeneration: Int?
     @ObservationIgnored private var copyToastTask: Task<Void, Never>?
+    @ObservationIgnored private var touchIDTask: Task<Bool, Never>?
+    @ObservationIgnored private var touchIDGeneration: UInt64 = 0
     @ObservationIgnored private var autoFillIdentitySyncTask: Task<Void, Never>?
     @ObservationIgnored private let autoFillIdentityCoordinator = AutoFillIdentityCoordinator()
 
@@ -181,6 +186,9 @@ final class VaultModel {
     }
 
     func unlock(_ password: String, keyfileURL: URL? = nil) {
+        if isTouchIDPromptActive {
+            cancelTouchIDPromptIfActive()
+        }
         guard !pending, phase == .locked else { return }
         let current = revision
         pending = true
@@ -189,6 +197,9 @@ final class VaultModel {
     }
 
     func unlockAndAwait(_ password: String, keyfileURL: URL? = nil) async -> Bool {
+        if isTouchIDPromptActive {
+            cancelTouchIDPromptIfActive()
+        }
         guard !pending, phase == .locked else { return phase == .open }
         let current = revision
         pending = true
@@ -226,27 +237,63 @@ final class VaultModel {
     func unlockWithTouchID() {
         guard !pending, phase == .locked, touchIDEnrolled else { return }
         let current = revision
+        touchIDGeneration &+= 1
+        let gen = touchIDGeneration
         pending = true
+        isTouchIDPromptActive = true
+        lastTouchIDCancelledAt = nil
         alert = nil
-        Task { _ = await performUnlockWithTouchID(expectedRevision: current) }
+        touchIDTask = Task { [weak self] in
+            guard let self else { return false }
+            return await self.performUnlockWithTouchID(expectedRevision: current, generation: gen)
+        }
     }
 
     func unlockWithTouchIDAndAwait() async -> Bool {
+        if isTouchIDPromptActive, let existing = touchIDTask {
+            return await existing.value
+        }
         guard !pending, phase == .locked, touchIDEnrolled else { return phase == .open }
         let current = revision
+        touchIDGeneration &+= 1
+        let gen = touchIDGeneration
         pending = true
+        isTouchIDPromptActive = true
+        lastTouchIDCancelledAt = nil
         alert = nil
-        return await performUnlockWithTouchID(expectedRevision: current)
+        let task = Task { [weak self] in
+            guard let self else { return false }
+            return await self.performUnlockWithTouchID(expectedRevision: current, generation: gen)
+        }
+        touchIDTask = task
+        return await task.value
     }
 
-    private func performUnlockWithTouchID(expectedRevision current: UInt64) async -> Bool {
-        guard current == revision, phase == .locked else {
-            if current == revision { pending = false }
+    func cancelTouchIDPromptIfActive() {
+        guard isTouchIDPromptActive || touchIDTask != nil else { return }
+        touchIDGeneration &+= 1
+        touchIDTask?.cancel()
+        touchIDTask = nil
+        isTouchIDPromptActive = false
+        pending = false
+        alert = nil
+    }
+
+    private func performUnlockWithTouchID(expectedRevision current: UInt64, generation gen: UInt64) async -> Bool {
+        guard current == revision, gen == touchIDGeneration, phase == .locked else {
+            if current == revision, gen == touchIDGeneration {
+                pending = false
+                isTouchIDPromptActive = false
+                touchIDTask = nil
+            }
             return false
         }
         do {
             let result = try await session.unlockWithTouchID()
-            guard current == revision, phase == .locked else { return false }
+            guard current == revision, gen == touchIDGeneration, phase == .locked else { return false }
+            lastTouchIDCancelledAt = nil
+            isTouchIDPromptActive = false
+            touchIDTask = nil
             present(result)
             pending = false
             if result.stale {
@@ -254,8 +301,14 @@ final class VaultModel {
             }
             return true
         } catch {
-            if current == revision {
-                pending = false
+            guard current == revision, gen == touchIDGeneration else { return false }
+            pending = false
+            isTouchIDPromptActive = false
+            touchIDTask = nil
+            if (error as? PilotError) == .touchIDCancelled || error is CancellationError || Task.isCancelled {
+                alert = nil
+                lastTouchIDCancelledAt = .now
+            } else {
                 alert = readable(error)
             }
             return false
@@ -263,6 +316,9 @@ final class VaultModel {
     }
 
     func unlockWithPIN(_ pin: String) {
+        if isTouchIDPromptActive {
+            cancelTouchIDPromptIfActive()
+        }
         guard !pending, phase == .locked, pinEnrolled else { return }
         let current = revision
         pending = true
@@ -271,6 +327,9 @@ final class VaultModel {
     }
 
     func unlockWithPINAndAwait(_ pin: String) async -> Bool {
+        if isTouchIDPromptActive {
+            cancelTouchIDPromptIfActive()
+        }
         guard !pending, phase == .locked, pinEnrolled else { return phase == .open }
         let current = revision
         pending = true
@@ -1827,6 +1886,8 @@ final class VaultModel {
         breachFindings = nil
         checkingBreaches = false
         breachCheckError = nil
+        cancelTouchIDPromptIfActive()
+        lastTouchIDCancelledAt = nil
         pending = false
         syncing = false
         activeSyncTask = nil

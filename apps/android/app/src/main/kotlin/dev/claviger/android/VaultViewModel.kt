@@ -954,6 +954,16 @@ class VaultViewModel(
     internal fun activeClientSession(): VaultClient.Session? =
         (session as? ClientVaultSessionHandle)?.clientSession
 
+    internal fun clientSessionForCredentialPrompt(): VaultClient.Session? {
+        val state = _uiState.value
+        if (!state.unlocked) return null
+        backgroundedAtMs?.let { start ->
+            val elapsed = clockElapsedMs() - start
+            if (elapsed < 0L || elapsed >= state.autoLockTimeoutSeconds.toLong() * 1_000L) return null
+        }
+        return activeClientSession()
+    }
+
     fun setSyncing(syncing: Boolean) {
         _uiState.update { it.copy(isSyncing = syncing) }
     }

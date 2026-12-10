@@ -92,15 +92,16 @@ public enum QuickAccessPresentationPolicy {
 
     /// Fail-closed security guard: returns true if Quick Access failed to acquire active app + key window
     /// focus by the settle deadline and must dismiss rather than leave an unfocused password prompt floating
-    /// over another application.
+    /// over another application. Never dismisses while a system biometric (Touch ID) sheet is active.
     public static func shouldFailClosedDismiss(
         isPresented: Bool,
         panelVisible: Bool,
         appIsActive: Bool,
         panelIsKeyWindow: Bool,
-        allowsNonActivatingKeyWindow: Bool = false
+        allowsNonActivatingKeyWindow: Bool = false,
+        isBiometricPromptActive: Bool = false
     ) -> Bool {
-        guard isPresented else { return false }
+        guard isPresented, !isBiometricPromptActive else { return false }
         if allowsNonActivatingKeyWindow {
             return !panelVisible || !panelIsKeyWindow
         }
@@ -108,6 +109,59 @@ public enum QuickAccessPresentationPolicy {
             return !appIsActive || !panelIsKeyWindow
         }
         return !appIsActive
+    }
+}
+
+/// Pure, deterministic auto-arm policy for Quick Access Touch ID prompts.
+/// Ensures Touch ID triggers once per Quick Access presentation when locked and available,
+/// enforces a short cancel cooldown so dismissing Touch ID lets the user type master password/PIN
+/// without looping, and clears the cooldown upon unlock.
+public struct QuickAccessTouchIDAutoPromptPolicy: Equatable, Sendable {
+    public static let defaultCancelCooldown: TimeInterval = 10.0
+
+    public private(set) var lastAutoTriggeredOpenToken: Int?
+    public private(set) var cooldownUntil: Date?
+
+    public init() {}
+
+    public mutating func shouldAutoTrigger(
+        openToken: Int,
+        phaseIsLocked: Bool,
+        touchIDEnrolled: Bool,
+        touchIDHardwareAvailable: Bool,
+        pending: Bool,
+        panelVisible: Bool,
+        canAcceptFocus: Bool,
+        now: Date = Date()
+    ) -> Bool {
+        guard phaseIsLocked,
+              touchIDEnrolled,
+              touchIDHardwareAvailable,
+              !pending,
+              panelVisible,
+              canAcceptFocus else {
+            return false
+        }
+        if lastAutoTriggeredOpenToken == openToken {
+            return false
+        }
+        if let cooldownUntil, now < cooldownUntil {
+            return false
+        }
+        lastAutoTriggeredOpenToken = openToken
+        return true
+    }
+
+    public mutating func recordCancel(
+        now: Date = Date(),
+        cooldown: TimeInterval = QuickAccessTouchIDAutoPromptPolicy.defaultCancelCooldown
+    ) {
+        cooldownUntil = now.addingTimeInterval(max(0, cooldown))
+    }
+
+    public mutating func clearCooldownOnUnlock() {
+        lastAutoTriggeredOpenToken = nil
+        cooldownUntil = nil
     }
 }
 

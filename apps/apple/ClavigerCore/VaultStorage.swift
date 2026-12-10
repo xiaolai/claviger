@@ -541,9 +541,11 @@ struct VaultStorage: Sendable {
                 : .deviceOwnerAuthentication
             try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    prompt.context.evaluatePolicy(policy, localizedReason: "Unlock your Claviger vault") { ok, _ in
+                    prompt.context.evaluatePolicy(policy, localizedReason: "Unlock your Claviger vault") { ok, evalError in
                         if ok {
                             continuation.resume()
+                        } else if Self.isTouchIDCancellation(evalError) {
+                            continuation.resume(throwing: PilotError.touchIDCancelled)
                         } else {
                             continuation.resume(throwing: PilotError.touchIDUnavailable)
                         }
@@ -553,6 +555,9 @@ struct VaultStorage: Sendable {
                 prompt.context.invalidate()
             }
         }
+        if Task.isCancelled {
+            throw PilotError.touchIDCancelled
+        }
         var query = touchIDQuery(snapshot, enrollment: enrollment)
         if Self.hasDataProtectionEntitlement {
             query[kSecUseAuthenticationContext as String] = prompt.context
@@ -560,11 +565,25 @@ struct VaultStorage: Sendable {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecUserCanceled || Task.isCancelled {
+            throw PilotError.touchIDCancelled
+        }
+        guard status == errSecSuccess,
               var bytes = result as? Data else { throw PilotError.touchIDUnavailable }
         result = nil
         defer { bytes.resetBytes(in: bytes.indices) }
         return try LocalVaultKey(protectedBytes: bytes)
+    }
+
+    static func isTouchIDCancellation(_ error: Error?) -> Bool {
+        guard let laError = error as? LAError else { return false }
+        switch laError.code {
+        case .userCancel, .appCancel, .systemCancel, .userFallback:
+            return true
+        default:
+            return false
+        }
     }
 
     func unlockTouchIDEnvelope(snapshot: Snapshot, enrollment: UUID, prompt: VaultTouchIDPrompt) -> SymmetricKey? {

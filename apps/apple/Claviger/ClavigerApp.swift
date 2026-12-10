@@ -278,7 +278,11 @@ struct ClavigerApp: App {
                     }.value
                     await model.restore()
                     #if CLAVIGER_FIXTURE_BUILD
-                    if let fixtureAutoSignIn, model.phase == .signedOut {
+                    if let qaCaptureIdx = CommandLine.arguments.firstIndex(of: "--fixture-capture-qa-locked"),
+                       qaCaptureIdx + 1 < CommandLine.arguments.count {
+                        let outPath = CommandLine.arguments[qaCaptureIdx + 1]
+                        await FixtureLocalSoak.captureQuickAccessLocked(model: model, outputPath: outPath)
+                    } else if let fixtureAutoSignIn, model.phase == .signedOut {
                         model.signIn(fixtureAutoSignIn.password, code: "")
                     } else if let soakURL = fixtureSoakVaultURL {
                         if CommandLine.arguments.contains("--fixture-seed-only") {

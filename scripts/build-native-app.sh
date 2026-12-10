@@ -65,6 +65,19 @@ done
 install -m 644 "$root/apps/apple/Support/icon18_safari.png" "$app/Contents/Resources/MenuBarIcon.png"
 install -m 644 "$root/apps/apple/Support/icon18_safari@2x.png" "$app/Contents/Resources/MenuBarIcon@2x.png"
 
+native_host_dest="$app/Contents/Helpers/claviger-native-host"
+rm -f "$native_host_dest"
+if [ -z "${1:-}" ] && [ "${CLAVIGER_SKIP_NATIVE_HOST:-0}" != "1" ]; then
+    if command -v cargo >/dev/null 2>&1 && [ -f "$root/core/native-messaging/Cargo.toml" ]; then
+        cargo build --release --manifest-path "$root/core/native-messaging/Cargo.toml" >&2
+        built_native_host="$root/core/native-messaging/target/release/claviger-native-host"
+        if [ -x "$built_native_host" ]; then
+            mkdir -p "$app/Contents/Helpers"
+            install -m 755 "$built_native_host" "$native_host_dest"
+        fi
+    fi
+fi
+
 appex_dest="$app/Contents/PlugIns/ClavigerPasswordProvider.appex"
 rm -rf "$appex_dest"
 if [ -z "${1:-}" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
@@ -101,6 +114,10 @@ fi
 sign_opts=(--force --sign "$sign_id")
 if [ "$sign_id" != "-" ]; then
     sign_opts+=(--options runtime)
+fi
+
+if [ -x "$native_host_dest" ]; then
+    codesign "${sign_opts[@]}" "$native_host_dest" >&2
 fi
 
 if [ -d "$appex_dest" ]; then

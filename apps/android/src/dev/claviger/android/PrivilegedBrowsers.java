@@ -1,8 +1,10 @@
 package dev.claviger.android;
 
+import android.annotation.TargetApi;
 import android.content.Context;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
+import android.os.Build;
 import android.service.credentials.CallingAppInfo;
 import java.net.URI;
 import java.security.MessageDigest;
@@ -250,6 +252,7 @@ final class PrivilegedBrowsers {
      * </ol>
      * Rejects unverified, re-signed, multi-signer, or spoofed callers fail-closed ({@code null}).
      */
+    @TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     static URI resolveCallerOrigin(Context context, CallingAppInfo caller) {
         if (caller == null) return null;
         String pkg = caller.getPackageName();

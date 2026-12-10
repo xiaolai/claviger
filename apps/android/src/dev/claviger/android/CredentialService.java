@@ -1,5 +1,6 @@
 package dev.claviger.android;
 
+import android.annotation.TargetApi;
 import android.app.PendingIntent;
 import android.app.slice.Slice;
 import android.app.slice.SliceSpec;
@@ -11,6 +12,7 @@ import android.credentials.Credential;
 import android.credentials.GetCredentialException;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.OutcomeReceiver;
 import android.service.credentials.BeginCreateCredentialRequest;
@@ -30,6 +32,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+@TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public final class CredentialService extends CredentialProviderService {
     private static final AtomicInteger requests = new AtomicInteger();
     private static final AtomicLong credentialState = new AtomicLong();
