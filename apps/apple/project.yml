@@ -11,7 +11,7 @@ settings:
     DEAD_CODE_STRIPPING: YES
     DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
     ENABLE_HARDENED_RUNTIME: YES
-    CLAVIGER_MAC_BUNDLE_ID: pro.claviger.macos
+    CLAVIGER_MAC_BUNDLE_ID: pro.claviger.app
 schemes:
   Claviger:
     build:
@@ -96,7 +96,7 @@ targets:
         CFBundleDisplayName: Claviger
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        ITSAppUsesNonExemptEncryption: true
+        ITSAppUsesNonExemptEncryption: false
         NSExtension:
           NSExtensionAttributes:
             ASCredentialProviderExtensionCapabilities:

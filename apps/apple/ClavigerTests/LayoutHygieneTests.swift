@@ -238,3 +238,27 @@ private func appleSource(_ relativePath: String) throws -> String {
     #expect(transportSource.contains("func performSend("))
     #expect(transportSource.contains("try await performSend("))
 }
+
+@Test func macOSAppIconBundleAndCacheHygiene() throws {
+    let repoDir = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    let keyholeSVG = try appleSource("Support/Claviger.icon/Assets/keyhole.svg")
+    #expect(keyholeSVG.contains(#"viewBox="0 0 1024 1024""#))
+
+    let providerSpec = try appleSource("CredentialProvider/project.yml")
+    #expect(providerSpec.contains("Claviger.icon"))
+    #expect(providerSpec.contains("ASSETCATALOG_COMPILER_APPICON_NAME: Claviger"))
+
+    let buildScript = try String(contentsOf: repoDir.appendingPathComponent("scripts/build-native-app.sh"), encoding: .utf8)
+    #expect(buildScript.contains(#"rm -rf "$app""#))
+    #expect(buildScript.contains("--target-device mac"))
+    #expect(buildScript.contains(#"touch "$app""#))
+
+    let deployExample = try String(contentsOf: repoDir.appendingPathComponent("scripts/deploy-personal.example.sh"), encoding: .utf8)
+    #expect(deployExample.contains("touch /Applications/Claviger.app"))
+    #expect(deployExample.contains("lsregister -f /Applications/Claviger.app"))
+}

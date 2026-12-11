@@ -5,7 +5,7 @@ import Security
 #endif
 
 public enum ClavigerAppGroup {
-    public static let iosIdentifier = "group.pro.claviger.ios"
+    public static let iosIdentifier = "group.pro.claviger.app"
 
     #if os(macOS)
     public static func macOSIdentifier() -> String? {

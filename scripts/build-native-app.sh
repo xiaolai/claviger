@@ -31,6 +31,7 @@ xcrun vtool -show-build "$bin_dir/Claviger" | awk -v minimum="$deployment_target
 build_number=$(git -C "$root" rev-list --count HEAD 2>/dev/null || echo 1)
 git_sha=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo dev)
 app="$root/.native-build/$bundle_name.app"
+rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin_dir/Claviger" "$app/Contents/MacOS/Claviger"
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -56,7 +57,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 icon_plist="$scratch/icon-info.plist"
 xcrun --sdk macosx actool --compile "$app/Contents/Resources" --platform macosx \
-    --minimum-deployment-target "$deployment_target" --app-icon Claviger \
+    --minimum-deployment-target "$deployment_target" --target-device mac --app-icon Claviger \
     --output-partial-info-plist "$icon_plist" "$root/apps/apple/Support/Claviger.icon" >&2
 for key in CFBundleIconFile CFBundleIconName; do
     icon_value=$(plutil -extract "$key" raw -o - "$icon_plist")
@@ -196,4 +197,5 @@ verify_appex_autofill_doctor() {
 if [ -z "${1:-}" ]; then
     verify_appex_autofill_doctor "$app"
 fi
+touch "$app"
 printf '%s\n' "$app"

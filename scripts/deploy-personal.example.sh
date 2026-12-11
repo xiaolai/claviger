@@ -114,6 +114,8 @@ deploy_local_mac() {
     osascript -e 'tell application "Claviger" to quit' >/dev/null 2>&1 || true
     rm -rf /Applications/Claviger.app
     ditto "$MAC_APP_PATH" /Applications/Claviger.app
+    touch /Applications/Claviger.app
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Claviger.app >/dev/null 2>&1 || true
     codesign --verify --deep --strict /Applications/Claviger.app
     if [[ "$NO_LAUNCH" != "1" ]]; then
         open -g -a /Applications/Claviger.app
@@ -131,6 +133,7 @@ deploy_remote_mac() {
     ssh -o BatchMode=yes "$REMOTE_MAC_HOST" true
     ssh -o BatchMode=yes "$REMOTE_MAC_HOST" 'osascript -e "tell application \"Claviger\" to quit" >/dev/null 2>&1 || true'
     rsync -az --delete "$MAC_APP_PATH/" "${REMOTE_MAC_HOST}:/Applications/Claviger.app/"
+    ssh -o BatchMode=yes "$REMOTE_MAC_HOST" "touch /Applications/Claviger.app && /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Claviger.app >/dev/null 2>&1 || true"
     ssh -o BatchMode=yes "$REMOTE_MAC_HOST" "codesign --verify --deep --strict /Applications/Claviger.app"
     if [[ "$NO_LAUNCH" != "1" ]]; then
         ssh -o BatchMode=yes "$REMOTE_MAC_HOST" "open -g -a /Applications/Claviger.app" >/dev/null 2>&1 || true

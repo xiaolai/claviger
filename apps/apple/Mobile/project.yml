@@ -9,7 +9,7 @@ settings:
     CURRENT_PROJECT_VERSION: "4"
     MARKETING_VERSION: "0.4.2"
     DEAD_CODE_STRIPPING: YES
-    CLAVIGER_MOBILE_BUNDLE_ID: pro.claviger.ios
+    CLAVIGER_MOBILE_BUNDLE_ID: pro.claviger.app
 schemes:
   ClavigerMobile:
     build:

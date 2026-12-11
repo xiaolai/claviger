@@ -6,11 +6,11 @@
     <string>CLAVIGERSIM.$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>com.apple.security.application-groups</key>
     <array>
-        <string>group.pro.claviger.ios</string>
+        <string>group.pro.claviger.app</string>
     </array>
     <key>keychain-access-groups</key>
     <array>
-        <string>CLAVIGERSIM.group.pro.claviger.ios</string>
+        <string>CLAVIGERSIM.group.pro.claviger.app</string>
         <string>CLAVIGERSIM.$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     </array>
 </dict>

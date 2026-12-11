@@ -9,12 +9,17 @@ targets:
   ClavigerCredentialHost:
     type: application
     platform: macOS
-    sources: [Host.swift, CredentialProviderMetrics.swift]
+    sources:
+      - Host.swift
+      - CredentialProviderMetrics.swift
+      - path: ../Support/Claviger.icon
+        buildPhase: resources
     dependencies:
       - target: ClavigerPasswordProvider
         embed: true
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: Claviger
         PRODUCT_BUNDLE_IDENTIFIER: pro.claviger.macos
         PRODUCT_NAME: ClavigerCredentialHost
         GENERATE_INFOPLIST_FILE: YES

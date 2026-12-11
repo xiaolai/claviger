@@ -203,23 +203,24 @@ ext_ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$appex
 ext_bld=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$appex_in_archive/Info.plist")
 passkeys=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasskeys' "$appex_in_archive/Info.plist" 2>/dev/null || true)
 
-[[ "$host_enc" == "true" ]] || { printf 'FAIL: host Info.plist missing ITSAppUsesNonExemptEncryption=true (got %s)\n' "$host_enc" >&2; exit 1; }
-[[ "$ext_enc" == "true" ]] || { printf 'FAIL: extension Info.plist missing ITSAppUsesNonExemptEncryption=true (got %s)\n' "$ext_enc" >&2; exit 1; }
+[[ "$host_enc" == "false" ]] || { printf 'FAIL: host Info.plist missing ITSAppUsesNonExemptEncryption=false (got %s)\n' "$host_enc" >&2; exit 1; }
+[[ "$ext_enc" == "false" ]] || { printf 'FAIL: extension Info.plist missing ITSAppUsesNonExemptEncryption=false (got %s)\n' "$ext_enc" >&2; exit 1; }
 [[ "$passkeys" == "true" ]] || { printf 'FAIL: extension Info.plist missing ProvidesPasskeys=true (got %s)\n' "$passkeys" >&2; exit 1; }
 [[ "$host_ver" == "$ext_ver" && "$host_bld" == "$ext_bld" ]] || {
     printf 'FAIL: version mismatch host (%s/%s) vs extension (%s/%s)\n' "$host_ver" "$host_bld" "$ext_ver" "$ext_bld" >&2
     exit 1
 }
 
-printf 'PASS: iOS archive verified (%s/%s, IOS device arm64, PrivacyInfo.xcprivacy x2, ITSAppUsesNonExemptEncryption=true, ProvidesPasskeys=true).\n' "$host_ver" "$host_bld" >&2
+printf 'PASS: iOS archive verified (%s/%s, IOS device arm64, PrivacyInfo.xcprivacy x2, ITSAppUsesNonExemptEncryption=false, ProvidesPasskeys=true).\n' "$host_ver" "$host_bld" >&2
 
 if [[ "$archive_only" -eq 1 ]]; then
     printf '%s\n' "$archive_path"
     exit 0
 fi
 
-tmp_export_plist=$(mktemp "${TMPDIR:-/tmp}/claviger-ios-export.XXXXXX.plist")
-trap 'rm -f -- "$tmp_export_plist"' EXIT
+tmp_export_dir=$(mktemp -d "${TMPDIR:-/tmp}/claviger-ios-export.XXXXXX")
+trap 'rm -rf -- "$tmp_export_dir"' EXIT
+tmp_export_plist="$tmp_export_dir/export.plist"
 cp "$export_template" "$tmp_export_plist"
 plutil -replace teamID -string "$team_id" "$tmp_export_plist"
 
@@ -233,8 +234,8 @@ export_args=(
 if [[ -n "$manual_host_profile" ]]; then
     plutil -replace signingStyle -string "manual" "$tmp_export_plist"
     /usr/libexec/PlistBuddy -c "Add :provisioningProfiles dict" "$tmp_export_plist" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:pro.claviger.ios string $manual_host_profile" "$tmp_export_plist"
-    /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:pro.claviger.ios.autofill string $manual_ext_profile" "$tmp_export_plist"
+    /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:pro.claviger.app string $manual_host_profile" "$tmp_export_plist"
+    /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:pro.claviger.app.autofill string $manual_ext_profile" "$tmp_export_plist"
 else
     export_args+=(-allowProvisioningUpdates)
 fi
