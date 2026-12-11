@@ -35,6 +35,7 @@ internal object LocalVaultMutationSupport {
             if (!has("organizationId")) put("organizationId", JSONObject.NULL)
             put("edit", true)
             put("viewPassword", true)
+            put("permissions", JSONObject().put("delete", true).put("restore", true))
             put("archivedDate", JSONObject.NULL)
             put("deletedDate", JSONObject.NULL)
             put("creationDate", timestamp)

@@ -1423,6 +1423,25 @@ private fun PasswordStrengthBar(
     }
 }
 
+@Composable
+private fun VaultSyncAction(uiState: VaultUiState, onSyncVault: () -> Unit) {
+    if (!uiState.showsSyncAction) return
+    IconButton(
+        onClick = onSyncVault,
+        enabled = !uiState.isSyncing,
+        modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+    ) {
+        if (uiState.isSyncing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(ClavigerTokens.Icon.spinner),
+                strokeWidth = ClavigerTokens.Icon.spinnerStroke,
+            )
+        } else {
+            Icon(Icons.Default.Sync, contentDescription = "Sync Vault")
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VaultListPane(
@@ -1453,20 +1472,7 @@ private fun VaultListPane(
                     ) {
                         Text("Claviger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onSyncVault,
-                                enabled = !uiState.isSyncing,
-                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
-                            ) {
-                                if (uiState.isSyncing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(ClavigerTokens.Icon.spinner),
-                                        strokeWidth = ClavigerTokens.Icon.spinnerStroke,
-                                    )
-                                } else {
-                                    Icon(Icons.Default.Sync, contentDescription = "Sync Vault")
-                                }
-                            }
+                            VaultSyncAction(uiState, onSyncVault)
                             IconButton(
                                 onClick = onOpenCreateItem,
                                 modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
@@ -1537,20 +1543,7 @@ private fun VaultListPane(
                 ) {
                     Text("Claviger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onSyncVault,
-                            enabled = !uiState.isSyncing,
-                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
-                        ) {
-                            if (uiState.isSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(ClavigerTokens.Icon.spinner),
-                                    strokeWidth = ClavigerTokens.Icon.spinnerStroke,
-                                )
-                            } else {
-                                Icon(Icons.Default.Sync, contentDescription = "Sync Vault")
-                            }
-                        }
+                        VaultSyncAction(uiState, onSyncVault)
                         IconButton(
                             onClick = onOpenCreateItem,
                             modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),

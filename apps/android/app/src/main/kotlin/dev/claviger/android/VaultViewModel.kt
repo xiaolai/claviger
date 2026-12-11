@@ -533,6 +533,9 @@ data class VaultUiState(
     val effectivePinEnabled: Boolean
         get() = pinEnabled && !hasPendingLocalVault
 
+    val showsSyncAction: Boolean
+        get() = !VaultClient.isLocalOrigin(serverUrl)
+
     val effectiveServerUrl: String
         get() = if (hasPendingLocalVault) pendingLocalVaultServer else serverUrl
 

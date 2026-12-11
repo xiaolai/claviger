@@ -1212,6 +1212,7 @@ class VaultActivity : FragmentActivity() {
             viewModel.setStatusMessage("Unlock your vault before syncing.")
             return
         }
+        if (VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))) return
         if (viewModel.uiState.value.isSyncing) return
         val epoch = viewModel.currentSessionEpoch()
         val lockGen = AutofillSessionCache.currentLockGeneration()
