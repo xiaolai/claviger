@@ -1,8 +1,11 @@
 package dev.claviger.android
 
+import android.content.ContextWrapper
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -62,6 +65,138 @@ class LocalVaultTransactionTest {
         }
     }
 
+    @Test fun keyfileVaultRejectsStorageExportMirrorAndRegistrationWithoutChangingTheEnvelope() {
+        val dir = Files.createTempDirectory("claviger-keyfile-guard-test").toFile()
+        val original = dir.resolve("local-vault.claviger")
+        val password = "fixture password"
+        val keyfile = "fixture keyfile".toByteArray()
+        val derive = { pw: String, salt: String, _: LocalVaultKdf ->
+            DerivedLocalKeys(java.security.MessageDigest.getInstance("SHA-256").digest("$pw:$salt".toByteArray()), "unused")
+        }
+        try {
+            val base = createLogin(snapshot(), "fixture")
+            // A prewrapped envelope deliberately claims no keyfile in its inner JSON.
+            base.updatedSnapshot.put("localKeyfileRequired", false)
+            val envelope = LocalVaultImport.sealEnvelope(base.updatedSnapshot.toString(), password,
+                LocalVaultKdf(0, 5000), keyfileData = keyfile, keyDeriver = derive)
+            original.writeBytes(envelope)
+            val parsed = LocalVaultImport.parseAndValidate(original.readBytes(), original.name)
+            assertTrue(parsed.requiresKeyfile)
+            val opened = LocalVaultImport.decryptEnvelope(parsed.encryptedEnvelope!!, password, keyfile, derive).use {
+                LocalVaultImport.buildSnapshotFromDecryptedEnvelope(it)
+            }
+            assertTrue(LocalVaultImport.requiresKeyfile(opened))
+            val ctx = object : ContextWrapper(null) { override fun getNoBackupFilesDir() = dir }
+            val storage = VaultStore(ctx)
+            val session = VaultClient.Session(opened, null, null, null)
+            val ui = VaultViewModel()
+            ui.attachSession(session, emptyList())
+            assertTrue(ui.uiState.value.keyfileReadOnly)
+            ui.openCreateDialog()
+            assertFalse(ui.uiState.value.isCreateDialogOpen)
+
+            val folder = UUID.randomUUID()
+            val mutations: List<(JSONObject) -> JSONObject> = listOf(
+                { LocalVaultMutationSupport.createCipherInSnapshot(it, loginBody("new"), now).updatedSnapshot },
+                { LocalVaultMutationSupport.updateCipherInSnapshot(it, base.targetId, listOf(JSONObject().put("field", "name").put("value", "edited")), now) },
+                { LocalVaultMutationSupport.setFavoriteInSnapshot(it, base.targetId, true, now) },
+                { LocalVaultMutationSupport.applyLifecycleInSnapshot(it, base.targetId, ItemLifecycleAction.Trash, now) },
+                { LocalVaultMutationSupport.createFolderInSnapshot(it, "new folder", now).updatedSnapshot },
+                { LocalVaultMutationSupport.renameFolderInSnapshot(it, folder, "renamed", now) },
+                { LocalVaultMutationSupport.deleteFolderFromSnapshot(it, folder, now) },
+            )
+            for (change in mutations) {
+                var called = false
+                val denied = assertThrows(SecurityException::class.java) {
+                    storage.updateLocal(opened, { true }) { called = true; change(it) }
+                }
+                assertEquals(LocalVaultImport.KEYFILE_READ_ONLY, denied.message)
+                assertFalse(called)
+            }
+            assertThrows(SecurityException::class.java) { storage.save(opened) }
+            assertThrows(SecurityException::class.java) {
+                VaultClient(null).registerWebsitePasskey(session, null, null, password, storage) { true }
+            }
+            assertThrows(SecurityException::class.java) {
+                LocalVaultMutationSupport.sealSnapshotBytes(opened, password) { _, _, _ -> error("must not derive") }
+            }
+            val export = dir.resolve("export.claviger")
+            assertThrows(SecurityException::class.java) {
+                LocalVaultMutationSupport.sealAndWriteLocalVault(opened, password, export, derive)
+            }
+            assertFalse(export.exists())
+            storage.mirrorLocalEnvelopeBestEffort(opened, password)
+            assertArrayEquals(envelope, original.readBytes())
+            assertFalse(dir.resolve("snapshot.v1").exists())
+            val preserved = LocalVaultImport.parseEnvelope(original.readBytes())
+            assertThrows(IllegalArgumentException::class.java) {
+                LocalVaultImport.decryptEnvelope(preserved, password, keyDeriver = derive)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                LocalVaultImport.decryptEnvelope(preserved, password, "wrong keyfile".toByteArray(), derive)
+            }
+            LocalVaultImport.decryptEnvelope(preserved, password, keyfile, derive).use {
+                assertTrue(LocalVaultImport.buildSnapshotFromDecryptedEnvelope(it).let(LocalVaultImport::requiresKeyfile))
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun stagedAppendRejectsAConcurrentFavoriteAndFreshAppendKeepsExistingCredentials() {
+        val base = createLogin(snapshot(), "fixture")
+        val first = append(base.updatedSnapshot, base.targetId, "first", now.toString(), now.plusSeconds(1))
+        val staleRevision = ciphers(first).getJSONObject(0).getString("revisionDate")
+        val favorite: (JSONObject) -> JSONObject = {
+            // Simulate equal clock ticks for both writes; favorite must still advance the revision.
+            LocalVaultMutationSupport.setFavoriteInSnapshot(it, base.targetId, true, Instant.parse(staleRevision))
+        }
+        val afterConflict = overlap(first, favorite, { latest ->
+            assertThrows(VaultClient.EditConflict::class.java) {
+                append(latest, base.targetId, "second", staleRevision, now.plusSeconds(2))
+            }
+            latest
+        })
+        val cipher = ciphers(afterConflict).getJSONObject(0)
+        assertTrue(cipher.getBoolean("favorite"))
+        assertEquals(listOf("first"), ids(afterConflict))
+        // Even if the staged list omits existing credentials, the latest snapshot keeps them.
+        val fresh = append(afterConflict, base.targetId, "second", cipher.getString("revisionDate"), now.plusSeconds(3))
+        assertEquals(listOf("first", "second"), ids(fresh))
+        assertTrue(ciphers(fresh).getJSONObject(0).getBoolean("favorite"))
+        assertEquals(fresh.toString(), append(fresh, base.targetId, "second", staleRevision, now.plusSeconds(4)).toString())
+    }
+
+    @Test fun twoStagedAppendsWithoutRevisionsCannotReplaceAPasskey() {
+        val base = createLogin(snapshot(), "fixture")
+        val first = append(base.updatedSnapshot, base.targetId, "original", now.toString(), now.plusSeconds(1))
+        ciphers(first).getJSONObject(0).remove("revisionDate") // Legacy/imported login.
+        val rejectAppend: (String) -> (JSONObject) -> JSONObject = { id -> { latest ->
+            assertThrows(VaultClient.EditConflict::class.java) {
+                append(latest, base.targetId, id, null, now.plusSeconds(2))
+            }
+            latest
+        } }
+        val committed = overlap(first, rejectAppend("one"), rejectAppend("two"))
+        assertEquals(first.toString(), committed.toString())
+        assertEquals(listOf("original"), ids(committed))
+        val revised = LocalVaultMutationSupport.setFavoriteInSnapshot(committed, base.targetId, true, now.plusSeconds(3))
+        assertThrows(VaultClient.EditConflict::class.java) { append(revised, base.targetId, "one", null, now.plusSeconds(4)) }
+        assertEquals(listOf("original"), ids(revised))
+    }
+
+    private fun append(snapshot: JSONObject, id: UUID, stagedId: String, revision: String?, at: Instant): JSONObject {
+        val body = JSONObject().put("login", JSONObject().put("fido2Credentials",
+            JSONArray().put(JSONObject().put("credentialId", stagedId))))
+        if (revision != null) body.put("lastKnownRevisionDate", revision)
+        return PasskeyWriteSupport.applyStandardCipherToSnapshot(snapshot, body, id, stagedId, at).updatedSnapshot
+    }
+
+    private fun ids(snapshot: JSONObject): List<String> {
+        val credentials = ciphers(snapshot).getJSONObject(0).getJSONObject("login").getJSONArray("fido2Credentials")
+        return List(credentials.length()) { credentials.getJSONObject(it).getString("credentialId") }
+    }
+
     // opt-in on hosts with the real JNI bridge built and linked to core/native-sdk
     @Test fun realNativeReaderReopensOverlappingChangesAndValidatesPasskey() {
         assumeTrue(!System.getenv("CLAVIGER_TEST_NATIVE_LIB_DIR").isNullOrBlank())
@@ -94,18 +229,24 @@ class LocalVaultTransactionTest {
                     StandardVaultWriteSupport.toStandardCreatePayload(loginRequest), now)
                 lateinit var passkeyId: UUID
                 lateinit var response: JSONObject
-                val passkey: (JSONObject) -> JSONObject = { latest ->
+                fun stage(latest: JSONObject): JSONObject {
                     val records = ciphers(latest)
-                    val prepared = NativeSdk.execute(JSONObject().put("op", "website-passkey-registration")
+                    return NativeSdk.execute(JSONObject().put("op", "website-passkey-registration")
                         .put("origin", "https://example.test").put("rpId", "example.test")
                         .put("clientDataHash", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
                         .put("userHandle", "AQID").put("userName", "fixture").put("userDisplayName", "Fixture")
                         .put("ciphers", records).put("excludedCredentialIds", JSONArray())
                         .put("item", if (append) records.getJSONObject(0) else JSONObject.NULL), session.key) as JSONObject
-                    response = prepared.getJSONObject("response")
+                }
+                fun apply(latest: JSONObject, prepared: JSONObject): PasskeyWriteSupport.LocalMutationResult {
                     val wire = prepared.getJSONObject("standardCipher")
-                    val applied = PasskeyWriteSupport.applyStandardCipherToSnapshot(latest, wire.getJSONObject("body"),
+                    return PasskeyWriteSupport.applyStandardCipherToSnapshot(latest, wire.getJSONObject("body"),
                         if (append) login.targetId else null, wire.getString("encryptedCredentialId"), now.plusSeconds(2))
+                }
+                val passkey: (JSONObject) -> JSONObject = { latest ->
+                    val prepared = stage(latest)
+                    response = prepared.getJSONObject("response")
+                    val applied = apply(latest, prepared)
                     passkeyId = applied.cipherId
                     PasskeyWriteSupport.requireLocalReadback(
                         VaultClient.decryptLocalSnapshot(applied.updatedSnapshot, session.key), passkeyId, response)
@@ -117,15 +258,26 @@ class LocalVaultTransactionTest {
                         favorite, login.targetId, ItemLifecycleAction.Trash, now.plusSeconds(4))
                 }
                 for ((first, second) in listOf(passkey to item, item to passkey)) {
-                    val committed = overlap(login.updatedSnapshot, first, second)
+                    var committed = overlap(login.updatedSnapshot, first, second)
+                    val secondResponse = if (append) {
+                        val staged = stage(committed)
+                        val changed = LocalVaultMutationSupport.setFavoriteInSnapshot(committed, login.targetId, true, now.plusSeconds(8))
+                        assertThrows(VaultClient.EditConflict::class.java) { apply(changed, staged) }
+                        val fresh = stage(changed)
+                        committed = apply(changed, fresh).updatedSnapshot
+                        fresh.getJSONObject("response")
+                    } else null
                     val envelope = LocalVaultMutationSupport.sealSnapshotBytes(committed, password)
                     LocalVaultImport.decryptEnvelope(LocalVaultImport.parseEnvelope(envelope), password).use { decrypted ->
                         val reopened = LocalVaultImport.buildSnapshotFromDecryptedEnvelope(decrypted)
                         client.unlock(reopened, password).use { reopenedSession ->
                             PasskeyWriteSupport.requireLocalReadback(reopenedSession.vault, passkeyId, response)
-                            if (append) {
-                                assertEquals(1, reopenedSession.vault.getJSONArray("items").length())
-                                assertTrue(reopenedSession.vault.getJSONArray("items").getJSONObject(0).getBoolean("favorite"))
+                            if (secondResponse != null) {
+                                PasskeyWriteSupport.requireLocalReadback(reopenedSession.vault, passkeyId, secondResponse)
+                                val items = reopenedSession.vault.getJSONArray("items")
+                                assertEquals(1, items.length())
+                                assertTrue(items.getJSONObject(0).getBoolean("favorite"))
+                                assertEquals(2, items.getJSONObject(0).getJSONArray("fido2Credentials").length())
                             } else {
                                 val trash = reopenedSession.vault.getJSONArray("inactive").getJSONObject(0)
                                 assertEquals(login.targetId.toString(), trash.getString("id"))

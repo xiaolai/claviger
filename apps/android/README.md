@@ -31,6 +31,8 @@ On Android 14 or later, open **Password and passkey settings** and select Clavig
 
 Passkey creation and storage work out of the box with both **stock Vaultwarden** (via the standard cipher API, up to 10 passkeys per login — no server patches required) and **standalone local `.claviger` vaults**. For Chrome's built-in Autofill, choose **Autofill using another service** and restart Chrome if prompted. For password retrieval, the login must use **Host** matching and match the requested HTTPS port. Claviger asks for fresh proof before returning a protected password.
 
+Keyfile-protected `.claviger` vaults are read-only on Android: you can unlock and inspect them, but cannot edit them, save passkeys to them, or export them. Keep the original archive and its keyfile. Appending a passkey to an existing standalone login also requires a current item revision; if the login changed while the passkey was being saved, start a new registration attempt.
+
 ## Standalone write regression test
 
 To exercise overlapping standalone writes and reopen the resulting encrypted vault through the real Rust reader from a host JVM, build the host SDK and link the Android JNI bridge against it. For example, on macOS, from the repository root with `JAVA_HOME` and `ANDROID_SDK_ROOT` set:

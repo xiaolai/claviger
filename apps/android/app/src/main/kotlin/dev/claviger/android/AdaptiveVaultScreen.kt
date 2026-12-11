@@ -343,7 +343,7 @@ fun AdaptiveVaultScreen(
     }
 
     var showManageFoldersDialog by remember { mutableStateOf(false) }
-    if (showManageFoldersDialog) {
+    if (showManageFoldersDialog && !uiState.keyfileReadOnly) {
         ManageFoldersDialog(
             folders = uiState.folders,
             isSubmitting = uiState.isMutating,
@@ -465,6 +465,7 @@ fun AdaptiveVaultScreen(
                         onOpenVaultHealth = { activeNav = VaultNavSection.Health },
                         onManageFolders = { showManageFoldersDialog = true },
                         onExportLocalVault = onExportLocalVault,
+                        keyfileReadOnly = uiState.keyfileReadOnly,
                         folderCount = uiState.folders.size,
                         onLock = onLock,
                         onSignOut = onSignOut,
@@ -609,6 +610,7 @@ fun AdaptiveVaultScreen(
                                             revealedSecrets = uiState.revealedSecrets,
                                             revealRemainingSec = uiState.tabletopRevealRemainingSec,
                                             isMutating = uiState.isMutating,
+                                            readOnly = uiState.keyfileReadOnly,
                                             onCopySecret = performCopy,
                                             onRevealSecret = onRevealSecret,
                                             onHideSecrets = onHideSecrets,
@@ -1473,11 +1475,13 @@ private fun VaultListPane(
                         Text("Claviger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             VaultSyncAction(uiState, onSyncVault)
-                            IconButton(
-                                onClick = onOpenCreateItem,
-                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = "New Item")
+                            if (!uiState.keyfileReadOnly) {
+                                IconButton(
+                                    onClick = onOpenCreateItem,
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "New Item")
+                                }
                             }
                             IconButton(
                                 onClick = onLock,
@@ -1544,11 +1548,13 @@ private fun VaultListPane(
                     Text("Claviger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         VaultSyncAction(uiState, onSyncVault)
-                        IconButton(
-                            onClick = onOpenCreateItem,
-                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "New Item")
+                        if (!uiState.keyfileReadOnly) {
+                            IconButton(
+                                onClick = onOpenCreateItem,
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "New Item")
+                            }
                         }
                         IconButton(
                             onClick = onLock,
@@ -2088,6 +2094,7 @@ private fun VaultInspectorPane(
     revealedSecrets: Map<String, String>,
     revealRemainingSec: Int,
     isMutating: Boolean = false,
+    readOnly: Boolean = false,
     onCopySecret: (String, String) -> Unit,
     onRevealSecret: (String, String) -> Unit,
     onHideSecrets: () -> Unit,
@@ -2179,7 +2186,7 @@ private fun VaultInspectorPane(
                             }
                         }
                     }
-                    if (item.lifecycleState == "active") {
+                    if (!readOnly && item.lifecycleState == "active") {
                         IconButton(
                             onClick = { onToggleFavorite(item) },
                             enabled = !isMutating,
@@ -2199,76 +2206,78 @@ private fun VaultInspectorPane(
                             Icon(Icons.Default.Edit, contentDescription = "Edit Item")
                         }
                     }
-                    Box {
-                        IconButton(
-                            onClick = { overflowMenuExpanded = true },
-                            enabled = !isMutating,
-                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
-                        ) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "More Actions")
-                        }
-                        DropdownMenu(
-                            expanded = overflowMenuExpanded,
-                            onDismissRequest = { overflowMenuExpanded = false },
-                        ) {
-                            when (item.lifecycleState) {
-                                "archived" -> {
-                                    DropdownMenuItem(
-                                        text = { Text("Unarchive Item") },
-                                        leadingIcon = { Icon(Icons.Outlined.Unarchive, contentDescription = null) },
-                                        onClick = {
-                                            overflowMenuExpanded = false
-                                            onUnarchiveItem(item)
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Move to Trash") },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.error,
-                                            )
-                                        },
-                                        onClick = {
-                                            overflowMenuExpanded = false
-                                            onDeleteItem(item)
-                                        },
-                                    )
-                                }
-                                "trash" -> {
-                                    DropdownMenuItem(
-                                        text = { Text("Restore Item") },
-                                        leadingIcon = { Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null) },
-                                        onClick = {
-                                            overflowMenuExpanded = false
-                                            onRestoreItem(item)
-                                        },
-                                    )
-                                }
-                                else -> {
-                                    DropdownMenuItem(
-                                        text = { Text("Archive Item") },
-                                        leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
-                                        onClick = {
-                                            overflowMenuExpanded = false
-                                            onArchiveItem(item)
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Move to Trash") },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.error,
-                                            )
-                                        },
-                                        onClick = {
-                                            overflowMenuExpanded = false
-                                            onDeleteItem(item)
-                                        },
-                                    )
+                    if (!readOnly) {
+                        Box {
+                            IconButton(
+                                onClick = { overflowMenuExpanded = true },
+                                enabled = !isMutating,
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "More Actions")
+                            }
+                            DropdownMenu(
+                                expanded = overflowMenuExpanded,
+                                onDismissRequest = { overflowMenuExpanded = false },
+                            ) {
+                                when (item.lifecycleState) {
+                                    "archived" -> {
+                                        DropdownMenuItem(
+                                            text = { Text("Unarchive Item") },
+                                            leadingIcon = { Icon(Icons.Outlined.Unarchive, contentDescription = null) },
+                                            onClick = {
+                                                overflowMenuExpanded = false
+                                                onUnarchiveItem(item)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Move to Trash") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                )
+                                            },
+                                            onClick = {
+                                                overflowMenuExpanded = false
+                                                onDeleteItem(item)
+                                            },
+                                        )
+                                    }
+                                    "trash" -> {
+                                        DropdownMenuItem(
+                                            text = { Text("Restore Item") },
+                                            leadingIcon = { Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null) },
+                                            onClick = {
+                                                overflowMenuExpanded = false
+                                                onRestoreItem(item)
+                                            },
+                                        )
+                                    }
+                                    else -> {
+                                        DropdownMenuItem(
+                                            text = { Text("Archive Item") },
+                                            leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
+                                            onClick = {
+                                                overflowMenuExpanded = false
+                                                onArchiveItem(item)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Move to Trash") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                )
+                                            },
+                                            onClick = {
+                                                overflowMenuExpanded = false
+                                                onDeleteItem(item)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2297,53 +2306,55 @@ private fun VaultInspectorPane(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text(
-                            text = if (item.lifecycleState == "trash") {
-                                "Restore it to return it to your active vault."
-                            } else {
-                                "Unarchive it to restore it to your active vault, or move it to Trash."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
-                        ) {
-                            if (item.lifecycleState == "trash") {
-                                Button(
-                                    enabled = !isMutating,
-                                    onClick = { onRestoreItem(item) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = ClavigerTokens.Row.minTouchTarget),
-                                ) {
-                                    Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null)
-                                    Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
-                                    Text("Restore")
-                                }
-                            } else {
-                                Button(
-                                    enabled = !isMutating,
-                                    onClick = { onUnarchiveItem(item) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = ClavigerTokens.Row.minTouchTarget),
-                                ) {
-                                    Icon(Icons.Outlined.Unarchive, contentDescription = null)
-                                    Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
-                                    Text("Unarchive")
-                                }
-                                OutlinedButton(
-                                    enabled = !isMutating,
-                                    onClick = { onDeleteItem(item) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = ClavigerTokens.Row.minTouchTarget),
-                                ) {
-                                    Icon(Icons.Default.Delete, contentDescription = null)
-                                    Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
-                                    Text("Move to Trash")
+                        if (!readOnly) {
+                            Text(
+                                text = if (item.lifecycleState == "trash") {
+                                    "Restore it to return it to your active vault."
+                                } else {
+                                    "Unarchive it to restore it to your active vault, or move it to Trash."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                            ) {
+                                if (item.lifecycleState == "trash") {
+                                    Button(
+                                        enabled = !isMutating,
+                                        onClick = { onRestoreItem(item) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                    ) {
+                                        Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null)
+                                        Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                                        Text("Restore")
+                                    }
+                                } else {
+                                    Button(
+                                        enabled = !isMutating,
+                                        onClick = { onUnarchiveItem(item) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                    ) {
+                                        Icon(Icons.Outlined.Unarchive, contentDescription = null)
+                                        Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                                        Text("Unarchive")
+                                    }
+                                    OutlinedButton(
+                                        enabled = !isMutating,
+                                        onClick = { onDeleteItem(item) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = null)
+                                        Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                                        Text("Move to Trash")
+                                    }
                                 }
                             }
                         }
@@ -3539,6 +3550,7 @@ private fun SettingsPane(
     onOpenVaultHealth: () -> Unit = {},
     onManageFolders: () -> Unit = {},
     onExportLocalVault: () -> Unit = {},
+    keyfileReadOnly: Boolean = false,
     folderCount: Int = 0,
     onLock: () -> Unit,
     onSignOut: () -> Unit = {},
@@ -3591,6 +3603,9 @@ private fun SettingsPane(
                 .padding(ClavigerTokens.Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
         ) {
+            if (keyfileReadOnly) {
+                Text(LocalVaultImport.KEYFILE_READ_ONLY, style = MaterialTheme.typography.bodyMedium)
+            }
             Text("Security & Auto-Lock", style = MaterialTheme.typography.titleLarge)
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
@@ -3611,7 +3626,7 @@ private fun SettingsPane(
                 }
                 Switch(
                     checked = biometricEnabled,
-                    enabled = biometricAvailable,
+                    enabled = biometricAvailable && !keyfileReadOnly,
                     onCheckedChange = onToggleBiometricUnlock,
                 )
             }
@@ -3631,6 +3646,7 @@ private fun SettingsPane(
                 }
                 Switch(
                     checked = pinEnabled,
+                    enabled = !keyfileReadOnly,
                     onCheckedChange = { enabled ->
                         if (enabled) {
                             showPinSetupDialog = true
@@ -3640,7 +3656,7 @@ private fun SettingsPane(
                     },
                 )
             }
-            if (pinEnabled) {
+            if (pinEnabled && !keyfileReadOnly) {
                 OutlinedButton(onClick = { showPinSetupDialog = true }) {
                     Text("Change $pinLength-digit PIN")
                 }
@@ -3750,40 +3766,42 @@ private fun SettingsPane(
                     Text("Inspect")
                 }
             }
-            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Folders", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "$folderCount folder(s) · Create, rename, or delete folders",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            if (!keyfileReadOnly) {
+                HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Folders", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "$folderCount folder(s) · Create, rename, or delete folders",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(onClick = onManageFolders) {
+                        Text("Manage")
+                    }
                 }
-                OutlinedButton(onClick = onManageFolders) {
-                    Text("Manage")
-                }
-            }
-            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Encrypted Backup (.claviger)", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Export AES-256-GCM encrypted local vault archive",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                OutlinedButton(onClick = onExportLocalVault) {
-                    Text("Export")
+                HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Encrypted Backup (.claviger)", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Export AES-256-GCM encrypted local vault archive",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(onClick = onExportLocalVault) {
+                        Text("Export")
+                    }
                 }
             }
             if (accountEmail.isNotBlank()) {

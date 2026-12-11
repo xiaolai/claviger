@@ -67,7 +67,7 @@ internal object LocalVaultMutationSupport {
         for (change in encryptedChanges) {
             updated = StandardVaultWriteSupport.applyEncryptedEditToCipher(updated, change, now)
         }
-        updated.put("revisionDate", DateTimeFormatter.ISO_INSTANT.format(now))
+        bumpCipherRevision(updated, now)
         ciphers.put(idx, updated)
         return copy
     }
@@ -134,8 +134,17 @@ internal object LocalVaultMutationSupport {
             "This item is read only."
         }
         mutate(target)
-        replaceWireField(target, "revisionDate", "RevisionDate", DateTimeFormatter.ISO_INSTANT.format(now))
+        bumpCipherRevision(target, now)
         return copy
+    }
+
+    // A local record revision must change even when two writes share a clock tick,
+    // and must not go back to an earlier value if the wall clock was adjusted.
+    fun bumpCipherRevision(cipher: JSONObject, now: Instant) {
+        val previous = VaultClient.field(cipher, "revisionDate") as? String
+        val previousTime = previous?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val next = if (previousTime != null && !now.isAfter(previousTime)) previousTime.plusNanos(1) else now
+        replaceWireField(cipher, "revisionDate", "RevisionDate", DateTimeFormatter.ISO_INSTANT.format(next))
     }
 
     private fun replaceWireField(target: JSONObject, key: String, legacyKey: String, value: Any) {
@@ -226,13 +235,12 @@ internal object LocalVaultMutationSupport {
 
         val ciphers = sync.optJSONArray("ciphers")
         if (ciphers != null) {
-            val timestamp = DateTimeFormatter.ISO_INSTANT.format(now)
             for (i in 0 until ciphers.length()) {
                 val c = ciphers.optJSONObject(i) ?: continue
                 val assigned = c.optString("folderId", "")
                 if (folderId.toString().equals(assigned, ignoreCase = true)) {
                     c.put("folderId", JSONObject.NULL)
-                    c.put("revisionDate", timestamp)
+                    bumpCipherRevision(c, now)
                 }
             }
         }
@@ -247,11 +255,10 @@ internal object LocalVaultMutationSupport {
         snapshot: JSONObject,
         masterPassword: String,
         targetFile: File,
-        keyfileData: ByteArray? = null,
         keyDeriver: (password: String, effectiveSaltB64: String, kdf: LocalVaultKdf) -> DerivedLocalKeys =
             LocalVaultImport::deriveLocalKeysViaNativeSdk,
     ): ByteArray {
-        val sealed = sealSnapshotBytes(snapshot, masterPassword, keyfileData, keyDeriver)
+        val sealed = sealSnapshotBytes(snapshot, masterPassword, keyDeriver)
         LocalVaultImport.writeEnvelopeAtomic0600(targetFile, sealed)
         return sealed
     }
@@ -259,10 +266,10 @@ internal object LocalVaultMutationSupport {
     fun sealSnapshotBytes(
         snapshot: JSONObject,
         masterPassword: String,
-        keyfileData: ByteArray? = null,
         keyDeriver: (password: String, effectiveSaltB64: String, kdf: LocalVaultKdf) -> DerivedLocalKeys =
             LocalVaultImport::deriveLocalKeysViaNativeSdk,
     ): ByteArray {
+        LocalVaultImport.requireWritableSnapshot(snapshot)
         val kdfObj = snapshot.optJSONObject("kdf")
         val kdf = if (kdfObj != null) {
             LocalVaultKdf(
@@ -288,7 +295,6 @@ internal object LocalVaultMutationSupport {
             masterPassword = masterPassword,
             kdf = kdf,
             saltB64 = saltB64,
-            keyfileData = keyfileData,
             keyDeriver = keyDeriver,
         )
     }

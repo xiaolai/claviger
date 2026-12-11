@@ -42,14 +42,15 @@ class LocalVaultMutationTest {
 
     @Test
     fun favoriteAndTrashSurviveReopeningTheEncryptedVault() {
+        val timestamp = Instant.parse("2026-12-11T10:00:00Z")
         val created = LocalVaultMutationSupport.createCipherInSnapshot(
             JSONObject().put("sync", JSONObject().put("ciphers", JSONArray())),
             StandardVaultWriteSupport.toStandardCreatePayload(
                 JSONObject().put("name", "2.ciphertext").put("password", "2.test-password"),
             ),
+            timestamp.minusSeconds(1),
         )
         val id = created.targetId
-        val timestamp = Instant.parse("2026-12-11T10:00:00Z")
         val favorited = LocalVaultMutationSupport.setFavoriteInSnapshot(created.updatedSnapshot, id, true, timestamp)
         val trashed = LocalVaultMutationSupport.applyLifecycleInSnapshot(
             favorited, id, ItemLifecycleAction.Trash, timestamp.plusSeconds(1),

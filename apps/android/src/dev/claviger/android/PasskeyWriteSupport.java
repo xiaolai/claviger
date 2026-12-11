@@ -2,7 +2,6 @@ package dev.claviger.android;
 
 import java.nio.ByteBuffer;
 import java.time.Instant;
-import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.UUID;
 import org.json.JSONArray;
@@ -277,19 +276,43 @@ final class PasskeyWriteSupport {
             return new LocalMutationResult(copy, UUID.fromString(String.valueOf(VaultClient.field(existing, "id"))));
         }
         if (destination == null) throw new SecurityException("The staged passkey could not be found.");
-        String expectedRevision = standardCipherBody.optString("lastKnownRevisionDate", "");
-        Object revision = VaultClient.field(existing, "revisionDate");
-        if (!expectedRevision.isEmpty() && !expectedRevision.equals(revision)) {
+        String revision = requireLocalAppendRevision(existing);
+        if (!revision.equals(VaultClient.field(standardCipherBody, "lastKnownRevisionDate"))) {
             throw new VaultClient.EditConflict();
         }
-        // The standard PUT body omits server-managed fields, including permissions. Keep the
-        // stored record (and its permissions, reprompt, and lifecycle metadata) intact.
-        JSONArray credentials = (JSONArray) VaultClient.field(login, "fido2Credentials");
+        // The staged PUT body contains a copy of the old list. Only use it to locate
+        // the new credential; the latest snapshot is authoritative for every other field.
+        JSONArray staged = (JSONArray) VaultClient.field(login, "fido2Credentials");
+        JSONObject newCredential = null;
+        for (int i = 0; i < staged.length(); i++) {
+            JSONObject credential = staged.getJSONObject(i);
+            if (encryptedCredentialId.equals(VaultClient.field(credential, "credentialId"))) {
+                if (newCredential != null) throw new SecurityException("Duplicate staged passkey.");
+                newCredential = credential;
+            }
+        }
+        if (newCredential == null) throw new SecurityException("Local passkey payload is missing the new credential.");
+        Object currentCredentials = VaultClient.field(storedLogin, "fido2Credentials");
+        JSONArray credentials;
+        if (currentCredentials == JSONObject.NULL) credentials = new JSONArray();
+        else if (currentCredentials instanceof JSONArray) credentials = (JSONArray) currentCredentials;
+        else throw new SecurityException("The selected login has an invalid passkey list.");
+        if (credentials.length() >= MAX_PASSKEYS_PER_LOGIN) {
+            throw new IllegalStateException("The selected login cannot store another passkey.");
+        }
+        credentials.put(new JSONObject(newCredential.toString()));
         storedLogin.remove("Fido2Credentials");
-        storedLogin.put("fido2Credentials", new JSONArray(credentials.toString()));
-        existing.remove("RevisionDate");
-        existing.put("revisionDate", DateTimeFormatter.ISO_INSTANT.format(writeTime));
+        storedLogin.put("fido2Credentials", credentials);
+        LocalVaultMutationSupport.INSTANCE.bumpCipherRevision(existing, writeTime);
         return new LocalMutationResult(copy, destination);
+    }
+
+    static String requireLocalAppendRevision(JSONObject cipher) throws Exception {
+        Object revision = VaultClient.field(cipher, "revisionDate");
+        if (!(revision instanceof String) || ((String) revision).trim().isEmpty()) {
+            throw new VaultClient.EditConflict();
+        }
+        return (String) revision;
     }
 
     static void requireLocalReadback(JSONObject projection, UUID cipherId, JSONObject response) throws Exception {

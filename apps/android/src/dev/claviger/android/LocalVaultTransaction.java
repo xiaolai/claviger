@@ -15,10 +15,13 @@ final class LocalVaultTransaction {
                              Read read, Write write, Mutation mutation) throws Exception {
         synchronized (lock) {
             requireCurrent(current);
+            LocalVaultImport.requireWritableSnapshot(opened);
             JSONObject latest = read.read();
             requireSameLocalVault(opened, latest);
+            LocalVaultImport.requireWritableSnapshot(latest);
             JSONObject updated = mutation.apply(new JSONObject(latest.toString()));
             requireSameLocalVault(latest, updated);
+            LocalVaultImport.requireWritableSnapshot(updated);
             requireCurrent(current);
             write.write(updated);
             return updated;

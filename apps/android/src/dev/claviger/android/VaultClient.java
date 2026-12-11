@@ -1199,9 +1199,17 @@ final class VaultClient {
                     !java.util.Objects.equals(passkeyDestination(entry), destination)) {
                 throw new SecurityException("The pending passkey belongs to a different destination.");
             }
-            PasskeyWriteSupport.LocalMutationResult updated = PasskeyWriteSupport.applyStandardCipherToSnapshot(
-                    latest, new JSONObject(entry.getString("body")), destination,
-                    entry.getString("encryptedCredentialId"), java.time.Instant.now());
+            PasskeyWriteSupport.LocalMutationResult updated;
+            try {
+                updated = PasskeyWriteSupport.applyStandardCipherToSnapshot(
+                        latest, new JSONObject(entry.getString("body")), destination,
+                        entry.getString("encryptedCredentialId"), java.time.Instant.now());
+            } catch (EditConflict conflict) {
+                // This staged write never committed and cannot be applied safely. A new
+                // attempt must stage against the latest revision rather than reuse it.
+                storage.clearPendingPasskey(base, request);
+                throw conflict;
+            }
             JSONObject refreshed = decryptLocalSnapshot(updated.updatedSnapshot, verified);
             PasskeyWriteSupport.requireLocalReadback(refreshed, updated.cipherId, entry.getJSONObject("response"));
             result[0] = entry.getJSONObject("response");
@@ -1228,7 +1236,7 @@ final class VaultClient {
         if (destination != null) {
             if (target.mode == PasskeyWriteSupport.Mode.LOCAL) {
                 baseCipher = byId(ciphers, destination.toString());
-                baseRevision = baseCipher.optString("revisionDate", baseCipher.optString("RevisionDate", ""));
+                baseRevision = PasskeyWriteSupport.requireLocalAppendRevision(baseCipher);
             } else if (target.mode == PasskeyWriteSupport.Mode.STANDARD) {
                 baseCipher = call(target.server, Route.STANDARD_CIPHER_GET, null, null, session.access, destination);
                 baseRevision = baseCipher.optString("revisionDate", baseCipher.optString("RevisionDate", ""));
@@ -1266,6 +1274,7 @@ final class VaultClient {
         if (!VaultWriteMode.ENABLED) throw new SecurityException("Passkey writing is unavailable.");
         VaultAttachment.requireCurrent(current);
         String rawServer = session.snapshot.getString("server");
+        LocalVaultImport.requireWritableSnapshot(session.snapshot);
         if (isLocalOrigin(rawServer)) {
             return new PasskeyWriteTarget(PasskeyWriteSupport.Mode.LOCAL, null);
         }

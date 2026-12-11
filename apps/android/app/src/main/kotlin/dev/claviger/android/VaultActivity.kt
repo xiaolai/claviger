@@ -416,7 +416,12 @@ class VaultActivity : FragmentActivity() {
                     onCreateFolder = { name -> createVaultFolder(name) },
                     onRenameFolder = { id, newName -> renameVaultFolder(id, newName) },
                     onDeleteFolder = { id -> deleteVaultFolder(id) },
-                    onExportLocalVault = { exportLocalVaultLauncher.launch("claviger-vault.claviger") },
+                    onExportLocalVault = {
+                        val session = viewModel.activeClientSession()
+                        if (session != null && !LocalVaultImport.requiresKeyfile(session.snapshot)) {
+                            exportLocalVaultLauncher.launch("claviger-vault.claviger")
+                        }
+                    },
                     onSelectVault = viewModel::selectVault,
                 )
             }
@@ -439,6 +444,10 @@ class VaultActivity : FragmentActivity() {
     private fun deliverPendingAutofillSaveIfUnlocked() {
         if (!viewModel.uiState.value.unlocked) return
         val pending = PendingAutofillSaveStore.consume() ?: return
+        if (viewModel.uiState.value.keyfileReadOnly) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
+            return
+        }
         viewModel.openCreateDialogWithPrefill(pending)
     }
 
@@ -766,10 +775,12 @@ class VaultActivity : FragmentActivity() {
                                     masterPassword = credentials.masterPassword,
                                     keyfileData = localPending.keyfileBytes,
                                 )
-                                LocalVaultImport.buildSnapshotFromDecryptedEnvelope(
-                                    decrypted = decrypted,
-                                    serverOrigin = localPending.server,
-                                )
+                                decrypted.use {
+                                    LocalVaultImport.buildSnapshotFromDecryptedEnvelope(
+                                        decrypted = it,
+                                        serverOrigin = localPending.server,
+                                    )
+                                }
                             } else {
                                 requireNotNull(localPending.snapshot)
                             }
@@ -778,7 +789,7 @@ class VaultActivity : FragmentActivity() {
                             // because doing so would allow subsequent password-only unlocks without the keyfile.
                             // Also clear any prior cached snapshot so stale pre-fix keyfile caches cannot linger.
                             synchronized(vaultStoreLock) {
-                                if (!localPending.requiresKeyfile) {
+                                if (!LocalVaultImport.requiresKeyfile(resolvedSnapshot)) {
                                     vaultStore.save(resolvedSnapshot)
                                 } else {
                                     vaultStore.clear()
@@ -817,7 +828,7 @@ class VaultActivity : FragmentActivity() {
                     .putString(PREF_ACCOUNT_EMAIL, account.second)
                 if (usePendingLocal) {
                     val committedPending = requireNotNull(pending)
-                    if (committedPending.requiresKeyfile) {
+                    if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
                         // Retain the encrypted envelope in-memory without keyfile bytes so in-process
                         // re-unlock prompts for the keyfile, and avoid persisting stale local vault prefs
                         // across process death (where the user cleanly re-opens the vault file).
@@ -1267,6 +1278,10 @@ class VaultActivity : FragmentActivity() {
             viewModel.setStatusMessage("Unlock your vault before creating an item.")
             return
         }
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
+            return
+        }
         if (viewModel.uiState.value.isMutating) return
         val epoch = viewModel.currentSessionEpoch()
         val lockGen = AutofillSessionCache.currentLockGeneration()
@@ -1354,6 +1369,10 @@ class VaultActivity : FragmentActivity() {
         val session = viewModel.activeClientSession()
         if (session == null) {
             viewModel.setStatusMessage("Unlock your vault before editing.")
+            return
+        }
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
             return
         }
         val existing = viewModel.uiState.value.items.firstOrNull { it.id == draft.itemId } ?: return
@@ -1480,8 +1499,8 @@ class VaultActivity : FragmentActivity() {
             return
         }
         if (viewModel.uiState.value.isMutating) return
-        if (viewModel.pendingLocalVault()?.requiresKeyfile == true) {
-            viewModel.setStatusMessage("This action is not yet supported for keyfile-protected vaults.")
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
             return
         }
         val unlockMethod = viewModel.currentUnlockMethod()
@@ -1591,8 +1610,8 @@ class VaultActivity : FragmentActivity() {
             return
         }
         if (viewModel.uiState.value.isMutating) return
-        if (viewModel.pendingLocalVault()?.requiresKeyfile == true) {
-            viewModel.setStatusMessage("This action is not yet supported for keyfile-protected vaults.")
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
             return
         }
         val existing = viewModel.uiState.value.items.firstOrNull { it.id == itemId }
@@ -1758,10 +1777,6 @@ class VaultActivity : FragmentActivity() {
         lateinit var refreshed: JSONObject
         val committed = synchronized(vaultStoreLock) {
             if (!viewModel.isSessionEpochCurrent(epoch)) return null
-            // Never cache the effective salt of a keyfile-protected vault.
-            check(viewModel.pendingLocalVault()?.requiresKeyfile != true) {
-                "This action is not yet supported for keyfile-protected vaults."
-            }
             vaultStore.updateLocal(session.snapshot, { viewModel.isSessionEpochCurrent(epoch) }) { latest ->
                 change(latest).also { refreshed = VaultClient.decryptLocalSnapshot(it, session.key) }
             }.also { session.snapshot.put("sync", it.getJSONObject("sync")) }
@@ -1782,6 +1797,10 @@ class VaultActivity : FragmentActivity() {
         val session = viewModel.activeClientSession()
         if (session == null) {
             viewModel.setStatusMessage("Unlock your vault before exporting.")
+            return
+        }
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
             return
         }
         val pwBytes = if (viewModel.currentUnlockMethod() == UnlockMethod.MasterPassword) {
@@ -1820,6 +1839,10 @@ class VaultActivity : FragmentActivity() {
 
     private fun createVaultFolder(name: String) {
         val session = viewModel.activeClientSession() ?: return
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
+            return
+        }
         if (viewModel.uiState.value.isMutating) return
         val epoch = viewModel.currentSessionEpoch()
         val lockGen = AutofillSessionCache.currentLockGeneration()
@@ -1870,6 +1893,10 @@ class VaultActivity : FragmentActivity() {
 
     private fun renameVaultFolder(folderId: String, newName: String) {
         val session = viewModel.activeClientSession() ?: return
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
+            return
+        }
         if (viewModel.uiState.value.isMutating) return
         val epoch = viewModel.currentSessionEpoch()
         val lockGen = AutofillSessionCache.currentLockGeneration()
@@ -1921,6 +1948,10 @@ class VaultActivity : FragmentActivity() {
 
     private fun deleteVaultFolder(folderId: String) {
         val session = viewModel.activeClientSession() ?: return
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(LocalVaultImport.KEYFILE_READ_ONLY)
+            return
+        }
         if (viewModel.uiState.value.isMutating) return
         val epoch = viewModel.currentSessionEpoch()
         val lockGen = AutofillSessionCache.currentLockGeneration()
