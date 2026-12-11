@@ -131,6 +131,11 @@
   --site-diagram-accent-bg: rgba(38, 92, 163, 0.10);
   --site-diagram-stroke: rgba(14, 27, 46, 0.24);
   --site-diagram-accent-stroke: #163D78;
+
+  /* Print ink. Intentionally absent from the Sumi overrides so paper stays paper. */
+  --print-paper: #FAF7F0;
+  --print-ink: #0E1B2E;
+  --print-rule: rgba(14, 27, 46, 0.35);
 }
 
 @media (prefers-color-scheme: dark) {
