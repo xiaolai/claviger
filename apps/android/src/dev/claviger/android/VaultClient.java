@@ -1140,10 +1140,20 @@ final class VaultClient {
                         entry.optString("encryptedCredentialId", ""),
                         java.time.Instant.now());
                 JSONObject updatedSync = updated.updatedSnapshot.getJSONObject("sync");
+                JSONObject refreshed = decrypt(updatedSync, verified, false);
+                boolean visible = false;
+                JSONArray items = refreshed.getJSONArray("items");
+                for (int i = 0; i < items.length(); i++) {
+                    if (updated.cipherId.toString().equalsIgnoreCase(items.getJSONObject(i).getString("id"))) {
+                        visible = true;
+                        break;
+                    }
+                }
+                if (!visible) throw new SecurityException("The saved passkey login could not be read back.");
+                VaultAttachment.requireCurrent(current);
                 session.snapshot.put("sync", updatedSync);
-                session.vault = decrypt(updatedSync, verified, false);
+                session.vault = refreshed;
                 sealLocalEnvelopeIfConfigured(session.snapshot, password, storage);
-                storage.clearPendingPasskey(session, request);
                 return entry.getJSONObject("response");
             }
 

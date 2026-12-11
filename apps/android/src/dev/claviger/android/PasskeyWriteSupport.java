@@ -219,67 +219,66 @@ final class PasskeyWriteSupport {
         if (snapshot == null || standardCipherBody == null) {
             throw new IllegalArgumentException("Snapshot and cipher payload are required.");
         }
-        JSONObject copy = new JSONObject(snapshot.toString());
-        JSONObject sync = copy.getJSONObject("sync");
-        JSONArray ciphers = sync.optJSONArray("ciphers");
-        if (ciphers == null) ciphers = sync.optJSONArray("Ciphers");
-        if (ciphers == null) {
-            ciphers = new JSONArray();
-            sync.put("ciphers", ciphers);
-        }
-
-        String timestamp = DateTimeFormatter.ISO_INSTANT.format(now == null ? Instant.now() : now);
-        JSONObject storedCipher = new JSONObject(standardCipherBody.toString());
-        storedCipher.remove("lastKnownRevisionDate");
-
-        JSONObject login = storedCipher.optJSONObject("login");
-        if (encryptedCredentialId != null && !encryptedCredentialId.isEmpty() &&
-                !containsEncryptedCredentialId(login, encryptedCredentialId)) {
+        Instant writeTime = now == null ? Instant.now() : now;
+        JSONObject login = standardCipherBody.optJSONObject("login");
+        if (!containsEncryptedCredentialId(login, encryptedCredentialId)) {
             throw new SecurityException("Local passkey cipher payload is missing the new credential.");
         }
 
         if (destination == null) {
-            UUID newId = UUID.randomUUID();
-            storedCipher.put("id", newId.toString());
-            storedCipher.put("organizationId", JSONObject.NULL);
-            storedCipher.put("edit", true);
-            storedCipher.put("viewPassword", true);
-            storedCipher.put("archivedDate", JSONObject.NULL);
-            storedCipher.put("deletedDate", JSONObject.NULL);
-            storedCipher.put("creationDate", timestamp);
-            storedCipher.put("revisionDate", timestamp);
-            ciphers.put(storedCipher);
-            return new LocalMutationResult(copy, newId);
+            LocalSnapshotMutation created = LocalVaultMutationSupport.INSTANCE.createCipherInSnapshot(
+                    snapshot, standardCipherBody, writeTime);
+            return new LocalMutationResult(created.getUpdatedSnapshot(), created.getTargetId());
         }
 
-        int targetIndex = -1;
+        JSONObject copy = new JSONObject(snapshot.toString());
+        Object records = VaultClient.field(copy.getJSONObject("sync"), "ciphers");
+        if (!(records instanceof JSONArray)) {
+            throw new IllegalStateException("Local vault has no cipher list.");
+        }
+        JSONArray ciphers = (JSONArray) records;
+
         JSONObject existing = null;
         for (int i = 0; i < ciphers.length(); i++) {
             JSONObject candidate = ciphers.optJSONObject(i);
             if (candidate == null) continue;
             String id = String.valueOf(VaultClient.field(candidate, "id"));
             if (destination.toString().equalsIgnoreCase(id)) {
-                if (targetIndex != -1) {
+                if (existing != null) {
                     throw new SecurityException("Duplicate vault record.");
                 }
-                targetIndex = i;
                 existing = candidate;
             }
         }
-        if (targetIndex == -1 || existing == null) {
+        if (existing == null) {
             throw new IllegalStateException("The selected login no longer exists in the local vault.");
         }
 
-        storedCipher.put("id", destination.toString());
-        if (!storedCipher.has("organizationId")) storedCipher.put("organizationId", JSONObject.NULL);
-        if (!storedCipher.has("edit")) storedCipher.put("edit", true);
-        if (!storedCipher.has("viewPassword")) storedCipher.put("viewPassword", true);
-        if (!storedCipher.has("archivedDate")) storedCipher.put("archivedDate", JSONObject.NULL);
-        if (!storedCipher.has("deletedDate")) storedCipher.put("deletedDate", JSONObject.NULL);
-        String created = existing.optString("creationDate", existing.optString("CreationDate", timestamp));
-        storedCipher.put("creationDate", created.isEmpty() ? timestamp : created);
-        storedCipher.put("revisionDate", timestamp);
-        ciphers.put(targetIndex, storedCipher);
+        if (!JSONObject.NULL.equals(VaultClient.field(existing, "organizationId")) ||
+                !JSONObject.NULL.equals(VaultClient.field(existing, "deletedDate")) ||
+                !JSONObject.NULL.equals(VaultClient.field(existing, "archivedDate")) ||
+                !Boolean.TRUE.equals(VaultClient.field(existing, "edit")) ||
+                !Boolean.TRUE.equals(VaultClient.field(existing, "viewPassword"))) {
+            throw new SecurityException("The selected login is not writable.");
+        }
+        String expectedRevision = standardCipherBody.optString("lastKnownRevisionDate", "");
+        Object revision = VaultClient.field(existing, "revisionDate");
+        if (!expectedRevision.isEmpty() && !expectedRevision.equals(revision)) {
+            throw new VaultClient.EditConflict();
+        }
+        Object existingLogin = VaultClient.field(existing, "login");
+        if (!(existingLogin instanceof JSONObject)) {
+            throw new SecurityException("The selected item is not a login.");
+        }
+        JSONObject storedLogin = (JSONObject) existingLogin;
+        // The standard PUT body omits server-managed fields, including permissions. Keep the
+        // stored record (and its permissions, reprompt, and lifecycle metadata) intact.
+        JSONArray credentials = (JSONArray) VaultClient.field(login, "fido2Credentials");
+        VaultClient.field(storedLogin, "fido2Credentials"); // Reject ambiguous aliases.
+        storedLogin.remove("Fido2Credentials");
+        storedLogin.put("fido2Credentials", new JSONArray(credentials.toString()));
+        existing.remove("RevisionDate");
+        existing.put("revisionDate", DateTimeFormatter.ISO_INSTANT.format(writeTime));
         return new LocalMutationResult(copy, destination);
     }
 }

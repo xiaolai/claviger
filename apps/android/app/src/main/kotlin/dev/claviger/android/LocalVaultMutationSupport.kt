@@ -26,7 +26,14 @@ internal object LocalVaultMutationSupport {
     ): LocalSnapshotMutation {
         val copy = JSONObject(snapshot.toString())
         val sync = copy.getJSONObject("sync")
-        val ciphers = ensureArray(sync, "ciphers")
+        val ciphers = when (val existing = VaultClient.field(sync, "ciphers")) {
+            is JSONArray -> existing
+            JSONObject.NULL -> JSONArray().also {
+                sync.remove("Ciphers")
+                sync.put("ciphers", it)
+            }
+            else -> error("Local vault has an invalid cipher list.")
+        }
         val timestamp = DateTimeFormatter.ISO_INSTANT.format(now)
         val newId = UUID.randomUUID()
         val stored = JSONObject(standardCipherBody.toString()).apply {
@@ -65,28 +72,76 @@ internal object LocalVaultMutationSupport {
         return copy
     }
 
+    fun setFavoriteInSnapshot(
+        snapshot: JSONObject,
+        cipherId: UUID,
+        favorite: Boolean,
+        now: Instant = Instant.now(),
+    ): JSONObject = mutatePersonalCipher(snapshot, cipherId, now) { target ->
+        check(VaultClient.field(target, "deletedDate") == JSONObject.NULL &&
+            VaultClient.field(target, "archivedDate") == JSONObject.NULL) { "Only active items can be favorited." }
+        replaceWireField(target, "favorite", "Favorite", favorite)
+    }
+
     fun applyLifecycleInSnapshot(
         snapshot: JSONObject,
         cipherId: UUID,
         action: ItemLifecycleAction,
         now: Instant = Instant.now(),
-    ): JSONObject {
-        val copy = JSONObject(snapshot.toString())
-        val sync = copy.getJSONObject("sync")
-        val ciphers = ensureArray(sync, "ciphers")
-        val idx = findIndexById(ciphers, cipherId.toString())
-            ?: throw IllegalStateException("The selected item no longer exists in the local vault.")
-        val target = JSONObject(ciphers.getJSONObject(idx).toString())
+    ): JSONObject = mutatePersonalCipher(snapshot, cipherId, now) { target ->
+        val trashed = VaultClient.field(target, "deletedDate") != JSONObject.NULL
+        val archived = VaultClient.field(target, "archivedDate") != JSONObject.NULL
+        val permissions = VaultClient.field(target, "permissions") as? JSONObject
         val timestamp = DateTimeFormatter.ISO_INSTANT.format(now)
         when (action) {
-            ItemLifecycleAction.Trash -> target.put("deletedDate", timestamp)
-            ItemLifecycleAction.Restore -> target.put("deletedDate", JSONObject.NULL)
-            ItemLifecycleAction.Archive -> target.put("archivedDate", timestamp)
-            ItemLifecycleAction.Unarchive -> target.put("archivedDate", JSONObject.NULL)
+            ItemLifecycleAction.Trash -> {
+                check(!trashed && permissions != null && VaultClient.field(permissions, "delete") == true &&
+                    VaultClient.field(permissions, "restore") == true) { "This item cannot be moved to Trash." }
+                replaceWireField(target, "deletedDate", "DeletedDate", timestamp)
+            }
+            ItemLifecycleAction.Restore -> {
+                check(trashed && permissions != null && VaultClient.field(permissions, "restore") == true) {
+                    "This item cannot be restored."
+                }
+                replaceWireField(target, "deletedDate", "DeletedDate", JSONObject.NULL)
+            }
+            ItemLifecycleAction.Archive -> {
+                check(!trashed && !archived) { "Only active items can be archived." }
+                replaceWireField(target, "archivedDate", "ArchivedDate", timestamp)
+            }
+            ItemLifecycleAction.Unarchive -> {
+                check(!trashed && archived) { "Only archived items can be unarchived." }
+                replaceWireField(target, "archivedDate", "ArchivedDate", JSONObject.NULL)
+            }
         }
-        target.put("revisionDate", timestamp)
-        ciphers.put(idx, target)
+    }
+
+    private fun mutatePersonalCipher(
+        snapshot: JSONObject,
+        cipherId: UUID,
+        now: Instant,
+        mutate: (JSONObject) -> Unit,
+    ): JSONObject {
+        val copy = JSONObject(snapshot.toString())
+        val ciphers = VaultClient.field(copy.getJSONObject("sync"), "ciphers") as? JSONArray
+            ?: error("Local vault has no cipher list.")
+        val id = cipherId.toString()
+        val matches = (0 until ciphers.length()).mapNotNull { ciphers.optJSONObject(it) }
+            .filter { id.equals(VaultClient.field(it, "id") as? String, ignoreCase = true) }
+        val target = matches.singleOrNull() ?: error("Cannot identify the selected local item.")
+        check(VaultClient.field(target, "organizationId") == JSONObject.NULL &&
+            VaultClient.field(target, "edit") == true && VaultClient.field(target, "viewPassword") == true) {
+            "This item is read only."
+        }
+        mutate(target)
+        replaceWireField(target, "revisionDate", "RevisionDate", DateTimeFormatter.ISO_INSTANT.format(now))
         return copy
+    }
+
+    private fun replaceWireField(target: JSONObject, key: String, legacyKey: String, value: Any) {
+        VaultClient.field(target, key) // Reject ambiguous aliases before changing the record.
+        target.remove(legacyKey)
+        target.put(key, value)
     }
 
     fun deleteCipherFromSnapshot(

@@ -255,7 +255,8 @@ public final class CredentialPromptActivity extends Activity {
                 try {
                     VaultClient client = VaultBuild.client(this);
                     Bundle answer = registration.response(client.registerWebsitePasskey(selected, registration, item, password, storage, current));
-                    boolean refreshed = VaultClient.isLocalOrigin(selected.snapshot.optString("server"));
+                    boolean local = VaultClient.isLocalOrigin(selected.snapshot.optString("server"));
+                    boolean refreshed = local;
                     if (!refreshed) {
                         try { client.refresh(selected); refreshed = true; } catch (Exception ignored) { }
                     }
@@ -263,7 +264,17 @@ public final class CredentialPromptActivity extends Activity {
                     runOnUiThread(() -> {
                         synchronized (VaultStore.class) {
                             if (!current.getAsBoolean() || isFinishing()) return;
-                            if (persist) {
+                            if (local) {
+                                try {
+                                    storage.save(selected.snapshot);
+                                } catch (Exception failure) {
+                                    // Keep the staged registration for retry. Do not give the site
+                                    // a credential until its private key has been saved durably.
+                                    rejectRegistration(CreateCredentialException.TYPE_UNKNOWN);
+                                    return;
+                                }
+                                storage.clearPendingPasskey(selected, registration);
+                            } else if (persist) {
                                 try { storage.save(selected.snapshot); } catch (Exception ignored) { }
                             }
                             setResult(RESULT_OK, new Intent().putExtra(CredentialProviderService.EXTRA_CREATE_CREDENTIAL_RESPONSE,

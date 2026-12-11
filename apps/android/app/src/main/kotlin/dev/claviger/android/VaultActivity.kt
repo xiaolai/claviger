@@ -1485,6 +1485,10 @@ class VaultActivity : FragmentActivity() {
             return
         }
         if (viewModel.uiState.value.isMutating) return
+        if (viewModel.pendingLocalVault()?.requiresKeyfile == true) {
+            viewModel.setStatusMessage("This action is not yet supported for keyfile-protected vaults.")
+            return
+        }
         val unlockMethod = viewModel.currentUnlockMethod()
         val sessionPasswordBytes = if (unlockMethod == UnlockMethod.MasterPassword && verifiedProof.isEmpty()) {
             viewModel.exportUnlockKeyCopy()
@@ -1522,14 +1526,23 @@ class VaultActivity : FragmentActivity() {
                 val result = withContext(Dispatchers.IO) {
                     synchronized(vaultMutationLock) {
                         val uuid = UUID.fromString(item.id)
-                        val prepared = vaultClient.prepareEdit(session, uuid, proof)
-                        vaultClient.saveEdit(
-                            session,
-                            prepared,
-                            VaultClient.EditChange.favorite(nextFavorite),
-                            proof,
-                        ) { viewModel.isSessionEpochCurrent(epoch) }
-                        val refreshed = vaultClient.refresh(session)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
+                        val refreshed = if (isLocal) {
+                            val updated = LocalVaultMutationSupport.setFavoriteInSnapshot(
+                                session.snapshot, uuid, nextFavorite,
+                            )
+                            commitLocalItemMutation(session, updated, epoch) ?: return@synchronized null
+                        } else {
+                            val prepared = vaultClient.prepareEdit(session, uuid, proof)
+                            vaultClient.saveEdit(
+                                session,
+                                prepared,
+                                VaultClient.EditChange.favorite(nextFavorite),
+                                proof,
+                            ) { viewModel.isSessionEpochCurrent(epoch) }
+                            vaultClient.refresh(session)
+                        }
                         if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
                         session.vault = refreshed
                         val parsed = parseVaultProjection(refreshed)
@@ -1538,7 +1551,7 @@ class VaultActivity : FragmentActivity() {
                         }
                         val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
                             ?: return@synchronized null
-                        if (saveSnapshotIfCurrent(epoch, session.snapshot)) {
+                        if (isLocal || saveSnapshotIfCurrent(epoch, session.snapshot)) {
                             AutofillSessionCache.clearRevokedItems(this@VaultActivity)
                         }
                         parsed to contentVer
@@ -1584,6 +1597,10 @@ class VaultActivity : FragmentActivity() {
             return
         }
         if (viewModel.uiState.value.isMutating) return
+        if (viewModel.pendingLocalVault()?.requiresKeyfile == true) {
+            viewModel.setStatusMessage("This action is not yet supported for keyfile-protected vaults.")
+            return
+        }
         val existing = viewModel.uiState.value.items.firstOrNull { it.id == itemId }
         val expectedState = existing?.lifecycleState ?: when (action) {
             ItemLifecycleAction.Restore -> "trash"
@@ -1633,15 +1650,25 @@ class VaultActivity : FragmentActivity() {
                             ItemLifecycleAction.Restore -> VaultClient.LifecycleAction.RESTORE
                             ItemLifecycleAction.Unarchive -> VaultClient.LifecycleAction.UNARCHIVE
                         }
-                        // Immediately evict and persist revocation BEFORE archive/trash so even if
-                        // server confirms and refresh fails, neither live cache nor stale disk snapshot can fill it.
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
+                        val updated = if (isLocal) {
+                            LocalVaultMutationSupport.applyLifecycleInSnapshot(session.snapshot, uuid, action)
+                        } else {
+                            null
+                        }
+                        // Revoke before committing Archive/Trash so a stale cache cannot fill the item.
                         if (action == ItemLifecycleAction.Archive || action == ItemLifecycleAction.Trash) {
                             AutofillSessionCache.recordRevokedItem(this@VaultActivity, itemId)
                         }
-                        vaultClient.changeLifecycle(session, uuid, expectedState, lifecycle, resolvedProof) {
-                            viewModel.isSessionEpochCurrent(epoch)
+                        val refreshed = if (updated != null) {
+                            commitLocalItemMutation(session, updated, epoch) ?: return@synchronized null
+                        } else {
+                            vaultClient.changeLifecycle(session, uuid, expectedState, lifecycle, resolvedProof) {
+                                viewModel.isSessionEpochCurrent(epoch)
+                            }
+                            vaultClient.refresh(session)
                         }
-                        val refreshed = vaultClient.refresh(session)
                         if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
                         session.vault = refreshed
                         val parsed = parseVaultProjection(refreshed)
@@ -1650,7 +1677,7 @@ class VaultActivity : FragmentActivity() {
                         }
                         val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
                             ?: return@synchronized null
-                        if (saveSnapshotIfCurrent(epoch, session.snapshot)) {
+                        if (isLocal || saveSnapshotIfCurrent(epoch, session.snapshot)) {
                             AutofillSessionCache.clearRevokedItems(this@VaultActivity)
                         }
                         parsed to contentVer
@@ -1732,14 +1759,42 @@ class VaultActivity : FragmentActivity() {
         return encrypted
     }
 
-    private fun decryptLocalSnapshot(session: VaultClient.Session): JSONObject {
-        val sync = session.snapshot.getJSONObject("sync")
+    private fun commitLocalItemMutation(
+        session: VaultClient.Session,
+        updated: JSONObject,
+        epoch: Long,
+    ): JSONObject? {
+        val refreshed = decryptLocalSnapshot(session, updated)
+        synchronized(vaultStoreLock) {
+            if (!viewModel.isSessionEpochCurrent(epoch)) return null
+            // The effective salt of a keyfile vault must not be stored in the password-only cache.
+            check(viewModel.pendingLocalVault()?.requiresKeyfile != true)
+            synchronized(VaultStore::class.java) {
+                val stored = vaultStore.read()
+                // A separate credential-provider activity can save a passkey to this vault.
+                // Do not overwrite that newer snapshot with the copy from this open activity.
+                check(stored != null && stored.toString() == session.snapshot.toString()) {
+                    "The vault changed. Lock and reopen it before trying again."
+                }
+                vaultStore.save(updated)
+            }
+            session.snapshot.put("sync", updated.getJSONObject("sync"))
+            persistLocalEnvelopeBestEffort(updated)
+        }
+        return refreshed
+    }
+
+    private fun decryptLocalSnapshot(
+        session: VaultClient.Session,
+        snapshot: JSONObject = session.snapshot,
+    ): JSONObject {
+        val sync = snapshot.getJSONObject("sync")
         return NativeSdk.execute(
             JSONObject()
                 .put("op", "decrypt")
                 .put("includePasswordHealth", true)
-                .put("ciphers", sync.optJSONArray("ciphers") ?: org.json.JSONArray())
-                .put("folders", sync.optJSONArray("folders") ?: org.json.JSONArray()),
+                .put("ciphers", VaultClient.field(sync, "ciphers") as? org.json.JSONArray ?: org.json.JSONArray())
+                .put("folders", VaultClient.field(sync, "folders") as? org.json.JSONArray ?: org.json.JSONArray()),
             session.key,
         ) as JSONObject
     }
