@@ -1112,9 +1112,10 @@ final class VaultClient {
             throw new PasskeyProofRequired();
         }
         try (NativeSdk.Key verified = proof) {
-            if (target.mode != PasskeyWriteSupport.Mode.LOCAL) {
-                session.vault = refresh(session);
+            if (target.mode == PasskeyWriteSupport.Mode.LOCAL) {
+                return registerLocalPasskey(session, request, destination, target, password, storage, current, verified);
             }
+            session.vault = refresh(session);
             VaultAttachment.requireCurrent(current);
             Object keyID = VaultCreate.keyId(session);
             JSONObject entry = storage.pendingPasskey(session, request);
@@ -1132,29 +1133,7 @@ final class VaultClient {
             String serialized = entry.getString("body");
 
             if (entryMode == PasskeyWriteSupport.Mode.LOCAL) {
-                VaultAttachment.requireCurrent(current);
-                PasskeyWriteSupport.LocalMutationResult updated = PasskeyWriteSupport.applyStandardCipherToSnapshot(
-                        session.snapshot,
-                        new JSONObject(serialized),
-                        destination,
-                        entry.optString("encryptedCredentialId", ""),
-                        java.time.Instant.now());
-                JSONObject updatedSync = updated.updatedSnapshot.getJSONObject("sync");
-                JSONObject refreshed = decrypt(updatedSync, verified, false);
-                boolean visible = false;
-                JSONArray items = refreshed.getJSONArray("items");
-                for (int i = 0; i < items.length(); i++) {
-                    if (updated.cipherId.toString().equalsIgnoreCase(items.getJSONObject(i).getString("id"))) {
-                        visible = true;
-                        break;
-                    }
-                }
-                if (!visible) throw new SecurityException("The saved passkey login could not be read back.");
-                VaultAttachment.requireCurrent(current);
-                session.snapshot.put("sync", updatedSync);
-                session.vault = refreshed;
-                sealLocalEnvelopeIfConfigured(session.snapshot, password, storage);
-                return entry.getJSONObject("response");
+                throw new SecurityException("A local passkey cannot be saved to an online vault.");
             }
 
             if (entryMode == PasskeyWriteSupport.Mode.STANDARD) {
@@ -1203,6 +1182,42 @@ final class VaultClient {
         }
     }
 
+    private JSONObject registerLocalPasskey(Session session, WebsitePasskeyRegistration request, UUID destination,
+                                            PasskeyWriteTarget target, String password, VaultStore storage,
+                                            BooleanSupplier current, NativeSdk.Key verified) throws Exception {
+        JSONObject[] result = new JSONObject[2];
+        JSONObject committed = storage.updateLocal(session.snapshot, current, latest -> {
+            Session base = new Session(latest, null, verified, null); // Borrows the verified key.
+            Object keyId = VaultCreate.keyId(base);
+            JSONObject entry = storage.pendingPasskey(base, request);
+            if (entry == null) {
+                entry = storage.stagePasskey(base, request,
+                        preparePasskey(base, request, destination, target, keyId, verified), current);
+            }
+            requirePasskeyKey(entry, keyId);
+            if (!PasskeyWriteSupport.Mode.LOCAL.wireName.equals(entry.optString("writeMode")) ||
+                    !java.util.Objects.equals(passkeyDestination(entry), destination)) {
+                throw new SecurityException("The pending passkey belongs to a different destination.");
+            }
+            PasskeyWriteSupport.LocalMutationResult updated = PasskeyWriteSupport.applyStandardCipherToSnapshot(
+                    latest, new JSONObject(entry.getString("body")), destination,
+                    entry.getString("encryptedCredentialId"), java.time.Instant.now());
+            JSONObject refreshed = decryptLocalSnapshot(updated.updatedSnapshot, verified);
+            PasskeyWriteSupport.requireLocalReadback(refreshed, updated.cipherId, entry.getJSONObject("response"));
+            result[0] = entry.getJSONObject("response");
+            result[1] = refreshed;
+            return updated.updatedSnapshot;
+        });
+        session.snapshot.put("sync", committed.getJSONObject("sync"));
+        session.vault = result[1];
+        storage.mirrorLocalEnvelopeBestEffort(committed, password);
+        return result[0];
+    }
+
+    static JSONObject decryptLocalSnapshot(JSONObject snapshot, NativeSdk.Key key) throws Exception {
+        return decrypt(snapshot.getJSONObject("sync"), key, false);
+    }
+
     private JSONObject preparePasskey(Session session, WebsitePasskeyRegistration request, UUID destination,
                                       PasskeyWriteTarget target, Object keyID, NativeSdk.Key verified) throws Exception {
         JSONObject baseCipher = null;
@@ -1235,38 +1250,6 @@ final class VaultClient {
                 session.snapshot.getString("account"),
                 keyID,
                 baseRevision);
-    }
-
-    private static void sealLocalEnvelopeIfConfigured(JSONObject snapshot, String password, VaultStore storage) {
-        if (storage == null || snapshot == null || password == null || password.isEmpty()) return;
-        JSONObject kdfObj = snapshot.optJSONObject("kdf");
-        if (kdfObj == null) return;
-        try {
-            LocalVaultKdf kdf = new LocalVaultKdf(
-                    kdfObj.optInt("type", 0),
-                    kdfObj.optInt("iterations", 600_000),
-                    kdfObj.isNull("memory") ? null : kdfObj.optInt("memory"),
-                    kdfObj.isNull("parallelism") ? null : kdfObj.optInt("parallelism"));
-            String saltB64 = null;
-            String saltHex = snapshot.optString("localSaltHex", "");
-            if (saltHex.length() == 64) {
-                byte[] saltBytes = new byte[32];
-                for (int i = 0; i < 32; i++) {
-                    saltBytes[i] = (byte) Integer.parseInt(saltHex.substring(i * 2, i * 2 + 2), 16);
-                }
-                saltB64 = java.util.Base64.getEncoder().encodeToString(saltBytes);
-            }
-            byte[] sealed = LocalVaultImport.INSTANCE.sealEnvelope(
-                    snapshot.getJSONObject("sync").toString(),
-                    password,
-                    kdf,
-                    saltB64,
-                    null,
-                    (pw, effSalt, k) -> LocalVaultImport.INSTANCE.deriveLocalKeysViaNativeSdk(pw, effSalt, k));
-            LocalVaultImport.INSTANCE.writeEnvelopeAtomic0600(storage.localEnvelopeFile(), sealed);
-        } catch (Exception ignored) {
-            // Snapshot persistence in VaultStore (Android Keystore AES-GCM) remains authoritative.
-        }
     }
 
     private static UUID passkeyDestination(JSONObject entry) throws Exception {

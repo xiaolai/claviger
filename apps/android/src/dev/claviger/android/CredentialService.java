@@ -95,10 +95,21 @@ public final class CredentialService extends CredentialProviderService {
     }
 
     static boolean currentChallenge(Intent challenge) {
+        return currentChallenge(challenge, 0L);
+    }
+
+    static boolean currentAfterLocalRegistration(Intent challenge) {
+        // The local transaction required this exact challenge revision before it committed.
+        // Allow its own single save, not an unrelated save or an invalidated provider state.
+        return currentChallenge(challenge, 1L);
+    }
+
+    private static boolean currentChallenge(Intent challenge, long ownWrites) {
         synchronized (VaultStore.class) {
-            return process.equals(challenge.getStringExtra(PROCESS)) &&
+            long issuedRevision = challenge.getLongExtra(SNAPSHOT, -1);
+            return issuedRevision >= 0 && process.equals(challenge.getStringExtra(PROCESS)) &&
                     challenge.getLongExtra(STATE, -1) == credentialState.get() &&
-                    challenge.getLongExtra(SNAPSHOT, -1) == VaultStore.revision();
+                    issuedRevision + ownWrites == VaultStore.revision();
         }
     }
 

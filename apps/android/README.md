@@ -31,6 +31,23 @@ On Android 14 or later, open **Password and passkey settings** and select Clavig
 
 Passkey creation and storage work out of the box with both **stock Vaultwarden** (via the standard cipher API, up to 10 passkeys per login — no server patches required) and **standalone local `.claviger` vaults**. For Chrome's built-in Autofill, choose **Autofill using another service** and restart Chrome if prompted. For password retrieval, the login must use **Host** matching and match the requested HTTPS port. Claviger asks for fresh proof before returning a protected password.
 
+## Standalone write regression test
+
+To exercise overlapping standalone writes and reopen the resulting encrypted vault through the real Rust reader from a host JVM, build the host SDK and link the Android JNI bridge against it. For example, on macOS, from the repository root with `JAVA_HOME` and `ANDROID_SDK_ROOT` set:
+
+```sh
+lib=$(scripts/build-native-sdk.sh)
+host_jni=$(mktemp -d)
+clang -dynamiclib -O2 -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" \
+  -Iapps/apple/Support/include apps/android/native/bridge.c "$lib" \
+  -lc++ -framework Security -framework SystemConfiguration -framework CoreFoundation \
+  -o "$host_jni/libclaviger.dylib"
+CLAVIGER_TEST_NATIVE_LIB_DIR="$host_jni" apps/android/gradlew -p apps/android \
+  :app:testDebugUnitTest --tests dev.claviger.android.LocalVaultTransactionTest
+```
+
+The ordinary JVM suite exercises the transaction without JNI. Run the class above by itself when loading JNI; other host tests use fallback behavior. This host test does not replace device testing of Android Keystore or Credential Manager.
+
 ## Disposable fixture
 
 ```sh

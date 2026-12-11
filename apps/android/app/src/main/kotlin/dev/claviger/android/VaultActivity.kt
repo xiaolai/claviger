@@ -92,6 +92,7 @@ class VaultActivity : FragmentActivity() {
     private var pendingAttachmentExport: PendingAttachmentExport? = null
 
     private fun saveSnapshotIfCurrent(epoch: Long, snapshot: JSONObject): Boolean {
+        check(!VaultClient.isLocalOrigin(snapshot.optString("server")))
         return synchronized(vaultStoreLock) {
             if (viewModel.isSessionEpochCurrent(epoch)) {
                 vaultStore.save(snapshot)
@@ -1267,6 +1268,8 @@ class VaultActivity : FragmentActivity() {
             return
         }
         if (viewModel.uiState.value.isMutating) return
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
         viewModel.setMutating(true)
         lifecycleScope.launch {
             try {
@@ -1306,16 +1309,13 @@ class VaultActivity : FragmentActivity() {
                         }
                     }
                     val prepared = VaultCreate.prepare(session, kind, request.name, fields)
-                    val epoch = viewModel.currentSessionEpoch()
-                    val lockGen = AutofillSessionCache.currentLockGeneration()
                     synchronized(vaultMutationLock) {
                         val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
                         val refreshed = if (isLocal) {
                             val standardBody = StandardVaultWriteSupport.toStandardCreatePayload(prepared)
-                            val mutated = LocalVaultMutationSupport.createCipherInSnapshot(session.snapshot, standardBody)
-                            session.snapshot.put("sync", mutated.updatedSnapshot.getJSONObject("sync"))
-                            persistLocalEnvelopeBestEffort(session.snapshot)
-                            decryptLocalSnapshot(session)
+                            commitLocalItemMutation(session, epoch) { latest ->
+                                LocalVaultMutationSupport.createCipherInSnapshot(latest, standardBody).updatedSnapshot
+                            } ?: return@synchronized null
                         } else {
                             vaultClient.submitCreate(session, prepared) { viewModel.isSessionEpochCurrent(epoch) }
                             vaultClient.refresh(session)
@@ -1326,7 +1326,7 @@ class VaultActivity : FragmentActivity() {
                         if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
                         val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
                             ?: return@synchronized null
-                        saveSnapshotIfCurrent(epoch, session.snapshot)
+                        if (!isLocal) saveSnapshotIfCurrent(epoch, session.snapshot)
                         Triple(epoch, parsed, contentVer)
                     }
                 }
@@ -1412,18 +1412,13 @@ class VaultActivity : FragmentActivity() {
                         val uuid = UUID.fromString(draft.itemId)
                         val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
                         val refreshed = if (isLocal) {
-                            val baseCipher = findCipherInSnapshot(session.snapshot, uuid)
-                            val encryptedChanges = changes.map { change ->
-                                encryptEditChangeForLocal(baseCipher, change, session)
-                            }
-                            val updatedSnapshot = LocalVaultMutationSupport.updateCipherInSnapshot(
-                                snapshot = session.snapshot,
-                                cipherId = uuid,
-                                encryptedChanges = encryptedChanges,
-                            )
-                            session.snapshot.put("sync", updatedSnapshot.getJSONObject("sync"))
-                            persistLocalEnvelopeBestEffort(session.snapshot)
-                            decryptLocalSnapshot(session)
+                            commitLocalItemMutation(session, epoch) { latest ->
+                                val baseCipher = findCipherInSnapshot(latest, uuid)
+                                val encryptedChanges = changes.map { change ->
+                                    encryptEditChangeForLocal(baseCipher, change, session)
+                                }
+                                LocalVaultMutationSupport.updateCipherInSnapshot(latest, uuid, encryptedChanges)
+                            } ?: return@synchronized null
                         } else {
                             for (change in changes) {
                                 val prepared = vaultClient.prepareEdit(session, uuid, proof)
@@ -1441,7 +1436,7 @@ class VaultActivity : FragmentActivity() {
                         }
                         val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
                             ?: return@synchronized null
-                        if (saveSnapshotIfCurrent(epoch, session.snapshot)) {
+                        if (isLocal || saveSnapshotIfCurrent(epoch, session.snapshot)) {
                             AutofillSessionCache.clearRevokedItems(this@VaultActivity)
                         }
                         parsed to contentVer
@@ -1529,10 +1524,9 @@ class VaultActivity : FragmentActivity() {
                         if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
                         val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
                         val refreshed = if (isLocal) {
-                            val updated = LocalVaultMutationSupport.setFavoriteInSnapshot(
-                                session.snapshot, uuid, nextFavorite,
-                            )
-                            commitLocalItemMutation(session, updated, epoch) ?: return@synchronized null
+                            commitLocalItemMutation(session, epoch) { latest ->
+                                LocalVaultMutationSupport.setFavoriteInSnapshot(latest, uuid, nextFavorite)
+                            } ?: return@synchronized null
                         } else {
                             val prepared = vaultClient.prepareEdit(session, uuid, proof)
                             vaultClient.saveEdit(
@@ -1652,17 +1646,14 @@ class VaultActivity : FragmentActivity() {
                         }
                         if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
                         val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
-                        val updated = if (isLocal) {
-                            LocalVaultMutationSupport.applyLifecycleInSnapshot(session.snapshot, uuid, action)
-                        } else {
-                            null
-                        }
                         // Revoke before committing Archive/Trash so a stale cache cannot fill the item.
                         if (action == ItemLifecycleAction.Archive || action == ItemLifecycleAction.Trash) {
                             AutofillSessionCache.recordRevokedItem(this@VaultActivity, itemId)
                         }
-                        val refreshed = if (updated != null) {
-                            commitLocalItemMutation(session, updated, epoch) ?: return@synchronized null
+                        val refreshed = if (isLocal) {
+                            commitLocalItemMutation(session, epoch) { latest ->
+                                LocalVaultMutationSupport.applyLifecycleInSnapshot(latest, uuid, action)
+                            } ?: return@synchronized null
                         } else {
                             vaultClient.changeLifecycle(session, uuid, expectedState, lifecycle, resolvedProof) {
                                 viewModel.isSessionEpochCurrent(epoch)
@@ -1761,60 +1752,30 @@ class VaultActivity : FragmentActivity() {
 
     private fun commitLocalItemMutation(
         session: VaultClient.Session,
-        updated: JSONObject,
         epoch: Long,
+        change: (JSONObject) -> JSONObject,
     ): JSONObject? {
-        val refreshed = decryptLocalSnapshot(session, updated)
-        synchronized(vaultStoreLock) {
+        lateinit var refreshed: JSONObject
+        val committed = synchronized(vaultStoreLock) {
             if (!viewModel.isSessionEpochCurrent(epoch)) return null
-            // The effective salt of a keyfile vault must not be stored in the password-only cache.
-            check(viewModel.pendingLocalVault()?.requiresKeyfile != true)
-            synchronized(VaultStore::class.java) {
-                val stored = vaultStore.read()
-                // A separate credential-provider activity can save a passkey to this vault.
-                // Do not overwrite that newer snapshot with the copy from this open activity.
-                check(stored != null && stored.toString() == session.snapshot.toString()) {
-                    "The vault changed. Lock and reopen it before trying again."
-                }
-                vaultStore.save(updated)
+            // Never cache the effective salt of a keyfile-protected vault.
+            check(viewModel.pendingLocalVault()?.requiresKeyfile != true) {
+                "This action is not yet supported for keyfile-protected vaults."
             }
-            session.snapshot.put("sync", updated.getJSONObject("sync"))
-            persistLocalEnvelopeBestEffort(updated)
+            vaultStore.updateLocal(session.snapshot, { viewModel.isSessionEpochCurrent(epoch) }) { latest ->
+                change(latest).also { refreshed = VaultClient.decryptLocalSnapshot(it, session.key) }
+            }.also { session.snapshot.put("sync", it.getJSONObject("sync")) }
+        }
+        if (viewModel.isSessionEpochCurrent(epoch) && viewModel.currentUnlockMethod() == UnlockMethod.MasterPassword) {
+            viewModel.exportUnlockKeyCopy()?.let { bytes ->
+                try {
+                    vaultStore.mirrorLocalEnvelopeBestEffort(committed, String(bytes, Charsets.UTF_8))
+                } finally {
+                    bytes.fill(0)
+                }
+            }
         }
         return refreshed
-    }
-
-    private fun decryptLocalSnapshot(
-        session: VaultClient.Session,
-        snapshot: JSONObject = session.snapshot,
-    ): JSONObject {
-        val sync = snapshot.getJSONObject("sync")
-        return NativeSdk.execute(
-            JSONObject()
-                .put("op", "decrypt")
-                .put("includePasswordHealth", true)
-                .put("ciphers", VaultClient.field(sync, "ciphers") as? org.json.JSONArray ?: org.json.JSONArray())
-                .put("folders", VaultClient.field(sync, "folders") as? org.json.JSONArray ?: org.json.JSONArray()),
-            session.key,
-        ) as JSONObject
-    }
-
-    private fun persistLocalEnvelopeBestEffort(snapshot: JSONObject) {
-        if (viewModel.currentUnlockMethod() != UnlockMethod.MasterPassword) return
-        val pwBytes = viewModel.exportUnlockKeyCopy() ?: return
-        try {
-            val pw = String(pwBytes, Charsets.UTF_8)
-            if (pw.isEmpty()) return
-            LocalVaultMutationSupport.sealAndWriteLocalVault(
-                snapshot = snapshot,
-                masterPassword = pw,
-                targetFile = vaultStore.localEnvelopeFile(),
-            )
-        } catch (_: Exception) {
-            // Encrypted VaultStore snapshot remains authoritative even if envelope write fails.
-        } finally {
-            pwBytes.fill(0)
-        }
     }
 
     private fun exportEncryptedLocalVaultToUri(uri: Uri) {
@@ -1874,13 +1835,9 @@ class VaultActivity : FragmentActivity() {
                                     .put("operation", UUID.randomUUID().toString()).put("notes", ""),
                                 session.key,
                             ) as JSONObject
-                            val mutated = LocalVaultMutationSupport.createFolderInSnapshot(
-                                session.snapshot,
-                                enc.getString("name"),
-                            )
-                            session.snapshot.put("sync", mutated.updatedSnapshot.getJSONObject("sync"))
-                            persistLocalEnvelopeBestEffort(session.snapshot)
-                            decryptLocalSnapshot(session)
+                            commitLocalItemMutation(session, epoch) { latest ->
+                                LocalVaultMutationSupport.createFolderInSnapshot(latest, enc.getString("name")).updatedSnapshot
+                            } ?: return@synchronized null
                         } else {
                             vaultClient.createFolder(session, name) { viewModel.isSessionEpochCurrent(epoch) }
                             vaultClient.refresh(session)
@@ -1890,7 +1847,7 @@ class VaultActivity : FragmentActivity() {
                         val parsed = parseVaultProjection(refreshed)
                         val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
                             ?: return@synchronized null
-                        saveSnapshotIfCurrent(epoch, session.snapshot)
+                        if (!isLocal) saveSnapshotIfCurrent(epoch, session.snapshot)
                         parsed to contentVer
                     }
                 }
@@ -1929,14 +1886,9 @@ class VaultActivity : FragmentActivity() {
                                     .put("operation", UUID.randomUUID().toString()).put("notes", ""),
                                 session.key,
                             ) as JSONObject
-                            val updated = LocalVaultMutationSupport.renameFolderInSnapshot(
-                                session.snapshot,
-                                uuid,
-                                enc.getString("name"),
-                            )
-                            session.snapshot.put("sync", updated.getJSONObject("sync"))
-                            persistLocalEnvelopeBestEffort(session.snapshot)
-                            decryptLocalSnapshot(session)
+                            commitLocalItemMutation(session, epoch) { latest ->
+                                LocalVaultMutationSupport.renameFolderInSnapshot(latest, uuid, enc.getString("name"))
+                            } ?: return@synchronized null
                         } else {
                             vaultClient.updateFolder(session, uuid, newName) { viewModel.isSessionEpochCurrent(epoch) }
                             vaultClient.refresh(session)
@@ -1946,7 +1898,7 @@ class VaultActivity : FragmentActivity() {
                         val parsed = parseVaultProjection(refreshed)
                         val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
                             ?: return@synchronized null
-                        saveSnapshotIfCurrent(epoch, session.snapshot)
+                        if (!isLocal) saveSnapshotIfCurrent(epoch, session.snapshot)
                         parsed to contentVer
                     }
                 }
@@ -1980,10 +1932,9 @@ class VaultActivity : FragmentActivity() {
                     synchronized(vaultMutationLock) {
                         val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
                         val refreshed = if (isLocal) {
-                            val updated = LocalVaultMutationSupport.deleteFolderFromSnapshot(session.snapshot, uuid)
-                            session.snapshot.put("sync", updated.getJSONObject("sync"))
-                            persistLocalEnvelopeBestEffort(session.snapshot)
-                            decryptLocalSnapshot(session)
+                            commitLocalItemMutation(session, epoch) { latest ->
+                                LocalVaultMutationSupport.deleteFolderFromSnapshot(latest, uuid)
+                            } ?: return@synchronized null
                         } else {
                             vaultClient.deleteFolder(session, uuid) { viewModel.isSessionEpochCurrent(epoch) }
                             vaultClient.refresh(session)
@@ -1993,7 +1944,7 @@ class VaultActivity : FragmentActivity() {
                         val parsed = parseVaultProjection(refreshed)
                         val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
                             ?: return@synchronized null
-                        saveSnapshotIfCurrent(epoch, session.snapshot)
+                        if (!isLocal) saveSnapshotIfCurrent(epoch, session.snapshot)
                         parsed to contentVer
                     }
                 }
