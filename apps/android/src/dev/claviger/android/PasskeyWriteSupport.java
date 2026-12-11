@@ -1,7 +1,8 @@
 package dev.claviger.android;
 
+import java.nio.ByteBuffer;
 import java.time.Instant;
-import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -219,67 +220,115 @@ final class PasskeyWriteSupport {
         if (snapshot == null || standardCipherBody == null) {
             throw new IllegalArgumentException("Snapshot and cipher payload are required.");
         }
-        JSONObject copy = new JSONObject(snapshot.toString());
-        JSONObject sync = copy.getJSONObject("sync");
-        JSONArray ciphers = sync.optJSONArray("ciphers");
-        if (ciphers == null) ciphers = sync.optJSONArray("Ciphers");
-        if (ciphers == null) {
-            ciphers = new JSONArray();
-            sync.put("ciphers", ciphers);
-        }
-
-        String timestamp = DateTimeFormatter.ISO_INSTANT.format(now == null ? Instant.now() : now);
-        JSONObject storedCipher = new JSONObject(standardCipherBody.toString());
-        storedCipher.remove("lastKnownRevisionDate");
-
-        JSONObject login = storedCipher.optJSONObject("login");
-        if (encryptedCredentialId != null && !encryptedCredentialId.isEmpty() &&
-                !containsEncryptedCredentialId(login, encryptedCredentialId)) {
+        Instant writeTime = now == null ? Instant.now() : now;
+        JSONObject login = standardCipherBody.optJSONObject("login");
+        if (!containsEncryptedCredentialId(login, encryptedCredentialId)) {
             throw new SecurityException("Local passkey cipher payload is missing the new credential.");
         }
 
-        if (destination == null) {
-            UUID newId = UUID.randomUUID();
-            storedCipher.put("id", newId.toString());
-            storedCipher.put("organizationId", JSONObject.NULL);
-            storedCipher.put("edit", true);
-            storedCipher.put("viewPassword", true);
-            storedCipher.put("archivedDate", JSONObject.NULL);
-            storedCipher.put("deletedDate", JSONObject.NULL);
-            storedCipher.put("creationDate", timestamp);
-            storedCipher.put("revisionDate", timestamp);
-            ciphers.put(storedCipher);
-            return new LocalMutationResult(copy, newId);
+        JSONObject copy = new JSONObject(snapshot.toString());
+        Object records = VaultClient.field(copy.getJSONObject("sync"), "ciphers");
+        if (records != JSONObject.NULL && !(records instanceof JSONArray)) {
+            throw new IllegalStateException("Local vault has an invalid cipher list.");
         }
-
-        int targetIndex = -1;
+        JSONArray ciphers = records instanceof JSONArray ? (JSONArray) records : new JSONArray();
         JSONObject existing = null;
         for (int i = 0; i < ciphers.length(); i++) {
             JSONObject candidate = ciphers.optJSONObject(i);
             if (candidate == null) continue;
             String id = String.valueOf(VaultClient.field(candidate, "id"));
-            if (destination.toString().equalsIgnoreCase(id)) {
-                if (targetIndex != -1) {
-                    throw new SecurityException("Duplicate vault record.");
-                }
-                targetIndex = i;
+            // A write may have committed before the Android result could be delivered. Reuse
+            // the staged credential instead of creating a second login or reverting changes.
+            boolean matches;
+            if (destination != null) {
+                matches = destination.toString().equalsIgnoreCase(id);
+            } else {
+                Object candidateLogin = VaultClient.field(candidate, "login");
+                matches = candidateLogin instanceof JSONObject &&
+                        containsEncryptedCredentialId((JSONObject) candidateLogin, encryptedCredentialId);
+            }
+            if (matches) {
+                if (existing != null) throw new SecurityException("Duplicate vault record.");
                 existing = candidate;
             }
         }
-        if (targetIndex == -1 || existing == null) {
-            throw new IllegalStateException("The selected login no longer exists in the local vault.");
+        if (existing == null) {
+            if (destination != null) throw new IllegalStateException("The selected login no longer exists in the local vault.");
+            LocalSnapshotMutation created = LocalVaultMutationSupport.INSTANCE.createCipherInSnapshot(
+                    snapshot, standardCipherBody, writeTime);
+            return new LocalMutationResult(created.getUpdatedSnapshot(), created.getTargetId());
         }
 
-        storedCipher.put("id", destination.toString());
-        if (!storedCipher.has("organizationId")) storedCipher.put("organizationId", JSONObject.NULL);
-        if (!storedCipher.has("edit")) storedCipher.put("edit", true);
-        if (!storedCipher.has("viewPassword")) storedCipher.put("viewPassword", true);
-        if (!storedCipher.has("archivedDate")) storedCipher.put("archivedDate", JSONObject.NULL);
-        if (!storedCipher.has("deletedDate")) storedCipher.put("deletedDate", JSONObject.NULL);
-        String created = existing.optString("creationDate", existing.optString("CreationDate", timestamp));
-        storedCipher.put("creationDate", created.isEmpty() ? timestamp : created);
-        storedCipher.put("revisionDate", timestamp);
-        ciphers.put(targetIndex, storedCipher);
+        if (!JSONObject.NULL.equals(VaultClient.field(existing, "organizationId")) ||
+                !JSONObject.NULL.equals(VaultClient.field(existing, "deletedDate")) ||
+                !JSONObject.NULL.equals(VaultClient.field(existing, "archivedDate")) ||
+                !Boolean.TRUE.equals(VaultClient.field(existing, "edit")) ||
+                !Boolean.TRUE.equals(VaultClient.field(existing, "viewPassword"))) {
+            throw new SecurityException("The selected login is not writable.");
+        }
+        Object existingLogin = VaultClient.field(existing, "login");
+        if (!(existingLogin instanceof JSONObject)) {
+            throw new SecurityException("The selected item is not a login.");
+        }
+        JSONObject storedLogin = (JSONObject) existingLogin;
+        VaultClient.field(storedLogin, "fido2Credentials"); // Reject ambiguous aliases, including on retry.
+        if (containsEncryptedCredentialId(storedLogin, encryptedCredentialId)) {
+            return new LocalMutationResult(copy, UUID.fromString(String.valueOf(VaultClient.field(existing, "id"))));
+        }
+        if (destination == null) throw new SecurityException("The staged passkey could not be found.");
+        String revision = requireLocalAppendRevision(existing);
+        if (!revision.equals(VaultClient.field(standardCipherBody, "lastKnownRevisionDate"))) {
+            throw new VaultClient.EditConflict();
+        }
+        // The staged PUT body contains a copy of the old list. Only use it to locate
+        // the new credential; the latest snapshot is authoritative for every other field.
+        JSONArray staged = (JSONArray) VaultClient.field(login, "fido2Credentials");
+        JSONObject newCredential = null;
+        for (int i = 0; i < staged.length(); i++) {
+            JSONObject credential = staged.getJSONObject(i);
+            if (encryptedCredentialId.equals(VaultClient.field(credential, "credentialId"))) {
+                if (newCredential != null) throw new SecurityException("Duplicate staged passkey.");
+                newCredential = credential;
+            }
+        }
+        if (newCredential == null) throw new SecurityException("Local passkey payload is missing the new credential.");
+        Object currentCredentials = VaultClient.field(storedLogin, "fido2Credentials");
+        JSONArray credentials;
+        if (currentCredentials == JSONObject.NULL) credentials = new JSONArray();
+        else if (currentCredentials instanceof JSONArray) credentials = (JSONArray) currentCredentials;
+        else throw new SecurityException("The selected login has an invalid passkey list.");
+        if (credentials.length() >= MAX_PASSKEYS_PER_LOGIN) {
+            throw new IllegalStateException("The selected login cannot store another passkey.");
+        }
+        credentials.put(new JSONObject(newCredential.toString()));
+        storedLogin.remove("Fido2Credentials");
+        storedLogin.put("fido2Credentials", credentials);
+        LocalVaultMutationSupport.INSTANCE.bumpCipherRevision(existing, writeTime);
         return new LocalMutationResult(copy, destination);
+    }
+
+    static String requireLocalAppendRevision(JSONObject cipher) throws Exception {
+        Object revision = VaultClient.field(cipher, "revisionDate");
+        if (!(revision instanceof String) || ((String) revision).trim().isEmpty()) {
+            throw new VaultClient.EditConflict();
+        }
+        return (String) revision;
+    }
+
+    static void requireLocalReadback(JSONObject projection, UUID cipherId, JSONObject response) throws Exception {
+        // Bitwarden stores the UUID string; WebAuthn returns its 16 bytes as base64url.
+        ByteBuffer id = ByteBuffer.wrap(Base64.getUrlDecoder().decode(response.getString("credentialId")));
+        if (id.remaining() != 16) throw new SecurityException("Invalid credential identifier.");
+        String expected = new UUID(id.getLong(), id.getLong()).toString();
+        JSONArray items = projection.getJSONArray("items");
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.getJSONObject(i);
+            if (!cipherId.toString().equalsIgnoreCase(item.getString("id"))) continue;
+            JSONArray credentials = item.optJSONArray("fido2Credentials");
+            for (int j = 0; credentials != null && j < credentials.length(); j++) {
+                if (expected.equals(credentials.getJSONObject(j).optString("credentialId"))) return;
+            }
+        }
+        throw new SecurityException("The saved passkey could not be read back.");
     }
 }

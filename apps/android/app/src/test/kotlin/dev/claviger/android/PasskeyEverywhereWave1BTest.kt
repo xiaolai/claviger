@@ -305,6 +305,11 @@ class PasskeyEverywhereWave1BTest {
                                 .put("id", existingId.toString())
                                 .put("type", 1)
                                 .put("name", "2.existingLogin")
+                                .put("edit", true)
+                                .put("viewPassword", true)
+                                .put("reprompt", 1)
+                                .put("favorite", true)
+                                .put("Permissions", JSONObject().put("Delete", false).put("Restore", true))
                                 .put("creationDate", "2026-01-01T00:00:00Z")
                                 .put("revisionDate", "2026-01-01T00:00:00Z")
                                 .put("login", JSONObject().put("username", "2.alice").put("fido2Credentials", JSONArray())),
@@ -317,6 +322,7 @@ class PasskeyEverywhereWave1BTest {
         val cred1 = "2.localCred1"
         val newBody = JSONObject()
             .put("type", 1)
+            .put("reprompt", 0)
             .put("name", "2.github")
             .put("login", JSONObject().put("fido2Credentials", JSONArray().put(JSONObject().put("credentialId", cred1))))
         val created = PasskeyWriteSupport.applyStandardCipherToSnapshot(
@@ -336,6 +342,7 @@ class PasskeyEverywhereWave1BTest {
         val updateBody = JSONObject()
             .put("type", 1)
             .put("name", "2.existingLogin")
+            .put("lastKnownRevisionDate", "2026-01-01T00:00:00Z")
             .put("login", JSONObject().put("username", "2.alice").put("fido2Credentials", JSONArray().put(JSONObject().put("credentialId", cred2))))
         val updated = PasskeyWriteSupport.applyStandardCipherToSnapshot(
             created.updatedSnapshot,
@@ -374,6 +381,16 @@ class PasskeyEverywhereWave1BTest {
                 val restoredSync = JSONObject(decrypted.plaintextJson)
                 val restoredCiphers = restoredSync.getJSONArray("ciphers")
                 assertEquals(2, restoredCiphers.length())
+                val existing = restoredCiphers.getJSONObject(0)
+                assertEquals(1, existing.getInt("reprompt"))
+                assertTrue(existing.getBoolean("favorite"))
+                assertEquals(false, existing.getJSONObject("Permissions").get("Delete"))
+                assertEquals(true, existing.getJSONObject("Permissions").get("Restore"))
+                val createdPermissions = restoredCiphers.getJSONObject(1).getJSONObject("permissions")
+                assertEquals(2, createdPermissions.length())
+                assertEquals(true, createdPermissions.get("delete"))
+                assertEquals(true, createdPermissions.get("restore"))
+                assertEquals(0, restoredCiphers.getJSONObject(1).getInt("reprompt"))
                 assertTrue(
                     PasskeyWriteSupport.containsEncryptedCredentialId(
                         restoredCiphers.getJSONObject(0).getJSONObject("login"),

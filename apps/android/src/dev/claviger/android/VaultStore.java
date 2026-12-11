@@ -80,8 +80,32 @@ final class VaultStore {
 
     void save(JSONObject value) throws Exception {
         synchronized (VaultStore.class) {
+            LocalVaultImport.requireWritableSnapshot(value);
             writeSealed(snapshot, KEY_ALIAS, DOMAIN, value);
             ++revision;
+        }
+    }
+
+    JSONObject updateLocal(JSONObject opened, BooleanSupplier current, LocalVaultTransaction.Mutation mutation)
+            throws Exception {
+        // Use the same process-wide lock as enrollment, sign-out and other snapshot writes.
+        return LocalVaultTransaction.update(VaultStore.class, opened, current, this::read, this::save, mutation);
+    }
+
+    void mirrorLocalEnvelopeBestEffort(JSONObject committed, String password) {
+        if (password == null || password.isEmpty() || LocalVaultImport.requiresKeyfile(committed)) return;
+        try {
+            // Derivation is expensive. Don't hold the snapshot write lock while sealing.
+            byte[] sealed = LocalVaultMutationSupport.INSTANCE.sealSnapshotBytes(committed, password,
+                    LocalVaultImport.INSTANCE::deriveLocalKeysViaNativeSdk);
+            synchronized (VaultStore.class) {
+                JSONObject latest = read();
+                if (latest != null && latest.toString().equals(committed.toString())) {
+                    LocalVaultImport.INSTANCE.writeEnvelopeAtomic0600(localEnvelopeFile(), sealed);
+                }
+            }
+        } catch (Exception ignored) {
+            // The encrypted Android Keystore snapshot is authoritative.
         }
     }
 
@@ -234,6 +258,7 @@ final class VaultStore {
                            JSONObject entry, BooleanSupplier current) throws Exception {
         synchronized (VaultStore.class) {
             VaultAttachment.requireCurrent(current);
+            LocalVaultImport.requireWritableSnapshot(session.snapshot);
             JSONObject pending = pendingPasskey(session, request);
             if (pending != null) return pending;
             byte[] scope = passkeyScope(session, request);

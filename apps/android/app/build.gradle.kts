@@ -115,6 +115,15 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders"
     dependsOn(buildNativeJniLibs)
 }
 
+// Opt in to tests that load the real desktop build of the Android JNI bridge.
+val hostNativeLibDir = providers.environmentVariable("CLAVIGER_TEST_NATIVE_LIB_DIR")
+tasks.withType<Test>().configureEach {
+    hostNativeLibDir.orNull?.let {
+        systemProperty("java.library.path", it)
+        inputs.dir(it)
+    }
+}
+
 tasks.withType<JavaCompile>().configureEach {
     exclude("**/VaultActivity.java")
 }
