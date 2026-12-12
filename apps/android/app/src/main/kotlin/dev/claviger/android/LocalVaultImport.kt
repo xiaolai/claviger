@@ -61,6 +61,7 @@ internal class DecryptedLocalEnvelope(
     val effectiveSaltHex: String,
     val kdf: LocalVaultKdf,
     private var masterKeyChars: CharArray,
+    val requiresKeyfile: Boolean,
 ) : AutoCloseable {
     constructor(
         plaintextJson: String,
@@ -72,6 +73,7 @@ internal class DecryptedLocalEnvelope(
         effectiveSaltHex = effectiveSaltHex,
         kdf = kdf,
         masterKeyChars = masterKeyB64.toCharArray(),
+        requiresKeyfile = false,
     )
 
     val plaintextJson: String
@@ -112,6 +114,17 @@ internal object LocalVaultImport {
     const val MAGIC = "CLAVIGER_VAULT"
     const val EXPECTED_VERSION = 1
     private val APPLE_VAULT_MAGIC = MAGIC.toByteArray(Charsets.US_ASCII)
+    private const val KEYFILE_REQUIRED = "localKeyfileRequired"
+    const val KEYFILE_READ_ONLY = "Keyfile-protected vaults are read-only on Android. Editing and export are unavailable."
+
+    @JvmStatic
+    fun requiresKeyfile(snapshot: JSONObject): Boolean =
+        snapshot.has(KEYFILE_REQUIRED) && snapshot.opt(KEYFILE_REQUIRED) != false
+
+    @JvmStatic
+    fun requireWritableSnapshot(snapshot: JSONObject) {
+        if (requiresKeyfile(snapshot)) throw SecurityException(KEYFILE_READ_ONLY)
+    }
 
     private fun decodeUtf8StripBom(rawBytes: ByteArray): String {
         val offset = if (
@@ -335,6 +348,7 @@ internal object LocalVaultImport {
             effectiveSaltHex = effectiveSaltHex,
             kdf = envelope.kdf,
             masterKeyChars = derived.masterKeyB64.toCharArray(),
+            requiresKeyfile = envelope.hasKeyfile,
         )
     }
 
@@ -472,6 +486,18 @@ internal object LocalVaultImport {
         } catch (_: JSONException) {
             throw IllegalArgumentException("Decrypted local vault payload is not valid JSON.")
         }
+        val snapshot = buildEnvelopeSnapshot(payload, decrypted, serverOrigin)
+        // The authenticated envelope, not its inner payload or the pending UI state,
+        // is the authority on keyfile protection. Never downgrade an existing marker.
+        if (decrypted.requiresKeyfile) snapshot.put(KEYFILE_REQUIRED, true)
+        return snapshot
+    }
+
+    private fun buildEnvelopeSnapshot(
+        payload: JSONObject,
+        decrypted: DecryptedLocalEnvelope,
+        serverOrigin: String,
+    ): JSONObject {
         if (payload.optJSONObject("sync") != null && payload.optString("wrappedKey", "").isNotBlank()) {
             if (payload.optString("server", "").isBlank()) {
                 payload.put("server", serverOrigin)

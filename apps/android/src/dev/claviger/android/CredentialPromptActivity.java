@@ -255,15 +255,24 @@ public final class CredentialPromptActivity extends Activity {
                 try {
                     VaultClient client = VaultBuild.client(this);
                     Bundle answer = registration.response(client.registerWebsitePasskey(selected, registration, item, password, storage, current));
-                    boolean refreshed = VaultClient.isLocalOrigin(selected.snapshot.optString("server"));
-                    if (!refreshed) {
+                    boolean local = VaultClient.isLocalOrigin(selected.snapshot.optString("server"));
+                    boolean refreshed = false;
+                    if (!local) {
                         try { client.refresh(selected); refreshed = true; } catch (Exception ignored) { }
                     }
                     boolean persist = refreshed;
                     runOnUiThread(() -> {
                         synchronized (VaultStore.class) {
-                            if (!current.getAsBoolean() || isFinishing()) return;
-                            if (persist) {
+                            if (version != generation || isFinishing()) return;
+                            if (!(local ? CredentialService.currentAfterLocalRegistration(intent) : current.getAsBoolean())) {
+                                rejectRegistration(CreateCredentialException.TYPE_NO_CREATE_OPTIONS);
+                                return;
+                            }
+                            if (local) {
+                                // The worker already committed the local private key. Keep staging
+                                // until we can deliver a result for this still-current challenge.
+                                storage.clearPendingPasskey(selected, registration);
+                            } else if (persist) {
                                 try { storage.save(selected.snapshot); } catch (Exception ignored) { }
                             }
                             setResult(RESULT_OK, new Intent().putExtra(CredentialProviderService.EXTRA_CREATE_CREDENTIAL_RESPONSE,

@@ -9,6 +9,13 @@ import org.junit.Test
 class LocalVaultImportTest {
 
     @Test
+    fun syncActionIsHiddenForStandaloneVaults() {
+        assertFalse(VaultUiState(serverUrl = "local://vault").showsSyncAction)
+        assertFalse(VaultUiState(serverUrl = "local://device/backup.dat").showsSyncAction)
+        assertTrue(VaultUiState(serverUrl = "https://vault.example.test").showsSyncAction)
+    }
+
+    @Test
     fun snapshotOriginAcceptsLocalSchemeWhileOnlineOriginRejectsIt() {
         val localUri = VaultClient.snapshotOrigin("local://vault")
         assertEquals("local", localUri.scheme)

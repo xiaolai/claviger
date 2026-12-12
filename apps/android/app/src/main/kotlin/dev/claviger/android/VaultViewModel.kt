@@ -451,6 +451,7 @@ data class OmniSearchScopeBuckets(
 
 data class VaultUiState(
     val unlocked: Boolean = false,
+    val keyfileReadOnly: Boolean = false,
     val posture: FoldPosture = FoldPosture.CompactCover,
     val lockOnFold: Boolean = true,
     val autoLockTimeoutSeconds: Int = VaultViewModel.DEFAULT_AUTO_LOCK_TIMEOUT_SEC,
@@ -532,6 +533,9 @@ data class VaultUiState(
 
     val effectivePinEnabled: Boolean
         get() = pinEnabled && !hasPendingLocalVault
+
+    val showsSyncAction: Boolean
+        get() = !VaultClient.isLocalOrigin(serverUrl)
 
     val effectiveServerUrl: String
         get() = if (hasPendingLocalVault) pendingLocalVaultServer else serverUrl
@@ -948,6 +952,9 @@ class VaultViewModel(
             withRecomputedFilter(
                 state.copy(
                     unlocked = true,
+                    keyfileReadOnly = (newSession as? ClientVaultSessionHandle)?.clientSession?.let {
+                        LocalVaultImport.requiresKeyfile(it.snapshot)
+                    } == true,
                     isAuthenticating = false,
                     isSyncing = false,
                     isMutating = false,
@@ -1003,6 +1010,7 @@ class VaultViewModel(
     }
 
     fun openCreateDialog() {
+        if (_uiState.value.keyfileReadOnly) return
         _uiState.update {
             it.copy(
                 isCreateDialogOpen = true,
@@ -1013,6 +1021,7 @@ class VaultViewModel(
     }
 
     internal fun openCreateDialogWithPrefill(save: ExtractedAutofillSave) {
+        if (_uiState.value.keyfileReadOnly) return
         _uiState.update {
             it.copy(
                 isCreateDialogOpen = true,
@@ -1063,6 +1072,7 @@ class VaultViewModel(
     }
 
     fun startEdit(item: VaultItemSummary, repromptVerified: Boolean = false) {
+        if (_uiState.value.keyfileReadOnly) return
         if (item.reprompt && !repromptVerified) {
             requestReprompt(
                 PendingRepromptRequest(
