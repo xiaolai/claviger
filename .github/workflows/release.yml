@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.1)"
+        description: "Release tag (e.g. v1.0.2)"
         required: true
         type: string
 
@@ -258,10 +258,25 @@ jobs:
         with:
           path: all-artifacts
           merge-multiple: true
+      - name: Preserve pre-notarized macOS DMG if staged on release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify-gates.outputs.tag }}
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          if gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "Claviger-${VERSION}.dmg.sha256"; then
+            echo "==> Using pre-notarized Claviger-${VERSION}.dmg staged on release ${TAG}"
+            gh release download "$TAG" -R "$REPO" \
+              -p "Claviger-${VERSION}.dmg" \
+              -p "Claviger-${VERSION}.dmg.sha256" \
+              -D all-artifacts --clobber
+            (cd all-artifacts && sha256sum -c "Claviger-${VERSION}.dmg.sha256")
+          fi
       - name: Generate SHA256SUMS.txt
         run: |
           cd all-artifacts
-          sha256sum * > SHA256SUMS.txt
+          LC_ALL=C sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Sign SHA256SUMS.txt with Minisign (Ed25519)
         env:
@@ -310,6 +325,9 @@ jobs:
         run: |
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" all-artifacts/* -R "$REPO" --clobber
+            if [ "$(gh release view "$TAG" -R "$REPO" --json isDraft --jq '.isDraft')" = "true" ]; then
+              gh release edit "$TAG" -R "$REPO" --draft=false --latest --title "Claviger ${TAG}"
+            fi
           else
             gh release create "$TAG" all-artifacts/* -R "$REPO" --title "Claviger ${TAG}" --generate-notes
           fi

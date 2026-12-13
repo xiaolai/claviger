@@ -2,6 +2,19 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.2] - 2026-12-13
+
+### Highlights
+- **macOS Developer ID DMG Launch Fix (`#6`):**
+  - Fixed AMFI POSIX 163 launch failure on Developer ID `.dmg` builds by dynamically merging profile-bound `com.apple.application-identifier`, `com.apple.developer.team-identifier`, `com.apple.security.application-groups`, and `keychain-access-groups` from embedded Mac Direct provisioning profiles (`scripts/macos-entitlements.py`) and enforcing a build-time entitlement/certificate doctor across both `Claviger.app` and `ClavigerPasswordProvider.appex`. Thanks to `@learnor` for the crisp diagnosis!
+- **Android Local Vault Creation, Offline Writes & Keyfile Protection (`#1`, `#2`, `#3`, `#4`, `#5`):**
+  - Added password-confirmed Create Local Vault flow via Android Storage Access Framework (`#1`, `#2`) and fixed offline item edits, favorites, lifecycle writes, passkeys, and keyfile read-only protection on standalone local `.claviger` vaults (`#3`, `#4`, `#5`). Thanks to `@linhui0813-byte` for both PRs and thorough testing!
+  - Hardened local vault creation, truncating SAF writes, atomic `VaultStore` serialization, encrypted `.claviger` backup export (with 32 MiB cap, email-salted key wrapping, and Apple-compatible JSON), fail-closed lock-screen sign-out, and full 22-locale Android i18n coverage.
+- **Create Local Vault Parity Across HarmonyOS NEXT, Desktop (Linux/Windows), and Web Vault:**
+  - Added Create Local Vault onboarding and `.claviger` envelope creation parity across HarmonyOS NEXT, Linux GTK4 / Windows Win32 Desktop, and Web Vault.
+- **Signed All-Platform Release Pipeline:**
+  - Shipped release-signed Android APK & Play AAB, Authenticode-signed Windows Win32 binary, Developer ID notarized macOS DMG, and dual Minisign (Ed25519) + Sigstore Cosign attestation on `SHA256SUMS.txt`.
+
 ## [1.0.1] - 2026-12-13
 
 ### Highlights

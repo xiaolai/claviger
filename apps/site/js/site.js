@@ -1,15 +1,15 @@
-import { initSiteI18n, onSiteLocaleChange, siteT } from "./i18n.js?v=20261213-5";
+import { initSiteI18n, onSiteLocaleChange, siteT } from "./i18n.js?v=20261213-6";
 
 const APP_STORE_URL = "https://apps.apple.com/app/id6845828909";
 const RELEASES_URL = "https://github.com/xiaolai/claviger/releases/latest";
 const BADGE_IOS = {
-  src: "/assets/badge-app-store.svg?v=20261213-5",
+  src: "/assets/badge-app-store.svg?v=20261213-6",
   altKey: "home.ctaIos",
   altFallback: "Download on the App Store",
   width: "120",
 };
 const BADGE_MAC = {
-  src: "/assets/badge-mac-app-store.svg?v=20261213-5",
+  src: "/assets/badge-mac-app-store.svg?v=20261213-6",
   altKey: "home.ctaMac",
   altFallback: "Download on the Mac App Store",
   width: "156",
