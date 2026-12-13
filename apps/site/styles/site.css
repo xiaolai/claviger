@@ -1012,6 +1012,10 @@ main {
   padding: var(--space-5);
 }
 
+.prose-section .verify-panel {
+  margin-block: var(--space-4);
+}
+
 .code-block-head {
   display: flex;
   align-items: center;
