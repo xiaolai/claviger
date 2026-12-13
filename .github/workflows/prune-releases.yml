@@ -1,0 +1,31 @@
+name: Prune Old Releases
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep only the 2 most recent published GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tags=$(gh release list -R "$REPO" --limit 50 --json tagName,isDraft,publishedAt \
+            --jq '[.[] | select(.isDraft | not)] | sort_by(.publishedAt) | reverse | .[2:] | .[].tagName')
+          if [ -z "$tags" ]; then
+            echo "Nothing to prune (<= 2 published releases)."
+            exit 0
+          fi
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            echo "Pruning older release $tag (preserving git tag)..."
+            gh release delete "$tag" -R "$REPO" --yes
+          done <<< "$tags"
