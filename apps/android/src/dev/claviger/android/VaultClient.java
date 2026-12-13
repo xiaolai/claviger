@@ -14,6 +14,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -540,6 +541,40 @@ final class VaultClient {
                 // Already deleted on server.
             } else {
                 throw new IllegalStateException("Unable to delete item on server.");
+            }
+        }
+        if (!current.getAsBoolean()) return false;
+        try {
+            JSONObject next = refresh(session);
+            if (!current.getAsBoolean()) return false;
+            session.vault = next;
+            return true;
+        } catch (SecurityException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            return false;
+        }
+    }
+
+    boolean emptyTrashVerified(Session session, List<UUID> ids, BooleanSupplier current) throws Exception {
+        if (ids == null || ids.isEmpty()) return true;
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the current vault online before emptying Trash.");
+        }
+        URI server = origin(session.snapshot.getString("server"));
+        for (UUID id : ids) {
+            if (id == null) continue;
+            if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
+            if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+            try {
+                call(server, Route.STANDARD_CIPHER_DELETE, null, null, session.access, id);
+            } catch (HttpFailure failure) {
+                if (failure.status == 401) throw new SecurityException("Sign in again before emptying Trash.");
+                if (failure.status == 404) {
+                    // Already deleted on server.
+                } else {
+                    throw new IllegalStateException("Unable to permanently delete trashed items on server.");
+                }
             }
         }
         if (!current.getAsBoolean()) return false;

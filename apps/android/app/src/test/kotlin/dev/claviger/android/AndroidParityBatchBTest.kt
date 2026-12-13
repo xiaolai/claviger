@@ -253,12 +253,23 @@ class AndroidParityBatchBTest {
         assertEquals(listOf("a1"), vm.uiState.value.filteredItems.map { it.id })
         assertEquals(1, vm.uiState.value.archivedCount)
         assertEquals(1, vm.uiState.value.trashCount)
+        assertEquals(1, vm.uiState.value.primaryTrashCount)
 
         vm.selectCategory(VaultCategory.Archived)
         assertEquals(listOf("ar1"), vm.uiState.value.filteredItems.map { it.id })
 
         vm.selectCategory(VaultCategory.Trash)
         assertEquals(listOf("tr1"), vm.uiState.value.filteredItems.map { it.id })
+
+        // Secondary mounted read-only vault items in Trash are excluded from primaryTrashCount.
+        val multiVaultState = VaultUiState(
+            items = listOf(
+                VaultItemSummary("tr1", "Primary Trash", "In Trash", VaultCategory.Logins, lifecycleState = "trash", vaultId = "primary"),
+                VaultItemSummary("tr-sec", "Secondary Trash", "In Trash", VaultCategory.Logins, lifecycleState = "trash", vaultId = "secondary-ro"),
+            ),
+        )
+        assertEquals(2, multiVaultState.trashCount)
+        assertEquals(1, multiVaultState.primaryTrashCount)
     }
 
     // -------------------------------------------------------------------------

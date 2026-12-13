@@ -131,4 +131,15 @@
     <string name="import_error_unsupported">インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。</string>
     <string name="vault_empty_no_items">項目なし</string>
     <string name="vault_new_item">新規項目</string>
+    <string name="trash_empty_title">ゴミ箱を空にしますか？</string>
+    <string name="trash_empty_action">ゴミ箱を空にする…</string>
+    <string name="trash_empty_confirm_button">ゴミ箱を空にする (%1$d)</string>
+    <string name="trash_empty_state">ゴミ箱は空です</string>
+    <string name="trash_empty_done">ゴミ箱を空にしました。</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="other">ゴミ箱内の%1$d件の項目はすべて完全に削除され、復元できません。</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="other">ゴミ箱に%1$d件の項目</item>
+    </plurals>
 </resources>

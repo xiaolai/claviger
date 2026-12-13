@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।</string>
     <string name="vault_empty_no_items">कोई आइटम नहीं है</string>
     <string name="vault_new_item">नया आइटम</string>
+    <string name="trash_empty_title">ट्रैश खाली करें?</string>
+    <string name="trash_empty_action">ट्रैश खाली करें…</string>
+    <string name="trash_empty_confirm_button">ट्रैश खाली करें (%1$d)</string>
+    <string name="trash_empty_state">ट्रैश खाली है</string>
+    <string name="trash_empty_done">ट्रैश खाली कर दिया गया।</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">ट्रैश में %1$d आइटम स्थायी रूप से हटा दिया जाएगा और इसे पुनर्प्राप्त नहीं किया जा सकेगा।</item>
+        <item quantity="other">ट्रैश के सभी %1$d आइटम स्थायी रूप से हटा दिए जाएंगे और उन्हें पुनर्प्राप्त नहीं किया जा सकेगा।</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">ट्रैश में %1$d आइटम</item>
+        <item quantity="other">ट्रैश में %1$d आइटम</item>
+    </plurals>
 </resources>

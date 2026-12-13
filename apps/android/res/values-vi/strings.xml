@@ -131,4 +131,15 @@
     <string name="import_error_unsupported">Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).</string>
     <string name="vault_empty_no_items">Không có mục nào</string>
     <string name="vault_new_item">Mục mới</string>
+    <string name="trash_empty_title">Dọn sạch Thùng rác?</string>
+    <string name="trash_empty_action">Dọn sạch Thùng rác…</string>
+    <string name="trash_empty_confirm_button">Dọn sạch Thùng rác (%1$d)</string>
+    <string name="trash_empty_state">Thùng rác trống</string>
+    <string name="trash_empty_done">Đã dọn sạch Thùng rác.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="other">Tất cả %1$d mục trong Thùng rác sẽ bị xóa vĩnh viễn và không thể khôi phục.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="other">%1$d mục trong Thùng rác</item>
+    </plurals>
 </resources>

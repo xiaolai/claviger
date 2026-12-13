@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.</string>
     <string name="vault_empty_no_items">Aucun élément</string>
     <string name="vault_new_item">Nouvel élément</string>
+    <string name="trash_empty_title">Vider la corbeille ?</string>
+    <string name="trash_empty_action">Vider la corbeille…</string>
+    <string name="trash_empty_confirm_button">Vider la corbeille (%1$d)</string>
+    <string name="trash_empty_state">La corbeille est vide</string>
+    <string name="trash_empty_done">Corbeille vidée.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d élément dans la corbeille sera supprimé définitivement et ne pourra pas être récupéré.</item>
+        <item quantity="other">Les %1$d éléments dans la corbeille seront supprimés définitivement et ne pourront pas être récupérés.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d élément dans la corbeille</item>
+        <item quantity="other">%1$d éléments dans la corbeille</item>
+    </plurals>
 </resources>

@@ -131,4 +131,15 @@
     <string name="import_error_unsupported">無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。</string>
     <string name="vault_empty_no_items">沒有項目</string>
     <string name="vault_new_item">新增項目</string>
+    <string name="trash_empty_title">清空垃圾桶？</string>
+    <string name="trash_empty_action">清空垃圾桶…</string>
+    <string name="trash_empty_confirm_button">清空垃圾桶 (%1$d)</string>
+    <string name="trash_empty_state">垃圾桶是空的</string>
+    <string name="trash_empty_done">垃圾桶已清空。</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="other">垃圾桶中的全部 %1$d 個項目將被永久刪除，且無法復原。</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="other">垃圾桶中有 %1$d 個項目</item>
+    </plurals>
 </resources>

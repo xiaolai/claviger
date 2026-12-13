@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">Importformat nicht erkannt. Wähle 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV.</string>
     <string name="vault_empty_no_items">Keine Objekte</string>
     <string name="vault_new_item">Neues Objekt</string>
+    <string name="trash_empty_title">Papierkorb leeren?</string>
+    <string name="trash_empty_action">Papierkorb leeren…</string>
+    <string name="trash_empty_confirm_button">Papierkorb leeren (%1$d)</string>
+    <string name="trash_empty_state">Papierkorb ist leer</string>
+    <string name="trash_empty_done">Papierkorb geleert.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d Objekt im Papierkorb wird dauerhaft gelöscht und kann nicht wiederhergestellt werden.</item>
+        <item quantity="other">Alle %1$d Objekte im Papierkorb werden dauerhaft gelöscht und können nicht wiederhergestellt werden.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d Objekt im Papierkorb</item>
+        <item quantity="other">%1$d Objekte im Papierkorb</item>
+    </plurals>
 </resources>

@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).</string>
     <string name="vault_empty_no_items">Inga objekt</string>
     <string name="vault_new_item">Nytt objekt</string>
+    <string name="trash_empty_title">Vill du tömma papperskorgen?</string>
+    <string name="trash_empty_action">Töm papperskorgen …</string>
+    <string name="trash_empty_confirm_button">Töm papperskorgen (%1$d)</string>
+    <string name="trash_empty_state">Papperskorgen är tom</string>
+    <string name="trash_empty_done">Papperskorgen tömdes.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d objekt i papperskorgen tas bort permanent och kan inte återställas.</item>
+        <item quantity="other">Alla %1$d objekt i papperskorgen tas bort permanent och kan inte återställas.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d objekt i papperskorgen</item>
+        <item quantity="other">%1$d objekt i papperskorgen</item>
+    </plurals>
 </resources>

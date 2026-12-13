@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin.</string>
     <string name="vault_empty_no_items">Öğe yok</string>
     <string name="vault_new_item">Yeni öğe</string>
+    <string name="trash_empty_title">Çöp Sepeti boşaltılsın mı?</string>
+    <string name="trash_empty_action">Çöp Sepeti’ni boşalt…</string>
+    <string name="trash_empty_confirm_button">Çöp Sepeti’ni boşalt (%1$d)</string>
+    <string name="trash_empty_state">Çöp Sepeti boş</string>
+    <string name="trash_empty_done">Çöp kutusu boşaltıldı.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">Çöp Kutusu’ndaki %1$d öğe kalıcı olarak silinecek ve kurtarılamayacaktır.</item>
+        <item quantity="other">Çöp Kutusu’ndaki tüm %1$d öğe kalıcı olarak silinecek ve kurtarılamayacaktır.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">Çöp Kutusu’nda %1$d öğe</item>
+        <item quantity="other">Çöp Kutusu’nda %1$d öğe</item>
+    </plurals>
 </resources>

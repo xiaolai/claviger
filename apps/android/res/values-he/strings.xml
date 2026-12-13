@@ -135,4 +135,21 @@
     <string name="import_error_unsupported">לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).</string>
     <string name="vault_empty_no_items">אין פריטים</string>
     <string name="vault_new_item">פריט חדש</string>
+    <string name="trash_empty_title">לרוקן את הפח?</string>
+    <string name="trash_empty_action">ריקון הפח…</string>
+    <string name="trash_empty_confirm_button">ריקון הפח (%1$d)</string>
+    <string name="trash_empty_state">הפח ריק</string>
+    <string name="trash_empty_done">סל האשפה רוקן.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">פריט %1$d באשפה יימחק לצמיתות ולא ניתן יהיה לשחזר אותו.</item>
+        <item quantity="two">כל %1$d הפריטים באשפה יימחקו לצמיתות ולא ניתן יהיה לשחזר אותם.</item>
+        <item quantity="many">כל %1$d הפריטים באשפה יימחקו לצמיתות ולא ניתן יהיה לשחזר אותם.</item>
+        <item quantity="other">כל %1$d הפריטים באשפה יימחקו לצמיתות ולא ניתן יהיה לשחזר אותם.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">פריט %1$d באשפה</item>
+        <item quantity="two">%1$d פריטים באשפה</item>
+        <item quantity="many">%1$d פריטים באשפה</item>
+        <item quantity="other">%1$d פריטים באשפה</item>
+    </plurals>
 </resources>

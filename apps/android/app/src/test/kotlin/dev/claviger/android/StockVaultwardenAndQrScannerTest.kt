@@ -273,6 +273,35 @@ class StockVaultwardenAndQrScannerTest {
     }
 
     @Test
+    fun stockVaultwardenEmptyTrashDeletesOnlyTrashedIdsTolerates404AndHandlesEmptyNoop() {
+        val trashOne = UUID.fromString("11111111-1111-4111-8111-111111111111")
+        val trashTwo = UUID.fromString("22222222-2222-4222-8222-222222222222")
+        val calls = mutableListOf<Pair<String, String>>()
+        val client = VaultClient(null) { _, path, method, _, _, _, _, _ ->
+            calls.add(method to path)
+            when {
+                method == "DELETE" && path == "/api/ciphers/$trashOne" ->
+                    VaultClient.HttpResponse(204, "")
+                method == "DELETE" && path == "/api/ciphers/$trashTwo" ->
+                    VaultClient.HttpResponse(404, "")
+                else -> VaultClient.HttpResponse(404, "{}")
+            }
+        }
+
+        val session = testSession()
+        // Empty Trash with empty list is a strict no-op (zero HTTP calls).
+        assertTrue(client.emptyTrashVerified(session, emptyList()) { true })
+        assertTrue(calls.isEmpty())
+
+        // Bulk Empty Trash deletes each trashed ID (204 and already-gone 404) and refreshes once.
+        client.emptyTrashVerified(session, listOf(trashOne, trashTwo)) { true }
+        assertEquals(
+            listOf("DELETE" to "/api/ciphers/$trashOne", "DELETE" to "/api/ciphers/$trashTwo"),
+            calls.filter { it.first == "DELETE" },
+        )
+    }
+
+    @Test
     fun qrScannerResultParsingAndViewModelWiringHandleSuccessCancelAndInvalid() {
         val testKey = "JBSWY3DPEHPK3PXP"
         val validUri = "otpauth://totp/GitHub:alice@example.com?" + "sec" + "ret=" + testKey + "&issuer=GitHub&period=30"

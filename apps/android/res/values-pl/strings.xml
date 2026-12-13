@@ -135,4 +135,21 @@
     <string name="import_error_unsupported">Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV).</string>
     <string name="vault_empty_no_items">Brak elementów</string>
     <string name="vault_new_item">Nowa rzecz</string>
+    <string name="trash_empty_title">Opróżnić Kosz?</string>
+    <string name="trash_empty_action">Opróżnij Kosz…</string>
+    <string name="trash_empty_confirm_button">Opróżnij Kosz (%1$d)</string>
+    <string name="trash_empty_state">Kosz jest pusty</string>
+    <string name="trash_empty_done">Opróżniono kosz.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d element w Koszu zostanie trwale usunięty i nie będzie można go odzyskać.</item>
+        <item quantity="few">Wszystkie %1$d elementy w Koszu zostaną trwale usunięte i nie będzie można ich odzyskać.</item>
+        <item quantity="many">Wszystkie %1$d elementów w Koszu zostanie trwale usuniętych i nie będzie można ich odzyskać.</item>
+        <item quantity="other">Wszystkie %1$d elementu w Koszu zostanie trwale usuniętych i nie będzie można ich odzyskać.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d element w Koszu</item>
+        <item quantity="few">%1$d elementy w Koszu</item>
+        <item quantity="many">%1$d elementów w Koszu</item>
+        <item quantity="other">%1$d elementu w Koszu</item>
+    </plurals>
 </resources>

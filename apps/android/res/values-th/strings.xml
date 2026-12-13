@@ -131,4 +131,15 @@
     <string name="import_error_unsupported">ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple</string>
     <string name="vault_empty_no_items">ไม่มีรายการ</string>
     <string name="vault_new_item">รายการใหม่</string>
+    <string name="trash_empty_title">ล้างถังขยะหรือไม่?</string>
+    <string name="trash_empty_action">ล้างถังขยะ…</string>
+    <string name="trash_empty_confirm_button">ล้างถังขยะ (%1$d)</string>
+    <string name="trash_empty_state">ถังขยะว่างเปล่า</string>
+    <string name="trash_empty_done">ล้างถังขยะแล้ว</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="other">รายการทั้งหมด %1$d รายการในถังขยะจะถูกลบอย่างถาวรและไม่สามารถกู้คืนได้</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="other">%1$d รายการในถังขยะ</item>
+    </plurals>
 </resources>

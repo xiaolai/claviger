@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -121,6 +122,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -230,6 +232,7 @@ fun AdaptiveVaultScreen(
     onDeleteFolder: (folderId: String) -> Unit = {},
     onExportLocalVault: () -> Unit = {},
     onImportVaultData: () -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
     onChangeImportFormat: (String) -> Unit = {},
     onToggleImportSkipDuplicates: (Boolean) -> Unit = {},
     onDismissImportDialog: () -> Unit = {},
@@ -633,6 +636,7 @@ fun AdaptiveVaultScreen(
                                             onSyncVault = onSyncVault,
                                             onOpenCreateItem = onOpenCreateItem,
                                             onImportVaultData = onImportVaultData,
+                                            onEmptyTrash = onEmptyTrash,
                                             onLock = onLock,
                                         )
                                     }
@@ -1678,9 +1682,62 @@ private fun VaultListPane(
     onSyncVault: () -> Unit,
     onOpenCreateItem: () -> Unit,
     onImportVaultData: () -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
     onLock: () -> Unit,
 ) {
     val colors = LocalClavigerColors.current
+    var showEmptyTrashConfirm by rememberSaveable { mutableStateOf(false) }
+    val primaryTrashCount = uiState.primaryTrashCount
+    LaunchedEffect(uiState.unlocked, primaryTrashCount) {
+        if (!uiState.unlocked || primaryTrashCount == 0) {
+            showEmptyTrashConfirm = false
+        }
+    }
+    if (showEmptyTrashConfirm && primaryTrashCount > 0) {
+        AlertDialog(
+            onDismissRequest = { if (!uiState.isMutating) showEmptyTrashConfirm = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+            title = { Text(stringResource(R.string.trash_empty_title)) },
+            text = {
+                Text(
+                    pluralStringResource(
+                        R.plurals.trash_empty_confirm_message,
+                        primaryTrashCount,
+                        primaryTrashCount,
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showEmptyTrashConfirm = false
+                        onEmptyTrash()
+                    },
+                    enabled = !uiState.isMutating,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text(stringResource(R.string.trash_empty_confirm_button, primaryTrashCount))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showEmptyTrashConfirm = false },
+                    enabled = !uiState.isMutating,
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
     Scaffold(
         containerColor = colors.bgCanvas,
         topBar = {
@@ -1871,6 +1928,8 @@ private fun VaultListPane(
                     Text(
                         text = if (hasQuery) {
                             "No matching items"
+                        } else if (uiState.activeCategory == VaultCategory.Trash && uiState.selectedFolderId == null && uiState.selectedCollectionId == null) {
+                            stringResource(R.string.trash_empty_state)
                         } else if (hasFilter) {
                             "No items in ${uiState.activeCategory.label}"
                         } else {
@@ -1990,6 +2049,9 @@ private fun VaultListPane(
                 }
             }
         } else {
+            val showEmptyTrashBar = uiState.activeCategory == VaultCategory.Trash &&
+                primaryTrashCount > 0 &&
+                !uiState.keyfileReadOnly
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1997,6 +2059,57 @@ private fun VaultListPane(
                 contentPadding = PaddingValues(ClavigerTokens.Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
             ) {
+                if (showEmptyTrashBar) {
+                    item(key = "trash-empty-action-bar") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = ClavigerTokens.Spacing.xs),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = ClavigerTokens.Spacing.md,
+                                        vertical = ClavigerTokens.Spacing.xs,
+                                    ),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = pluralStringResource(
+                                        R.plurals.trash_items_in_trash,
+                                        primaryTrashCount,
+                                        primaryTrashCount,
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = { showEmptyTrashConfirm = true },
+                                    enabled = !uiState.isMutating,
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error,
+                                    ),
+                                    modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(ClavigerTokens.Icon.action),
+                                    )
+                                    Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                                    Text(stringResource(R.string.trash_empty_action))
+                                }
+                            }
+                        }
+                    }
+                }
                 items(visibleItems, key = { it.id }) { item ->
                     val hitMeta = uiState.searchHitsById[item.id]
                     VaultItemRow(

@@ -135,4 +135,21 @@
     <string name="import_error_unsupported">Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).</string>
     <string name="vault_empty_no_items">Немає записів</string>
     <string name="vault_new_item">Новий запис</string>
+    <string name="trash_empty_title">Спорожнити Смітник?</string>
+    <string name="trash_empty_action">Спорожнити Смітник…</string>
+    <string name="trash_empty_confirm_button">Спорожнити Смітник (%1$d)</string>
+    <string name="trash_empty_state">Смітник порожній</string>
+    <string name="trash_empty_done">Смітник спорожнено.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d елемент у Кошику буде остаточно видалено без можливості відновлення.</item>
+        <item quantity="few">Усі %1$d елементи в Кошику буде остаточно видалено без можливості відновлення.</item>
+        <item quantity="many">Усі %1$d елементів у Кошику буде остаточно видалено без можливості відновлення.</item>
+        <item quantity="other">Усі %1$d елемента в Кошику буде остаточно видалено без можливості відновлення.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d елемент у Кошику</item>
+        <item quantity="few">%1$d елементи в Кошику</item>
+        <item quantity="many">%1$d елементів у Кошику</item>
+        <item quantity="other">%1$d елемента в Кошику</item>
+    </plurals>
 </resources>

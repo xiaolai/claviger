@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">No se pudo reconocer el formato. Elige 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV.</string>
     <string name="vault_empty_no_items">Sin elementos</string>
     <string name="vault_new_item">Nuevo elemento</string>
+    <string name="trash_empty_title">¿Vaciar la papelera?</string>
+    <string name="trash_empty_action">Vaciar papelera…</string>
+    <string name="trash_empty_confirm_button">Vaciar papelera (%1$d)</string>
+    <string name="trash_empty_state">La papelera está vacía</string>
+    <string name="trash_empty_done">Papelera vaciada.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d elemento de la papelera se eliminará permanentemente y no podrá recuperarse.</item>
+        <item quantity="other">Los %1$d elementos de la papelera se eliminarán permanentemente y no podrán recuperarse.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d elemento en la papelera</item>
+        <item quantity="other">%1$d elementos en la papelera</item>
+    </plurals>
 </resources>

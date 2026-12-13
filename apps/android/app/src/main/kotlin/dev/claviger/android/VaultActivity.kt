@@ -480,6 +480,7 @@ class VaultActivity : FragmentActivity() {
                     onDeleteFolder = { id -> deleteVaultFolder(id) },
                     onExportLocalVault = ::prepareEncryptedLocalVaultExport,
                     onImportVaultData = ::launchVaultDataImportPicker,
+                    onEmptyTrash = ::emptyTrash,
                     onChangeImportFormat = { fmt ->
                         viewModel.updateVaultImportFormat(fmt)
                         runVaultImportPreview(fmt)
@@ -1997,6 +1998,90 @@ class VaultActivity : FragmentActivity() {
                 refreshLocalVaultFromStoreIfStale()
                 viewModel.setStatusMessage(
                     e.message?.takeIf { it.isNotBlank() } ?: "Unable to update item.",
+                )
+            }
+        }
+    }
+
+    private fun emptyTrash() {
+        val session = viewModel.activeClientSession()
+        if (session == null) {
+            viewModel.setStatusMessage("Unlock your vault before emptying Trash.")
+            return
+        }
+        if (viewModel.uiState.value.isMutating) return
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(getString(R.string.local_vault_keyfile_read_only))
+            return
+        }
+        val trashedItems = viewModel.uiState.value.items.filter {
+            it.lifecycleState == "trash" && it.vaultId == "primary"
+        }
+        if (trashedItems.isEmpty()) return
+
+        val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
+        if (!isLocal && session.access == null) {
+            viewModel.setStatusMessage("Connect to the server before emptying Trash.")
+            return
+        }
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
+        viewModel.setMutating(true)
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    synchronized(vaultMutationLock) {
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        for (trashed in trashedItems) {
+                            AutofillSessionCache.recordRevokedItem(this@VaultActivity, trashed.id)
+                        }
+                        val (refreshed, committedLocalRevision) = if (isLocal) {
+                            val outcome = commitLocalItemMutation(session, epoch) { latest ->
+                                LocalVaultMutationSupport.emptyTrashInSnapshot(latest).snapshot
+                            } ?: return@synchronized null
+                            outcome.vault to outcome.revision
+                        } else {
+                            val uuids = trashedItems.mapNotNull { runCatching { UUID.fromString(it.id) }.getOrNull() }
+                            if (uuids.isEmpty()) return@synchronized null
+                            val synced = vaultClient.emptyTrashVerified(session, uuids) {
+                                viewModel.isSessionEpochCurrent(epoch)
+                            }
+                            val nextVault = if (synced) session.vault else vaultClient.refresh(session)
+                            nextVault to null
+                        }
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        session.vault = refreshed
+                        val parsed = parseVaultProjection(refreshed)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) {
+                            return@synchronized null
+                        }
+                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            ?: return@synchronized null
+                        if (isLocal || saveSnapshotIfCurrent(epoch, session.snapshot)) {
+                            AutofillSessionCache.clearRevokedItems(this@VaultActivity)
+                        }
+                        MutationRefreshResult(parsed, contentVer, committedLocalRevision)
+                    }
+                }
+                if (result != null) {
+                    viewModel.replaceItems(
+                        newItems = result.projection.items,
+                        statusMessage = getString(R.string.trash_empty_done),
+                        folders = result.projection.folders,
+                        collections = result.projection.collections,
+                        expectedEpoch = epoch,
+                        expectedContentVersion = result.contentVersion,
+                        syncedLocalVaultRevision = result.syncedLocalVaultRevision,
+                    )
+                    refreshLocalVaultFromStoreIfStale()
+                } else if (viewModel.isSessionEpochCurrent(epoch)) {
+                    viewModel.setMutating(false)
+                }
+            } catch (e: Exception) {
+                viewModel.setMutating(false)
+                refreshLocalVaultFromStoreIfStale()
+                viewModel.setStatusMessage(
+                    e.message?.takeIf { it.isNotBlank() } ?: "Unable to empty Trash.",
                 )
             }
         }

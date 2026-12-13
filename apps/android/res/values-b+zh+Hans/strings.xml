@@ -131,4 +131,15 @@
     <string name="import_error_unsupported">无法识别导入格式。请选择 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。</string>
     <string name="vault_empty_no_items">暂无项目</string>
     <string name="vault_new_item">新建项目</string>
+    <string name="trash_empty_title">清空废纸篓？</string>
+    <string name="trash_empty_action">清空废纸篓…</string>
+    <string name="trash_empty_confirm_button">清空废纸篓 (%1$d)</string>
+    <string name="trash_empty_state">废纸篓为空</string>
+    <string name="trash_empty_done">废纸篓已清空。</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="other">废纸篓中的全部 %1$d 个项目将被永久删除，且无法恢复。</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="other">废纸篓中有 %1$d 个项目</item>
+    </plurals>
 </resources>

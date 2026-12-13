@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV).</string>
     <string name="vault_empty_no_items">Nenhum item</string>
     <string name="vault_new_item">Novo item</string>
+    <string name="trash_empty_title">Esvaziar o Lixo?</string>
+    <string name="trash_empty_action">Esvaziar Lixo…</string>
+    <string name="trash_empty_confirm_button">Esvaziar Lixo (%1$d)</string>
+    <string name="trash_empty_state">O Lixo está vazio</string>
+    <string name="trash_empty_done">Lixeira esvaziada.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d item na Lixeira será excluído permanentemente e não poderá ser recuperado.</item>
+        <item quantity="other">Todos os %1$d itens na Lixeira serão excluídos permanentemente e não poderão ser recuperados.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d item na Lixeira</item>
+        <item quantity="other">%1$d itens na Lixeira</item>
+    </plurals>
 </resources>

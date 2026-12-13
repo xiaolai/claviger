@@ -139,4 +139,25 @@
     <string name="import_error_unsupported">تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.</string>
     <string name="vault_empty_no_items">لا توجد عناصر</string>
     <string name="vault_new_item">عنصر جديد</string>
+    <string name="trash_empty_title">هل تريد إفراغ سلة المهملات؟</string>
+    <string name="trash_empty_action">إفراغ سلة المهملات…</string>
+    <string name="trash_empty_confirm_button">إفراغ سلة المهملات (%1$d)</string>
+    <string name="trash_empty_state">سلة المهملات فارغة</string>
+    <string name="trash_empty_done">أُفرغت سلة المهملات.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="zero">سيتم حذف %1$d عنصر في سلة المهملات نهائيًا ولا يمكن استعادته.</item>
+        <item quantity="one">سيتم حذف عنصر واحد (%1$d) في سلة المهملات نهائيًا ولا يمكن استعادته.</item>
+        <item quantity="two">سيتم حذف عنصرين (%1$d) في سلة المهملات نهائيًا ولا يمكن استعادتهما.</item>
+        <item quantity="few">سيتم حذف جميع العناصر الـ %1$d في سلة المهملات نهائيًا ولا يمكن استعادتها.</item>
+        <item quantity="many">سيتم حذف جميع الـ %1$d عنصرًا في سلة المهملات نهائيًا ولا يمكن استعادتها.</item>
+        <item quantity="other">سيتم حذف جميع الـ %1$d عنصر في سلة المهملات نهائيًا ولا يمكن استعادتها.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="zero">%1$d عنصر في سلة المهملات</item>
+        <item quantity="one">عنصر واحد (%1$d) في سلة المهملات</item>
+        <item quantity="two">عنصران (%1$d) في سلة المهملات</item>
+        <item quantity="few">%1$d عناصر في سلة المهملات</item>
+        <item quantity="many">%1$d عنصرًا في سلة المهملات</item>
+        <item quantity="other">%1$d عنصر في سلة المهملات</item>
+    </plurals>
 </resources>

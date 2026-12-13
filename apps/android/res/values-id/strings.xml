@@ -131,4 +131,15 @@
     <string name="import_error_unsupported">Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).</string>
     <string name="vault_empty_no_items">Tidak Ada Item</string>
     <string name="vault_new_item">Item Baru</string>
+    <string name="trash_empty_title">Kosongkan Tong Sampah?</string>
+    <string name="trash_empty_action">Kosongkan Tong Sampah…</string>
+    <string name="trash_empty_confirm_button">Kosongkan Tong Sampah (%1$d)</string>
+    <string name="trash_empty_state">Tong Sampah Kosong</string>
+    <string name="trash_empty_done">Tong sampah dikosongkan.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="other">Semua %1$d item di Sampah akan dihapus secara permanen dan tidak dapat dipulihkan.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="other">%1$d item di Sampah</item>
+    </plurals>
 </resources>

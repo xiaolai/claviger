@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.</string>
     <string name="vault_empty_no_items">No Items</string>
     <string name="vault_new_item">New Item</string>
+    <string name="trash_empty_title">Empty Trash?</string>
+    <string name="trash_empty_action">Empty Trash…</string>
+    <string name="trash_empty_confirm_button">Empty Trash (%1$d)</string>
+    <string name="trash_empty_state">Trash Is Empty</string>
+    <string name="trash_empty_done">Trash emptied.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d item in the Trash will be permanently deleted and cannot be recovered.</item>
+        <item quantity="other">All %1$d items in the Trash will be permanently deleted and cannot be recovered.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d item in Trash</item>
+        <item quantity="other">%1$d items in Trash</item>
+    </plurals>
 </resources>

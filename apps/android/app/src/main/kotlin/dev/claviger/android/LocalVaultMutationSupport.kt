@@ -247,6 +247,47 @@ internal object LocalVaultMutationSupport {
         target.put(key, value)
     }
 
+    data class EmptyTrashSnapshotResult(
+        val snapshot: JSONObject,
+        val removedIds: List<String>,
+    )
+
+    fun emptyTrashInSnapshot(
+        snapshot: JSONObject,
+    ): EmptyTrashSnapshotResult {
+        val copy = JSONObject(snapshot.toString())
+        val sync = copy.getJSONObject("sync")
+        val ciphers = when (val existing = VaultClient.field(sync, "ciphers")) {
+            is JSONArray -> existing
+            JSONObject.NULL -> return EmptyTrashSnapshotResult(copy, emptyList())
+            else -> error("Local vault has an invalid cipher list.")
+        }
+        val next = JSONArray()
+        val removedIds = mutableListOf<String>()
+        var removedCount = 0
+        for (i in 0 until ciphers.length()) {
+            val item = ciphers.optJSONObject(i) ?: continue
+            val orgId = VaultClient.field(item, "organizationId")
+            val deletedDate = VaultClient.field(item, "deletedDate")
+            val isPersonalTrashed = orgId == JSONObject.NULL &&
+                deletedDate != JSONObject.NULL &&
+                !(deletedDate is String && deletedDate.isBlank())
+            if (isPersonalTrashed) {
+                removedCount += 1
+                val id = VaultClient.field(item, "id") as? String
+                if (!id.isNullOrBlank()) {
+                    removedIds.add(id)
+                }
+            } else {
+                next.put(item)
+            }
+        }
+        if (removedCount > 0) {
+            replaceWireField(sync, "ciphers", "Ciphers", next)
+        }
+        return EmptyTrashSnapshotResult(copy, removedIds)
+    }
+
     fun deleteCipherFromSnapshot(
         snapshot: JSONObject,
         cipherId: UUID,

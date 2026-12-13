@@ -135,4 +135,21 @@
     <string name="import_error_unsupported">Не удалось распознать формат файла. Выберите файл экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge или Brave (CSV) либо из приложения «Пароли» Apple (CSV).</string>
     <string name="vault_empty_no_items">Нет записей</string>
     <string name="vault_new_item">Новая запись</string>
+    <string name="trash_empty_title">Очистить Корзину?</string>
+    <string name="trash_empty_action">Очистить Корзину…</string>
+    <string name="trash_empty_confirm_button">Очистить Корзину (%1$d)</string>
+    <string name="trash_empty_state">Корзина пуста</string>
+    <string name="trash_empty_done">Корзина очищена.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d элемент в корзине будет удалён безвозвратно.</item>
+        <item quantity="few">Все %1$d элемента в корзине будут удалены безвозвратно.</item>
+        <item quantity="many">Все %1$d элементов в корзине будут удалены безвозвратно.</item>
+        <item quantity="other">Все %1$d элемента в корзине будут удалены безвозвратно.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d элемент в корзине</item>
+        <item quantity="few">%1$d элемента в корзине</item>
+        <item quantity="many">%1$d элементов в корзине</item>
+        <item quantity="other">%1$d элемента в корзине</item>
+    </plurals>
 </resources>

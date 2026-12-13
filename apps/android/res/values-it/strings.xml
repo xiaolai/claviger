@@ -131,4 +131,17 @@
     <string name="import_error_unsupported">Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV).</string>
     <string name="vault_empty_no_items">Nessun elemento</string>
     <string name="vault_new_item">Nuovo elemento</string>
+    <string name="trash_empty_title">Svuotare il Cestino?</string>
+    <string name="trash_empty_action">Svuota il Cestino…</string>
+    <string name="trash_empty_confirm_button">Svuota il Cestino (%1$d)</string>
+    <string name="trash_empty_state">Il Cestino è vuoto</string>
+    <string name="trash_empty_done">Cestino svuotato.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="one">%1$d elemento nel Cestino verrà eliminato definitivamente e non potrà essere recuperato.</item>
+        <item quantity="other">Tutti i %1$d elementi nel Cestino verranno eliminati definitivamente e non potranno essere recuperati.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="one">%1$d elemento nel Cestino</item>
+        <item quantity="other">%1$d elementi nel Cestino</item>
+    </plurals>
 </resources>

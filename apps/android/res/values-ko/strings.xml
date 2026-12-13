@@ -131,4 +131,15 @@
     <string name="import_error_unsupported">가져오기 형식을 인식할 수 없습니다. 1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요.</string>
     <string name="vault_empty_no_items">항목 없음</string>
     <string name="vault_new_item">새 항목</string>
+    <string name="trash_empty_title">휴지통을 비우시겠습니까?</string>
+    <string name="trash_empty_action">휴지통 비우기…</string>
+    <string name="trash_empty_confirm_button">휴지통 비우기 (%1$d)</string>
+    <string name="trash_empty_state">휴지통이 비어 있습니다</string>
+    <string name="trash_empty_done">휴지통을 비웠습니다.</string>
+    <plurals name="trash_empty_confirm_message">
+        <item quantity="other">휴지통에 있는 %1$d개 항목이 모두 영구 삭제되며 복구할 수 없습니다.</item>
+    </plurals>
+    <plurals name="trash_items_in_trash">
+        <item quantity="other">휴지통에 항목 %1$d개</item>
+    </plurals>
 </resources>

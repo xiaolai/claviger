@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -317,6 +319,86 @@ class LocalVaultMutationTest {
             .put("login", JSONObject().put("password", "2.existing-pw"))
         assertTrue(LocalVaultMutationSupport.hasExistingEncryptedPassword(withPasswordCipher))
         assertEquals("changePassword", resolveLocalNativeEditField(withPasswordCipher, "changePassword"))
+    }
+
+    @Test
+    fun emptyTrashRemovesOnlyTrashedItemsPreservesActiveAndArchivedAndPersistsAcrossReload() {
+        val t0 = Instant.parse("2026-12-13T10:00:00Z")
+        val initial = JSONObject().put(
+            "sync",
+            JSONObject()
+                .put("profile", JSONObject().put("email", "local@claviger.invalid"))
+                .put("folders", JSONArray())
+                .put("ciphers", JSONArray()),
+        )
+        val activeCreated = LocalVaultMutationSupport.createCipherInSnapshot(
+            initial,
+            JSONObject().put("type", 1).put("name", "2.active-login"),
+            t0,
+        )
+        val archivedCreated = LocalVaultMutationSupport.createCipherInSnapshot(
+            activeCreated.updatedSnapshot,
+            JSONObject().put("type", 2).put("name", "2.archived-note"),
+            t0.plusSeconds(1),
+        )
+        val trashedOneCreated = LocalVaultMutationSupport.createCipherInSnapshot(
+            archivedCreated.updatedSnapshot,
+            JSONObject().put("type", 1).put("name", "2.trashed-one"),
+            t0.plusSeconds(2),
+        )
+        val trashedTwoCreated = LocalVaultMutationSupport.createCipherInSnapshot(
+            trashedOneCreated.updatedSnapshot,
+            JSONObject().put("type", 3).put("name", "2.trashed-two"),
+            t0.plusSeconds(3),
+        )
+
+        var snapshot = LocalVaultMutationSupport.applyLifecycleInSnapshot(
+            trashedTwoCreated.updatedSnapshot,
+            archivedCreated.targetId,
+            ItemLifecycleAction.Archive,
+            t0.plusSeconds(4),
+        )
+        snapshot = LocalVaultMutationSupport.applyLifecycleInSnapshot(
+            snapshot,
+            trashedOneCreated.targetId,
+            ItemLifecycleAction.Trash,
+            t0.plusSeconds(5),
+        )
+        snapshot = LocalVaultMutationSupport.applyLifecycleInSnapshot(
+            snapshot,
+            trashedTwoCreated.targetId,
+            ItemLifecycleAction.Trash,
+            t0.plusSeconds(6),
+        )
+
+        val emptied = LocalVaultMutationSupport.emptyTrashInSnapshot(snapshot)
+        assertEquals(
+            setOf(trashedOneCreated.targetId.toString(), trashedTwoCreated.targetId.toString()),
+            emptied.removedIds.toSet(),
+        )
+
+        // Persist to an encrypted local .claviger file and reload offline.
+        val reopened = reopen(emptied.snapshot)
+        val remaining = reopened.getJSONObject("sync").getJSONArray("ciphers")
+        assertEquals(2, remaining.length())
+        val byId = (0 until remaining.length())
+            .map { remaining.getJSONObject(it) }
+            .associateBy { it.getString("id") }
+
+        val activeAfter = byId[activeCreated.targetId.toString()]
+        assertNotNull("Active item must remain untouched after Empty Trash", activeAfter)
+        assertEquals(JSONObject.NULL, VaultClient.field(activeAfter!!, "deletedDate"))
+        assertEquals(JSONObject.NULL, VaultClient.field(activeAfter, "archivedDate"))
+
+        val archivedAfter = byId[archivedCreated.targetId.toString()]
+        assertNotNull("Archived item must remain untouched after Empty Trash", archivedAfter)
+        assertEquals(JSONObject.NULL, VaultClient.field(archivedAfter!!, "deletedDate"))
+        assertNotEquals(JSONObject.NULL, VaultClient.field(archivedAfter, "archivedDate"))
+
+        // Second Empty Trash call when Trash is already empty is a clean no-op.
+        val noop = LocalVaultMutationSupport.emptyTrashInSnapshot(reopened)
+        assertTrue("Empty Trash on empty Trash must remove zero items", noop.removedIds.isEmpty())
+        assertEquals(2, noop.snapshot.getJSONObject("sync").getJSONArray("ciphers").length())
     }
 
     private fun cipher(snapshot: JSONObject, key: String = "ciphers") =

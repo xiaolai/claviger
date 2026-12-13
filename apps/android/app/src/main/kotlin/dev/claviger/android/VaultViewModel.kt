@@ -561,6 +561,9 @@ data class VaultUiState(
     val trashCount: Int
         get() = items.count { it.lifecycleState == "trash" }
 
+    val primaryTrashCount: Int
+        get() = items.count { it.lifecycleState == "trash" && it.vaultId == "primary" }
+
     val selectedItem: VaultItemSummary?
         get() = selectedItemId?.let { id -> items.firstOrNull { it.id == id } }
 
