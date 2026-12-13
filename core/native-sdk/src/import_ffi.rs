@@ -92,12 +92,62 @@ pub(crate) fn encrypt_imported_cipher_sym(
                     "match": u.match_rule,
                 }));
             }
+            let mut fido2_out = Vec::with_capacity(l.fido2_credentials.len());
+            for pk in &l.fido2_credentials {
+                let Some(pk_obj) = pk.as_object() else {
+                    continue;
+                };
+                let mut enc_pk = serde_json::Map::new();
+                for field_name in [
+                    "credentialId",
+                    "keyType",
+                    "keyAlgorithm",
+                    "keyCurve",
+                    "keyValue",
+                    "rpId",
+                    "rpName",
+                    "userHandle",
+                    "userName",
+                    "userDisplayName",
+                    "counter",
+                    "discoverable",
+                ] {
+                    if let Some(val) = pk_obj.get(field_name) {
+                        if let Some(s) = val.as_str() {
+                            if !s.is_empty() {
+                                let already_enc = s.starts_with("2.") || s.starts_with("3.");
+                                let stored = match key {
+                                    Some(k) if !already_enc => encrypt_string_sym(s, k)?,
+                                    _ => s.to_owned(),
+                                };
+                                enc_pk.insert(field_name.to_owned(), Value::String(stored));
+                            }
+                        } else if !val.is_null() {
+                            // Bitwarden wire expects stringified counter/discoverable encrypted with user key.
+                            let as_str = val.to_string();
+                            let stored = match key {
+                                Some(k) => encrypt_string_sym(&as_str, k)?,
+                                None => as_str,
+                            };
+                            enc_pk.insert(field_name.to_owned(), Value::String(stored));
+                        }
+                    }
+                }
+                if let Some(cd) = pk_obj.get("creationDate").and_then(Value::as_str) {
+                    if !cd.is_empty() {
+                        enc_pk.insert("creationDate".to_owned(), Value::String(cd.to_owned()));
+                    }
+                }
+                if !enc_pk.is_empty() {
+                    fido2_out.push(Value::Object(enc_pk));
+                }
+            }
             json!({
                 "username": enc_opt_sym(l.username.as_deref(), key)?,
                 "password": enc_opt_sym(l.password.as_deref(), key)?,
                 "totp": enc_opt_sym(l.totp.as_deref(), key)?,
                 "uris": uris,
-                "fido2Credentials": l.fido2_credentials,
+                "fido2Credentials": fido2_out,
             })
         }
         None => Value::Null,
@@ -276,13 +326,14 @@ pub(crate) fn prepare_import_batch_sym(
         if let Some(existing_id) = folder_name_to_id.get(&norm) {
             import_folder_id_map.insert(folder.id.clone(), existing_id.clone());
         } else {
+            let fresh_folder_id = random_uuid_v4();
             let encrypted_name = encrypt_string_sym(&folder.name, key)?;
             folders_to_create.push(json!({
-                "tempId": folder.id,
+                "tempId": fresh_folder_id,
                 "name": encrypted_name,
             }));
-            folder_name_to_id.insert(norm, folder.id.clone());
-            import_folder_id_map.insert(folder.id.clone(), folder.id.clone());
+            folder_name_to_id.insert(norm, fresh_folder_id.clone());
+            import_folder_id_map.insert(folder.id.clone(), fresh_folder_id);
         }
     }
 
@@ -296,16 +347,11 @@ pub(crate) fn prepare_import_batch_sym(
         let mapped_folder = cipher
             .folder_id
             .as_deref()
-            .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str))
-            .or(cipher.folder_id.as_deref());
-        let dup_id = if cipher.is_duplicate {
-            Some(random_uuid_v4())
-        } else {
-            None
-        };
+            .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str));
+        let fresh_id = random_uuid_v4();
         let encrypted_cipher = encrypt_imported_cipher_sym(
             cipher,
-            dup_id.as_deref(),
+            Some(&fresh_id),
             mapped_folder,
             Some(key),
         )?;
@@ -773,5 +819,65 @@ mod tests {
             .expect("decrypt encrypted import batch");
         assert_eq!(decrypted["items"].as_array().unwrap().len(), 2);
         assert_eq!(decrypted["folders"][0]["name"], "Infra");
+    }
+
+    #[test]
+    fn import_encrypts_fido2_passkeys_with_zero_plaintext_and_decrypts_cleanly() {
+        use bitwarden_crypto::SymmetricKeyAlgorithm;
+        let key = SymmetricCryptoKey::make(SymmetricKeyAlgorithm::Aes256CbcHmac);
+        let synthetic_priv = "SYNTH_TEST_PASSKEY_PRIVATE_MATERIAL_NEVER_PLAINTEXT";
+        let bw_json = json!({
+            "encrypted": false,
+            "folders": [],
+            "items": [
+                {
+                    "id": "bw-pk-1",
+                    "type": 1,
+                    "name": "Passkey Login",
+                    "login": {
+                        "username": "pk@example.invalid",
+                        "uris": [{"uri": "https://user:secret@passkey.example/login?token=abc#frag", "match": 5}],
+                        "fido2Credentials": [
+                            {
+                                "credentialId": "cred-id-123",
+                                "keyType": "public-key",
+                                "keyAlgorithm": "ECDSA",
+                                "keyCurve": "P-256",
+                                "keyValue": synthetic_priv,
+                                "rpId": "passkey.example",
+                                "rpName": "Passkey Example",
+                                "userHandle": "uh-123",
+                                "userName": "pk@example.invalid",
+                                "counter": "7",
+                                "discoverable": "true",
+                                "creationDate": "2026-12-13T00:00:00Z"
+                            }
+                        ]
+                    }
+                }
+            ]
+        });
+        let raw = serde_json::to_vec(&bw_json).unwrap();
+        let batch = prepare_import_batch_sym(&raw, ImportFormat::Auto, true, vec![], &[], &key)
+            .expect("prepare passkey batch");
+        let serialized_cipher = serde_json::to_string(&batch["ciphersToCreate"]).unwrap();
+        assert!(
+            !serialized_cipher.contains(synthetic_priv),
+            "plaintext passkey keyValue MUST NOT appear in encrypted cipher payload"
+        );
+        assert!(
+            batch["ciphersToCreate"][0]["login"]["fido2Credentials"][0]["keyValue"]
+                .as_str()
+                .unwrap()
+                .starts_with("2.")
+        );
+        let vk = VaultKey(key);
+        let decrypted = vk
+            .decrypt(batch["ciphersToCreate"].clone(), json!([]))
+            .expect("decrypt passkey batch without error");
+        let pk_out = &decrypted["items"][0]["fido2Credentials"][0];
+        assert_eq!(pk_out["keyValue"], synthetic_priv);
+        assert_eq!(pk_out["rpId"], "passkey.example");
+        assert_eq!(pk_out["creationDate"], "2026-12-13T00:00:00Z");
     }
 }

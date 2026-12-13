@@ -258,24 +258,53 @@ export struct SettingsPage {
 
   private readFileBoundedBase64(uri: string): string {
     const file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
-    const stat = fs.statSync(file.fd);
-    if (stat.size <= 0) {
-      fs.closeSync(file);
-      throw new Error('Selected file is empty.');
-    }
-    if (stat.size > MAX_IMPORT_BYTES) {
-      fs.closeSync(file);
-      throw new Error('Selected file exceeds 64 MB import safety limit.');
-    }
-    const buf = new ArrayBuffer(stat.size);
-    const view = new Uint8Array(buf);
+    let view: Uint8Array | null = null;
     try {
-      const bytesRead = fs.readSync(file.fd, buf);
-      const slice = bytesRead === stat.size ? view : view.subarray(0, bytesRead);
+      const stat = fs.statSync(file.fd);
+      if (stat.size <= 0) {
+        throw new Error('Selected file is empty.');
+      }
+      if (stat.size > MAX_IMPORT_BYTES) {
+        throw new Error('Selected file exceeds 64 MB import safety limit.');
+      }
+      const chunks: Uint8Array[] = [];
+      let totalRead = 0;
+      const chunkSize = Math.min(262144, stat.size);
+      const chunkBuf = new ArrayBuffer(chunkSize);
+      const chunkView = new Uint8Array(chunkBuf);
+      try {
+        while (true) {
+          const n = fs.readSync(file.fd, chunkBuf);
+          if (n <= 0) {
+            break;
+          }
+          totalRead += n;
+          if (totalRead > MAX_IMPORT_BYTES) {
+            throw new Error('Selected file exceeds 64 MB import safety limit.');
+          }
+          const copy = new Uint8Array(n);
+          copy.set(chunkView.subarray(0, n));
+          chunks.push(copy);
+        }
+      } finally {
+        chunkView.fill(0);
+      }
+      if (totalRead <= 0) {
+        throw new Error('Selected file is empty.');
+      }
+      view = new Uint8Array(totalRead);
+      let offset = 0;
+      for (const c of chunks) {
+        view.set(c, offset);
+        offset += c.length;
+        c.fill(0);
+      }
       const helper = new util.Base64Helper();
-      return helper.encodeToStringSync(slice);
+      return helper.encodeToStringSync(view);
     } finally {
-      view.fill(0);
+      if (view !== null) {
+        view.fill(0);
+      }
       fs.closeSync(file);
     }
   }

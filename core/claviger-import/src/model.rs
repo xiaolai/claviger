@@ -382,7 +382,7 @@ impl ImportedCipher {
                         return user.trim().to_owned();
                     }
                     if let Some(uri) = login.uris.first().map(|u| u.uri.trim()).filter(|s| !s.is_empty()) {
-                        return uri.to_owned();
+                        return sanitize_preview_host(uri);
                     }
                 }
                 String::new()
@@ -440,6 +440,34 @@ impl Drop for ImportedCipher {
             notes.zeroize();
         }
     }
+}
+
+/// Reduces a raw login URI to its host/domain only (strips userinfo, path, query tokens, and fragments).
+fn sanitize_preview_host(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let after_scheme = match trimmed.find("://") {
+        Some(idx) => &trimmed[idx + 3..],
+        None => trimmed,
+    };
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    // Strip userinfo (user:pass@host) so credentials embedded in URLs never leak into preview.
+    let host_port = authority.rsplit('@').next().unwrap_or("").trim();
+    let host = if host_port.starts_with('[') {
+        host_port.split(']').next().map(|h| format!("{h}]")).unwrap_or_default()
+    } else {
+        host_port.split(':').next().unwrap_or("").trim().to_owned()
+    };
+    if host.is_empty() {
+        return String::new();
+    }
+    host.chars().take(120).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

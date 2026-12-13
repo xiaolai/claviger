@@ -254,6 +254,7 @@ internal object LocalVaultMutationSupport {
 
     fun emptyTrashInSnapshot(
         snapshot: JSONObject,
+        targetIds: Set<String>? = null,
     ): EmptyTrashSnapshotResult {
         val copy = JSONObject(snapshot.toString())
         val sync = copy.getJSONObject("sync")
@@ -262,19 +263,29 @@ internal object LocalVaultMutationSupport {
             JSONObject.NULL -> return EmptyTrashSnapshotResult(copy, emptyList())
             else -> error("Local vault has an invalid cipher list.")
         }
+        val normalizedTargets = targetIds?.map { it.lowercase() }?.toSet()
         val next = JSONArray()
         val removedIds = mutableListOf<String>()
         var removedCount = 0
         for (i in 0 until ciphers.length()) {
-            val item = ciphers.optJSONObject(i) ?: continue
+            val raw = ciphers.opt(i)
+            val item = raw as? JSONObject
+            if (item == null) {
+                next.put(raw)
+                continue
+            }
             val orgId = VaultClient.field(item, "organizationId")
             val deletedDate = VaultClient.field(item, "deletedDate")
-            val isPersonalTrashed = orgId == JSONObject.NULL &&
-                deletedDate != JSONObject.NULL &&
+            val id = VaultClient.field(item, "id") as? String
+            val writablePersonal = orgId == JSONObject.NULL &&
+                VaultClient.field(item, "edit") == true &&
+                VaultClient.field(item, "viewPassword") == true
+            val isTrashed = deletedDate != JSONObject.NULL &&
                 !(deletedDate is String && deletedDate.isBlank())
-            if (isPersonalTrashed) {
+            val matchesTarget = normalizedTargets == null ||
+                (!id.isNullOrBlank() && normalizedTargets.contains(id.lowercase()))
+            if (writablePersonal && isTrashed && matchesTarget) {
                 removedCount += 1
-                val id = VaultClient.field(item, "id") as? String
                 if (!id.isNullOrBlank()) {
                     removedIds.add(id)
                 }

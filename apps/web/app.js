@@ -1057,6 +1057,7 @@ const routes = new Map([
   ["server-capabilities", ["GET", "/api/config"]],
   ["create", ["POST", "/api/ciphers/claviger-create-v1"]],
   ["standard-create", ["POST", "/api/ciphers"]],
+  ["folder-create", ["POST", "/api/folders"]],
 ]);
 
 const validToken = (value) => typeof value === "string" && /^[!-~]+$/.test(value);
@@ -1066,7 +1067,7 @@ async function call(operation, signal, { body, authorization = vaultSession?.aut
   const standardItem = operation === "standard-get" || operation === "standard-put";
   const lifecycle = operation === "get-lifecycle" || operation === "save-lifecycle";
   const downloading = operation === "attachment-metadata";
-  const creating = operation === "create" || operation === "standard-create";
+  const creating = operation === "create" || operation === "standard-create" || operation === "folder-create";
   const attachmentWrite = ["attachment-revision", "attachment-upload", "attachment-remove"].includes(operation);
   const removing = operation === "attachment-remove";
   const itemRoute = editing || standardItem || lifecycle || downloading || attachmentWrite;
@@ -3624,13 +3625,15 @@ function mapImportErrorCode(code) {
   }
 }
 
+let importSelectionGen = 0;
+
 function clearPendingImport() {
+  importSelectionGen += 1;
   if (pendingImportBytes instanceof Uint8Array) {
     pendingImportBytes.fill(0);
   }
   pendingImportBytes = null;
   pendingImportPreview = null;
-  importBusy = false;
   if (importForm) importForm.reset();
   if (importFileName) {
     importFileName.textContent = "";
@@ -3652,6 +3655,7 @@ function clearPendingImport() {
 }
 
 function closeImportDialog() {
+  if (importBusy) return;
   clearPendingImport();
   if (importDialog?.open) importDialog.close();
 }
@@ -3788,19 +3792,68 @@ async function handleImportFileSelected(file) {
     importFileName.textContent = file.name;
     importFileName.hidden = false;
   }
+  const readGen = ++importSelectionGen;
   if (importStatus) importStatus.textContent = "";
   try {
     const buf = new Uint8Array(await file.arrayBuffer());
-    if (generation !== lockGeneration || !openVault) {
+    if (generation !== lockGeneration || readGen !== importSelectionGen || !openVault || !importDialog?.open) {
       buf.fill(0);
       return;
     }
     pendingImportBytes = buf;
     runImportPreviewOnBuffer();
   } catch (err) {
-    if (generation === lockGeneration && importStatus) {
+    if (generation === lockGeneration && readGen === importSelectionGen && importStatus) {
       importStatus.textContent = t("import.failed", { message: err?.message || "read error" });
     }
+  }
+}
+
+function toCanonicalServerCipherPostBody(wireCipher, folderIdMap) {
+  const mappedFolderId =
+    typeof wireCipher.folderId === "string" && folderIdMap.has(wireCipher.folderId)
+      ? folderIdMap.get(wireCipher.folderId)
+      : (wireCipher.folderId ?? null);
+  const body = {
+    type: wireCipher.type,
+    name: wireCipher.name,
+    notes: wireCipher.notes ?? null,
+    folderId: mappedFolderId,
+    favorite: Boolean(wireCipher.favorite),
+    reprompt: Number(wireCipher.reprompt || 0),
+    organizationId: null,
+    collectionIds: [],
+    fields: Array.isArray(wireCipher.fields) ? wireCipher.fields : [],
+  };
+  if (wireCipher.type === 1 && wireCipher.login) body.login = wireCipher.login;
+  else if (wireCipher.type === 2) body.secureNote = wireCipher.secureNote ?? { type: 0 };
+  else if (wireCipher.type === 3 && wireCipher.card) body.card = wireCipher.card;
+  else if (wireCipher.type === 4 && wireCipher.identity) body.identity = wireCipher.identity;
+  else if (wireCipher.type === 5 && wireCipher.sshKey) body.sshKey = wireCipher.sshKey;
+  return body;
+}
+
+async function reconcileServerVaultAfterImport(generation) {
+  if (generation !== lockGeneration || !openVault || !vaultSession) return false;
+  const session = vaultSession;
+  const controller = new AbortController();
+  request = controller;
+  try {
+    const { data, authorization } = await syncWithRenewal(session, controller.signal);
+    if (generation !== lockGeneration || !openVault || vaultSession !== session) return false;
+    const snapshot = normalizeSync(data, session.email, session.wrapped);
+    if (snapshot.keyID !== session.keyID || snapshot.account !== session.account || snapshot.stamp !== session.stamp) {
+      lock();
+      return false;
+    }
+    if (authorization) session.authorization = authorization;
+    openVault.refresh(JSON.stringify(snapshot));
+    updateVaultProjection();
+    resetFilters();
+    renderRows();
+    return true;
+  } finally {
+    if (request === controller) request = undefined;
   }
 }
 
@@ -3812,8 +3865,11 @@ async function commitWebImport(event) {
   const skipDuplicates = importDuplicateStrategy?.value !== "keep";
   importBusy = true;
   if (importConfirm) importConfirm.disabled = true;
+  if (importClose) importClose.disabled = true;
   if (importStatus) importStatus.textContent = t("import.importing");
 
+  let serverImported = 0;
+  let serverFoldersCreated = 0;
   try {
     const batch = JSON.parse(openVault.prepare_import(pendingImportBytes, format, skipDuplicates));
     if (generation !== lockGeneration || !openVault) return;
@@ -3850,11 +3906,29 @@ async function commitWebImport(event) {
         folders: [...(localVaultState.payload.folders ?? []), ...createdFolders],
         ciphers: [...(localVaultState.payload.ciphers ?? []), ...createdCiphers],
       };
-      const serializedBytes = new TextEncoder().encode(JSON.stringify(nextPayload)).length;
-      if (serializedBytes > MAX_LOCAL_VAULT_BYTES) {
+
+      // Seal first and enforce the 32 MB limit against the FINAL sealed envelope bytes BEFORE persisting or publishing.
+      const sealed = await sealLocalVaultEnvelope({
+        payload: nextPayload,
+        envelopeKeyBytes: localVaultState.envelopeKeyBytes,
+        kdf: localVaultState.kdf,
+        rawSaltB64: localVaultState.rawSaltB64,
+        hasKeyfile: localVaultState.hasKeyfile,
+      });
+      if (generation !== lockGeneration || !openVault || !localVaultState) return;
+      if (sealed.byteLength > MAX_LOCAL_VAULT_BYTES) {
         throw Error("Vault size exceeds 32 MB local vault limit.");
       }
 
+      if (localVaultState.fileHandle) {
+        const savedHandle = await persistLocalVaultBytes(sealed, localVaultState.fileName, localVaultState.fileHandle);
+        if (generation !== lockGeneration || !openVault || !localVaultState) return;
+        if (savedHandle) localVaultState.fileHandle = savedHandle;
+      } else {
+        triggerBytesDownload(sealed, localVaultState.fileName);
+      }
+
+      // Publish staged payload only after envelope size validation & persistence succeed.
       localVaultState.payload = nextPayload;
       openVault.refresh(JSON.stringify({
         ciphers: localVaultState.payload.ciphers,
@@ -3864,68 +3938,83 @@ async function commitWebImport(event) {
       resetFilters();
       renderRows();
 
-      if (localVaultState.fileHandle) {
-        const sealed = await sealLocalVaultEnvelope({
-          payload: localVaultState.payload,
-          envelopeKeyBytes: localVaultState.envelopeKeyBytes,
-          kdf: localVaultState.kdf,
-          rawSaltB64: localVaultState.rawSaltB64,
-          hasKeyfile: localVaultState.hasKeyfile,
-        });
-        if (generation !== lockGeneration) return;
-        await persistLocalVaultBytes(sealed, localVaultState.fileName, localVaultState.fileHandle);
-      }
       syncStatus.textContent = t("import.doneSummary", {
         imported: createdCiphers.length,
         folders: createdFolders.length,
         skipped: duplicatesSkipped,
       });
+      importBusy = false;
       closeImportDialog();
       return;
     }
 
-    if (!createSession || createSession.local) {
+    if (!createSession || createSession.local || !vaultSession) {
       throw Error("Server vault is read-only.");
     }
     const session = createSession;
-    let imported = 0;
+    const folderIdMap = new Map();
+    for (let i = 0; i < foldersToCreate.length; i += 1) {
+      if (generation !== lockGeneration || createSession !== session || !openVault) return;
+      const folder = foldersToCreate[i];
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const created = await call("folder-create", controller.signal, {
+          ...session,
+          body: JSON.stringify({ name: folder.name }),
+        });
+        if (!created || typeof created.id !== "string" || !created.id) {
+          throw Error("Server did not return a valid folder ID.");
+        }
+        folderIdMap.set(folder.tempId, created.id);
+        serverFoldersCreated += 1;
+      } finally {
+        if (request === controller) request = undefined;
+      }
+    }
+
     for (let i = 0; i < ciphersToCreate.length; i += 1) {
       if (generation !== lockGeneration || createSession !== session || !openVault) return;
       if (importStatus) {
         importStatus.textContent = `${t("import.importing")} (${i + 1}/${ciphersToCreate.length})`;
       }
-      const standardPayload = toStandardCipherCreatePayload(ciphersToCreate[i]);
+      const wirePayload = toCanonicalServerCipherPostBody(ciphersToCreate[i], folderIdMap);
       const controller = new AbortController();
       request = controller;
       try {
         await call("standard-create", controller.signal, {
           ...session,
-          body: JSON.stringify(standardPayload),
+          body: JSON.stringify(wirePayload),
         });
       } finally {
         if (request === controller) request = undefined;
       }
-      imported += 1;
+      serverImported += 1;
     }
     if (generation !== lockGeneration || !openVault) return;
-    const snapshot = await read();
+    await reconcileServerVaultAfterImport(generation);
     if (generation !== lockGeneration || !openVault) return;
-    openVault.refresh(JSON.stringify(snapshot));
-    updateVaultProjection();
-    resetFilters();
-    renderRows();
     syncStatus.textContent = t("import.doneSummary", {
-      imported,
-      folders: 0,
+      imported: serverImported,
+      folders: serverFoldersCreated,
       skipped: duplicatesSkipped,
     });
+    importBusy = false;
     closeImportDialog();
   } catch (err) {
+    if ((serverImported > 0 || serverFoldersCreated > 0) && generation === lockGeneration && openVault) {
+      try {
+        await reconcileServerVaultAfterImport(generation);
+      } catch {
+        // Keep original import error visible.
+      }
+    }
     if (generation === lockGeneration && importStatus) {
       importStatus.textContent = mapImportErrorCode(err?.message || err);
     }
   } finally {
     importBusy = false;
+    if (importClose) importClose.disabled = false;
     if (pendingImportBytes instanceof Uint8Array && !importDialog?.open) {
       pendingImportBytes.fill(0);
       pendingImportBytes = null;
@@ -3936,7 +4025,13 @@ async function commitWebImport(event) {
 
 importVaultButton?.addEventListener("click", openImportDialog);
 importClose?.addEventListener("click", closeImportDialog);
-importDialog?.addEventListener("cancel", () => clearPendingImport());
+importDialog?.addEventListener("cancel", (ev) => {
+  if (importBusy) {
+    ev.preventDefault();
+    return;
+  }
+  clearPendingImport();
+});
 importFileInput?.addEventListener("change", () => {
   const file = importFileInput.files?.[0];
   if (file) void handleImportFileSelected(file);

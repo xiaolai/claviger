@@ -371,6 +371,14 @@ class LocalVaultMutationTest {
             t0.plusSeconds(6),
         )
 
+        // Targeted Empty Trash deletes ONLY the confirmed ID set (leaves newly trashed items untouched).
+        val partialEmpty = LocalVaultMutationSupport.emptyTrashInSnapshot(
+            snapshot,
+            targetIds = setOf(trashedOneCreated.targetId.toString()),
+        )
+        assertEquals(listOf(trashedOneCreated.targetId.toString()), partialEmpty.removedIds)
+        assertEquals(3, partialEmpty.snapshot.getJSONObject("sync").getJSONArray("ciphers").length())
+
         val emptied = LocalVaultMutationSupport.emptyTrashInSnapshot(snapshot)
         assertEquals(
             setOf(trashedOneCreated.targetId.toString(), trashedTwoCreated.targetId.toString()),

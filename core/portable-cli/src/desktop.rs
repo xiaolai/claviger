@@ -409,6 +409,9 @@ pub unsafe extern "C" fn claviger_desktop_import_commit(
     if !summary_json_out.is_null() {
         unsafe { *summary_json_out = ptr::null_mut() };
     }
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
     let result = catch_unwind(AssertUnwindSafe(|| {
         let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
         let path_str = unsafe { argument(file_path)? }.trim();

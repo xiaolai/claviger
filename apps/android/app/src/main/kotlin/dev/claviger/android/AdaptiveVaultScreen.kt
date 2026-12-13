@@ -232,7 +232,7 @@ fun AdaptiveVaultScreen(
     onDeleteFolder: (folderId: String) -> Unit = {},
     onExportLocalVault: () -> Unit = {},
     onImportVaultData: () -> Unit = {},
-    onEmptyTrash: () -> Unit = {},
+    onEmptyTrash: (List<String>) -> Unit = {},
     onChangeImportFormat: (String) -> Unit = {},
     onToggleImportSkipDuplicates: (Boolean) -> Unit = {},
     onDismissImportDialog: () -> Unit = {},
@@ -1682,20 +1682,23 @@ private fun VaultListPane(
     onSyncVault: () -> Unit,
     onOpenCreateItem: () -> Unit,
     onImportVaultData: () -> Unit = {},
-    onEmptyTrash: () -> Unit = {},
+    onEmptyTrash: (List<String>) -> Unit = {},
     onLock: () -> Unit,
 ) {
     val colors = LocalClavigerColors.current
-    var showEmptyTrashConfirm by rememberSaveable { mutableStateOf(false) }
-    val primaryTrashCount = uiState.primaryTrashCount
-    LaunchedEffect(uiState.unlocked, primaryTrashCount) {
-        if (!uiState.unlocked || primaryTrashCount == 0) {
-            showEmptyTrashConfirm = false
+    var pendingEmptyTrashIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val isPrimaryVaultScope = uiState.selectedVaultId == null || uiState.selectedVaultId == "primary"
+    val primaryTrashedItems = uiState.items.filter { it.lifecycleState == "trash" && it.vaultId == "primary" }
+    val primaryTrashCount = primaryTrashedItems.size
+    LaunchedEffect(uiState.unlocked, primaryTrashCount, isPrimaryVaultScope) {
+        if (!uiState.unlocked || primaryTrashCount == 0 || !isPrimaryVaultScope) {
+            pendingEmptyTrashIds = emptyList()
         }
     }
-    if (showEmptyTrashConfirm && primaryTrashCount > 0) {
+    if (pendingEmptyTrashIds.isNotEmpty()) {
+        val confirmIds = pendingEmptyTrashIds
         AlertDialog(
-            onDismissRequest = { if (!uiState.isMutating) showEmptyTrashConfirm = false },
+            onDismissRequest = { if (!uiState.isMutating) pendingEmptyTrashIds = emptyList() },
             icon = {
                 Icon(
                     imageVector = Icons.Default.Delete,
@@ -1708,16 +1711,16 @@ private fun VaultListPane(
                 Text(
                     pluralStringResource(
                         R.plurals.trash_empty_confirm_message,
-                        primaryTrashCount,
-                        primaryTrashCount,
+                        confirmIds.size,
+                        confirmIds.size,
                     ),
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        showEmptyTrashConfirm = false
-                        onEmptyTrash()
+                        pendingEmptyTrashIds = emptyList()
+                        onEmptyTrash(confirmIds)
                     },
                     enabled = !uiState.isMutating,
                     colors = ButtonDefaults.buttonColors(
@@ -1725,12 +1728,12 @@ private fun VaultListPane(
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
                 ) {
-                    Text(stringResource(R.string.trash_empty_confirm_button, primaryTrashCount))
+                    Text(stringResource(R.string.trash_empty_confirm_button, confirmIds.size))
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showEmptyTrashConfirm = false },
+                    onClick = { pendingEmptyTrashIds = emptyList() },
                     enabled = !uiState.isMutating,
                 ) {
                     Text(stringResource(R.string.common_cancel))
@@ -2050,6 +2053,7 @@ private fun VaultListPane(
             }
         } else {
             val showEmptyTrashBar = uiState.activeCategory == VaultCategory.Trash &&
+                isPrimaryVaultScope &&
                 primaryTrashCount > 0 &&
                 !uiState.keyfileReadOnly
             LazyColumn(
@@ -2091,7 +2095,7 @@ private fun VaultListPane(
                                     modifier = Modifier.weight(1f),
                                 )
                                 TextButton(
-                                    onClick = { showEmptyTrashConfirm = true },
+                                    onClick = { pendingEmptyTrashIds = primaryTrashedItems.map { it.id } },
                                     enabled = !uiState.isMutating,
                                     colors = ButtonDefaults.textButtonColors(
                                         contentColor = MaterialTheme.colorScheme.error,

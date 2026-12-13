@@ -649,8 +649,12 @@ fn normalize_arkts_cipher(item: &Value) -> Result<Value, &'static str> {
         Ok(())
     };
 
-    let has_top_level_uris = obj.contains_key("uris");
-    if let Some(arr) = obj.get("uris").and_then(Value::as_array) {
+    let has_top_level_uris = obj.contains_key("uriRules") || obj.contains_key("uris");
+    if let Some(arr) = obj.get("uriRules").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+        for u in arr {
+            push_uri_entry(u)?;
+        }
+    } else if let Some(arr) = obj.get("uris").and_then(Value::as_array) {
         for u in arr {
             push_uri_entry(u)?;
         }
@@ -766,6 +770,22 @@ fn normalize_arkts_cipher(item: &Value) -> Result<Value, &'static str> {
                     return Err("inner Bitwarden cipher fields require user-key decryption");
                 }
                 out_map.insert(key.to_string(), Value::String(val.to_string()));
+            }
+        }
+        if let Some(ssh) = obj.get("sshKey").and_then(Value::as_object) {
+            let mut ssh_out = serde_json::Map::new();
+            for &k in &["privateKey", "publicKey", "keyFingerprint"] {
+                if let Some(v) = ssh.get(k).and_then(Value::as_str) {
+                    if is_raw_encrypted_cipher_string(v) {
+                        return Err("inner Bitwarden cipher fields require user-key decryption");
+                    }
+                    if !v.is_empty() {
+                        ssh_out.insert(k.to_string(), Value::String(v.to_string()));
+                    }
+                }
+            }
+            if !ssh_out.is_empty() {
+                out_map.insert("sshKey".to_string(), Value::Object(ssh_out));
             }
         }
     }
@@ -1607,6 +1627,42 @@ pub fn import_preview(data: &[u8], format: &str) -> Result<String, &'static str>
     serde_json::to_string(&preview).map_err(|_| "failed to serialize import preview")
 }
 
+/// Base64-decoding entry point matching `ClavigerCoreBridge.importPreview(base64, format)`.
+pub fn import_preview_base64(data_base64: &str, format: &str) -> Result<String, &'static str> {
+    if data_base64.is_empty() {
+        return Err("empty_input");
+    }
+    if data_base64.len() > (claviger_import::MAX_INPUT_BYTES / 3 + 2) * 4 {
+        return Err("input_too_large");
+    }
+    let mut decoded = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.as_bytes())
+        .map_err(|_| "invalid_base64")?;
+    let res = import_preview(&decoded, format);
+    decoded.zeroize();
+    res
+}
+
+/// Base64-decoding entry point matching `ClavigerCoreBridge.importCommit(base64, format, skipDuplicates)`.
+pub fn import_commit_base64(
+    data_base64: &str,
+    format: &str,
+    skip_duplicates: bool,
+) -> Result<String, &'static str> {
+    if data_base64.is_empty() {
+        return Err("empty_input");
+    }
+    if data_base64.len() > (claviger_import::MAX_INPUT_BYTES / 3 + 2) * 4 {
+        return Err("input_too_large");
+    }
+    let mut decoded = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.as_bytes())
+        .map_err(|_| "invalid_base64")?;
+    let res = import_commit(&decoded, format, skip_duplicates);
+    decoded.zeroize();
+    res
+}
+
 /// Atomically imports parsed items into the unlocked local `.claviger` vault under `CrossProcessLockFile`.
 /// Fails closed if locked or if the vault uses a wrapped user key (`has_wrapped_user_key`).
 pub fn import_commit(
@@ -1661,9 +1717,10 @@ pub fn import_commit(
         if let Some(existing_id) = folder_name_to_id.get(&norm) {
             import_folder_id_map.insert(folder.id.clone(), existing_id.clone());
         } else {
-            folders_arr.push(json!({ "id": folder.id, "name": folder.name }));
-            folder_name_to_id.insert(norm, folder.id.clone());
-            import_folder_id_map.insert(folder.id.clone(), folder.id.clone());
+            let fresh_folder_id = ohos_random_uuid_v4()?;
+            folders_arr.push(json!({ "id": fresh_folder_id, "name": folder.name }));
+            folder_name_to_id.insert(norm, fresh_folder_id.clone());
+            import_folder_id_map.insert(folder.id.clone(), fresh_folder_id);
             folders_added += 1;
         }
     }
@@ -1680,14 +1737,9 @@ pub fn import_commit(
         let mapped_folder = cipher
             .folder_id
             .as_deref()
-            .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str))
-            .or(cipher.folder_id.as_deref());
-        let dup_id = if cipher.is_duplicate {
-            Some(ohos_random_uuid_v4()?)
-        } else {
-            None
-        };
-        let arkts_val = imported_cipher_to_arkts(cipher, dup_id.as_deref(), mapped_folder);
+            .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str));
+        let fresh_id = ohos_random_uuid_v4()?;
+        let arkts_val = imported_cipher_to_arkts(cipher, Some(&fresh_id), mapped_folder);
         let normalized_val = normalize_arkts_cipher(&arkts_val)?;
         next_raw_ciphers.push(arkts_val.to_string());
         next_ciphers.push(normalized_val.to_string());
@@ -3144,7 +3196,7 @@ mod tests {
         let sum_keep: Value = serde_json::from_str(&import_commit(chrome_csv, "auto", false).unwrap()).unwrap();
         assert_eq!(sum_keep["importedCount"], 1);
 
-        // 4. Bitwarden JSON (all 5 types + folders) & Apple CSV & Bitwarden CSV
+        // 4. Bitwarden JSON (all 5 types + folders + Never URI rule + colliding source IDs) via base64 wrapper
         let bw_json = serde_json::to_vec(&json!({
             "encrypted": false,
             "folders": [{"id": "f-ops", "name": "Ops"}],
@@ -3152,12 +3204,16 @@ mod tests {
                 {"id": "bw-card", "type": 3, "folderId": "f-ops", "name": "Corp Card", "card": {"cardholderName": "Alex", "brand": "Visa", "number": "4111111111111111", "expMonth": "08", "expYear": "2029", "code": "123"}},
                 {"id": "bw-id", "type": 4, "name": "Alex ID", "identity": {"firstName": "Alex", "lastName": "Chen", "email": "alex@example.invalid"}},
                 {"id": "bw-note", "type": 2, "name": "Recovery", "notes": "secret-recovery", "secureNote": {"type": 0}},
-                {"id": "bw-ssh", "type": 5, "name": "Deploy Key", "sshKey": {"privateKey": "SYNTH_PRIV", "publicKey": "ssh-ed25519 AAAA", "keyFingerprint": "SHA256:fp1"}}
+                {"id": "bw-ssh", "type": 5, "name": "Deploy Key", "sshKey": {"privateKey": "SYNTH_PRIV", "publicKey": "ssh-ed25519 AAAA", "keyFingerprint": "SHA256:fp1"}},
+                {"id": "bw-ssh", "type": 1, "name": "Never Fill Login", "login": {"username": "ops", "password": "SynthNever!1", "uris": [{"uri": "https://never.example/admin", "match": 5}]}}
             ]
         }))
         .unwrap();
-        let sum_bw: Value = serde_json::from_str(&import_commit(&bw_json, "auto", true).unwrap()).unwrap();
-        assert_eq!(sum_bw["importedCount"], 4);
+        let bw_b64 = base64::engine::general_purpose::STANDARD.encode(&bw_json);
+        let prev_b64: Value = serde_json::from_str(&import_preview_base64(&bw_b64, "auto").unwrap()).unwrap();
+        assert_eq!(prev_b64["counts"]["total"], 5);
+        let sum_bw: Value = serde_json::from_str(&import_commit_base64(&bw_b64, "auto", true).unwrap()).unwrap();
+        assert_eq!(sum_bw["importedCount"], 5);
         assert_eq!(sum_bw["foldersAdded"], 1);
 
         let apple_csv = b"Title,URL,Username,Password,Notes,OTPAuth\niCloud,https://icloud.com,carol,SynthApple!9,team,otpauth://totp/iCloud:carol?secret=JBSWY3DPEHPK3PXP\n";
@@ -3171,11 +3227,18 @@ mod tests {
         assert_eq!(sum_bwcsv["importedCount"], 1);
         assert_eq!(sum_bwcsv["foldersAdded"], 0); // "Ops" already exists!
 
-        // Re-open from disk and verify persistence + search index
+        // Re-open from disk and verify persistence + unique IDs + Never URI rule + SSH key preservation
         lock_vault();
         unlock_local_vault(vault_file.to_str().unwrap(), "ImportPass!2026", None).unwrap();
         let listed: Value = serde_json::from_str(&list_ciphers()).unwrap();
-        assert_eq!(listed.as_array().unwrap().len(), 8);
+        let arr = listed.as_array().unwrap();
+        assert_eq!(arr.len(), 9);
+        let unique_ids: std::collections::HashSet<&str> = arr.iter().filter_map(|c| c["id"].as_str()).collect();
+        assert_eq!(unique_ids.len(), 9, "every stored cipher must have a unique destination ID");
+        let never_item = arr.iter().find(|c| c["name"] == "Never Fill Login").unwrap();
+        assert_eq!(never_item["uriRules"][0]["match"], 5, "Never URI match policy must survive reopen");
+        let ssh_item = arr.iter().find(|c| c["name"] == "Deploy Key").unwrap();
+        assert_eq!(ssh_item["sshKey"]["privateKey"], "SYNTH_PRIV", "SSH key must survive normalize/reopen");
 
         // 5. Wrapped-user-key vault fails closed on import_commit
         if let Ok(mut guard) = SESSION.lock() {

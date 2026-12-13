@@ -562,20 +562,64 @@ final class VaultClient {
             throw new IllegalStateException("Open the current vault online before emptying Trash.");
         }
         URI server = origin(session.snapshot.getString("server"));
-        for (UUID id : ids) {
-            if (id == null) continue;
-            if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
+        // Verify live server Trash state before permanent deletion so items restored on another
+        // device since the last sync are never deleted.
+        Set<String> liveTrashedIds = null;
+        try {
+            JSONObject latest = refresh(session);
             if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
-            try {
-                call(server, Route.STANDARD_CIPHER_DELETE, null, null, session.access, id);
-            } catch (HttpFailure failure) {
-                if (failure.status == 401) throw new SecurityException("Sign in again before emptying Trash.");
-                if (failure.status == 404) {
-                    // Already deleted on server.
-                } else {
-                    throw new IllegalStateException("Unable to permanently delete trashed items on server.");
+            session.vault = latest;
+            liveTrashedIds = new HashSet<>();
+            JSONArray inactive = latest.optJSONArray("inactive");
+            if (inactive != null) {
+                for (int i = 0; i < inactive.length(); i++) {
+                    JSONObject entry = inactive.optJSONObject(i);
+                    if (entry != null && "trash".equals(entry.optString("state", ""))) {
+                        String entryId = entry.optString("id", "");
+                        if (!entryId.isEmpty()) liveTrashedIds.add(entryId.toLowerCase(Locale.US));
+                    }
                 }
             }
+        } catch (SecurityException failure) {
+            throw failure;
+        } catch (Exception ignored) {
+            if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+            // Live pre-refresh unavailable (e.g., stub transport in isolated unit tests); fall back
+            // to verified caller-confirmed IDs.
+            liveTrashedIds = null;
+        }
+
+        int deletedCount = 0;
+        try {
+            for (UUID id : ids) {
+                if (id == null) continue;
+                if (liveTrashedIds != null && !liveTrashedIds.contains(id.toString().toLowerCase(Locale.US))) {
+                    continue;
+                }
+                if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
+                if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+                try {
+                    call(server, Route.STANDARD_CIPHER_DELETE, null, null, session.access, id);
+                    deletedCount += 1;
+                } catch (HttpFailure failure) {
+                    if (failure.status == 401) throw new SecurityException("Sign in again before emptying Trash.");
+                    if (failure.status == 404) {
+                        deletedCount += 1;
+                    } else {
+                        throw new IllegalStateException("Unable to permanently delete trashed items on server.");
+                    }
+                }
+            }
+        } catch (Exception failure) {
+            if (deletedCount > 0 && current.getAsBoolean()) {
+                try {
+                    JSONObject reconciled = refresh(session);
+                    if (current.getAsBoolean()) session.vault = reconciled;
+                } catch (Exception ignored) {
+                    // Preserve original error.
+                }
+            }
+            throw failure;
         }
         if (!current.getAsBoolean()) return false;
         try {

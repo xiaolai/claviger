@@ -33,7 +33,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const CLAVIGER_VAULT_MAGIC: &str = "CLAVIGER_VAULT";
 const MAX_VAULT_BYTES: usize = 32 * 1024 * 1024;
@@ -594,20 +594,24 @@ pub(crate) fn create_local_vault_with_kdf(
         "localAttachments": {},
     });
 
-    write_envelope_atomic(vault_path, &header, &envelope_key, &empty_payload)?;
-
     let mut salt_hex = String::with_capacity(64);
     for byte in &effective_salt {
         use std::fmt::Write as _;
         let _ = write!(&mut salt_hex, "{byte:02x}");
     }
-    let vk_params = json!({
+    let mut vk_params = json!({
         "kdf": header.kdf_json(),
         "salt": salt_hex,
         "password": password,
         "wrappedKey": wrapped_key,
     });
-    let wrapped_user_key = Some(VaultKey::open(&vk_params).map_err(|_| Failure::Schema)?);
+    let wrapped_res = VaultKey::open(&vk_params);
+    if let Some(Value::String(pw_buf)) = vk_params.get_mut("password") {
+        pw_buf.zeroize();
+    }
+    let wrapped_user_key = Some(wrapped_res.map_err(|_| Failure::Schema)?);
+
+    write_envelope_atomic(vault_path, &header, &envelope_key, &empty_payload)?;
 
     let verifier = LocalVaultVerifier {
         envelope_key: envelope_key.clone(),
@@ -787,7 +791,40 @@ fn write_envelope_atomic(
         let _ = fs::remove_file(&tmp_path);
         return Err(Failure::Destination);
     }
+    #[cfg(unix)]
+    if let Some(parent) = vault_path.parent() {
+        let dir_path = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        if let Ok(dir) = fs::File::open(dir_path) {
+            let _ = dir.sync_all();
+        }
+    }
     Ok(())
+}
+
+struct VaultFileLock {
+    _file: fs::File,
+}
+
+impl VaultFileLock {
+    fn acquire(vault_path: &Path) -> Result<Self, Failure> {
+        let mut lock_os = vault_path.as_os_str().to_os_string();
+        lock_os.push(".lock");
+        let lock_path = PathBuf::from(lock_os);
+        let mut opts = fs::OpenOptions::new();
+        opts.create(true).read(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let file = opts.open(&lock_path).map_err(|_| Failure::Destination)?;
+        file.lock().map_err(|_| Failure::Destination)?;
+        Ok(Self { _file: file })
+    }
 }
 
 fn apply_import_to_payload(
@@ -841,11 +878,15 @@ fn apply_import_to_payload(
             if let Some(existing_id) = folder_name_to_id.get(&key) {
                 import_folder_id_map.insert(folder.id.clone(), existing_id.clone());
             } else {
-                stored_folders.push(
-                    encrypt_imported_folder(folder, vk_ref).map_err(|_| Failure::Schema)?,
-                );
-                folder_name_to_id.insert(key, folder.id.clone());
-                import_folder_id_map.insert(folder.id.clone(), folder.id.clone());
+                let fresh_folder_id = uuid::Uuid::new_v4().to_string();
+                let mut enc_folder =
+                    encrypt_imported_folder(folder, vk_ref).map_err(|_| Failure::Schema)?;
+                if let Some(obj) = enc_folder.as_object_mut() {
+                    obj.insert("id".to_owned(), json!(fresh_folder_id));
+                }
+                stored_folders.push(enc_folder);
+                folder_name_to_id.insert(key, fresh_folder_id.clone());
+                import_folder_id_map.insert(folder.id.clone(), fresh_folder_id);
                 folders_added += 1;
             }
         }
@@ -866,17 +907,12 @@ fn apply_import_to_payload(
             let mapped_folder = cipher
                 .folder_id
                 .as_deref()
-                .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str))
-                .or(cipher.folder_id.as_deref());
-            let id_override = if cipher.is_duplicate {
-                Some(uuid::Uuid::new_v4().to_string())
-            } else {
-                None
-            };
+                .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str));
+            let fresh_id = uuid::Uuid::new_v4().to_string();
             stored_ciphers.push(
                 encrypt_imported_cipher_with_id(
                     cipher,
-                    id_override.as_deref(),
+                    Some(&fresh_id),
                     mapped_folder,
                     vk_ref,
                 )
@@ -923,6 +959,7 @@ pub(crate) fn import_file_with_context(
     skip_duplicates: bool,
 ) -> Result<(Value, LocalVaultVerifier, LocalVaultContext, Value), Failure> {
     let raw = Zeroizing::new(read_bounded(file_path, MAX_INPUT_BYTES)?);
+    let _vault_lock = VaultFileLock::acquire(&ctx.vault_path)?;
     let (header, mut payload) = open_envelope_with_key(&ctx.vault_path, &ctx.envelope_key)?;
     let current_projection = project_opened_payload(&payload, ctx.wrapped_user_key.as_ref())?;
     let summary = apply_import_to_payload(
@@ -933,8 +970,9 @@ pub(crate) fn import_file_with_context(
         format,
         skip_duplicates,
     )?;
-    write_envelope_atomic(&ctx.vault_path, &header, &ctx.envelope_key, &payload)?;
+    // Verify the mutated payload decrypts/projects cleanly BEFORE replacing the vault file on disk.
     let new_projection = project_opened_payload(&payload, ctx.wrapped_user_key.as_ref())?;
+    write_envelope_atomic(&ctx.vault_path, &header, &ctx.envelope_key, &payload)?;
     let verifier = LocalVaultVerifier {
         envelope_key: ctx.envelope_key.clone(),
         effective_salt: ctx.effective_salt,
@@ -959,6 +997,7 @@ pub fn import_into_local_vault(
     format: ImportFormat,
     skip_duplicates: bool,
 ) -> Result<Value, Failure> {
+    let _vault_lock = VaultFileLock::acquire(vault_path)?;
     let mut opened = open_envelope(vault_path, password, keyfile_path)?;
     let projection = project_opened_payload(&opened.payload, opened.wrapped_user_key.as_ref())?;
     let summary = apply_import_to_payload(
@@ -969,6 +1008,9 @@ pub fn import_into_local_vault(
         format,
         skip_duplicates,
     )?;
+    // Verify the mutated payload decrypts/projects cleanly BEFORE replacing the vault file on disk.
+    let _verified_projection =
+        project_opened_payload(&opened.payload, opened.wrapped_user_key.as_ref())?;
 
     write_envelope_atomic(
         vault_path,

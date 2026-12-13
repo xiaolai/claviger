@@ -10,7 +10,14 @@ export enum CipherType {
   Login = 1,
   SecureNote = 2,
   Card = 3,
-  Identity = 4
+  Identity = 4,
+  SshKey = 5
+}
+
+export interface CipherSshKey {
+  privateKey?: string;
+  publicKey?: string;
+  keyFingerprint?: string;
 }
 
 export interface CipherCustomField {
@@ -42,6 +49,7 @@ export interface CipherItem {
   identitySsn?: string;
   identityPassportNumber?: string;
   identityLicenseNumber?: string;
+  sshKey?: CipherSshKey;
   fields: CipherCustomField[];
   reprompt?: boolean;
   deletedDate?: string;

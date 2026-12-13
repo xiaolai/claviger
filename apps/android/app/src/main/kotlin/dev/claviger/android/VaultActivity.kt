@@ -2003,7 +2003,7 @@ class VaultActivity : FragmentActivity() {
         }
     }
 
-    private fun emptyTrash() {
+    private fun emptyTrash(confirmedIds: List<String>) {
         val session = viewModel.activeClientSession()
         if (session == null) {
             viewModel.setStatusMessage("Unlock your vault before emptying Trash.")
@@ -2014,8 +2014,12 @@ class VaultActivity : FragmentActivity() {
             viewModel.setStatusMessage(getString(R.string.local_vault_keyfile_read_only))
             return
         }
+        val selectedVault = viewModel.uiState.value.selectedVaultId
+        if (selectedVault != null && selectedVault != "primary") return
+        val confirmedSet = confirmedIds.map { it.lowercase() }.toSet()
+        if (confirmedSet.isEmpty()) return
         val trashedItems = viewModel.uiState.value.items.filter {
-            it.lifecycleState == "trash" && it.vaultId == "primary"
+            it.lifecycleState == "trash" && it.vaultId == "primary" && confirmedSet.contains(it.id.lowercase())
         }
         if (trashedItems.isEmpty()) return
 
@@ -2037,7 +2041,7 @@ class VaultActivity : FragmentActivity() {
                         }
                         val (refreshed, committedLocalRevision) = if (isLocal) {
                             val outcome = commitLocalItemMutation(session, epoch) { latest ->
-                                LocalVaultMutationSupport.emptyTrashInSnapshot(latest).snapshot
+                                LocalVaultMutationSupport.emptyTrashInSnapshot(latest, targetIds = confirmedSet).snapshot
                             } ?: return@synchronized null
                             outcome.vault to outcome.revision
                         } else {
@@ -2078,11 +2082,33 @@ class VaultActivity : FragmentActivity() {
                     viewModel.setMutating(false)
                 }
             } catch (e: Exception) {
+                val errMsg = e.message?.takeIf { it.isNotBlank() } ?: "Unable to empty Trash."
+                if (!isLocal && viewModel.isSessionEpochCurrent(epoch)) {
+                    // Reconcile UI with any partial server deletes already applied to session.vault.
+                    val reconciled = runCatching {
+                        synchronized(vaultMutationLock) {
+                            val parsed = parseVaultProjection(session.vault)
+                            val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            saveSnapshotIfCurrent(epoch, session.snapshot)
+                            parsed to contentVer
+                        }
+                    }.getOrNull()
+                    if (reconciled != null && reconciled.second != null) {
+                        viewModel.replaceItems(
+                            newItems = reconciled.first.items,
+                            statusMessage = errMsg,
+                            folders = reconciled.first.folders,
+                            collections = reconciled.first.collections,
+                            expectedEpoch = epoch,
+                            expectedContentVersion = reconciled.second!!,
+                            syncedLocalVaultRevision = null,
+                        )
+                        return@launch
+                    }
+                }
                 viewModel.setMutating(false)
                 refreshLocalVaultFromStoreIfStale()
-                viewModel.setStatusMessage(
-                    e.message?.takeIf { it.isNotBlank() } ?: "Unable to empty Trash.",
-                )
+                viewModel.setStatusMessage(errMsg)
             }
         }
     }
@@ -2450,42 +2476,72 @@ class VaultActivity : FragmentActivity() {
                         val currentCheck = java.util.function.BooleanSupplier {
                             viewModel.isSessionEpochCurrent(epoch)
                         }
-                        val folderMap = mutableMapOf<String, String>()
-                        var createdFolders = 0
-                        for (i in 0 until foldersArr.length()) {
-                            if (!viewModel.isSessionEpochCurrent(epoch)) return@withContext null
-                            val f = foldersArr.getJSONObject(i)
-                            val realId = vaultClient.createFolderEncrypted(session, f.getString("name"), currentCheck)
-                            folderMap[f.getString("tempId")] = realId.toString()
-                            createdFolders += 1
-                        }
-                        var createdCiphers = 0
-                        val totalCiphers = ciphersArr.length()
-                        for (i in 0 until totalCiphers) {
-                            if (!viewModel.isSessionEpochCurrent(epoch)) return@withContext null
-                            withContext(Dispatchers.Main) {
-                                viewModel.setVaultImportProgress(
-                                    true,
-                                    "${getString(R.string.import_importing)} (${i + 1}/$totalCiphers)",
-                                )
+                        synchronized(vaultMutationLock) {
+                            val folderMap = mutableMapOf<String, String>()
+                            var createdFolders = 0
+                            var createdCiphers = 0
+                            try {
+                                for (i in 0 until foldersArr.length()) {
+                                    if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                    val f = foldersArr.getJSONObject(i)
+                                    val realId = vaultClient.createFolderEncrypted(session, f.getString("name"), currentCheck)
+                                    folderMap[f.getString("tempId")] = realId.toString()
+                                    createdFolders += 1
+                                }
+                                val totalCiphers = ciphersArr.length()
+                                for (i in 0 until totalCiphers) {
+                                    if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                    runOnUiThread {
+                                        viewModel.setVaultImportProgress(
+                                            true,
+                                            "${getString(R.string.import_importing)} (${i + 1}/$totalCiphers)",
+                                        )
+                                    }
+                                    val cipher = JSONObject(ciphersArr.getJSONObject(i).toString())
+                                    val rawFolder = cipher.optString("folderId", "")
+                                    if (rawFolder.isNotEmpty() && folderMap.containsKey(rawFolder)) {
+                                        cipher.put("folderId", folderMap[rawFolder])
+                                    }
+                                    vaultClient.createCipherEncrypted(session, cipher, currentCheck)
+                                    createdCiphers += 1
+                                }
+                                val refreshed = vaultClient.refresh(session)
+                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                session.vault = refreshed
+                                val parsed = parseVaultProjection(refreshed)
+                                val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                                    ?: return@synchronized null
+                                saveSnapshotIfCurrent(epoch, session.snapshot)
+                                val refresh = MutationRefreshResult(parsed, contentVer, null)
+                                Quadruple(refresh, createdCiphers, createdFolders, duplicatesSkipped)
+                            } catch (e: Exception) {
+                                if ((createdFolders > 0 || createdCiphers > 0) && viewModel.isSessionEpochCurrent(epoch)) {
+                                    runCatching {
+                                        val reconciled = vaultClient.refresh(session)
+                                        if (viewModel.isSessionEpochCurrent(epoch)) {
+                                            session.vault = reconciled
+                                            val parsed = parseVaultProjection(reconciled)
+                                            val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                                            saveSnapshotIfCurrent(epoch, session.snapshot)
+                                            if (contentVer != null) {
+                                                runOnUiThread {
+                                                    viewModel.replaceItems(
+                                                        newItems = parsed.items,
+                                                        statusMessage = null,
+                                                        folders = parsed.folders,
+                                                        collections = parsed.collections,
+                                                        expectedEpoch = epoch,
+                                                        expectedContentVersion = contentVer,
+                                                        syncedLocalVaultRevision = null,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                throw e
                             }
-                            val cipher = JSONObject(ciphersArr.getJSONObject(i).toString())
-                            val rawFolder = cipher.optString("folderId", "")
-                            if (rawFolder.isNotEmpty() && folderMap.containsKey(rawFolder)) {
-                                cipher.put("folderId", folderMap[rawFolder])
-                            }
-                            vaultClient.createCipherEncrypted(session, cipher, currentCheck)
-                            createdCiphers += 1
                         }
-                        val refreshed = vaultClient.refresh(session)
-                        if (!viewModel.isSessionEpochCurrent(epoch)) return@withContext null
-                        session.vault = refreshed
-                        val parsed = parseVaultProjection(refreshed)
-                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
-                            ?: return@withContext null
-                        saveSnapshotIfCurrent(epoch, session.snapshot)
-                        val refresh = MutationRefreshResult(parsed, contentVer, null)
-                        Quadruple(refresh, createdCiphers, createdFolders, duplicatesSkipped)
                     }
                 } ?: return@launch
 
