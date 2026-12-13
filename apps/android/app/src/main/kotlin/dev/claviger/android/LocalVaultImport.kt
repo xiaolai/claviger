@@ -110,6 +110,10 @@ internal data class PendingLocalVault(
 
 internal object LocalVaultImport {
     const val MAX_LOCAL_VAULT_BYTES = 32 * 1024 * 1024
+    // Base64 expands AES-GCM ciphertext (plaintext + 16-byte tag) by 4/3 plus the JSON envelope
+    // header (~300 bytes). Cap serialized local `sync` bytes so committed writes always export
+    // within MAX_LOCAL_VAULT_BYTES.
+    const val MAX_LOCAL_SYNC_PLAINTEXT_BYTES = ((MAX_LOCAL_VAULT_BYTES - 4096) / 4) * 3
     const val DEFAULT_LOCAL_ORIGIN = "local://vault"
     const val MAGIC = "CLAVIGER_VAULT"
     const val EXPECTED_VERSION = 1
@@ -124,6 +128,16 @@ internal object LocalVaultImport {
     @JvmStatic
     fun requireWritableSnapshot(snapshot: JSONObject) {
         if (requiresKeyfile(snapshot)) throw SecurityException(KEYFILE_READ_ONLY)
+    }
+
+    @JvmStatic
+    fun requireLocalExportableSize(snapshot: JSONObject) {
+        if (!VaultClient.isLocalOrigin(snapshot.optString("server", ""))) return
+        val sync = snapshot.optJSONObject("sync") ?: return
+        val syncBytes = sync.toString().toByteArray(Charsets.UTF_8).size
+        if (syncBytes > MAX_LOCAL_SYNC_PLAINTEXT_BYTES) {
+            throw IllegalStateException("Local vault exceeds the maximum exportable backup size.")
+        }
     }
 
     private fun decodeUtf8StripBom(rawBytes: ByteArray): String {
@@ -422,17 +436,26 @@ internal object LocalVaultImport {
             plaintextBytes.fill(0)
         }
         val ctB64 = Base64.getEncoder().encodeToString(combinedCiphertext)
-        val root = JSONObject()
-            .put("magic", MAGIC)
-            .put("version", EXPECTED_VERSION)
-            .put("kdf", kdf.toJsonObject())
-            .put("salt", saltB64)
-            .put("iv", ivB64)
-            .put("ciphertext", ctB64)
-        if (hasKeyfile) {
-            root.put("hasKeyfile", true)
+        require(saltB64.isNotEmpty() && saltB64.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '/' || it == '=' }) {
+            "Invalid CLAVIGER_VAULT salt."
         }
-        return root.toString().toByteArray(Charsets.UTF_8)
+        // Serialize canonical JSON directly so Base64 '/' characters are never escaped as '\/',
+        // matching Apple/Rust/Web envelopes and keeping envelope sizes exact.
+        val sb = StringBuilder(ctB64.length + 256)
+        sb.append("{\"magic\":\"").append(MAGIC)
+            .append("\",\"version\":").append(EXPECTED_VERSION)
+            .append(",\"kdf\":{\"type\":").append(kdf.type)
+            .append(",\"iterations\":").append(kdf.iterations)
+        if (kdf.memory != null) sb.append(",\"memory\":").append(kdf.memory)
+        if (kdf.parallelism != null) sb.append(",\"parallelism\":").append(kdf.parallelism)
+        sb.append("},\"salt\":\"").append(saltB64)
+            .append("\",\"iv\":\"").append(ivB64)
+            .append("\",\"ciphertext\":\"").append(ctB64).append('"')
+        if (hasKeyfile) {
+            sb.append(",\"hasKeyfile\":true")
+        }
+        sb.append('}')
+        return sb.toString().toByteArray(Charsets.UTF_8)
     }
 
     /**
@@ -516,7 +539,9 @@ internal object LocalVaultImport {
             if (payload.optString("server", "").isBlank()) {
                 payload.put("server", serverOrigin)
             }
-            if (payload.optString("localSaltHex", "").isBlank()) {
+            if (payload.optBoolean("emailSaltedKey", false)) {
+                payload.remove("localSaltHex")
+            } else if (payload.optString("localSaltHex", "").isBlank()) {
                 payload.put("localSaltHex", decrypted.effectiveSaltHex)
             }
             if (payload.optJSONObject("kdf") == null) {
@@ -524,11 +549,12 @@ internal object LocalVaultImport {
             }
             return payload
         }
-        val profile = payload.optJSONObject("profile")
+        val profile = VaultClient.field(payload, "profile") as? JSONObject
         if (profile == null) {
             // HarmonyOS / portable plaintext-inner CLAVIGER_VAULT format (ciphers array without Bitwarden profile.key)
-            val ciphers = payload.optJSONArray("ciphers")
+            val ciphers = VaultClient.field(payload, "ciphers") as? org.json.JSONArray
                 ?: throw IllegalArgumentException("Decrypted local vault is missing profile metadata.")
+            val folders = VaultClient.field(payload, "folders") as? org.json.JSONArray ?: org.json.JSONArray()
             return JSONObject()
                 .put("server", serverOrigin)
                 .put("email", "local@claviger")
@@ -537,11 +563,11 @@ internal object LocalVaultImport {
                 .put("wrappedKey", "")
                 .put("plaintextInnerVault", true)
                 .put("localSaltHex", decrypted.effectiveSaltHex)
-                .put("sync", JSONObject().put("ciphers", ciphers).put("folders", payload.optJSONArray("folders") ?: org.json.JSONArray()))
+                .put("sync", JSONObject().put("ciphers", ciphers).put("folders", folders))
         }
-        val email = profile.optString("email", "").trim().lowercase()
-        val account = profile.optString("id", "").trim()
-        val wrappedKey = profile.optString("key", "").trim()
+        val email = (VaultClient.field(profile, "email") as? String)?.trim()?.lowercase().orEmpty()
+        val account = (VaultClient.field(profile, "id") as? String)?.trim().orEmpty()
+        val wrappedKey = (VaultClient.field(profile, "key") as? String)?.trim().orEmpty()
         if (email.isBlank() || account.isBlank()) {
             throw IllegalArgumentException("Decrypted local vault profile is incomplete.")
         }

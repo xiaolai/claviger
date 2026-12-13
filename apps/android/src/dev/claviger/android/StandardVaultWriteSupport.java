@@ -164,29 +164,31 @@ final class StandardVaultWriteSupport {
         String changeField = encryptedChange.getString("field");
         switch (changeField) {
             case "name":
-                updated.put("name", encryptedChange.getString("value"));
+                putWireField(updated, "name", encryptedChange.getString("value"));
                 break;
             case "notes":
-                updated.put("notes", encryptedChange.getString("value"));
+                putWireField(updated, "notes", encryptedChange.getString("value"));
                 break;
             case "clearNotes":
-                updated.put("notes", JSONObject.NULL);
+                putWireField(updated, "notes", JSONObject.NULL);
                 break;
             case "favorite":
-                updated.put("favorite", encryptedChange.getBoolean("value"));
+                putWireField(updated, "favorite", encryptedChange.getBoolean("value"));
                 break;
             case "moveFolder":
-                updated.put("folderId", encryptedChange.getString("value"));
+                putWireField(updated, "folderId", encryptedChange.getString("value"));
                 break;
             case "removeFolder":
-                updated.put("folderId", JSONObject.NULL);
+                putWireField(updated, "folderId", JSONObject.NULL);
                 break;
             case "changePassword":
             case "password": {
                 JSONObject login = ensureChildObject(updated, "login");
-                String previous = login.optString("password", "");
+                Object prevObj = VaultClient.field(login, "password");
+                String previous = prevObj instanceof String ? (String) prevObj : "";
                 if (previous.startsWith("2.")) {
-                    JSONArray history = updated.optJSONArray("passwordHistory");
+                    Object histObj = VaultClient.field(updated, "passwordHistory");
+                    JSONArray history = histObj instanceof JSONArray ? (JSONArray) histObj : null;
                     JSONArray nextHistory = new JSONArray();
                     nextHistory.put(new JSONObject()
                             .put("password", previous)
@@ -196,33 +198,29 @@ final class StandardVaultWriteSupport {
                             nextHistory.put(history.get(i));
                         }
                     }
-                    updated.put("passwordHistory", nextHistory);
+                    putWireField(updated, "passwordHistory", nextHistory);
                 }
-                login.put("password", encryptedChange.getString("value"));
+                putWireField(login, "password", encryptedChange.getString("value"));
                 break;
             }
             case "username": {
                 JSONObject login = ensureChildObject(updated, "login");
-                login.put("username", encryptedChange.getString("value"));
+                putWireField(login, "username", encryptedChange.getString("value"));
                 break;
             }
             case "totp": {
                 JSONObject login = ensureChildObject(updated, "login");
-                login.put("totp", encryptedChange.getString("value"));
+                putWireField(login, "totp", encryptedChange.getString("value"));
                 break;
             }
             case "clearTotp": {
                 JSONObject login = ensureChildObject(updated, "login");
-                login.put("totp", JSONObject.NULL);
+                putWireField(login, "totp", JSONObject.NULL);
                 break;
             }
             case "website": {
                 JSONObject login = ensureChildObject(updated, "login");
-                JSONArray uris = login.optJSONArray("uris");
-                if (uris == null) {
-                    uris = new JSONArray();
-                    login.put("uris", uris);
-                }
+                JSONArray uris = ensureChildArray(login, "uris");
                 JSONObject entry = new JSONObject()
                         .put("uri", encryptedChange.getString("value"))
                         .put("match", JSONObject.NULL);
@@ -235,28 +233,29 @@ final class StandardVaultWriteSupport {
             }
             case "clearWebsite": {
                 JSONObject login = ensureChildObject(updated, "login");
-                login.put("uris", new JSONArray());
+                putWireField(login, "uris", new JSONArray());
                 break;
             }
             case "additionalWebsite": {
                 JSONObject login = ensureChildObject(updated, "login");
-                JSONArray uris = login.optJSONArray("uris");
-                if (uris == null) {
-                    uris = new JSONArray();
-                    login.put("uris", uris);
-                }
+                JSONArray uris = ensureChildArray(login, "uris");
                 uris.put(new JSONObject()
                         .put("uri", encryptedChange.getString("value"))
                         .put("match", JSONObject.NULL));
                 break;
             }
+            case "replaceUris": {
+                JSONObject login = ensureChildObject(updated, "login");
+                putWireField(login, "uris", new JSONArray(encryptedChange.getJSONArray("value").toString()));
+                break;
+            }
             default:
                 if (changeField.startsWith("card.")) {
                     JSONObject card = ensureChildObject(updated, "card");
-                    card.put(changeField.substring(5), encryptedChange.getString("value"));
+                    putWireField(card, changeField.substring(5), encryptedChange.getString("value"));
                 } else if (changeField.startsWith("identity.")) {
                     JSONObject identity = ensureChildObject(updated, "identity");
-                    identity.put(changeField.substring(9), encryptedChange.getString("value"));
+                    putWireField(identity, changeField.substring(9), encryptedChange.getString("value"));
                 } else {
                     throw new IllegalArgumentException("Unsupported standard edit field: " + changeField);
                 }
@@ -320,12 +319,26 @@ final class StandardVaultWriteSupport {
         return id;
     }
 
-    private static JSONObject ensureChildObject(JSONObject parent, String key) throws Exception {
-        JSONObject child = parent.optJSONObject(key);
-        if (child == null) {
-            child = new JSONObject();
-            parent.put(key, child);
+    private static void putWireField(JSONObject parent, String key, Object value) throws Exception {
+        VaultClient.field(parent, key);
+        String legacy = Character.toUpperCase(key.charAt(0)) + key.substring(1);
+        if (!legacy.equals(key)) {
+            parent.remove(legacy);
         }
+        parent.put(key, value);
+    }
+
+    private static JSONObject ensureChildObject(JSONObject parent, String key) throws Exception {
+        Object existing = VaultClient.field(parent, key);
+        JSONObject child = existing instanceof JSONObject ? (JSONObject) existing : new JSONObject();
+        putWireField(parent, key, child);
+        return child;
+    }
+
+    private static JSONArray ensureChildArray(JSONObject parent, String key) throws Exception {
+        Object existing = VaultClient.field(parent, key);
+        JSONArray child = existing instanceof JSONArray ? (JSONArray) existing : new JSONArray();
+        putWireField(parent, key, child);
         return child;
     }
 

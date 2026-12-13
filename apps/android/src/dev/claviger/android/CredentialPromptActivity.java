@@ -243,9 +243,11 @@ public final class CredentialPromptActivity extends Activity {
         render("Confirm the master password for " + label + ".");
         EditText proof = secret("Master password");
         action("Verify and save passkey", () -> {
-            String password = proof.getText().toString();
+            int length = proof.length();
             VaultClient.Session selected = session;
-            if (password.isEmpty() || selected == null) return;
+            if (length == 0 || selected == null) return;
+            char[] passwordChars = new char[length];
+            proof.getText().getChars(0, length, passwordChars, 0);
             proof.getText().clear();
             render("Saving passkey…");
             int version = generation;
@@ -254,33 +256,57 @@ public final class CredentialPromptActivity extends Activity {
             worker.execute(() -> {
                 try {
                     VaultClient client = VaultBuild.client(this);
-                    Bundle answer = registration.response(client.registerWebsitePasskey(selected, registration, item, password, storage, current));
+                    VaultClient.PasskeyRegistrationResult regResult = client.registerWebsitePasskeyDetailed(
+                            selected, registration, item, new String(passwordChars), storage, current);
+                    Bundle answer = registration.response(regResult.response);
                     boolean local = VaultClient.isLocalOrigin(selected.snapshot.optString("server"));
+                    final String committedJson = local && regResult.committedSnapshot != null
+                            ? regResult.committedSnapshot.toString() : null;
                     boolean refreshed = false;
                     if (!local) {
                         try { client.refresh(selected); refreshed = true; } catch (Exception ignored) { }
                     }
                     boolean persist = refreshed;
                     runOnUiThread(() -> {
-                        synchronized (VaultStore.class) {
-                            if (version != generation || isFinishing()) return;
-                            if (!(local ? CredentialService.currentAfterLocalRegistration(intent) : current.getAsBoolean())) {
-                                rejectRegistration(CreateCredentialException.TYPE_NO_CREATE_OPTIONS);
-                                return;
+                        boolean delivered = false;
+                        try {
+                            synchronized (VaultStore.class) {
+                                if (version != generation || isFinishing()) return;
+                                if (!(local
+                                        ? CredentialService.currentAfterLocalRegistration(
+                                                intent,
+                                                storage,
+                                                regResult.committedSnapshot,
+                                                regResult.committedRevision,
+                                                regResult.destinationCipherId,
+                                                regResult.encryptedCredentialId)
+                                        : current.getAsBoolean())) {
+                                    rejectRegistration(CreateCredentialException.TYPE_NO_CREATE_OPTIONS);
+                                    return;
+                                }
+                                if (!local && persist) {
+                                    try { storage.save(selected.snapshot); } catch (Exception ignored) { }
+                                }
+                                setResult(RESULT_OK, new Intent().putExtra(
+                                        CredentialProviderService.EXTRA_CREATE_CREDENTIAL_RESPONSE,
+                                        new CreateCredentialResponse(answer)));
+                                delivered = true;
+                                finish();
+                                if (local) {
+                                    // Clear local staging only after delivering RESULT_OK + finish()
+                                    // so an interrupted delivery still deduplicates on retry.
+                                    storage.clearPendingPasskey(selected, registration);
+                                }
                             }
-                            if (local) {
-                                // The worker already committed the local private key. Keep staging
-                                // until we can deliver a result for this still-current challenge.
-                                storage.clearPendingPasskey(selected, registration);
-                            } else if (persist) {
-                                try { storage.save(selected.snapshot); } catch (Exception ignored) { }
+                            if (delivered && local && committedJson != null) {
+                                storage.mirrorLocalEnvelopeBestEffortAsync(committedJson, passwordChars);
                             }
-                            setResult(RESULT_OK, new Intent().putExtra(CredentialProviderService.EXTRA_CREATE_CREDENTIAL_RESPONSE,
-                                    new CreateCredentialResponse(answer)));
+                        } finally {
+                            Arrays.fill(passwordChars, '\0');
                         }
-                        finish();
                     });
                 } catch (Exception error) {
+                    Arrays.fill(passwordChars, '\0');
                     runOnUiThread(() -> {
                         if (version == generation && !isFinishing()) {
                             if (!current.getAsBoolean()) rejectRegistration(CreateCredentialException.TYPE_NO_CREATE_OPTIONS);

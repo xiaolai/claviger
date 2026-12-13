@@ -1090,20 +1090,117 @@ final class VaultClient {
 
     RegistrationTargets registrationTargets(Session session, WebsitePasskeyRegistration request, VaultStore storage,
                                              BooleanSupplier current) throws Exception {
-        resolvePasskeyWriteTarget(session, current);
+        PasskeyWriteTarget target = resolvePasskeyWriteTarget(session, current);
         JSONObject pending = storage.pendingPasskey(session, request);
         if (pending != null) {
             requirePasskeyKey(pending, VaultCreate.keyId(session));
-            return new RegistrationTargets(new JSONArray(), pending);
+            if (target.mode == PasskeyWriteSupport.Mode.LOCAL) {
+                UUID pendingDestination = passkeyDestination(pending);
+                if (pendingDestination != null && !isPendingLocalDestinationUsable(session.snapshot, pendingDestination)) {
+                    storage.clearPendingPasskey(session, request);
+                    pending = null;
+                }
+            }
+            if (pending != null) {
+                return new RegistrationTargets(new JSONArray(), pending);
+            }
         }
+        JSONArray sourceCiphers = array(session.snapshot.getJSONObject("sync"), "ciphers", true);
+        JSONArray eligibleCiphers = target.mode == PasskeyWriteSupport.Mode.LOCAL
+                ? filterLocalPasskeyPickerCiphers(sourceCiphers)
+                : sourceCiphers;
         JSONArray choices = (JSONArray)NativeSdk.execute(new JSONObject().put("op", "website-passkey-registration-targets")
                 .put("origin", request.origin.toASCIIString())
-                .put("ciphers", array(session.snapshot.getJSONObject("sync"), "ciphers", true)), session.key);
+                .put("ciphers", eligibleCiphers), session.key);
         return new RegistrationTargets(choices, null);
+    }
+
+    static JSONArray filterLocalPasskeyPickerCiphers(JSONArray ciphers) {
+        JSONArray eligible = new JSONArray();
+        if (ciphers == null) return eligible;
+        for (int i = 0; i < ciphers.length(); i++) {
+            JSONObject candidate = ciphers.optJSONObject(i);
+            if (candidate == null) continue;
+            try {
+                Object rev = field(candidate, "revisionDate");
+                if (rev instanceof String) {
+                    String s = (String) rev;
+                    if (!s.isEmpty() && s.equals(s.trim())) {
+                        eligible.put(candidate);
+                    }
+                }
+            } catch (Exception ignored) {
+                // Skip ambiguous/malformed cipher records from local picker choices.
+            }
+        }
+        return eligible;
+    }
+
+    static boolean isPendingLocalDestinationUsable(JSONObject snapshot, UUID destination) {
+        if (destination == null) return true;
+        if (snapshot == null) return false;
+        try {
+            Object ciphersObj = field(snapshot.getJSONObject("sync"), "ciphers");
+            if (!(ciphersObj instanceof JSONArray)) return false;
+            JSONArray ciphers = (JSONArray) ciphersObj;
+            JSONObject match = null;
+            String targetId = destination.toString();
+            for (int i = 0; i < ciphers.length(); i++) {
+                JSONObject candidate = ciphers.optJSONObject(i);
+                if (candidate == null) continue;
+                Object rawId = field(candidate, "id");
+                if (rawId instanceof String && targetId.equalsIgnoreCase((String) rawId)) {
+                    if (match != null) return false;
+                    match = candidate;
+                }
+            }
+            if (match == null) return false;
+            Object rawType = field(match, "type");
+            if (!(rawType instanceof Number) || ((Number) rawType).intValue() != 1) return false;
+            Object rawRev = field(match, "revisionDate");
+            if (!(rawRev instanceof String)) return false;
+            String revStr = (String) rawRev;
+            if (revStr.isEmpty() || !revStr.equals(revStr.trim())) return false;
+            return JSONObject.NULL.equals(field(match, "organizationId")) &&
+                    JSONObject.NULL.equals(field(match, "deletedDate")) &&
+                    JSONObject.NULL.equals(field(match, "archivedDate")) &&
+                    Boolean.TRUE.equals(field(match, "edit")) &&
+                    Boolean.TRUE.equals(field(match, "viewPassword"));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    static final class PasskeyRegistrationResult {
+        final JSONObject response;
+        final JSONObject committedSnapshot;
+        final long committedRevision;
+        final UUID destinationCipherId;
+        final String encryptedCredentialId;
+
+        PasskeyRegistrationResult(
+                JSONObject response,
+                JSONObject committedSnapshot,
+                long committedRevision,
+                UUID destinationCipherId,
+                String encryptedCredentialId
+        ) {
+            this.response = response;
+            this.committedSnapshot = committedSnapshot;
+            this.committedRevision = committedRevision;
+            this.destinationCipherId = destinationCipherId;
+            this.encryptedCredentialId = encryptedCredentialId;
+        }
     }
 
     JSONObject registerWebsitePasskey(Session session, WebsitePasskeyRegistration request, UUID destination,
                                       String password, VaultStore storage, BooleanSupplier current) throws Exception {
+        return registerWebsitePasskeyDetailed(session, request, destination, password, storage, current).response;
+    }
+
+    PasskeyRegistrationResult registerWebsitePasskeyDetailed(Session session, WebsitePasskeyRegistration request,
+                                                             UUID destination, String password, VaultStore storage,
+                                                             BooleanSupplier current) throws Exception {
         PasskeyWriteTarget target = resolvePasskeyWriteTarget(session, current);
         NativeSdk.Key proof;
         try {
@@ -1113,7 +1210,7 @@ final class VaultClient {
         }
         try (NativeSdk.Key verified = proof) {
             if (target.mode == PasskeyWriteSupport.Mode.LOCAL) {
-                return registerLocalPasskey(session, request, destination, target, password, storage, current, verified);
+                return registerLocalPasskey(session, request, destination, target, storage, current, verified);
             }
             session.vault = refresh(session);
             VaultAttachment.requireCurrent(current);
@@ -1148,12 +1245,13 @@ final class VaultClient {
                     receipt = call(target.server, route, serialized, null, session.access, destination);
                 }
                 VaultAttachment.requireCurrent(current);
-                PasskeyWriteSupport.verifyStandardReceipt(
+                UUID cipherId = PasskeyWriteSupport.verifyStandardReceipt(
                         receipt,
                         destination,
                         entry.optString("encryptedCredentialId", ""));
                 storage.clearPendingPasskey(session, request);
-                return entry.getJSONObject("response");
+                return new PasskeyRegistrationResult(
+                        entry.getJSONObject("response"), null, -1L, cipherId, entry.optString("encryptedCredentialId", ""));
             }
 
             Route route = destination == null ? Route.PASSKEY_CREATE : Route.EDIT_SAVE;
@@ -1167,8 +1265,9 @@ final class VaultClient {
                 receipt = call(target.server, route, serialized, null, session.access, destination);
             }
             VaultAttachment.requireCurrent(current);
+            UUID cipherId = destination;
             if (destination == null) {
-                UUID.fromString(receipt.getString("id"));
+                cipherId = UUID.fromString(receipt.getString("id"));
             } else {
                 EditBase saved = editBase(session, destination, receipt);
                 JSONObject login = saved.cipher.getJSONObject("login");
@@ -1178,15 +1277,19 @@ final class VaultClient {
                 }
             }
             storage.clearPendingPasskey(session, request);
-            return entry.getJSONObject("response");
+            return new PasskeyRegistrationResult(
+                    entry.getJSONObject("response"), null, -1L, cipherId, entry.optString("encryptedCredentialId", ""));
         }
     }
 
-    private JSONObject registerLocalPasskey(Session session, WebsitePasskeyRegistration request, UUID destination,
-                                            PasskeyWriteTarget target, String password, VaultStore storage,
-                                            BooleanSupplier current, NativeSdk.Key verified) throws Exception {
+    private PasskeyRegistrationResult registerLocalPasskey(Session session, WebsitePasskeyRegistration request,
+                                                           UUID destination, PasskeyWriteTarget target,
+                                                           VaultStore storage, BooleanSupplier current,
+                                                           NativeSdk.Key verified) throws Exception {
         JSONObject[] result = new JSONObject[2];
-        JSONObject committed = storage.updateLocal(session.snapshot, current, latest -> {
+        UUID[] committedCipherId = new UUID[1];
+        String[] committedCredentialId = new String[1];
+        VaultStore.LocalCommitResult commitResult = storage.updateLocalWithRevision(session.snapshot, current, latest -> {
             Session base = new Session(latest, null, verified, null); // Borrows the verified key.
             Object keyId = VaultCreate.keyId(base);
             JSONObject entry = storage.pendingPasskey(base, request);
@@ -1199,27 +1302,36 @@ final class VaultClient {
                     !java.util.Objects.equals(passkeyDestination(entry), destination)) {
                 throw new SecurityException("The pending passkey belongs to a different destination.");
             }
+            String encryptedCredentialId = entry.getString("encryptedCredentialId");
             PasskeyWriteSupport.LocalMutationResult updated;
             try {
                 updated = PasskeyWriteSupport.applyStandardCipherToSnapshot(
                         latest, new JSONObject(entry.getString("body")), destination,
-                        entry.getString("encryptedCredentialId"), java.time.Instant.now());
-            } catch (EditConflict conflict) {
-                // This staged write never committed and cannot be applied safely. A new
-                // attempt must stage against the latest revision rather than reuse it.
+                        encryptedCredentialId, java.time.Instant.now());
+                LocalVaultImport.requireLocalExportableSize(updated.updatedSnapshot);
+            } catch (SecurityException | IllegalStateException failure) {
+                // This staged write never committed and cannot be applied safely (e.g., revision
+                // changed, destination was archived/trashed/deleted, or vault exceeds export cap).
+                // Clear staging so a new attempt can choose another destination instead of trapping Resume.
                 storage.clearPendingPasskey(base, request);
-                throw conflict;
+                throw failure;
             }
             JSONObject refreshed = decryptLocalSnapshot(updated.updatedSnapshot, verified);
             PasskeyWriteSupport.requireLocalReadback(refreshed, updated.cipherId, entry.getJSONObject("response"));
             result[0] = entry.getJSONObject("response");
             result[1] = refreshed;
+            committedCipherId[0] = updated.cipherId;
+            committedCredentialId[0] = encryptedCredentialId;
             return updated.updatedSnapshot;
         });
-        session.snapshot.put("sync", committed.getJSONObject("sync"));
+        session.snapshot.put("sync", commitResult.snapshot.getJSONObject("sync"));
         session.vault = result[1];
-        storage.mirrorLocalEnvelopeBestEffort(committed, password);
-        return result[0];
+        return new PasskeyRegistrationResult(
+                result[0],
+                commitResult.snapshot,
+                commitResult.revision,
+                committedCipherId[0],
+                committedCredentialId[0]);
     }
 
     static JSONObject decryptLocalSnapshot(JSONObject snapshot, NativeSdk.Key key) throws Exception {

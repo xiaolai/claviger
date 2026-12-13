@@ -118,7 +118,11 @@ class LocalVaultTransactionTest {
                 VaultClient(null).registerWebsitePasskey(session, null, null, password, storage) { true }
             }
             assertThrows(SecurityException::class.java) {
-                LocalVaultMutationSupport.sealSnapshotBytes(opened, password) { _, _, _ -> error("must not derive") }
+                LocalVaultMutationSupport.sealSnapshotBytes(
+                    opened,
+                    password,
+                    keyDeriver = { _, _, _ -> error("must not derive") },
+                )
             }
             val export = dir.resolve("export.claviger")
             assertThrows(SecurityException::class.java) {
@@ -291,6 +295,103 @@ class LocalVaultTransactionTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun clearRemovesLocalEnvelopeMirrorAndTempFile() {
+        val dir = Files.createTempDirectory("claviger-clear-mirror-test").toFile()
+        try {
+            val ctx = object : ContextWrapper(null) { override fun getNoBackupFilesDir() = dir }
+            val storage = VaultStore(ctx)
+            val mirror = storage.localEnvelopeFile()
+            val mirrorTmp = dir.resolve("local-vault.claviger.tmp")
+            val hiddenAtomicTmp = dir.resolve(".local-vault.claviger.123456789.tmp")
+            val unrelatedFile = dir.resolve("keep-me.tmp")
+            mirror.writeText("encrypted-mirror")
+            mirrorTmp.writeText("temp-mirror")
+            hiddenAtomicTmp.writeText("interrupted-atomic-mirror")
+            unrelatedFile.writeText("unrelated")
+            assertTrue(mirror.exists())
+            assertTrue(mirrorTmp.exists())
+            assertTrue(hiddenAtomicTmp.exists())
+
+            val resetBefore = VaultStore.resetEpoch()
+            storage.clear()
+
+            assertTrue("Sign-out clear() must advance resetEpoch", VaultStore.resetEpoch() > resetBefore)
+            assertFalse("Sign-out clear() must delete local-vault.claviger mirror", mirror.exists())
+            assertFalse("Sign-out clear() must delete local-vault.claviger.tmp", mirrorTmp.exists())
+            assertFalse("Sign-out clear() must delete .local-vault.claviger.<nano>.tmp", hiddenAtomicTmp.exists())
+            assertTrue("Unrelated files must not be deleted", unrelatedFile.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun localTransactionRejectsWritesThatWouldExceedExportableBackupLimit() {
+        val opened = snapshot()
+        val oversized = JSONObject(opened.toString())
+        val pad = "a".repeat(LocalVaultImport.MAX_LOCAL_SYNC_PLAINTEXT_BYTES + 1024)
+        oversized.getJSONObject("sync").put("oversized", pad)
+
+        assertThrows(IllegalStateException::class.java) {
+            LocalVaultImport.requireLocalExportableSize(oversized)
+        }
+        // Remote snapshots are not subject to local backup cap during sync.
+        val remoteOversized = JSONObject(oversized.toString()).put("server", "https://vault.example.com")
+        LocalVaultImport.requireLocalExportableSize(remoteOversized)
+        // Normal local snapshot passes cleanly.
+        LocalVaultImport.requireLocalExportableSize(opened)
+    }
+
+    @Test
+    fun commitWithAtomicRevisionCapturesExactCommitRevisionBeforeContendingWriterEntersLock() {
+        val opened = snapshot()
+        val lock = Any()
+        var stored = JSONObject(opened.toString())
+        var revision = 10L
+        val firstCommitted = CountDownLatch(1)
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            val second = workers.submit<VaultStore.LocalCommitResult> {
+                assertTrue(firstCommitted.await(10, SECONDS))
+                VaultStore.commitWithAtomicRevision(
+                    lock,
+                    JSONObject(opened.toString()),
+                    { true },
+                    { JSONObject(stored.toString()) },
+                    { next ->
+                        stored = JSONObject(next.toString())
+                        revision += 1L
+                    },
+                    { revision },
+                    { latest -> createLogin(latest, "2.second").updatedSnapshot },
+                )
+            }
+            val first = VaultStore.commitWithAtomicRevision(
+                lock,
+                JSONObject(opened.toString()),
+                { true },
+                { JSONObject(stored.toString()) },
+                { next ->
+                    stored = JSONObject(next.toString())
+                    revision += 1L
+                    firstCommitted.countDown()
+                    // Hold lock briefly after write; contending writer must wait until first captures revision 11.
+                    Thread.sleep(20)
+                },
+                { revision },
+                { latest -> createLogin(latest, "2.first").updatedSnapshot },
+            )
+            val secondResult = second.get(10, SECONDS)
+            assertEquals(11L, first.revision)
+            assertEquals(12L, secondResult.revision)
+            assertEquals(2, ciphers(secondResult.snapshot).length())
+        } finally {
+            workers.shutdownNow()
+            workers.awaitTermination(10, SECONDS)
         }
     }
 

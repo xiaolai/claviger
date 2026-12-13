@@ -22,6 +22,7 @@ final class LocalVaultTransaction {
             JSONObject updated = mutation.apply(new JSONObject(latest.toString()));
             requireSameLocalVault(latest, updated);
             LocalVaultImport.requireWritableSnapshot(updated);
+            LocalVaultImport.requireLocalExportableSize(updated);
             requireCurrent(current);
             write.write(updated);
             return updated;
@@ -30,6 +31,16 @@ final class LocalVaultTransaction {
 
     private static void requireCurrent(BooleanSupplier current) {
         if (!current.getAsBoolean()) throw new IllegalStateException("The vault or selection changed. Try again.");
+    }
+
+    static boolean isSameLocalVault(JSONObject opened, JSONObject latest) {
+        if (opened == null || latest == null) return false;
+        try {
+            requireSameLocalVault(opened, latest);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static void requireSameLocalVault(JSONObject opened, JSONObject latest) throws Exception {

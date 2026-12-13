@@ -605,6 +605,8 @@ class VaultViewModel(
     private var pendingLocalVaultCreation: ByteArray? = null
     private var pendingLocalVaultExport: ByteArray? = null
     private var sessionEpoch: Long = 0L
+    @Volatile
+    private var syncedLocalVaultRevision: Long = -1L
     private var repromptTokenSeq: Long = 0L
     private var nativeSearchHandle: NativeSdk.SearchHandle? = null
     private val lastUsedMsById: MutableMap<String, Long> = linkedMapOf()
@@ -887,6 +889,7 @@ class VaultViewModel(
         unlockMethod: UnlockMethod = UnlockMethod.MasterPassword,
         folders: List<VaultFolderSummary> = emptyList(),
         collections: List<VaultCollectionSummary> = emptyList(),
+        syncedLocalVaultRevision: Long = -1L,
     ) {
         attachSessionHandle(
             newSession = ClientVaultSessionHandle(newSession),
@@ -895,6 +898,7 @@ class VaultViewModel(
             unlockMethod = unlockMethod,
             folders = folders,
             collections = collections,
+            syncedLocalVaultRevision = syncedLocalVaultRevision,
         )
     }
 
@@ -905,12 +909,14 @@ class VaultViewModel(
         unlockMethod: UnlockMethod = UnlockMethod.MasterPassword,
         folders: List<VaultFolderSummary> = emptyList(),
         collections: List<VaultCollectionSummary> = emptyList(),
+        syncedLocalVaultRevision: Long = -1L,
     ) {
         cancelRevealCountdown()
         cancelTotpTicker()
         session?.close()
         session = newSession
         sessionEpoch += 1L
+        this.syncedLocalVaultRevision = syncedLocalVaultRevision
         activeUnlockKey?.fill(0)
         activeUnlockKey = unlockKey?.copyOf()
         activeUnlockMethod = unlockMethod
@@ -1130,14 +1136,22 @@ class VaultViewModel(
         collections: List<VaultCollectionSummary>? = null,
         expectedEpoch: Long? = null,
         expectedContentVersion: Long? = null,
+        syncedLocalVaultRevision: Long? = null,
+        clearMutating: Boolean = true,
     ) {
         if (expectedEpoch != null && (expectedEpoch != sessionEpoch || !_uiState.value.unlocked)) {
+            return
+        }
+        if (!clearMutating && _uiState.value.isMutating) {
             return
         }
         if (expectedContentVersion != null &&
             AutofillSessionCache.currentContentVersion() != expectedContentVersion
         ) {
             return
+        }
+        if (syncedLocalVaultRevision != null && _uiState.value.unlocked) {
+            this.syncedLocalVaultRevision = syncedLocalVaultRevision
         }
         val computedItems = refreshTotpItems(newItems.distinctBy { it.id }, clockEpochSec())
         val health = computeVaultHealth(computedItems)
@@ -1171,7 +1185,7 @@ class VaultViewModel(
             withRecomputedFilter(
                 state.copy(
                     isSyncing = false,
-                    isMutating = false,
+                    isMutating = if (clearMutating) false else state.isMutating,
                     items = computedItems,
                     folders = nextFolders,
                     collections = nextCollections,
@@ -1329,6 +1343,8 @@ class VaultViewModel(
 
     fun hasActiveSession(): Boolean = session != null && _uiState.value.unlocked
 
+    fun syncedLocalVaultRevision(): Long = syncedLocalVaultRevision
+
     fun setLockOnFold(enabled: Boolean) {
         foldStateMachine.lockOnFold = enabled
         _uiState.update { it.copy(lockOnFold = enabled) }
@@ -1371,18 +1387,39 @@ class VaultViewModel(
     }
 
     internal fun prepareLocalVaultCreation(sealed: ByteArray) {
+        if (pendingLocalVaultCreation !== sealed) {
+            pendingLocalVaultCreation?.fill(0)
+        }
         pendingLocalVaultCreation = sealed
     }
 
     internal fun takeLocalVaultCreation(): ByteArray? =
         pendingLocalVaultCreation.also { pendingLocalVaultCreation = null }
 
+    internal fun clearPendingLocalVaultCreation() {
+        pendingLocalVaultCreation?.fill(0)
+        pendingLocalVaultCreation = null
+    }
+
     internal fun prepareLocalVaultExport(sealed: ByteArray) {
+        if (pendingLocalVaultExport !== sealed) {
+            pendingLocalVaultExport?.fill(0)
+        }
         pendingLocalVaultExport = sealed
     }
 
     internal fun takeLocalVaultExport(): ByteArray? =
         pendingLocalVaultExport.also { pendingLocalVaultExport = null }
+
+    internal fun clearPendingLocalVaultExport() {
+        pendingLocalVaultExport?.fill(0)
+        pendingLocalVaultExport = null
+    }
+
+    private fun clearPendingLocalVaultPayloads() {
+        clearPendingLocalVaultCreation()
+        clearPendingLocalVaultExport()
+    }
 
     internal fun pendingLocalVault(): PendingLocalVault? = pendingLocalVault
 
@@ -1777,6 +1814,8 @@ class VaultViewModel(
 
     fun signOut() {
         pendingLocalVault = null
+        syncedLocalVaultRevision = -1L
+        clearPendingLocalVaultPayloads()
         lock(reason = "Signed out", clearClipboard = true)
         _uiState.update { state ->
             state.copy(
@@ -1810,6 +1849,7 @@ class VaultViewModel(
         nativeSearchHandle = null
         lastUsedMsById.clear()
         sessionEpoch += 1L
+        syncedLocalVaultRevision = -1L
         activeUnlockKey?.fill(0)
         activeUnlockKey = null
         activeUnlockMethod = UnlockMethod.MasterPassword
@@ -1850,6 +1890,8 @@ class VaultViewModel(
         cancelRevealCountdown()
         cancelTotpTicker()
         cancelClipboardClear()
+        syncedLocalVaultRevision = -1L
+        clearPendingLocalVaultPayloads()
         AutofillSessionCache.clear()
         session?.close()
         session = null

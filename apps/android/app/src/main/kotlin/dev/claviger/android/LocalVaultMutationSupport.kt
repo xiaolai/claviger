@@ -3,14 +3,23 @@ package dev.claviger.android
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.SecureRandom
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Base64
+import java.util.Locale
 import java.util.UUID
 
 internal data class LocalSnapshotMutation(
     val updatedSnapshot: JSONObject,
     val targetId: UUID,
+)
+
+internal data class RewrappedLocalKey(
+    val saltB64: String,
+    val wrappedKey: String,
+    val envelopeKeyBytes: ByteArray,
+    val masterKeyB64: String,
 )
 
 /**
@@ -52,6 +61,78 @@ internal object LocalVaultMutationSupport {
         return LocalSnapshotMutation(copy, newId)
     }
 
+    /**
+     * Builds the replacement `login.uris` array for a local login edit, preserving every
+     * original encrypted URI entry (including duplicate URL entries with distinct `match` rules
+     * such as `Never` and `uriChecksum`) for unchanged websites, and encrypting only newly added
+     * or modified entries with Bitwarden default `match = null` (compatible with Android Autofill).
+     */
+    fun buildPreservedLocalUriEntries(
+        baseCipher: JSONObject,
+        decryptedUriByIndex: Map<Int, String>,
+        desiredUris: List<String>,
+        encryptUri: (String) -> String,
+    ): JSONArray {
+        val originalByPlaintext = mutableMapOf<String, ArrayDeque<JSONObject>>()
+        val login = VaultClient.field(baseCipher, "login") as? JSONObject
+        val existingArray = login?.let { VaultClient.field(it, "uris") as? JSONArray }
+        if (existingArray != null) {
+            for (i in 0 until existingArray.length()) {
+                val entry = existingArray.optJSONObject(i) ?: continue
+                val plaintext = decryptedUriByIndex[i]?.trim().orEmpty()
+                if (plaintext.isNotEmpty()) {
+                    originalByPlaintext.getOrPut(plaintext) { ArrayDeque() }.addLast(entry)
+                }
+            }
+        }
+        val normalizedDesired = desiredUris.map { it.trim() }.filter { it.isNotEmpty() }
+        val remainingCounts = mutableMapOf<String, Int>()
+        for (uri in normalizedDesired) {
+            remainingCounts[uri] = (remainingCounts[uri] ?: 0) + 1
+        }
+        val result = JSONArray()
+        for (trimmed in normalizedDesired) {
+            val remainingAfter = (remainingCounts[trimmed] ?: 1) - 1
+            remainingCounts[trimmed] = remainingAfter
+            val queue = originalByPlaintext[trimmed]
+            if (queue != null && queue.isNotEmpty()) {
+                if (remainingAfter == 0) {
+                    while (queue.isNotEmpty()) {
+                        result.put(JSONObject(queue.removeFirst().toString()))
+                    }
+                } else {
+                    result.put(JSONObject(queue.removeFirst().toString()))
+                }
+            } else {
+                result.put(
+                    JSONObject()
+                        .put("uri", encryptUri(trimmed))
+                        .put("match", JSONObject.NULL),
+                )
+            }
+        }
+        return result
+    }
+
+    fun hasExistingEncryptedPassword(baseCipher: JSONObject): Boolean {
+        val login = VaultClient.field(baseCipher, "login") as? JSONObject ?: return false
+        val raw = VaultClient.field(login, "password") as? String ?: return false
+        return raw.isNotBlank()
+    }
+
+    fun findCipherInSnapshot(
+        snapshot: JSONObject,
+        cipherId: UUID,
+    ): JSONObject {
+        val ciphers = VaultClient.field(snapshot.getJSONObject("sync"), "ciphers") as? JSONArray
+            ?: throw IllegalStateException("Local vault has no cipher list.")
+        val id = cipherId.toString()
+        val matches = (0 until ciphers.length()).mapNotNull { ciphers.optJSONObject(it) }
+            .filter { id.equals(VaultClient.field(it, "id") as? String, ignoreCase = true) }
+        return matches.singleOrNull()
+            ?: throw IllegalStateException("Selected item no longer exists in local vault.")
+    }
+
     fun updateCipherInSnapshot(
         snapshot: JSONObject,
         cipherId: UUID,
@@ -59,11 +140,24 @@ internal object LocalVaultMutationSupport {
         now: Instant = Instant.now(),
     ): JSONObject {
         val copy = JSONObject(snapshot.toString())
-        val sync = copy.getJSONObject("sync")
-        val ciphers = ensureArray(sync, "ciphers")
-        val idx = findIndexById(ciphers, cipherId.toString())
+        val ciphers = VaultClient.field(copy.getJSONObject("sync"), "ciphers") as? JSONArray
+            ?: error("Local vault has no cipher list.")
+        val id = cipherId.toString()
+        val matchingIndices = (0 until ciphers.length()).filter { idx ->
+            val obj = ciphers.optJSONObject(idx) ?: return@filter false
+            id.equals(VaultClient.field(obj, "id") as? String, ignoreCase = true)
+        }
+        val idx = matchingIndices.singleOrNull()
             ?: throw IllegalStateException("The selected item no longer exists in the local vault.")
-        var updated = ciphers.getJSONObject(idx)
+        val target = ciphers.getJSONObject(idx)
+        check(
+            VaultClient.field(target, "organizationId") == JSONObject.NULL &&
+                VaultClient.field(target, "edit") == true &&
+                VaultClient.field(target, "viewPassword") == true,
+        ) {
+            "This item is read only."
+        }
+        var updated = target
         for (change in encryptedChanges) {
             updated = StandardVaultWriteSupport.applyEncryptedEditToCipher(updated, change, now)
         }
@@ -159,16 +253,20 @@ internal object LocalVaultMutationSupport {
     ): JSONObject {
         val copy = JSONObject(snapshot.toString())
         val sync = copy.getJSONObject("sync")
-        val ciphers = ensureArray(sync, "ciphers")
+        val ciphers = when (val existing = VaultClient.field(sync, "ciphers")) {
+            is JSONArray -> existing
+            JSONObject.NULL -> return copy
+            else -> error("Local vault has an invalid cipher list.")
+        }
         val next = JSONArray()
         for (i in 0 until ciphers.length()) {
             val item = ciphers.optJSONObject(i) ?: continue
-            val id = item.optString("id", item.optString("Id", ""))
+            val id = VaultClient.field(item, "id") as? String ?: ""
             if (!cipherId.toString().equals(id, ignoreCase = true)) {
                 next.put(item)
             }
         }
-        sync.put("ciphers", next)
+        replaceWireField(sync, "ciphers", "Ciphers", next)
         return copy
     }
 
@@ -182,7 +280,14 @@ internal object LocalVaultMutationSupport {
         }
         val copy = JSONObject(snapshot.toString())
         val sync = copy.getJSONObject("sync")
-        val folders = ensureArray(sync, "folders")
+        val folders = when (val existing = VaultClient.field(sync, "folders")) {
+            is JSONArray -> existing
+            JSONObject.NULL -> JSONArray().also {
+                sync.remove("Folders")
+                sync.put("folders", it)
+            }
+            else -> error("Local vault has an invalid folder list.")
+        }
         val folderId = UUID.randomUUID()
         val timestamp = DateTimeFormatter.ISO_INSTANT.format(now)
         folders.put(
@@ -205,12 +310,18 @@ internal object LocalVaultMutationSupport {
         }
         val copy = JSONObject(snapshot.toString())
         val sync = copy.getJSONObject("sync")
-        val folders = ensureArray(sync, "folders")
-        val idx = findIndexById(folders, folderId.toString())
+        val folders = VaultClient.field(sync, "folders") as? JSONArray
+            ?: throw IllegalStateException("Folder not found in local vault.")
+        val targetId = folderId.toString()
+        val matchingIndices = (0 until folders.length()).filter { idx ->
+            val obj = folders.optJSONObject(idx) ?: return@filter false
+            targetId.equals(VaultClient.field(obj, "id") as? String, ignoreCase = true)
+        }
+        val idx = matchingIndices.singleOrNull()
             ?: throw IllegalStateException("Folder not found in local vault.")
         val updated = JSONObject(folders.getJSONObject(idx).toString())
-            .put("name", encryptedName)
-            .put("revisionDate", DateTimeFormatter.ISO_INSTANT.format(now))
+        replaceWireField(updated, "name", "Name", encryptedName)
+        bumpCipherRevision(updated, now)
         folders.put(idx, updated)
         return copy
     }
@@ -222,24 +333,33 @@ internal object LocalVaultMutationSupport {
     ): JSONObject {
         val copy = JSONObject(snapshot.toString())
         val sync = copy.getJSONObject("sync")
-        val folders = ensureArray(sync, "folders")
-        val nextFolders = JSONArray()
-        for (i in 0 until folders.length()) {
-            val f = folders.optJSONObject(i) ?: continue
-            val id = f.optString("id", f.optString("Id", ""))
-            if (!folderId.toString().equals(id, ignoreCase = true)) {
-                nextFolders.put(f)
+        when (val existingFolders = VaultClient.field(sync, "folders")) {
+            is JSONArray -> {
+                val nextFolders = JSONArray()
+                for (i in 0 until existingFolders.length()) {
+                    val f = existingFolders.optJSONObject(i) ?: continue
+                    val id = VaultClient.field(f, "id") as? String ?: ""
+                    if (!folderId.toString().equals(id, ignoreCase = true)) {
+                        nextFolders.put(f)
+                    }
+                }
+                replaceWireField(sync, "folders", "Folders", nextFolders)
             }
+            JSONObject.NULL -> Unit
+            else -> error("Local vault has an invalid folder list.")
         }
-        sync.put("folders", nextFolders)
 
-        val ciphers = sync.optJSONArray("ciphers")
+        val ciphers = when (val existingCiphers = VaultClient.field(sync, "ciphers")) {
+            is JSONArray -> existingCiphers
+            JSONObject.NULL -> null
+            else -> error("Local vault has an invalid cipher list.")
+        }
         if (ciphers != null) {
             for (i in 0 until ciphers.length()) {
                 val c = ciphers.optJSONObject(i) ?: continue
-                val assigned = c.optString("folderId", "")
+                val assigned = VaultClient.field(c, "folderId") as? String ?: ""
                 if (folderId.toString().equals(assigned, ignoreCase = true)) {
-                    c.put("folderId", JSONObject.NULL)
+                    replaceWireField(c, "folderId", "FolderId", JSONObject.NULL)
                     bumpCipherRevision(c, now)
                 }
             }
@@ -247,29 +367,80 @@ internal object LocalVaultMutationSupport {
         return copy
     }
 
+    fun rewrapLocalKeyViaNativeSdk(
+        password: String,
+        oldSalt: String,
+        newSaltB64: String,
+        kdf: LocalVaultKdf,
+        wrappedKey: String,
+    ): RewrappedLocalKey {
+        val request = JSONObject()
+            .put("op", "rewrap-local-key")
+            .put("password", password)
+            .put("oldSalt", oldSalt)
+            .put("newSalt", newSaltB64)
+            .put("kdf", kdf.toJsonObject())
+            .put("wrappedKey", wrappedKey)
+        val response = NativeSdk.execute(request, null) as? JSONObject
+            ?: throw IllegalStateException("Unexpected rewrap-local-key response from native vault engine.")
+        val salt = response.optString("salt", "").trim()
+        val rewrappedKey = response.optString("wrappedKey", "").trim()
+        val envelopeKeyB64 = response.optString("envelopeKey", "").trim()
+        val masterKeyB64 = response.optString("masterKey", "").trim()
+        val envelopeKeyBytes = Base64.getDecoder().decode(envelopeKeyB64)
+        require(salt.isNotBlank() && rewrappedKey.isNotBlank() && envelopeKeyBytes.size == 32 && masterKeyB64.isNotBlank()) {
+            "Invalid rewrap-local-key output from native vault engine."
+        }
+        return RewrappedLocalKey(
+            saltB64 = salt,
+            wrappedKey = rewrappedKey,
+            envelopeKeyBytes = envelopeKeyBytes,
+            masterKeyB64 = masterKeyB64,
+        )
+    }
+
     /**
      * Seals [snapshot]'s `sync` payload into a canonical `CLAVIGER_VAULT` v1 AES-256-GCM
      * envelope and writes it atomically to [targetFile] with owner-only `0600` permissions.
      */
+    @JvmOverloads
     fun sealAndWriteLocalVault(
         snapshot: JSONObject,
         masterPassword: String,
         targetFile: File,
         keyDeriver: (password: String, effectiveSaltB64: String, kdf: LocalVaultKdf) -> DerivedLocalKeys =
             LocalVaultImport::deriveLocalKeysViaNativeSdk,
+        localKeyRewrapper: (
+            password: String,
+            oldSalt: String,
+            newSaltB64: String,
+            kdf: LocalVaultKdf,
+            wrappedKey: String,
+        ) -> RewrappedLocalKey = ::rewrapLocalKeyViaNativeSdk,
     ): ByteArray {
-        val sealed = sealSnapshotBytes(snapshot, masterPassword, keyDeriver)
+        val sealed = sealSnapshotBytes(snapshot, masterPassword, keyDeriver, localKeyRewrapper)
         LocalVaultImport.writeEnvelopeAtomic0600(targetFile, sealed)
         return sealed
     }
 
+    @JvmOverloads
     fun sealSnapshotBytes(
         snapshot: JSONObject,
         masterPassword: String,
         keyDeriver: (password: String, effectiveSaltB64: String, kdf: LocalVaultKdf) -> DerivedLocalKeys =
             LocalVaultImport::deriveLocalKeysViaNativeSdk,
+        localKeyRewrapper: (
+            password: String,
+            oldSalt: String,
+            newSaltB64: String,
+            kdf: LocalVaultKdf,
+            wrappedKey: String,
+        ) -> RewrappedLocalKey = ::rewrapLocalKeyViaNativeSdk,
     ): ByteArray {
         LocalVaultImport.requireWritableSnapshot(snapshot)
+        if (masterPassword.isEmpty()) {
+            throw IllegalArgumentException("Master password is required to seal local vault.")
+        }
         val kdfObj = snapshot.optJSONObject("kdf")
         val kdf = if (kdfObj != null) {
             LocalVaultKdf(
@@ -281,14 +452,59 @@ internal object LocalVaultMutationSupport {
         } else {
             LocalVaultKdf(type = 0, iterations = 600_000)
         }
-        val saltHex = snapshot.optString("localSaltHex", "")
-        val saltB64 = if (saltHex.length == 64) {
-            val bytes = ByteArray(32) { i ->
-                saltHex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        val saltHex = snapshot.optString("localSaltHex", "").trim()
+        val saltB64 = when {
+            saltHex.isEmpty() -> null
+            saltHex.length == 64 && saltHex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } -> {
+                val bytes = ByteArray(32) { i ->
+                    saltHex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+                }
+                Base64.getEncoder().encodeToString(bytes)
             }
-            Base64.getEncoder().encodeToString(bytes)
-        } else {
-            null
+            else -> throw IllegalArgumentException("Invalid local vault salt.")
+        }
+        val rawEmail = snapshot.optString("email", "")
+        val wrappedKey = snapshot.optString("wrappedKey", "").trim()
+        val isEmailSalted = saltB64 == null && wrappedKey.isNotEmpty() && rawEmail.isNotEmpty()
+        if (isEmailSalted) {
+            // Re-wrap profile.key from the exact email salt used by VaultClient.keyRequest to the
+            // random 32-byte envelope salt so the exported .claviger archive contains pure top-level
+            // Bitwarden sync JSON compatible with Apple, Web, Desktop, HarmonyOS, and Android.
+            val newSaltB64 = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                .let { Base64.getEncoder().encodeToString(it) }
+            val rewrapped = localKeyRewrapper(
+                masterPassword,
+                rawEmail,
+                newSaltB64,
+                kdf,
+                wrappedKey,
+            )
+            return try {
+                val syncCopy = JSONObject(snapshot.getJSONObject("sync").toString())
+                val profile = VaultClient.field(syncCopy, "profile") as? JSONObject
+                    ?: throw IllegalStateException("Local vault is missing profile metadata.")
+                syncCopy.remove("Profile")
+                syncCopy.put("profile", profile)
+                val profileId = (VaultClient.field(profile, "id") as? String)?.trim().orEmpty()
+                    .ifEmpty { snapshot.optString("account", "").trim() }
+                val profileEmail = (VaultClient.field(profile, "email") as? String)?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                    .ifEmpty { rawEmail.trim().lowercase(Locale.ROOT) }
+                if (profileId.isEmpty() || profileEmail.isEmpty()) {
+                    throw IllegalStateException("Local vault profile is incomplete.")
+                }
+                replaceWireField(profile, "id", "Id", profileId)
+                replaceWireField(profile, "email", "Email", profileEmail)
+                replaceWireField(profile, "key", "Key", rewrapped.wrappedKey)
+                LocalVaultImport.sealEnvelopeWithKey(
+                    plaintextJson = syncCopy.toString(),
+                    kdf = kdf,
+                    saltB64 = rewrapped.saltB64,
+                    hasKeyfile = false,
+                    envelopeKey = rewrapped.envelopeKeyBytes,
+                )
+            } finally {
+                rewrapped.envelopeKeyBytes.fill(0)
+            }
         }
         return LocalVaultImport.sealEnvelope(
             plaintextJson = snapshot.getJSONObject("sync").toString(),
@@ -297,24 +513,5 @@ internal object LocalVaultMutationSupport {
             saltB64 = saltB64,
             keyDeriver = keyDeriver,
         )
-    }
-
-    private fun ensureArray(parent: JSONObject, key: String): JSONArray {
-        val existing = parent.optJSONArray(key)
-        if (existing != null) return existing
-        val created = JSONArray()
-        parent.put(key, created)
-        return created
-    }
-
-    private fun findIndexById(array: JSONArray, targetId: String): Int? {
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val id = obj.optString("id", obj.optString("Id", ""))
-            if (targetId.equals(id, ignoreCase = true)) {
-                return i
-            }
-        }
-        return null
     }
 }

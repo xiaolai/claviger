@@ -101,6 +101,7 @@ pub unsafe extern "C" fn claviger_sdk_invoke(
                 }
                 Some("create-local-vault") => create_local_vault(&value),
                 Some("derive-local-keys") => derive_local_keys(&value),
+                Some("rewrap-local-key") => rewrap_local_key(&value),
                 _ => invoke(value),
             }) {
             Ok(result) => json!({"result": result}),
@@ -1238,6 +1239,49 @@ fn derive_local_keys(input: &Value) -> Outcome<Value> {
     let result = json!({
         "envelopeKey": base64::engine::general_purpose::STANDARD.encode(envelope_key),
         "masterKey": master_key.to_base64().to_string(),
+    });
+    envelope_key.zeroize();
+    Ok(result)
+}
+
+fn rewrap_local_key(input: &Value) -> Outcome<Value> {
+    use base64::Engine as _;
+    use rand::Rng as _;
+    let password = text(&input["password"])?;
+    if password.is_empty() {
+        return Err("password");
+    }
+    let old_salt = text(&input["oldSalt"])?;
+    if old_salt.is_empty() {
+        return Err("invalid");
+    }
+    let kdf_cfg = kdf(&input["kdf"])?;
+    let wrapped_key = encrypted(&input["wrappedKey"])?;
+    let mut new_salt = [0u8; 32];
+    if let Some(provided) = input["newSalt"].as_str() {
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(provided)
+            .map_err(|_| "invalid")?;
+        if decoded.len() != 32 {
+            return Err("invalid");
+        }
+        new_salt.copy_from_slice(&decoded);
+    } else if !input["newSalt"].is_null() {
+        return Err("invalid");
+    } else {
+        rand::rng().fill_bytes(&mut new_salt);
+    }
+    let old_master = MasterKey::derive(password, old_salt, &kdf_cfg).map_err(|_| "kdf")?;
+    let user_key = old_master.decrypt_user_key(wrapped_key).map_err(|_| "password")?;
+    let new_salt_hex = hex_lower(&new_salt);
+    let new_master = MasterKey::derive(password, &new_salt_hex, &kdf_cfg).map_err(|_| "kdf")?;
+    let new_wrapped = new_master.encrypt_user_key(&user_key).map_err(|_| "ciphertext")?;
+    let mut envelope_key = local_envelope_key(&new_master)?;
+    let result = json!({
+        "salt": base64::engine::general_purpose::STANDARD.encode(new_salt),
+        "wrappedKey": new_wrapped.to_string(),
+        "envelopeKey": base64::engine::general_purpose::STANDARD.encode(envelope_key),
+        "masterKey": new_master.to_base64().to_string(),
     });
     envelope_key.zeroize();
     Ok(result)

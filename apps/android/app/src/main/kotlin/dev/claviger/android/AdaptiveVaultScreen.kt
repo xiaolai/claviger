@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -146,6 +147,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -290,6 +292,10 @@ fun AdaptiveVaultScreen(
             hasPendingLocalVault = uiState.hasPendingLocalVault,
             pendingLocalVaultVersion = uiState.pendingLocalVaultVersion,
             hasCachedVault = uiState.effectiveHasCachedVault,
+            canSignOutWhileLocked = canSignOutFromLockScreen(
+                hasPersistedVault = uiState.hasCachedVault,
+                cachedServerUrl = uiState.serverUrl,
+            ),
             isAuthenticating = uiState.isAuthenticating,
             authError = uiState.authError,
             biometricReady = uiState.biometricAvailable && uiState.effectiveBiometricEnabled,
@@ -303,6 +309,7 @@ fun AdaptiveVaultScreen(
             onUnlockWithBiometrics = onUnlockWithBiometrics,
             onUnlockWithPin = onUnlockWithPin,
             onClearAuthError = onClearAuthError,
+            onSignOut = onSignOut,
         )
         return
     }
@@ -826,48 +833,90 @@ internal fun resetUnlockFieldsForCachedVault(
 private fun CreateLocalVaultDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     val mismatch = confirmation.isNotEmpty() && password != confirmation
+    val canConfirm = password.isNotBlank() && password == confirmation
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onDismiss() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create New Vault") },
+        title = { Text(stringResource(R.string.local_vault_create_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
             ) {
-                Text("Choose a strong master password. You’ll use it to unlock the vault after saving.")
+                Text(stringResource(R.string.local_vault_create_prompt))
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Master Password") },
+                    label = { Text(stringResource(R.string.local_vault_master_password)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next,
+                    ),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { passwordVisible = !passwordVisible },
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = stringResource(
+                                    if (passwordVisible) R.string.local_vault_hide_password else R.string.local_vault_show_password,
+                                ),
+                            )
+                        }
+                    },
                 )
                 OutlinedTextField(
                     value = confirmation,
                     onValueChange = { confirmation = it },
-                    label = { Text("Confirm Master Password") },
+                    label = { Text(stringResource(R.string.local_vault_confirm_master_password)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     isError = mismatch,
-                    supportingText = if (mismatch) ({ Text("Passwords do not match.") }) else null,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    supportingText = if (mismatch) {
+                        { Text(stringResource(R.string.local_vault_passwords_mismatch)) }
+                    } else {
+                        null
+                    },
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (canConfirm) {
+                                onCreate(password)
+                            }
+                        },
+                    ),
                 )
-                Text("The saved .claviger file isn’t updated as you edit your vault. Export a fresh backup when needed.")
+                Text(stringResource(R.string.local_vault_create_backup_note))
             }
         },
         confirmButton = {
             TextButton(
-                enabled = password.isNotBlank() && password == confirmation,
+                enabled = canConfirm,
                 onClick = { onCreate(password) },
-            ) { Text("Choose Save Location") }
+            ) { Text(stringResource(R.string.local_vault_choose_save_location)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
     )
 }
 
@@ -882,6 +931,7 @@ private fun LockedVaultScreen(
     cachedEmail: String = initialEmail,
     localVaultName: String?,
     hasCachedVault: Boolean,
+    canSignOutWhileLocked: Boolean = false,
     isAuthenticating: Boolean,
     authError: String?,
     biometricReady: Boolean,
@@ -897,6 +947,7 @@ private fun LockedVaultScreen(
     onUnlockWithBiometrics: () -> Unit,
     onUnlockWithPin: (String) -> Unit,
     onClearAuthError: () -> Unit,
+    onSignOut: () -> Unit = {},
 ) {
     var pinInput by remember(pinLength) { mutableStateOf("") }
     var serverUrl by remember(initialServerUrl, hasPendingLocalVault, pendingLocalVaultVersion) { mutableStateOf(initialServerUrl) }
@@ -913,6 +964,7 @@ private fun LockedVaultScreen(
     var onboardingSource by remember { mutableStateOf(VaultOnboardingSource.SelfHostedServer) }
     var showTwoFactorField by remember { mutableStateOf(false) }
     var showCreateLocalVault by remember { mutableStateOf(false) }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
     val colors = LocalClavigerColors.current
 
     LaunchedEffect(hasPendingLocalVault, pendingLocalVaultVersion) {
@@ -938,9 +990,14 @@ private fun LockedVaultScreen(
     val serverHost = remember(serverUrl) {
         runCatching { URI(serverUrl.trim()).host ?: serverUrl.trim() }.getOrDefault(serverUrl.trim())
     }
-    val accountBadgeLabel = remember(email, serverUrl, serverHost, localVaultName) {
+    val localVaultBadge = if (!localVaultName.isNullOrBlank() && VaultClient.isLocalOrigin(serverUrl)) {
+        stringResource(R.string.local_vault_badge, localVaultName)
+    } else {
+        null
+    }
+    val accountBadgeLabel = remember(email, serverUrl, serverHost, localVaultName, localVaultBadge) {
         when {
-            !localVaultName.isNullOrBlank() && VaultClient.isLocalOrigin(serverUrl) -> "$localVaultName · Local"
+            localVaultBadge != null -> localVaultBadge
             email.isNotBlank() && serverHost.isNotBlank() -> "$email · $serverHost"
             email.isNotBlank() -> email
             !localVaultName.isNullOrBlank() -> localVaultName
@@ -954,6 +1011,39 @@ private fun LockedVaultScreen(
             onCreate = { password ->
                 showCreateLocalVault = false
                 onCreateLocalVault(password)
+            },
+        )
+    }
+
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            title = { Text(stringResource(R.string.settings_sign_out_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (VaultClient.isLocalOrigin(cachedServerUrl)) {
+                            R.string.settings_sign_out_local_body
+                        } else {
+                            R.string.settings_sign_out_body
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSignOutConfirm = false
+                        onSignOut()
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_sign_out))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirm = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             },
         )
     }
@@ -1202,11 +1292,13 @@ private fun LockedVaultScreen(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        text = if (hasCachedVault) {
-                                            "Open an existing local vault file. No server is required."
-                                        } else {
-                                            "Create a vault on this phone or open an existing file. No server is required."
-                                        },
+                                        text = stringResource(
+                                            if (hasCachedVault) {
+                                                R.string.local_vault_open_only_subtitle
+                                            } else {
+                                                R.string.local_vault_create_or_open_subtitle
+                                            },
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1223,7 +1315,7 @@ private fun LockedVaultScreen(
                                     modifier = Modifier.fillMaxWidth()
                                         .heightIn(min = ClavigerTokens.Row.itemMinHeight),
                                 ) {
-                                    Text("Create New Vault")
+                                    Text(stringResource(R.string.local_vault_create_title))
                                 }
                                 Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
                             }
@@ -1380,6 +1472,18 @@ private fun LockedVaultScreen(
                         ) {
                             Text(
                                 if (showSwitchAccount) "Back to Cached Vault" else "Sign In Online / Switch Account",
+                            )
+                        }
+                    }
+                    if (canSignOutWhileLocked && (showSwitchAccount || hasPendingLocalVault || !authError.isNullOrBlank())) {
+                        Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
+                        TextButton(
+                            onClick = { showSignOutConfirm = true },
+                            enabled = !isAuthenticating,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_sign_out),
+                                color = MaterialTheme.colorScheme.error,
                             )
                         }
                     }
@@ -3691,11 +3795,13 @@ private fun SettingsPane(
             title = { Text(stringResource(R.string.settings_sign_out_title)) },
             text = {
                 Text(
-                    if (isLocalVault) {
-                        "Signing out removes the active vault from this device. Export an encrypted backup first to keep your edits."
-                    } else {
-                        stringResource(R.string.settings_sign_out_body)
-                    },
+                    stringResource(
+                        if (isLocalVault && !keyfileReadOnly) {
+                            R.string.settings_sign_out_local_body
+                        } else {
+                            R.string.settings_sign_out_body
+                        },
+                    ),
                 )
             },
             confirmButton = {
@@ -3725,7 +3831,18 @@ private fun SettingsPane(
             verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
         ) {
             if (keyfileReadOnly) {
-                Text(LocalVaultImport.KEYFILE_READ_ONLY, style = MaterialTheme.typography.bodyMedium)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                    color = LocalClavigerColors.current.bgSurfaceElevated,
+                ) {
+                    Text(
+                        text = stringResource(R.string.local_vault_keyfile_read_only),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(ClavigerTokens.Spacing.md),
+                    )
+                }
             }
             Text(stringResource(R.string.settings_security_title), style = MaterialTheme.typography.titleLarge)
             Row(

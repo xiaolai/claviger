@@ -31,6 +31,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 @TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public final class CredentialService extends CredentialProviderService {
@@ -44,6 +46,7 @@ public final class CredentialService extends CredentialProviderService {
     private static final String STATE = "dev.claviger.android.credential.STATE";
     private static final String PROCESS = "dev.claviger.android.credential.PROCESS";
     private static final String SNAPSHOT = "dev.claviger.android.credential.SNAPSHOT";
+    private static final String RESET_EPOCH = "dev.claviger.android.credential.RESET_EPOCH";
     private static final String SLICE_HINT = "androidx.credentials.provider.credentialEntry.SLICE_HINT_";
 
     @Override public void onBeginGetCredential(BeginGetCredentialRequest request, CancellationSignal cancellation,
@@ -90,26 +93,142 @@ public final class CredentialService extends CredentialProviderService {
                     .putExtra(EXPECTED_ORIGIN, site.toASCIIString())
                     .putExtra(STATE, credentialState.get())
                     .putExtra(PROCESS, process)
-                    .putExtra(SNAPSHOT, VaultStore.revision());
+                    .putExtra(SNAPSHOT, VaultStore.revision())
+                    .putExtra(RESET_EPOCH, VaultStore.resetEpoch());
         }
     }
 
     static boolean currentChallenge(Intent challenge) {
-        return currentChallenge(challenge, 0L);
-    }
-
-    static boolean currentAfterLocalRegistration(Intent challenge) {
-        // The local transaction required this exact challenge revision before it committed.
-        // Allow its own single save, not an unrelated save or an invalidated provider state.
-        return currentChallenge(challenge, 1L);
-    }
-
-    private static boolean currentChallenge(Intent challenge, long ownWrites) {
         synchronized (VaultStore.class) {
             long issuedRevision = challenge.getLongExtra(SNAPSHOT, -1);
-            return issuedRevision >= 0 && process.equals(challenge.getStringExtra(PROCESS)) &&
+            long issuedReset = challenge.getLongExtra(RESET_EPOCH, -1);
+            return issuedRevision >= 0 && issuedReset >= 0 &&
+                    process.equals(challenge.getStringExtra(PROCESS)) &&
                     challenge.getLongExtra(STATE, -1) == credentialState.get() &&
-                    issuedRevision + ownWrites == VaultStore.revision();
+                    issuedReset == VaultStore.resetEpoch() &&
+                    issuedRevision == VaultStore.revision();
+        }
+    }
+
+    static boolean currentAfterLocalRegistration(
+            Intent challenge,
+            VaultStore storage,
+            JSONObject committedSnapshot,
+            long committedRevision,
+            UUID destinationCipherId,
+            String encryptedCredentialId
+    ) {
+        synchronized (VaultStore.class) {
+            long issuedRevision = challenge.getLongExtra(SNAPSHOT, -1);
+            long currentRevision = VaultStore.revision();
+            long expectedExact = committedRevision > 0 ? committedRevision : issuedRevision + 1L;
+            JSONObject latest = null;
+            if (currentRevision > expectedExact) {
+                try {
+                    latest = storage.read();
+                } catch (Exception ignored) {
+                    latest = null;
+                }
+            }
+            return isLocalRegistrationValidAfterCommit(
+                    process,
+                    challenge.getStringExtra(PROCESS),
+                    credentialState.get(),
+                    challenge.getLongExtra(STATE, -1),
+                    issuedRevision,
+                    committedRevision,
+                    currentRevision,
+                    challenge.getLongExtra(RESET_EPOCH, -1),
+                    VaultStore.resetEpoch(),
+                    committedSnapshot,
+                    latest,
+                    destinationCipherId,
+                    encryptedCredentialId
+            );
+        }
+    }
+
+    static boolean isLocalRegistrationValidAfterCommit(
+            String expectedProcess,
+            String challengeProcess,
+            long expectedState,
+            long challengeState,
+            long issuedRevision,
+            long committedRevision,
+            long currentRevision,
+            long issuedResetEpoch,
+            long currentResetEpoch,
+            JSONObject committedSnapshot,
+            JSONObject latestStoredSnapshot,
+            UUID destinationCipherId,
+            String encryptedCredentialId
+    ) {
+        if (issuedRevision < 0 ||
+                expectedProcess == null ||
+                !expectedProcess.equals(challengeProcess) ||
+                challengeState != expectedState ||
+                issuedResetEpoch < 0 ||
+                issuedResetEpoch != currentResetEpoch ||
+                committedSnapshot == null) {
+            return false;
+        }
+        long expectedExact = committedRevision > 0 ? committedRevision : issuedRevision + 1L;
+        if (expectedExact <= issuedRevision || currentRevision < expectedExact) {
+            return false;
+        }
+        // Fast path: no concurrent store write occurred after our commit, so avoid a redundant
+        // Keystore read whose transient failure could reject an already-saved passkey.
+        if (currentRevision == expectedExact) {
+            return true;
+        }
+        // Concurrent store write occurred: verify same local vault AND that the destination login
+        // is still an active, personal, non-archived, non-trashed login containing our passkey.
+        if (latestStoredSnapshot == null ||
+                !LocalVaultTransaction.isSameLocalVault(committedSnapshot, latestStoredSnapshot) ||
+                destinationCipherId == null ||
+                encryptedCredentialId == null ||
+                encryptedCredentialId.isEmpty()) {
+            return false;
+        }
+        return hasActivePersonalPasskeyCipher(latestStoredSnapshot, destinationCipherId, encryptedCredentialId);
+    }
+
+    private static boolean hasActivePersonalPasskeyCipher(
+            JSONObject snapshot,
+            UUID destinationCipherId,
+            String encryptedCredentialId
+    ) {
+        try {
+            Object ciphersObj = VaultClient.field(snapshot.getJSONObject("sync"), "ciphers");
+            if (!(ciphersObj instanceof JSONArray)) return false;
+            JSONArray ciphers = (JSONArray) ciphersObj;
+            JSONObject match = null;
+            String targetId = destinationCipherId.toString();
+            for (int i = 0; i < ciphers.length(); i++) {
+                JSONObject candidate = ciphers.optJSONObject(i);
+                if (candidate == null) continue;
+                Object rawId = VaultClient.field(candidate, "id");
+                if (rawId instanceof String && targetId.equalsIgnoreCase((String) rawId)) {
+                    if (match != null) return false;
+                    match = candidate;
+                }
+            }
+            if (match == null) return false;
+            Object rawType = VaultClient.field(match, "type");
+            if (!(rawType instanceof Number) || ((Number) rawType).intValue() != 1) return false;
+            if (!JSONObject.NULL.equals(VaultClient.field(match, "organizationId")) ||
+                    !JSONObject.NULL.equals(VaultClient.field(match, "deletedDate")) ||
+                    !JSONObject.NULL.equals(VaultClient.field(match, "archivedDate")) ||
+                    !Boolean.TRUE.equals(VaultClient.field(match, "viewPassword"))) {
+                return false;
+            }
+            Object loginObj = VaultClient.field(match, "login");
+            if (!(loginObj instanceof JSONObject)) return false;
+            JSONObject login = (JSONObject) loginObj;
+            VaultClient.field(login, "fido2Credentials"); // Reject ambiguous aliases.
+            return PasskeyWriteSupport.containsEncryptedCredentialId(login, encryptedCredentialId);
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

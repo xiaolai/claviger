@@ -18,7 +18,10 @@ import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -28,7 +31,35 @@ final class VaultStore {
     private static final String KEY_ALIAS = "claviger.offline.vault.v1";
     private static final String CREATE_KEY_ALIAS = "claviger.item.create.v1";
     private static final byte[] DOMAIN = "claviger android snapshot v1".getBytes(StandardCharsets.UTF_8);
+    private static final ExecutorService MIRROR_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "claviger-local-mirror");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static long revision;
+    private static long resetEpoch;
+
+    static final class SnapshotState {
+        final JSONObject snapshot;
+        final long revision;
+        final long resetEpoch;
+
+        SnapshotState(JSONObject snapshot, long revision, long resetEpoch) {
+            this.snapshot = snapshot;
+            this.revision = revision;
+            this.resetEpoch = resetEpoch;
+        }
+    }
+
+    static final class LocalCommitResult {
+        final JSONObject snapshot;
+        final long revision;
+
+        LocalCommitResult(JSONObject snapshot, long revision) {
+            this.snapshot = snapshot;
+            this.revision = revision;
+        }
+    }
     private final AtomicFile snapshot;
     private final AtomicFile deviceFile;
     private final File directory;
@@ -50,12 +81,21 @@ final class VaultStore {
 
     static synchronized long revision() { return revision; }
 
+    static synchronized long resetEpoch() { return resetEpoch; }
+
     boolean hasSnapshot() { return snapshot.getBaseFile().exists(); }
 
     JSONObject read() throws Exception {
         synchronized (VaultStore.class) {
             if (!hasSnapshot()) return null;
             return readSealed(snapshot, KEY_ALIAS, DOMAIN);
+        }
+    }
+
+    SnapshotState readWithState() throws Exception {
+        synchronized (VaultStore.class) {
+            JSONObject current = hasSnapshot() ? readSealed(snapshot, KEY_ALIAS, DOMAIN) : null;
+            return new SnapshotState(current, revision, resetEpoch);
         }
     }
 
@@ -79,25 +119,99 @@ final class VaultStore {
     }
 
     void save(JSONObject value) throws Exception {
+        saveAndReturnRevision(value);
+    }
+
+    long saveAndReturnRevision(JSONObject value) throws Exception {
         synchronized (VaultStore.class) {
             LocalVaultImport.requireWritableSnapshot(value);
             writeSealed(snapshot, KEY_ALIAS, DOMAIN, value);
             ++revision;
+            return revision;
         }
     }
 
     JSONObject updateLocal(JSONObject opened, BooleanSupplier current, LocalVaultTransaction.Mutation mutation)
             throws Exception {
-        // Use the same process-wide lock as enrollment, sign-out and other snapshot writes.
-        return LocalVaultTransaction.update(VaultStore.class, opened, current, this::read, this::save, mutation);
+        return updateLocalWithRevision(opened, current, mutation).snapshot;
+    }
+
+    LocalCommitResult updateLocalWithRevision(
+            JSONObject opened,
+            BooleanSupplier current,
+            LocalVaultTransaction.Mutation mutation
+    ) throws Exception {
+        // Use the same process-wide lock as enrollment, sign-out and other snapshot writes,
+        // and capture the committed revision atomically before releasing VaultStore.class.
+        return commitWithAtomicRevision(
+                VaultStore.class,
+                opened,
+                current,
+                this::read,
+                this::save,
+                VaultStore::revision,
+                mutation);
+    }
+
+    static LocalCommitResult commitWithAtomicRevision(
+            Object lock,
+            JSONObject opened,
+            BooleanSupplier current,
+            LocalVaultTransaction.Read read,
+            LocalVaultTransaction.Write write,
+            LongSupplier revisionReader,
+            LocalVaultTransaction.Mutation mutation
+    ) throws Exception {
+        synchronized (lock) {
+            JSONObject committed = LocalVaultTransaction.update(lock, opened, current, read, write, mutation);
+            return new LocalCommitResult(committed, revisionReader.getAsLong());
+        }
+    }
+
+    void mirrorLocalEnvelopeBestEffortAsync(JSONObject committed, char[] passwordChars) {
+        if (committed == null || passwordChars == null || passwordChars.length == 0
+                || LocalVaultImport.requiresKeyfile(committed)) {
+            return;
+        }
+        final String serialized;
+        try {
+            serialized = committed.toString();
+        } catch (Exception ignored) {
+            return;
+        }
+        mirrorLocalEnvelopeBestEffortAsync(serialized, passwordChars);
+    }
+
+    void mirrorLocalEnvelopeBestEffortAsync(String committedJson, char[] passwordChars) {
+        if (committedJson == null || committedJson.isEmpty()
+                || passwordChars == null || passwordChars.length == 0) {
+            return;
+        }
+        final char[] passwordCopy = Arrays.copyOf(passwordChars, passwordChars.length);
+        try {
+            MIRROR_EXECUTOR.execute(() -> {
+                try {
+                    mirrorLocalEnvelopeBestEffort(new JSONObject(committedJson), new String(passwordCopy));
+                } catch (Exception ignored) {
+                    // Best-effort mirror; snapshot.v1 is authoritative.
+                } finally {
+                    Arrays.fill(passwordCopy, '\0');
+                }
+            });
+        } catch (Exception ignored) {
+            Arrays.fill(passwordCopy, '\0');
+        }
     }
 
     void mirrorLocalEnvelopeBestEffort(JSONObject committed, String password) {
         if (password == null || password.isEmpty() || LocalVaultImport.requiresKeyfile(committed)) return;
         try {
             // Derivation is expensive. Don't hold the snapshot write lock while sealing.
-            byte[] sealed = LocalVaultMutationSupport.INSTANCE.sealSnapshotBytes(committed, password,
-                    LocalVaultImport.INSTANCE::deriveLocalKeysViaNativeSdk);
+            byte[] sealed = LocalVaultMutationSupport.INSTANCE.sealSnapshotBytes(
+                    committed,
+                    password,
+                    LocalVaultImport.INSTANCE::deriveLocalKeysViaNativeSdk,
+                    LocalVaultMutationSupport.INSTANCE::rewrapLocalKeyViaNativeSdk);
             synchronized (VaultStore.class) {
                 JSONObject latest = read();
                 if (latest != null && latest.toString().equals(committed.toString())) {
@@ -112,7 +226,24 @@ final class VaultStore {
     void clear() {
         synchronized (VaultStore.class) {
             snapshot.delete();
+            deleteLocalEnvelopeFiles();
             ++revision;
+            ++resetEpoch;
+        }
+    }
+
+    private void deleteLocalEnvelopeFiles() {
+        File envelope = localEnvelopeFile();
+        String baseName = envelope.getName();
+        envelope.delete();
+        new File(directory, baseName + ".tmp").delete();
+        String hiddenPrefix = "." + baseName + ".";
+        File[] temps = directory.listFiles((folder, name) ->
+                name.startsWith(hiddenPrefix) && name.endsWith(".tmp"));
+        if (temps != null) {
+            for (File temp : temps) {
+                temp.delete();
+            }
         }
     }
 
@@ -307,9 +438,11 @@ final class VaultStore {
             // Remove the only decryption key before deleting the ciphertext.
             keyStore().deleteEntry(KEY_ALIAS);
             snapshot.delete();
+            deleteLocalEnvelopeFiles();
             File[] passkeys = directory.listFiles((folder, name) -> name.startsWith("passkey-registration-"));
             if (passkeys != null) for (File passkey : passkeys) passkey.delete();
             ++revision;
+            ++resetEpoch;
         }
     }
 

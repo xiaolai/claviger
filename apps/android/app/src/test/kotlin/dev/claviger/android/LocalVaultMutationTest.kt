@@ -115,6 +115,210 @@ class LocalVaultMutationTest {
         assertTrue(record.isNull("deletedDate"))
     }
 
+    @Test
+    fun updateDeleteAndFolderHelpersAvoidAmbiguousAliasesOnLegacyPascalCaseSnapshots() {
+        val cipherId = UUID.randomUUID()
+        val folderId = UUID.randomUUID()
+        val t0 = Instant.parse("2026-12-11T10:00:00Z")
+        val t1 = t0.plusSeconds(5)
+        val legacyCipher = JSONObject()
+            .put("Id", cipherId.toString())
+            .put("OrganizationId", JSONObject.NULL)
+            .put("Edit", true)
+            .put("ViewPassword", true)
+            .put("FolderId", folderId.toString())
+            .put("Name", "2.old-name")
+            .put("RevisionDate", t0.toString())
+            .put("Login", JSONObject().put("Password", "2.old-pass"))
+        val legacyFolder = JSONObject()
+            .put("Id", folderId.toString())
+            .put("Name", "2.old-folder")
+            .put("RevisionDate", t0.toString())
+        val snapshot = JSONObject().put(
+            "sync",
+            JSONObject()
+                .put("Ciphers", JSONArray().put(legacyCipher))
+                .put("Folders", JSONArray().put(legacyFolder)),
+        )
+
+        // Lookup via findCipherInSnapshot accepts legacy PascalCase Ciphers and Id.
+        val found = LocalVaultMutationSupport.findCipherInSnapshot(snapshot, cipherId)
+        assertEquals("2.old-name", VaultClient.field(found, "name"))
+
+        // Update cipher on legacy PascalCase snapshot must not create ambiguous duplicate keys.
+        val edited = LocalVaultMutationSupport.updateCipherInSnapshot(
+            snapshot = snapshot,
+            cipherId = cipherId,
+            encryptedChanges = listOf(
+                JSONObject().put("field", "name").put("value", "2.new-name"),
+                JSONObject().put("field", "password").put("value", "2.new-pass"),
+            ),
+            now = t1,
+        )
+        val editedCipher = (VaultClient.field(edited.getJSONObject("sync"), "ciphers") as JSONArray).getJSONObject(0)
+        assertEquals("2.new-name", VaultClient.field(editedCipher, "name"))
+        assertFalse(editedCipher.has("Name"))
+        assertFalse(editedCipher.has("RevisionDate"))
+        assertFalse(editedCipher.has("Login"))
+        assertEquals(t1.toString(), VaultClient.field(editedCipher, "revisionDate"))
+        val editedLogin = VaultClient.field(editedCipher, "login") as JSONObject
+        assertEquals("2.new-pass", VaultClient.field(editedLogin, "password"))
+        assertFalse(editedLogin.has("Password"))
+
+        // Read-only cipher must be rejected by updateCipherInSnapshot.
+        val readOnlySnapshot = JSONObject(edited.toString()).apply {
+            val c = (VaultClient.field(getJSONObject("sync"), "ciphers") as JSONArray).getJSONObject(0)
+            c.remove("Edit")
+            c.put("edit", false)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            LocalVaultMutationSupport.updateCipherInSnapshot(
+                snapshot = readOnlySnapshot,
+                cipherId = cipherId,
+                encryptedChanges = listOf(JSONObject().put("field", "name").put("value", "2.blocked")),
+                now = t1.plusSeconds(1),
+            )
+        }
+
+        // Rename folder on legacy PascalCase snapshot canonicalizes Name and RevisionDate.
+        val renamed = LocalVaultMutationSupport.renameFolderInSnapshot(edited, folderId, "2.renamed-folder", t1)
+        val renamedFolder = (VaultClient.field(renamed.getJSONObject("sync"), "folders") as JSONArray).getJSONObject(0)
+        assertEquals("2.renamed-folder", VaultClient.field(renamedFolder, "name"))
+        assertFalse(renamedFolder.has("Name"))
+        assertFalse(renamedFolder.has("RevisionDate"))
+
+        // Create folder appends onto existing legacy Folders array without creating duplicate keys.
+        val addedFolder = LocalVaultMutationSupport.createFolderInSnapshot(renamed, "2.second-folder", t1.plusSeconds(1))
+        assertEquals(2, (VaultClient.field(addedFolder.updatedSnapshot.getJSONObject("sync"), "folders") as JSONArray).length())
+
+        // Delete folder removes folder cleanly and clears legacy FolderId + bumps cipher revisionDate.
+        val folderDeleted = LocalVaultMutationSupport.deleteFolderFromSnapshot(
+            addedFolder.updatedSnapshot,
+            folderId,
+            t1.plusSeconds(2),
+        )
+        assertFalse(folderDeleted.getJSONObject("sync").has("Folders"))
+        assertEquals(1, (VaultClient.field(folderDeleted.getJSONObject("sync"), "folders") as JSONArray).length())
+        val unfolderedCipher = (VaultClient.field(folderDeleted.getJSONObject("sync"), "ciphers") as JSONArray).getJSONObject(0)
+        assertFalse(unfolderedCipher.has("FolderId"))
+        assertEquals(JSONObject.NULL, VaultClient.field(unfolderedCipher, "folderId"))
+        assertEquals(t1.plusSeconds(2).toString(), VaultClient.field(unfolderedCipher, "revisionDate"))
+
+        // Delete cipher canonicalizes Ciphers array cleanly.
+        val cipherDeleted = LocalVaultMutationSupport.deleteCipherFromSnapshot(folderDeleted, cipherId)
+        assertFalse(cipherDeleted.getJSONObject("sync").has("Ciphers"))
+        assertEquals(0, (VaultClient.field(cipherDeleted.getJSONObject("sync"), "ciphers") as JSONArray).length())
+    }
+
+    @Test
+    fun localWebsiteEditPreservesNeverMatchRuleDuplicateEntriesAndChecksumsForUnchangedUris() {
+        val dupFirst = JSONObject()
+            .put("uri", "2.enc-dup-1")
+            .put("match", 3) // Exact match
+            .put("uriChecksum", "checksum-dup-1")
+        val dupSecond = JSONObject()
+            .put("uri", "2.enc-dup-2")
+            .put("match", 5) // Never autofill on the same URL string
+            .put("uriChecksum", "checksum-dup-2")
+        val neverUri = JSONObject()
+            .put("uri", "2.enc-never")
+            .put("match", 5)
+            .put("uriChecksum", "checksum-never")
+        val baseCipher = JSONObject()
+            .put("id", UUID.randomUUID().toString())
+            .put("type", 1)
+            .put("organizationId", JSONObject.NULL)
+            .put("edit", true)
+            .put("viewPassword", true)
+            .put("login", JSONObject().put("uris", JSONArray().put(dupFirst).put(dupSecond).put(neverUri)))
+
+        // Editor deduplicates identical plaintext URLs into one row; adding another site must
+        // preserve BOTH duplicate entries and their distinct match rules & checksums.
+        val rebuilt = LocalVaultMutationSupport.buildPreservedLocalUriEntries(
+            baseCipher = baseCipher,
+            decryptedUriByIndex = mapOf(
+                0 to "https://kept.example/login",
+                1 to "https://kept.example/login",
+                2 to "https://never.example",
+            ),
+            desiredUris = listOf("https://kept.example/login", "https://never.example", "https://added.example/signin"),
+            encryptUri = { plain -> "2.enc-$plain" },
+        )
+
+        assertEquals(4, rebuilt.length())
+        assertEquals("2.enc-dup-1", rebuilt.getJSONObject(0).getString("uri"))
+        assertEquals(3, rebuilt.getJSONObject(0).getInt("match"))
+        assertEquals("checksum-dup-1", rebuilt.getJSONObject(0).getString("uriChecksum"))
+
+        assertEquals("2.enc-dup-2", rebuilt.getJSONObject(1).getString("uri"))
+        assertEquals(5, rebuilt.getJSONObject(1).getInt("match"))
+        assertEquals("checksum-dup-2", rebuilt.getJSONObject(1).getString("uriChecksum"))
+
+        assertEquals("2.enc-never", rebuilt.getJSONObject(2).getString("uri"))
+        assertEquals(5, rebuilt.getJSONObject(2).getInt("match"))
+        assertEquals("checksum-never", rebuilt.getJSONObject(2).getString("uriChecksum"))
+
+        // Newly added website uses Bitwarden default match = null (compatible with Android Autofill).
+        assertEquals("2.enc-https://added.example/signin", rebuilt.getJSONObject(3).getString("uri"))
+        assertTrue(rebuilt.getJSONObject(3).isNull("match"))
+
+        val applied = StandardVaultWriteSupport.applyEncryptedEditToCipher(
+            baseCipher,
+            JSONObject().put("field", "replaceUris").put("value", rebuilt),
+            Instant.parse("2026-12-13T10:00:00Z"),
+        )
+        assertEquals(5, applied.getJSONObject("login").getJSONArray("uris").getJSONObject(2).getInt("match"))
+    }
+
+    @Test
+    fun locallyCreatedLoginUsesDefaultNullMatchForAutofillAndPasskeyOnlyLoginUsesPasswordField() {
+        val snapshot = JSONObject().put("sync", JSONObject().put("ciphers", JSONArray()))
+        val prepared = JSONObject()
+            .put("name", "2.enc-name")
+            .put("username", "2.enc-user")
+            .put("password", "2.enc-pass")
+            .put("website", JSONObject().put("uri", "2.enc-uri").put("uriChecksum", "chk"))
+        val request = StandardVaultWriteSupport.toStandardCreatePayload(prepared)
+        val created = LocalVaultMutationSupport.createCipherInSnapshot(snapshot, request)
+        val stored = created.updatedSnapshot.getJSONObject("sync").getJSONArray("ciphers").getJSONObject(0)
+        val uriEntry = stored.getJSONObject("login").getJSONArray("uris").getJSONObject(0)
+        assertTrue(uriEntry.isNull("match"))
+
+        // Android Autofill matches the newly created local login on its verified HTTPS host.
+        val projected = VaultItemSummary(
+            id = created.targetId.toString(),
+            name = "Example",
+            subtitle = "alice",
+            username = "alice",
+            password = "secret",
+            uri = "https://example.com/sign-in",
+            uris = listOf("https://example.com/sign-in"),
+            uriRules = listOf(VaultUriRule(uri = "https://example.com/sign-in", matchType = null)),
+            kind = VaultCategory.Logins,
+        )
+        val autofillMatches = AutofillCredentialMatcher.match(
+            items = listOf(projected),
+            webDomain = "example.com",
+            packageName = "com.android.chrome",
+            webScheme = "https",
+        )
+        assertEquals(1, autofillMatches.size)
+
+        // Passkey-only login (no existing password) maps changePassword -> password for NativeSdk.
+        val passkeyOnlyCipher = JSONObject()
+            .put("type", 1)
+            .put("login", JSONObject().put("password", JSONObject.NULL))
+        assertFalse(LocalVaultMutationSupport.hasExistingEncryptedPassword(passkeyOnlyCipher))
+        assertEquals("password", resolveLocalNativeEditField(passkeyOnlyCipher, "changePassword"))
+
+        // Login with existing encrypted password keeps changePassword.
+        val withPasswordCipher = JSONObject()
+            .put("type", 1)
+            .put("login", JSONObject().put("password", "2.existing-pw"))
+        assertTrue(LocalVaultMutationSupport.hasExistingEncryptedPassword(withPasswordCipher))
+        assertEquals("changePassword", resolveLocalNativeEditField(withPasswordCipher, "changePassword"))
+    }
+
     private fun cipher(snapshot: JSONObject, key: String = "ciphers") =
         snapshot.getJSONObject("sync").getJSONArray(key).getJSONObject(0)
 

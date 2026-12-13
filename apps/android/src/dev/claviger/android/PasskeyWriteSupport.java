@@ -309,10 +309,14 @@ final class PasskeyWriteSupport {
 
     static String requireLocalAppendRevision(JSONObject cipher) throws Exception {
         Object revision = VaultClient.field(cipher, "revisionDate");
-        if (!(revision instanceof String) || ((String) revision).trim().isEmpty()) {
+        if (!(revision instanceof String)) {
             throw new VaultClient.EditConflict();
         }
-        return (String) revision;
+        String raw = (String) revision;
+        if (raw.isEmpty() || !raw.equals(raw.trim())) {
+            throw new VaultClient.EditConflict();
+        }
+        return raw;
     }
 
     static void requireLocalReadback(JSONObject projection, UUID cipherId, JSONObject response) throws Exception {

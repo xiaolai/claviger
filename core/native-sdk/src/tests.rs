@@ -748,3 +748,52 @@ fn ssh_keygen_and_inspect_ffi_roundtrip() {
     assert_eq!(insp["result"]["comment"], "ffi@claviger.invalid");
     assert_eq!(insp["result"]["encrypted"], false);
 }
+
+#[test]
+fn rewrap_local_key_migrates_email_salted_user_key_to_random_envelope_salt() {
+    use base64::Engine as _;
+    let password = "correct-horse-battery-staple";
+    let email = "alice@example.com";
+    let kdf_val = json!({"type": 0, "iterations": 600_000});
+    let kdf_cfg = kdf(&kdf_val).unwrap();
+    let old_master = MasterKey::derive(password, email, &kdf_cfg).unwrap();
+    let original_user_key = SymmetricCryptoKey::make(SymmetricKeyAlgorithm::Aes256CbcHmac);
+    let email_wrapped = old_master.encrypt_user_key(&original_user_key).unwrap();
+    let probe: EncString = "secret-cipher-name".encrypt_with_key(&original_user_key).unwrap();
+
+    let new_salt = [0x42u8; 32];
+    let new_salt_b64 = base64::engine::general_purpose::STANDARD.encode(new_salt);
+
+    let rewrapped = rewrap_local_key(&json!({
+        "password": password,
+        "oldSalt": email,
+        "newSalt": new_salt_b64,
+        "kdf": kdf_val,
+        "wrappedKey": email_wrapped.to_string(),
+    }))
+    .unwrap();
+
+    assert_eq!(rewrapped["salt"], new_salt_b64);
+    let new_wrapped = EncString::from_str(rewrapped["wrappedKey"].as_str().unwrap()).unwrap();
+    let new_master = MasterKey::derive(password, &hex_lower(&new_salt), &kdf_cfg).unwrap();
+    let recovered_user_key = new_master.decrypt_user_key(new_wrapped).unwrap();
+    let decrypted_probe: String = probe.decrypt_with_key(&recovered_user_key).unwrap();
+    assert_eq!(decrypted_probe, "secret-cipher-name");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(rewrapped["envelopeKey"].as_str().unwrap())
+            .unwrap()
+            .len(),
+        32
+    );
+
+    // Wrong password must be rejected with "password".
+    let wrong = rewrap_local_key(&json!({
+        "password": "wrong-password",
+        "oldSalt": email,
+        "newSalt": new_salt_b64,
+        "kdf": kdf_val,
+        "wrappedKey": email_wrapped.to_string(),
+    }));
+    assert_eq!(wrong.unwrap_err(), "password");
+}
