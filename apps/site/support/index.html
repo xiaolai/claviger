@@ -7,24 +7,24 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>Support &amp; Setup Guide — Claviger</title>
+    <title data-i18n="support.pageTitle">Support &amp; Setup Guide — Claviger</title>
     <meta
       name="description"
-      content="Setup instructions for macOS, iOS, Android, Browser MV3 extension, vault import, backup recovery, and checksum verification for Claviger v0.4.2."
+      content="Setup instructions for macOS, iOS, Android, Browser MV3 extension, vault import, backup recovery, and checksum verification for Claviger v1.0.1."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href="https://claviger.pro/support" />
     <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
     <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
-    <script src="/js/theme-init.js?v=20261213-2"></script>
-    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-2" />
-    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-2" />
-    <link rel="stylesheet" href="/styles/site.css?v=20261213-2" />
-    <script type="module" src="/js/site.js?v=20261213-2"></script>
+    <script src="/js/theme-init.js?v=20261213-4"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-4" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-4" />
+    <link rel="stylesheet" href="/styles/site.css?v=20261213-4" />
+    <script type="module" src="/js/site.js?v=20261213-4"></script>
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to main content</a>
+    <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
 
     <header class="site-header">
       <div class="container header-inner">
@@ -37,16 +37,16 @@
             height="28"
           />
           <span class="brand-name">Claviger</span>
-          <span class="version-pill">v0.4.2</span>
+          <span class="version-pill" dir="ltr">v1.0.1</span>
         </a>
 
-        <nav class="header-nav" aria-label="Primary">
-          <a class="nav-link" href="/#downloads">Platforms</a>
-          <a class="nav-link" href="/#security">Security</a>
-          <a class="nav-link" href="/guide">Security Guide</a>
-          <a class="nav-link" href="/vaultwarden">Self-Host</a>
-          <a class="nav-link" href="/support" aria-current="page">Support</a>
-          <a class="nav-link" href="/privacy">Privacy</a>
+        <nav class="header-nav" aria-label="Primary" data-i18n-aria="nav.primaryAria">
+          <a class="nav-link" href="/#downloads" data-i18n="nav.platforms">Platforms</a>
+          <a class="nav-link" href="/#security" data-i18n="nav.security">Security</a>
+          <a class="nav-link" href="/guide" data-i18n="nav.guide">Security Guide</a>
+          <a class="nav-link" href="/vaultwarden" data-i18n="nav.selfHost">Self-Host</a>
+          <a class="nav-link" href="/support" aria-current="page" data-i18n="nav.support">Support</a>
+          <a class="nav-link" href="/privacy" data-i18n="nav.privacy">Privacy</a>
           <a
             class="nav-link"
             href="https://github.com/xiaolai/claviger"
@@ -55,6 +55,7 @@
         </nav>
 
         <div class="header-controls">
+          <select class="lang-select" data-lang-select aria-label="Language" data-i18n-aria="lang.label"></select>
           <button
             class="control-btn"
             type="button"
@@ -75,29 +76,29 @@
     <main id="main">
       <div class="container read-shell">
         <aside class="toc-aside" aria-label="Support topics">
-          <p class="toc-title">Support topics</p>
+          <p class="toc-title" data-i18n="support.tocTitle">Support topics</p>
           <ul class="toc-list">
-            <li><a href="#channels">Support Channels</a></li>
-            <li><a href="#setup-faq">Platform Setup FAQ</a></li>
-            <li><a href="#migration">Import &amp; Recovery</a></li>
-            <li><a href="#verify-releases">Verify Downloads</a></li>
+            <li><a href="#channels" data-i18n="support.toc1">Support Channels</a></li>
+            <li><a href="#setup-faq" data-i18n="support.toc2">Platform Setup FAQ</a></li>
+            <li><a href="#migration" data-i18n="support.toc3">Import &amp; Recovery</a></li>
+            <li><a href="#verify-releases" data-i18n="support.toc4">Verify Downloads</a></li>
           </ul>
         </aside>
 
         <article class="prose-article">
-          <h1>Support &amp; Setup Guide</h1>
-          <p class="prose-meta">
-            Claviger v0.4.2 · Open-Source Documentation &amp; Troubleshooting
+          <h1 data-i18n="support.h1">Support &amp; Setup Guide</h1>
+          <p class="prose-meta" data-i18n="support.meta">
+            Claviger v1.0.1 · Open-Source Documentation &amp; Troubleshooting
           </p>
 
           <div class="prose-callout">
-            <p>
+            <p data-i18n="support.callout">
               Need help configuring AutoFill, importing a vault, or reporting a bug? Start with the platform guides below or open an issue on GitHub.
             </p>
           </div>
 
           <section id="channels" class="prose-section">
-            <h2>Support &amp; Security Channels</h2>
+            <h2 data-i18n="support.sec1">Support &amp; Security Channels</h2>
             <div class="channel-grid">
               <a class="channel-card" href="https://github.com/xiaolai/claviger/issues" rel="noopener noreferrer">
                 <strong>GitHub Issues</strong>
@@ -109,7 +110,7 @@
               </a>
               <a class="channel-card" href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">
                 <strong>GitHub Releases</strong>
-                <span>Signed v0.4.2 binaries, SHA256SUMS, and changelogs.</span>
+                <span>Signed v1.0.1 binaries, SHA256SUMS, and changelogs.</span>
               </a>
               <a class="channel-card" href="https://lixiaolai.com" rel="noopener noreferrer">
                 <strong>Maintainer (@xiaolai)</strong>
@@ -119,7 +120,7 @@
           </section>
 
           <section id="setup-faq" class="prose-section">
-            <h2>Platform Setup &amp; AutoFill FAQ</h2>
+            <h2 data-i18n="support.sec2">Platform Setup &amp; AutoFill FAQ</h2>
             <div class="faq-list">
               <details class="faq-item" open>
                 <summary>macOS: How do I enable AutoFill, Passkeys, and Quick Access (⌘\)?</summary>
@@ -152,7 +153,7 @@
                 <summary>Browser MV3 Extension: How do I pair Chrome, Brave, Edge, or Arc?</summary>
                 <div class="faq-body">
                   <p>
-                    Download claviger-mv3-0.4.2.zip from GitHub Releases, load it in your browser extensions page, and install the native messaging host manifest (pro.claviger.native_host) from the desktop app settings. Use ⌘⇧L / Ctrl+Shift+L to autofill or ⌘\ / Ctrl+\ for Quick Access.
+                    Download claviger-mv3-1.0.1.zip from GitHub Releases, load it in your browser extensions page, and install the native messaging host manifest (pro.claviger.native_host) from the desktop app settings. Use ⌘⇧L / Ctrl+Shift+L to autofill or ⌘\ / Ctrl+\ for Quick Access.
                   </p>
                 </div>
               </details>
@@ -160,7 +161,7 @@
           </section>
 
           <section id="migration" class="prose-section">
-            <h2>Vault Import, Sync &amp; Recovery</h2>
+            <h2 data-i18n="support.sec3">Vault Import, Sync &amp; Recovery</h2>
             <div class="faq-list">
               <details class="faq-item">
                 <summary>Which password managers can I import from?</summary>
@@ -183,20 +184,20 @@
           </section>
 
           <section id="verify-releases" class="prose-section">
-            <h2>Verifying Signed Releases</h2>
+            <h2 data-i18n="support.sec4">Verifying Signed Releases</h2>
             <p>
               Before installing a release archive, verify its SHA-256 digest and optional Sigstore Cosign signature against the official release assets:
             </p>
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Verify release checksums &amp; signature (v0.4.2)</span>
+                <span class="code-block-title">Verify release checksums &amp; signature (v1.0.1)</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="supportVerifyCmd"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="supportVerifyCmd">shasum -a 256 -c Claviger-0.4.2.dmg.sha256
+              <pre class="code-pre" dir="ltr"><code id="supportVerifyCmd">shasum -a 256 -c Claviger-1.0.1.dmg.sha256
 cosign verify-blob --key claviger-release.pub --bundle SHA256SUMS.sigstore.json SHA256SUMS</code></pre>
             </div>
           </section>
@@ -207,21 +208,22 @@ cosign verify-blob --key claviger-release.pub --bundle SHA256SUMS.sigstore.json 
     <footer class="site-footer">
       <div class="container footer-inner">
         <div>
-          <span>Claviger v0.4.2 · ISC License · Built by</span>
+          <span data-i18n="footer.builtBy">Claviger v1.0.1 · ISC License · Built by</span>
           <a href="https://lixiaolai.com" rel="noopener noreferrer">@xiaolai</a>
         </div>
         <div class="footer-links">
-          <a href="/">Home</a>
-          <a href="/privacy">Privacy Policy</a>
-          <a href="/support">Support</a>
-          <a href="/guide">Security Guide</a>
-          <a href="/vaultwarden">Self-Host Guide</a>
+          <a href="/" data-i18n="footer.home">Home</a>
+          <a href="/privacy" data-i18n="footer.privacyPolicy">Privacy Policy</a>
+          <a href="/support" data-i18n="footer.support">Support</a>
+          <a href="/guide" data-i18n="footer.securityGuide">Security Guide</a>
+          <a href="/vaultwarden" data-i18n="footer.selfHostGuide">Self-Host Guide</a>
           <a href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a>
           <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">GitHub</a>
-          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
           <a
             href="https://github.com/xiaolai/claviger/security/advisories/new"
             rel="noopener noreferrer"
+            data-i18n="footer.advisories"
           >Security Advisories</a>
         </div>
       </div>

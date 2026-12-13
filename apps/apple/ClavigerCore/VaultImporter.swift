@@ -42,8 +42,8 @@ public enum VaultImportDuplicateStrategy: String, CaseIterable, Identifiable, Se
 
     public var displayName: String {
         switch self {
-        case .skip: "Skip duplicates"
-        case .keepBoth: "Keep both copies"
+        case .skip: L10n("importer.strategy.skip")
+        case .keepBoth: L10n("importer.strategy.keep_both")
         }
     }
 }
@@ -61,21 +61,21 @@ public enum VaultImportError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .emptyInput:
-            "The selected file is empty."
+            L10n("importer.error.empty")
         case .fileTooLarge(let limitMB):
-            "The selected file exceeds the \(limitMB) MB import safety limit."
+            L10n("importer.error.too_large_fmt", limitMB)
         case .unsupportedFormat:
-            "Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV."
+            L10n("importer.error.unsupported")
         case .encryptedExportUnsupported:
-            "Encrypted Bitwarden JSON exports are not supported here. Export an unencrypted JSON or open a .claviger vault file instead."
+            L10n("importer.error.encrypted_unsupported")
         case .malformedArchive(let reason):
-            "Invalid .1pux archive: \(reason)"
+            L10n("importer.error.malformed_archive_fmt", reason)
         case .malformedJSON(let reason):
-            "Invalid JSON export: \(reason)"
+            L10n("importer.error.malformed_json_fmt", reason)
         case .malformedCSV(let reason):
-            "Invalid CSV export: \(reason)"
+            L10n("importer.error.malformed_csv_fmt", reason)
         case .noImportableItems:
-            "No importable vault items were found in the selected file."
+            L10n("importer.error.no_items")
         }
     }
 }

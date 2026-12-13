@@ -118,11 +118,13 @@ a:hover {
 .brand-link {
   display: inline-flex;
   align-items: center;
+  min-height: var(--tb-control-h-md);
   gap: var(--space-2-5);
   color: var(--foreground);
   text-decoration: none;
   font-weight: 650;
   letter-spacing: var(--tracking-tight);
+  line-height: 1;
   min-width: 0;
 }
 
@@ -131,6 +133,7 @@ a:hover {
 }
 
 .brand-mark {
+  display: block;
   width: var(--site-icon-md);
   height: var(--site-icon-md);
   border-radius: var(--radius-sm);
@@ -138,13 +141,17 @@ a:hover {
 }
 
 .brand-name {
+  display: inline-flex;
+  align-items: center;
   font-size: var(--text-lg);
+  line-height: 1;
 }
 
 .version-pill {
   display: inline-flex;
   align-items: center;
-  padding: var(--space-0-5) var(--space-2);
+  justify-content: center;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--badge-info-bg);
   color: var(--badge-info-fg);
@@ -152,7 +159,7 @@ a:hover {
   font-size: var(--text-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 1.4;
+  line-height: 1;
 }
 
 .header-nav {
@@ -172,6 +179,7 @@ a:hover {
   text-decoration: none;
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1;
   transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
@@ -202,6 +210,7 @@ a:hover {
   font-family: inherit;
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   box-shadow: var(--tb-shadow-field);
   transition: box-shadow var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), transform var(--duration-instant) var(--ease-standard);
@@ -224,6 +233,33 @@ a:hover {
   width: var(--site-icon-sm);
   height: var(--site-icon-sm);
   flex-shrink: 0;
+}
+
+.lang-select {
+  min-height: var(--tb-control-h-md);
+  max-width: 10.5rem;
+  padding-block: var(--space-1-5);
+  padding-inline: var(--space-2-5);
+  border: var(--site-border-w) solid var(--border-field);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--tb-shadow-field);
+  transition: box-shadow var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+
+.lang-select:hover {
+  background: var(--surface);
+  box-shadow: var(--tb-shadow-field-hover);
+}
+
+.lang-select:focus-visible {
+  box-shadow: var(--tb-shadow-field-focus);
 }
 
 /* ---------------- Buttons ---------------- */
@@ -1699,4 +1735,43 @@ main {
     color: var(--print-ink);
     border: var(--site-border-w) solid var(--print-rule);
   }
+}
+
+/* Strict LTR pinning for code, CLI snippets, URLs, and version numbers in RTL locales */
+.brew-bar,
+.code-pre,
+.inline-code,
+.version-pill,
+.arch-svg,
+.query-chip,
+.result-sub,
+.result-reason,
+pre,
+code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] .code-pre,
+[dir="rtl"] .brew-bar code {
+  text-align: left;
+}
+
+[dir="rtl"] .platform-table th,
+[dir="rtl"] .guide-table th {
+  text-align: start;
+}
+
+/* Keep untranslated English technical prose & platform specs strictly LTR inside RTL pages so punctuation never flips */
+[dir="rtl"] .platform-table tbody td,
+[dir="rtl"] .prose-section {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] .prose-section > [data-i18n] {
+  direction: rtl;
+  text-align: right;
+  unicode-bidi: isolate;
 }

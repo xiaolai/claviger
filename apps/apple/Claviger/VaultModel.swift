@@ -374,7 +374,7 @@ final class VaultModel {
                 try await session.enrollPIN(pin, length: length)
                 guard current == revision else { return }
                 await refreshTouchID()
-                if current == revision { status = "\(length.rawValue)-digit PIN enabled." }
+                if current == revision { status = L10n("vault.toast.pin_enabled_fmt", length.rawValue) }
             } catch {
                 await refreshTouchID()
                 if current == revision { alert = (error as? LocalizedError)?.errorDescription ?? readable(error) }
@@ -387,7 +387,7 @@ final class VaultModel {
         Task {
             await session.disablePIN()
             await refreshTouchID()
-            status = "PIN unlock disabled."
+            status = L10n("vault.toast.pin_disabled")
         }
     }
 
@@ -402,7 +402,7 @@ final class VaultModel {
             UserDefaults.standard.set(false, forKey: "pref.touchIDUserDisabled")
             guard current == revision else { throw PilotError.locked }
             await refreshTouchID()
-            if current == revision { status = "Touch ID enabled." }
+            if current == revision { status = L10n("vault.toast.touch_id_enabled") }
         } catch {
             await refreshTouchID()
             throw error
@@ -434,7 +434,7 @@ final class VaultModel {
                 }
                 guard current == revision else { return }
                 await refreshTouchID()
-                if current == revision { status = password == nil ? "Touch ID disabled." : "Touch ID enabled." }
+                if current == revision { status = password == nil ? L10n("vault.toast.touch_id_disabled") : L10n("vault.toast.touch_id_enabled") }
             } catch {
                 await refreshTouchID()
                 if current == revision { alert = readable(error) }
@@ -673,7 +673,7 @@ final class VaultModel {
                 let result = try await session.permanentDelete(item)
                 guard current == revision else { return }
                 present(result)
-                status = "Item permanently deleted."
+                status = L10n("vault.toast.item_deleted")
             } catch {
                 if current == revision { alert = readable(error) }
             }
@@ -694,7 +694,7 @@ final class VaultModel {
                 let result = try await session.emptyTrash(trashedIDs)
                 guard current == revision else { return }
                 present(result)
-                status = "Trash emptied."
+                status = L10n("vault.toast.trash_emptied")
             } catch {
                 if current == revision { alert = readable(error) }
             }
@@ -714,7 +714,7 @@ final class VaultModel {
                 let result = try await session.createFolder(name: trimmed)
                 guard current == revision else { return }
                 present(result)
-                status = "Folder created."
+                status = L10n("vault.toast.folder_created")
             } catch {
                 if current == revision { alert = readable(error) }
             }
@@ -734,7 +734,7 @@ final class VaultModel {
                 let result = try await session.renameFolder(id, name: trimmed)
                 guard current == revision else { return }
                 present(result)
-                status = "Folder renamed."
+                status = L10n("vault.toast.folder_renamed")
             } catch {
                 if current == revision { alert = readable(error) }
             }
@@ -753,7 +753,7 @@ final class VaultModel {
                 let result = try await session.deleteFolder(id)
                 guard current == revision else { return }
                 present(result)
-                status = "Folder deleted."
+                status = L10n("vault.toast.folder_deleted")
             } catch {
                 if current == revision { alert = readable(error) }
             }
@@ -784,14 +784,14 @@ final class VaultModel {
         let refreshed = try await session.presentation()
         if current == revision {
             present(refreshed)
-            status = "Imported \(result.importedCount) item\(result.importedCount == 1 ? "" : "s")."
+            status = L10nPlural("import.imported.status.count", count: result.importedCount)
         }
         return result
     }
 
     var primaryVaultDisplayName: String {
         if isLocalVault {
-            return localVaultURL?.deletingPathExtension().lastPathComponent ?? "Personal (.claviger)"
+            return localVaultURL?.deletingPathExtension().lastPathComponent ?? L10n("vault.source.personal_local")
         }
         if let host = URL(string: server)?.host, !host.isEmpty {
             return "Vaultwarden (\(host))"
@@ -830,7 +830,7 @@ final class VaultModel {
         mountedVaults.append(descriptor)
         rebuildWorkspaceSearchIndex()
         vaultGeneration &+= 1
-        status = "Mounted vault \(displayName) (\(presented.items.count) items)."
+        status = L10n("vault.toast.mounted_fmt", displayName, L10nPlural("vault.items.count", count: presented.items.count))
     }
 
     func unmountLocalVault(_ id: UUID) {
@@ -845,7 +845,7 @@ final class VaultModel {
         Task { await removed.session.lock() }
         rebuildWorkspaceSearchIndex()
         vaultGeneration &+= 1
-        status = "Unmounted vault \(removed.descriptor.name)."
+        status = L10n("vault.toast.unmounted_fmt", removed.descriptor.name)
     }
 
     private func rebuildWorkspaceSearchIndex() {
@@ -910,7 +910,7 @@ final class VaultModel {
             )
             guard current == revision else { return false }
             present(refreshed)
-            status = "Saved SSH key \"\(trimmedName)\"."
+            status = L10n("vault.toast.ssh_saved_fmt", trimmedName)
             return true
         } catch {
             if current == revision {
@@ -935,7 +935,7 @@ final class VaultModel {
                 self.checkingBreaches = false
             } catch {
                 guard current == self.revision else { return }
-                self.breachCheckError = "Could not reach Have I Been Pwned. Check your connection and try again."
+                self.breachCheckError = L10n("watchtower.hibp.unreachable_mac")
                 self.checkingBreaches = false
             }
         }
@@ -951,8 +951,8 @@ final class VaultModel {
             }
         }
         let location = isLocalVault
-            ? (localVaultURL?.path ?? "Local .claviger file")
-            : (server.isEmpty ? "Vaultwarden Server" : server)
+            ? (localVaultURL?.path ?? L10n("vault.source.local_file"))
+            : (server.isEmpty ? L10n("vault.source.vaultwarden_server") : server)
         let content = EmergencyKitContent(
             vaultName: primaryVaultDisplayName,
             isLocalVault: isLocalVault,
@@ -1031,7 +1031,7 @@ final class VaultModel {
                         if current == revision { present(receipt.vault) }
                     } catch {
                         partialFailure = true
-                        if current == revision { alert = "Item created, but attachment \(url.lastPathComponent) failed: \(readable(error))" }
+                        if current == revision { alert = L10n("vault.error.attachment_after_create_fmt", url.lastPathComponent, readable(error)) }
                     }
                 }
             }
@@ -1045,7 +1045,7 @@ final class VaultModel {
                     partialFailure = true
                     // Clean up partial item failure message with explicit recovery guidance (B-13).
                     if current == revision {
-                        alert = "Item \"\(trimmedName)\" was created, but secondary fields (TOTP/URIs/custom fields/folder) failed to save: \(readable(error)). Open the item to retry."
+                        alert = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, readable(error))
                     }
                 }
             }
@@ -1057,13 +1057,13 @@ final class VaultModel {
                 }
                 return !partialFailure
             case .uncertain:
-                alert = "The item may have been created, but confirmation was lost. Sync to verify."
+                alert = L10n("vault.error.create_unconfirmed")
                 return false
             case .historyUnavailable:
-                alert = "Local create history is unavailable. Reset create history or sync to continue."
+                alert = L10n("vault.error.create_history_unavailable")
                 return false
             case .available, .unavailable:
-                alert = "The item could not be saved."
+                alert = L10n("vault.error.item_save_failed")
                 return false
             }
         } catch {
@@ -1424,7 +1424,7 @@ final class VaultModel {
             let contents = try await session.downloadAttachment(item: item, attachment: attachment.id, passwordProof: proof)
             guard current == revision, selectedAt == disclosureRevision, selection == item else { return }
             try contents.write(to: destination, options: .atomic)
-            status = "Attachment saved."
+            status = L10n("vault.toast.attachment_saved")
         } catch {
             guard current == revision, selectedAt == disclosureRevision, selection == item else { return }
             alert = readable(error)
@@ -1464,7 +1464,7 @@ final class VaultModel {
             } else {
                 selectionCoordinator.reset()
             }
-            status = receipt.removed ? "Attachment removed." : "Attachment uploaded."
+            status = receipt.removed ? L10n("vault.toast.attachment_removed") : L10n("vault.toast.attachment_uploaded")
             return true
         } catch {
             if current == revision {
@@ -1481,7 +1481,7 @@ final class VaultModel {
         let current = revision
         do {
             try await session.discardAttachmentRecovery()
-            if current == revision { status = "Attachment recovery discarded." }
+            if current == revision { status = L10n("vault.toast.attachment_recovery_discarded") }
         } catch {
             if current == revision { alert = readable(error) }
         }
@@ -1612,17 +1612,17 @@ final class VaultModel {
         switch operation {
         case .copy(let field):
             switch field {
-            case "username": return "Username"
-            case "password": return "Password"
-            case "notes": return "Notes"
-            case "number": return "Card number"
-            case "email": return "Email"
+            case "username": return L10n("item.field.username")
+            case "password": return L10n("item.field.password")
+            case "notes": return L10n("item.field.notes")
+            case "number": return L10n("item.field.card_number_full")
+            case "email": return L10n("item.field.email")
             default: return field.capitalized
             }
         case .copyTOTP:
-            return "One-time code"
+            return L10n("item.field.otp")
         case .reveal, .showTOTP:
-            return "Value"
+            return L10n("common.value")
         }
     }
 
@@ -1639,17 +1639,24 @@ final class VaultModel {
 
     static func copyFeedback(label: String?, clearAfter seconds: Int) -> (toast: String, status: String) {
         let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let subject = trimmed, !subject.isEmpty, subject.caseInsensitiveCompare("Copied") != .orderedSame {
-            let toast = seconds > 0 ? "\(subject) copied · clears in \(seconds)s" : "\(subject) copied"
+        let copiedWord = L10n("common.copied")
+        if let subject = trimmed, !subject.isEmpty,
+           subject.caseInsensitiveCompare("Copied") != .orderedSame,
+           subject.caseInsensitiveCompare(copiedWord) != .orderedSame {
+            let toast = seconds > 0
+                ? L10n("vault.toast.copied_subject_clears_fmt", subject, seconds)
+                : L10n("vault.toast.copied_subject_fmt", subject)
             let status = seconds > 0
-                ? "\(subject) copied. Clipboard clears in \(seconds) seconds."
-                : "\(subject) copied to clipboard."
+                ? L10n("vault.toast.copied_subject_a11y_clears_fmt", subject, seconds)
+                : L10n("vault.toast.copied_subject_a11y_fmt", subject)
             return (toast, status)
         } else {
-            let toast = seconds > 0 ? "Copied · clears in \(seconds)s" : "Copied to clipboard"
+            let toast = seconds > 0
+                ? L10n("vault.toast.copied_clears_fmt", seconds)
+                : L10n("vault.toast.copied_clipboard")
             let status = seconds > 0
-                ? "Copied. Clipboard clears in \(seconds) seconds."
-                : "Copied to clipboard."
+                ? L10n("vault.toast.copied_a11y_clears_fmt", seconds)
+                : L10n("vault.toast.copied_clipboard")
             return (toast, status)
         }
     }
@@ -1665,7 +1672,7 @@ final class VaultModel {
             Self.logger.notice("copy ok label=\(logSubject, privacy: .public) ttl=\(seconds, privacy: .public)s")
             return true
         } else {
-            status = "Could not copy to the clipboard."
+            status = L10n("vault.toast.copy_failed")
             Self.logger.notice("copy failed label=\(logSubject, privacy: .public)")
             return false
         }
@@ -1921,6 +1928,6 @@ final class VaultModel {
     }
 
     private func readable(_ error: Error) -> String {
-        (error as? PilotError)?.errorDescription ?? "Claviger could not complete this operation."
+        (error as? PilotError)?.errorDescription ?? L10n("common.generic_error")
     }
 }

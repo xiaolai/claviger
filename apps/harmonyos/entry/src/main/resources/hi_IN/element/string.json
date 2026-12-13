@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Claviger पासवर्ड मैनेजर का मुख्य मॉड्यूल"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger वॉल्ट UIAbility"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger सिस्टम पासवर्ड ऑटोफ़िल सेवा"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger ऑटोफ़िल"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "TOTP ऑथेंटिकेटर सीक्रेट आयात करने के लिए QR कोड स्कैन करें"
+    },
+    {
+      "name": "settings_title",
+      "value": "सेटिंग्स"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "बायोमेट्रिक / HUKS हार्डवेयर अनलॉक"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "स्थानीय PIN अनलॉक (5 प्रयासों पर वाइप)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN की लंबाई"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4-अंक"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6-अंक"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "PIN सहेजें"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "डार्क मोड"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "फ़ोल्ड होने पर वॉल्ट लॉक करें"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "क्लिपबोर्ड स्वतः साफ़ करें"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "ऑटो-लॉक समय-सीमा"
+    },
+    {
+      "name": "settings_language",
+      "value": "भाषा"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "सिस्टम"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "वॉल्ट और सिंक स्थिति"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "सिंक / रीफ़्रेश करें"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "वॉल्ट लॉक करें"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Claviger के बारे में"
+    },
+    {
+      "name": "settings_author",
+      "value": "लेखक"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "पूर्वावलोकन डेमो मोड (गैर-उत्पादन)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "HarmonyOS NEXT के लिए ज़ीरो-नॉलेज वॉल्ट"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "स्थानीय वॉल्ट (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "सर्वर साइन-इन"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "फ़िंगरप्रिंट / चेहरे से अनलॉक करें"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "वॉल्ट अनलॉक करें"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "5 असफल प्रयासों के बाद PIN हटाया गया — मास्टर पासवर्ड दर्ज करें।"
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "पूर्वावलोकन डेमो मोड (नेटिव कोर नहीं)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "कार्ड विवरण"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "पहचान विवरण"
+    },
+    {
+      "name": "detail_notes",
+      "value": "नोट्स"
+    },
+    {
+      "name": "common_confirm",
+      "value": "पुष्टि करें"
+    },
+    {
+      "name": "common_cancel",
+      "value": "रद्द करें"
+    },
+    {
+      "name": "common_delete",
+      "value": "हटाएँ"
+    },
+    {
+      "name": "common_save",
+      "value": "सहेजें"
+    },
+    {
+      "name": "common_back",
+      "value": "वापस"
+    }
+  ]
+}

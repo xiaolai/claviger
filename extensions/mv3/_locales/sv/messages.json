@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Snabb autofyllning utan lagring i webbläsaren för lösenord och passkeys, direkt kopplad till Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Fyll i inloggning för aktuell webbplats (även ⌘\\ / Ctrl+\\ på sidan)"
+  },
+  "tabVault": {
+    "message": "Valv"
+  },
+  "tabGenerate": {
+    "message": "Generera"
+  },
+  "lockVault": {
+    "message": "Lås valv"
+  },
+  "saveToClaviger": {
+    "message": "Spara i Claviger"
+  },
+  "dismiss": {
+    "message": "Stäng"
+  },
+  "vaultLocked": {
+    "message": "Valvet är låst"
+  },
+  "unlockDesktopHint": {
+    "message": "Lås upp med Touch ID i Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Lås upp med Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Använd PIN eller huvudlösenord"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Huvudlösenord"
+  },
+  "show": {
+    "message": "Visa"
+  },
+  "hide": {
+    "message": "Dölj"
+  },
+  "unlock": {
+    "message": "Lås upp"
+  },
+  "backToTouchId": {
+    "message": "Tillbaka till Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Sök alla inloggningar eller ange domän…"
+  },
+  "suggestedForSite": {
+    "message": "Föreslagna för den här sidan"
+  },
+  "allItems": {
+    "message": "Alla objekt"
+  },
+  "noMatchingLogins": {
+    "message": "Inga matchande inloggningar hittades."
+  },
+  "qaUser": {
+    "message": "Anv."
+  },
+  "qaPass": {
+    "message": "Lösen"
+  },
+  "qaOpen": {
+    "message": "Öppna"
+  },
+  "back": {
+    "message": "← Tillbaka"
+  },
+  "fill": {
+    "message": "Fyll i"
+  },
+  "username": {
+    "message": "Användarnamn"
+  },
+  "password": {
+    "message": "Lösenord"
+  },
+  "verificationCode": {
+    "message": "Verifieringskod"
+  },
+  "copy": {
+    "message": "Kopiera"
+  },
+  "reveal": {
+    "message": "Visa"
+  },
+  "largeType": {
+    "message": "Stor"
+  },
+  "largeTypeTitle": {
+    "message": "Stor text"
+  },
+  "close": {
+    "message": "Stäng"
+  },
+  "modeRandom": {
+    "message": "Slumpmässigt"
+  },
+  "modeMemorable": {
+    "message": "Lätt att minnas"
+  },
+  "strengthStrong": {
+    "message": "Starkt"
+  },
+  "refresh": {
+    "message": "Uppdatera"
+  },
+  "fillPage": {
+    "message": "Fyll i sida"
+  },
+  "length": {
+    "message": "Längd"
+  },
+  "uppercase": {
+    "message": "Versaler"
+  },
+  "numbers": {
+    "message": "Siffror"
+  },
+  "symbols": {
+    "message": "Symboler"
+  },
+  "avoidAmbiguous": {
+    "message": "Undvik förväxlingsbara"
+  },
+  "words": {
+    "message": "Ord"
+  },
+  "separator": {
+    "message": "Avgränsare"
+  },
+  "sepHyphen": {
+    "message": "Bindestreck (-)"
+  },
+  "sepUnderscore": {
+    "message": "Understreck (_)"
+  },
+  "sepPeriod": {
+    "message": "Punkt (.)"
+  },
+  "sepSpace": {
+    "message": "Mellanslag"
+  },
+  "capitalizeWords": {
+    "message": "Inled med versal"
+  },
+  "contentSaveLogin": {
+    "message": "Spara inloggning för $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Uppdatera lösenord för $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

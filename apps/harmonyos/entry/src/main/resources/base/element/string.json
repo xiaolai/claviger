@@ -23,6 +23,146 @@
     {
       "name": "camera_permission_reason",
       "value": "Scan QR codes to import TOTP authenticator secrets"
+    },
+    {
+      "name": "settings_title",
+      "value": "Settings"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Biometric / HUKS Hardware Unlock"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Local PIN Unlock (5-attempt wipe)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN Length"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4-Digit"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6-Digit"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Save PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Dark Mode"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Lock vault when folded"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Clipboard Auto-Clear"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Auto-Lock Timeout"
+    },
+    {
+      "name": "settings_language",
+      "value": "Language"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "System"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Vault & Sync Status"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Sync / Refresh"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Lock Vault"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "About Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Author"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Preview Demo Mode (Non-Production)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Zero-knowledge vault for HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Local Vault (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Server Sign-In"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Unlock with Fingerprint / Face"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Unlock Vault"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN wiped after 5 failed attempts — enter Master Password."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Preview Demo Mode (No Native Core)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Card Details"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Identity Details"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Notes"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Confirm"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "common_delete",
+      "value": "Delete"
+    },
+    {
+      "name": "common_save",
+      "value": "Save"
+    },
+    {
+      "name": "common_back",
+      "value": "Back"
     }
   ]
 }

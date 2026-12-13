@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Huvudmodul för lösenordshanteraren Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger valv-UIAbility"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger systemtjänst för autofyllning av lösenord"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger Autofyll"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Skanna QR-koder för att importera TOTP-autentiseringshemligheter"
+    },
+    {
+      "name": "settings_title",
+      "value": "Inställningar"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Biometrisk / HUKS-hårdvaruupplåsning"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Lokal PIN-upplåsning (rensas efter 5 försök)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN-längd"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 siffror"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 siffror"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Spara PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Mörkt läge"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Lås valvet vid hopfällning"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Automatisk rensning av urklipp"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Tidsgräns för autolås"
+    },
+    {
+      "name": "settings_language",
+      "value": "Språk"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "System"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Valv- och synkroniseringsstatus"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Synkronisera / Uppdatera"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Lås valv"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Om Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Upphovsman"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Förhandsvisningsläge (ej produktion)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Nollkunskapsvalv för HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Lokalt valv (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Serverinloggning"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Lås upp med fingeravtryck / ansikte"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Lås upp valv"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN rensad efter 5 misslyckade försök — ange huvudlösenordet."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Förhandsvisningsläge (ingen inbyggd kärna)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Kortuppgifter"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Identitetsuppgifter"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Anteckningar"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Bekräfta"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Avbryt"
+    },
+    {
+      "name": "common_delete",
+      "value": "Ta bort"
+    },
+    {
+      "name": "common_save",
+      "value": "Spara"
+    },
+    {
+      "name": "common_back",
+      "value": "Tillbaka"
+    }
+  ]
+}

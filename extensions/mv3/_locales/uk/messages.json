@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Швидке автозаповнення паролів і passkeys без збереження даних у браузері, безпосередньо через Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Автозаповнити вхід для поточного сайту (також ⌘\\ / Ctrl+\\ на сторінці)"
+  },
+  "tabVault": {
+    "message": "Сховище"
+  },
+  "tabGenerate": {
+    "message": "Згенерувати"
+  },
+  "lockVault": {
+    "message": "Заблокувати"
+  },
+  "saveToClaviger": {
+    "message": "Зберегти у Claviger"
+  },
+  "dismiss": {
+    "message": "Закрити"
+  },
+  "vaultLocked": {
+    "message": "Сховище заблоковано"
+  },
+  "unlockDesktopHint": {
+    "message": "Розблокуйте за допомогою Touch ID у Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Розблокувати через Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Використати PIN або головний пароль"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Головний пароль"
+  },
+  "show": {
+    "message": "Показати"
+  },
+  "hide": {
+    "message": "Сховати"
+  },
+  "unlock": {
+    "message": "Розблокувати"
+  },
+  "backToTouchId": {
+    "message": "Повернутися до Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Пошук логінів або введення домену…"
+  },
+  "suggestedForSite": {
+    "message": "Рекомендовані для сайту"
+  },
+  "allItems": {
+    "message": "Усі записи"
+  },
+  "noMatchingLogins": {
+    "message": "Відповідних логінів не знайдено."
+  },
+  "qaUser": {
+    "message": "Логін"
+  },
+  "qaPass": {
+    "message": "Пароль"
+  },
+  "qaOpen": {
+    "message": "Відкрити"
+  },
+  "back": {
+    "message": "← Назад"
+  },
+  "fill": {
+    "message": "Заповнити"
+  },
+  "username": {
+    "message": "Ім'я користувача"
+  },
+  "password": {
+    "message": "Пароль"
+  },
+  "verificationCode": {
+    "message": "Код підтвердження"
+  },
+  "copy": {
+    "message": "Копіювати"
+  },
+  "reveal": {
+    "message": "Показати"
+  },
+  "largeType": {
+    "message": "Великий"
+  },
+  "largeTypeTitle": {
+    "message": "Великий шрифт"
+  },
+  "close": {
+    "message": "Закрити"
+  },
+  "modeRandom": {
+    "message": "Випадковий"
+  },
+  "modeMemorable": {
+    "message": "Запам'ятовуваний"
+  },
+  "strengthStrong": {
+    "message": "Надійний"
+  },
+  "refresh": {
+    "message": "Оновити"
+  },
+  "fillPage": {
+    "message": "Заповнити сторінку"
+  },
+  "length": {
+    "message": "Довжина"
+  },
+  "uppercase": {
+    "message": "Великі літери"
+  },
+  "numbers": {
+    "message": "Цифри"
+  },
+  "symbols": {
+    "message": "Символи"
+  },
+  "avoidAmbiguous": {
+    "message": "Без схожих символів"
+  },
+  "words": {
+    "message": "Слова"
+  },
+  "separator": {
+    "message": "Роздільник"
+  },
+  "sepHyphen": {
+    "message": "Дефіс (-)"
+  },
+  "sepUnderscore": {
+    "message": "Підкреслення (_)"
+  },
+  "sepPeriod": {
+    "message": "Крапка (.)"
+  },
+  "sepSpace": {
+    "message": "Пробіл"
+  },
+  "capitalizeWords": {
+    "message": "З великої літери"
+  },
+  "contentSaveLogin": {
+    "message": "Зберегти вхід для $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Оновити пароль для $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

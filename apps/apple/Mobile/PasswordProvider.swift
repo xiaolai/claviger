@@ -46,6 +46,11 @@ final class PasswordProvider: ASCredentialProviderViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
+        view.semanticContentAttribute = ClavigerL10n.isRTL ? .forceRightToLeft : .forceLeftToRight
+        for ltrField in [server, email, password, code, pinField, proof] {
+            ltrField.semanticContentAttribute = .forceLeftToRight
+            ltrField.textAlignment = .left
+        }
 
         let iconView = UIImageView(image: UIImage(systemName: "key.fill"))
         iconView.tintColor = .systemBlue
@@ -82,15 +87,15 @@ final class PasswordProvider: ASCredentialProviderViewController {
         choices.axis = .vertical
         choices.spacing = MobileMetrics.Spacing.item
 
-        configure(server, prompt: "HTTPS Vaultwarden server", keyboard: .URL)
-        configure(email, prompt: "Email", keyboard: .emailAddress)
-        configure(password, prompt: "Master password", secret: true)
-        configure(code, prompt: "Authenticator code (if required)", keyboard: .numberPad)
-        configure(pinField, prompt: "Enter \(pinLength.rawValue)-digit PIN", keyboard: .numberPad, secret: true)
+        configure(server, prompt: L10n("autofill.server_placeholder"), keyboard: .URL)
+        configure(email, prompt: L10n("item.field.email"), keyboard: .emailAddress)
+        configure(password, prompt: L10n("auth.master_password"), secret: true)
+        configure(code, prompt: L10n("auth.authenticator_code_optional"), keyboard: .numberPad)
+        configure(pinField, prompt: L10n("auth.enter_pin_fmt", pinLength.rawValue), keyboard: .numberPad, secret: true)
         pinField.textContentType = .oneTimeCode
         pinField.addTarget(self, action: #selector(pinFieldChanged), for: .editingChanged)
-        configure(proof, prompt: "Master password for this protected item", secret: true)
-        configure(searchField, prompt: "Search all vault logins")
+        configure(proof, prompt: L10n("autofill.proof_placeholder"), secret: true)
+        configure(searchField, prompt: L10n("autofill.search_placeholder"))
         searchField.clearButtonMode = .whileEditing
         searchField.returnKeyType = .search
         let searchIcon = UIImageView(image: UIImage(systemName: "magnifyingglass"))
@@ -124,7 +129,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         ])
 
         var bioConfig = UIButton.Configuration.filled()
-        bioConfig.title = "Unlock with \(biometricLabel())"
+        bioConfig.title = L10n("auth.unlock_with_biometric_fmt", biometricLabel())
         bioConfig.image = UIImage(systemName: biometricSymbol())
         bioConfig.imagePadding = MobileMetrics.Spacing.sm
         bioConfig.cornerStyle = .large
@@ -133,7 +138,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         biometricButton.addTarget(self, action: #selector(unlockWithBiometrics), for: .touchUpInside)
 
         var pinConfig = UIButton.Configuration.filled()
-        pinConfig.title = "Unlock with PIN"
+        pinConfig.title = L10n("auth.unlock_with_pin")
         pinConfig.image = UIImage(systemName: "lock.open.fill")
         pinConfig.imagePadding = MobileMetrics.Spacing.sm
         pinConfig.cornerStyle = .large
@@ -157,20 +162,20 @@ final class PasswordProvider: ASCredentialProviderViewController {
         ])
 
         var manualConfig = UIButton.Configuration.plain()
-        manualConfig.title = "Enter Master Password"
+        manualConfig.title = L10n("auth.enter_master_password")
         manualConfig.buttonSize = .medium
         manualToggleButton.configuration = manualConfig
         manualToggleButton.addTarget(self, action: #selector(toggleManualSignIn), for: .touchUpInside)
 
         var signInConfig = UIButton.Configuration.filled()
-        signInConfig.title = "Sign In with Master Password"
+        signInConfig.title = L10n("auth.sign_in_with_master_password")
         signInConfig.cornerStyle = .large
         signInConfig.buttonSize = .large
         signInButton.configuration = signInConfig
         signInButton.addTarget(self, action: #selector(signIn), for: .touchUpInside)
 
         var cancelConfig = UIButton.Configuration.plain()
-        cancelConfig.title = "Cancel"
+        cancelConfig.title = L10n("common.cancel")
         cancelConfig.buttonSize = .medium
         let cancel = UIButton(configuration: cancelConfig)
         cancel.addTarget(self, action: #selector(cancelRequest), for: .touchUpInside)
@@ -378,7 +383,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         self.didAutoPromptBiometrics = false
         self.showManualSignIn = false
         self.cachedAccount = nil
-        origin.text = "Requested for \(label)"
+        origin.text = L10n("autofill.requested_for_fmt", label)
         status.text = nil
         if isViewLoaded { updateControls() }
         probeOfflineAccount(for: request)
@@ -413,7 +418,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             if let cached {
                 let host = URL(string: cached.server)?.host ?? cached.server
                 self.accountBadge.text = cached.server.hasPrefix("local://")
-                    ? "Local Vault · \(cached.email)"
+                    ? L10n("auth.local.label_fmt", cached.email)
                     : "\(cached.email) · \(host)"
             } else {
                 self.accountBadge.text = nil
@@ -466,7 +471,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         guard !busy, session == nil, let request, pinEnrolled else { return }
         let entered = PINUnlockCrypto.filterDigits(pinField.text ?? "", length: pinLength)
         guard PINUnlockCrypto.isValidPIN(entered, length: pinLength) else {
-            status.text = "Enter a \(pinLength.rawValue)-digit numeric PIN."
+            status.text = L10n("auth.pin_numeric_error_fmt", pinLength.rawValue)
             updateControls()
             return
         }
@@ -477,7 +482,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         session = current
         directory = location.removeOnClose ? work : nil
         busy = true
-        status.text = "Unlocking with PIN…"
+        status.text = L10n("autofill.status.unlocking_pin")
         updateControls()
         let generation = requestGeneration
         Task {
@@ -514,23 +519,23 @@ final class PasswordProvider: ASCredentialProviderViewController {
         let context = LAContext()
         var authError: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError) else {
-            status.text = authError?.localizedDescription ?? "Biometric authentication is unavailable."
+            status.text = authError?.localizedDescription ?? L10n("auth.biometrics.unavailable")
             showManualSignIn = true
             updateControls()
             return
         }
         busy = true
-        status.text = "Verifying with \(biometricLabel(for: context))…"
+        status.text = L10n("auth.biometrics.verifying_fmt", biometricLabel(for: context))
         updateControls()
         let generation = requestGeneration
-        let reason = "Unlock Claviger to fill credentials"
+        let reason = L10n("auth.biometrics.autofill_reason")
         Task {
             do {
                 let verified = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
                 guard generation == requestGeneration else { return }
                 guard verified else {
                     busy = false
-                    status.text = "Biometric verification was not completed."
+                    status.text = L10n("auth.biometrics.failed")
                     updateControls()
                     return
                 }
@@ -584,7 +589,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         session = current
         directory = removeOnClose ? work : nil
         busy = true
-        status.text = "Opening vault…"
+        status.text = L10n("autofill.status.opening")
         updateControls()
         let generation = requestGeneration
         Task {
@@ -637,16 +642,16 @@ final class PasswordProvider: ASCredentialProviderViewController {
             if canUseSearchAllFallback && !allLoginItems.isEmpty {
                 searchingAll = true
                 searchField.text = ""
-                status.text = "No exact match for this site. Search all logins below."
+                status.text = L10n("autofill.status.no_exact_match")
                 renderFallbackSearchResults()
             } else {
                 invalidate(keepRequest: true)
-                status.text = "No vault credentials match this request."
+                status.text = L10n("autofill.status.no_matches")
             }
         } else {
             searchingAll = false
             showChoices(matches)
-            status.text = "Choose a vault item."
+            status.text = L10n("autofill.status.choose_item")
         }
         updateControls()
     }
@@ -730,7 +735,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
         if canUseSearchAllFallback && !allLoginItems.isEmpty {
             var searchAllConfig = UIButton.Configuration.plain()
-            searchAllConfig.title = "Search all items"
+            searchAllConfig.title = L10n("autofill.search_all_items")
             searchAllConfig.image = UIImage(systemName: "magnifyingglass")
             searchAllConfig.imagePadding = MobileMetrics.Spacing.tight
             searchAllConfig.buttonSize = .medium
@@ -741,7 +746,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
                 self.selected = nil
                 self.selectedFallbackItem = nil
                 self.searchField.text = ""
-                self.status.text = "Search all vault logins."
+                self.status.text = L10n("autofill.status.search_all")
                 self.renderFallbackSearchResults()
                 self.updateControls()
                 self.searchField.becomeFirstResponder()
@@ -773,7 +778,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
         if filtered.isEmpty {
             let emptyLabel = UILabel()
-            emptyLabel.text = "No logins match \"\(searchField.text ?? "")\"."
+            emptyLabel.text = L10n("autofill.status.no_search_match_fmt", searchField.text ?? "")
             emptyLabel.font = .preferredFont(forTextStyle: .footnote)
             emptyLabel.textColor = .secondaryLabel
             emptyLabel.textAlignment = .center
@@ -808,7 +813,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         }
         selected = candidate
         proof.text = ""
-        status.text = "Confirm the master password for \(candidate.label)."
+        status.text = L10n("autofill.status.confirm_protected_fmt", candidate.label)
         appendConfirmButton()
         updateControls()
         proof.becomeFirstResponder()
@@ -823,7 +828,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         }
         selectedFallbackItem = item
         proof.text = ""
-        status.text = "Confirm the master password for \(item.name)."
+        status.text = L10n("autofill.status.confirm_protected_fmt", item.name)
         appendConfirmButton()
         updateControls()
         proof.becomeFirstResponder()
@@ -834,7 +839,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             confirm.removeFromSuperview()
         }
         var confirmConfig = UIButton.Configuration.filled()
-        confirmConfig.title = request?.actionTitle ?? "Fill Password"
+        confirmConfig.title = request?.actionTitle ?? L10n("autofill.fill_password")
         confirmConfig.cornerStyle = .large
         confirmConfig.buttonSize = .large
         let confirm = UIButton(configuration: confirmConfig)
@@ -953,8 +958,8 @@ final class PasswordProvider: ASCredentialProviderViewController {
         biometricButton.isEnabled = !busy && request != nil && session == nil
 
         pinCard.isHidden = !showPINUnlock
-        pinField.placeholder = "Enter \(pinLength.rawValue)-digit PIN"
-        pinField.accessibilityLabel = "Enter \(pinLength.rawValue)-digit PIN"
+        pinField.placeholder = L10n("auth.enter_pin_fmt", pinLength.rawValue)
+        pinField.accessibilityLabel = L10n("auth.enter_pin_fmt", pinLength.rawValue)
         pinField.isEnabled = !busy
         let hasValidPIN = PINUnlockCrypto.isValidPIN(pinField.text ?? "", length: pinLength)
         pinUnlockButton.isEnabled = !busy && request != nil && session == nil && pinEnrolled && hasValidPIN
@@ -972,7 +977,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
         signInButton.isHidden = choosing || hideFormBehindQuickUnlock
         if var config = signInButton.configuration {
-            config.title = hasCachedAccount ? "Unlock with Master Password" : "Sign In with Master Password"
+            config.title = hasCachedAccount ? L10n("auth.unlock_with_master_password") : L10n("auth.sign_in_with_master_password")
             signInButton.configuration = config
         }
         let hasPassword = !(password.text ?? "").isEmpty
@@ -1001,7 +1006,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         case .faceID: return "Face ID"
         case .touchID: return "Touch ID"
         case .opticID: return "Optic ID"
-        default: return "Biometrics"
+        default: return L10n("auth.biometrics.generic")
         }
     }
 
@@ -1036,14 +1041,14 @@ final class PasswordProvider: ASCredentialProviderViewController {
             toggle.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
             toggle.tintColor = .secondaryLabel
             toggle.setImage(UIImage(systemName: "eye"), for: .normal)
-            toggle.accessibilityLabel = "Show \(prompt.lowercased())"
+            toggle.accessibilityLabel = L10n("item.action.show_field_fmt", prompt)
             toggle.addAction(UIAction { [weak field, weak toggle] _ in
                 guard let field, let toggle else { return }
                 let wasFirstResponder = field.isFirstResponder
                 field.isSecureTextEntry.toggle()
                 let showing = !field.isSecureTextEntry
                 toggle.setImage(UIImage(systemName: showing ? "eye.slash" : "eye"), for: .normal)
-                toggle.accessibilityLabel = showing ? "Hide \(prompt.lowercased())" : "Show \(prompt.lowercased())"
+                toggle.accessibilityLabel = showing ? L10n("item.action.hide_field_fmt", prompt) : L10n("item.action.show_field_fmt", prompt)
                 if wasFirstResponder {
                     let current = field.text
                     field.text = ""

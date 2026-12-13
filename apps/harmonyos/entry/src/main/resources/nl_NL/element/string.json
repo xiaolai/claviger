@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Hoofdmodule van wachtwoordbeheerder Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger-kluis UIAbility"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger-systeemservice voor automatisch invullen van wachtwoorden"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger Automatisch invullen"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Scan QR-codes om TOTP-authenticatorgeheimen te importeren"
+    },
+    {
+      "name": "settings_title",
+      "value": "Instellingen"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Biometrische / HUKS-hardwareontgrendeling"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Lokale PIN-ontgrendeling (wissen na 5 pogingen)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN-lengte"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 cijfers"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 cijfers"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "PIN opslaan"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Donkere modus"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Kluis vergrendelen bij dichtvouwen"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Klembord automatisch wissen"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Time-out automatisch vergrendelen"
+    },
+    {
+      "name": "settings_language",
+      "value": "Taal"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Systeem"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Kluis- en synchronisatiestatus"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Synchroniseren / Vernieuwen"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Kluis vergrendelen"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Over Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Auteur"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Voorbeelddemomodus (niet voor productie)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Zero-knowledge-kluis voor HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Lokale kluis (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Aanmelden bij server"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Ontgrendelen met vingerafdruk / gezicht"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Kluis ontgrendelen"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN gewist na 5 mislukte pogingen — voer het hoofdwachtwoord in."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Voorbeelddemomodus (geen native core)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Kaartgegevens"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Identiteitsgegevens"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Notities"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Bevestigen"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Annuleren"
+    },
+    {
+      "name": "common_delete",
+      "value": "Verwijderen"
+    },
+    {
+      "name": "common_save",
+      "value": "Opslaan"
+    },
+    {
+      "name": "common_back",
+      "value": "Terug"
+    }
+  ]
+}

@@ -1,0 +1,406 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>browser_host.installed.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>הותקן מניפסט מארח מקורי עבור דפדפן %lld. טען מחדש את תוסף Claviger כדי להתחבר.</string>
+			<key>two</key>
+			<string>הותקן מניפסט מארח מקורי עבור %lld דפדפנים. טען מחדש את תוסף Claviger כדי להתחבר.</string>
+			<key>many</key>
+			<string>הותקן מניפסט מארח מקורי עבור %lld דפדפנים. טען מחדש את תוסף Claviger כדי להתחבר.</string>
+			<key>other</key>
+			<string>הותקן מניפסט מארח מקורי עבור %lld דפדפנים. טען מחדש את תוסף Claviger כדי להתחבר.</string>
+		</dict>
+	</dict>
+	<key>import.commit.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>ייבוא פריט %lld</string>
+			<key>two</key>
+			<string>ייבוא %lld פריטים</string>
+			<key>many</key>
+			<string>ייבוא %lld פריטים</string>
+			<key>other</key>
+			<string>ייבוא %lld פריטים</string>
+		</dict>
+	</dict>
+	<key>import.imported.status.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>יובא פריט %lld.</string>
+			<key>two</key>
+			<string>יובאו %lld פריטים.</string>
+			<key>many</key>
+			<string>יובאו %lld פריטים.</string>
+			<key>other</key>
+			<string>יובאו %lld פריטים.</string>
+		</dict>
+	</dict>
+	<key>import.matching_items.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>פריט תואם %lld כבר קיים בכספת שלך</string>
+			<key>two</key>
+			<string>%lld פריטים תואמים כבר קיימים בכספת שלך</string>
+			<key>many</key>
+			<string>%lld פריטים תואמים כבר קיימים בכספת שלך</string>
+			<key>other</key>
+			<string>%lld פריטים תואמים כבר קיימים בכספת שלך</string>
+		</dict>
+	</dict>
+	<key>import.warnings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>אזהרת ייבוא %lld</string>
+			<key>two</key>
+			<string>%lld אזהרות ייבוא</string>
+			<key>many</key>
+			<string>%lld אזהרות ייבוא</string>
+			<key>other</key>
+			<string>%lld אזהרות ייבוא</string>
+		</dict>
+	</dict>
+	<key>item.kind.card.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>כרטיס %lld</string>
+			<key>two</key>
+			<string>%lld כרטיסים</string>
+			<key>many</key>
+			<string>%lld כרטיסים</string>
+			<key>other</key>
+			<string>%lld כרטיסים</string>
+		</dict>
+	</dict>
+	<key>item.kind.identity.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>זהות %lld</string>
+			<key>two</key>
+			<string>%lld זהויות</string>
+			<key>many</key>
+			<string>%lld זהויות</string>
+			<key>other</key>
+			<string>%lld זהויות</string>
+		</dict>
+	</dict>
+	<key>item.kind.note.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>הערה %lld</string>
+			<key>two</key>
+			<string>%lld הערות</string>
+			<key>many</key>
+			<string>%lld הערות</string>
+			<key>other</key>
+			<string>%lld הערות</string>
+		</dict>
+	</dict>
+	<key>item.kind.ssh_key.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>מפתח SSH %lld</string>
+			<key>two</key>
+			<string>%lld מפתחות SSH</string>
+			<key>many</key>
+			<string>%lld מפתחות SSH</string>
+			<key>other</key>
+			<string>%lld מפתחות SSH</string>
+		</dict>
+	</dict>
+	<key>largetype.characters.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>תו %lld</string>
+			<key>two</key>
+			<string>%lld תווים</string>
+			<key>many</key>
+			<string>%lld תווים</string>
+			<key>other</key>
+			<string>%lld תווים</string>
+		</dict>
+	</dict>
+	<key>otp.seconds_remaining.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>נותרה שנייה %lld</string>
+			<key>two</key>
+			<string>נותרו %lld שניות</string>
+			<key>many</key>
+			<string>נותרו %lld שניות</string>
+			<key>other</key>
+			<string>נותרו %lld שניות</string>
+		</dict>
+	</dict>
+	<key>pin.error.wrong_pin.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>קוד PIN שגוי. נותר ניסיון %lld.</string>
+			<key>two</key>
+			<string>קוד PIN שגוי. נותרו %lld ניסיונות.</string>
+			<key>many</key>
+			<string>קוד PIN שגוי. נותרו %lld ניסיונות.</string>
+			<key>other</key>
+			<string>קוד PIN שגוי. נותרו %lld ניסיונות.</string>
+		</dict>
+	</dict>
+	<key>trash.empty_confirm.message.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>פריט %lld באשפה יימחק לצמיתות ולא ניתן יהיה לשחזר אותו.</string>
+			<key>two</key>
+			<string>כל %lld הפריטים באשפה יימחקו לצמיתות ולא ניתן יהיה לשחזר אותם.</string>
+			<key>many</key>
+			<string>כל %lld הפריטים באשפה יימחקו לצמיתות ולא ניתן יהיה לשחזר אותם.</string>
+			<key>other</key>
+			<string>כל %lld הפריטים באשפה יימחקו לצמיתות ולא ניתן יהיה לשחזר אותם.</string>
+		</dict>
+	</dict>
+	<key>trash.items_in_trash.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>פריט %lld באשפה</string>
+			<key>two</key>
+			<string>%lld פריטים באשפה</string>
+			<key>many</key>
+			<string>%lld פריטים באשפה</string>
+			<key>other</key>
+			<string>%lld פריטים באשפה</string>
+		</dict>
+	</dict>
+	<key>vault.items.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>פריט %lld</string>
+			<key>two</key>
+			<string>%lld פריטים</string>
+			<key>many</key>
+			<string>%lld פריטים</string>
+			<key>other</key>
+			<string>%lld פריטים</string>
+		</dict>
+	</dict>
+	<key>watchtower.breaches.seen.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>נמצא בדליפה %lld</string>
+			<key>two</key>
+			<string>נמצא ב-%lld דליפות</string>
+			<key>many</key>
+			<string>נמצא ב-%lld דליפות</string>
+			<key>other</key>
+			<string>נמצא ב-%lld דליפות</string>
+		</dict>
+	</dict>
+	<key>watchtower.breaches.short.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>דליפה %lld</string>
+			<key>two</key>
+			<string>%lld דליפות</string>
+			<key>many</key>
+			<string>%lld דליפות</string>
+			<key>other</key>
+			<string>%lld דליפות</string>
+		</dict>
+	</dict>
+	<key>watchtower.findings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>ממצא %lld</string>
+			<key>two</key>
+			<string>%lld ממצאים</string>
+			<key>many</key>
+			<string>%lld ממצאים</string>
+			<key>other</key>
+			<string>%lld ממצאים</string>
+		</dict>
+	</dict>
+	<key>watchtower.passwords_checked.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>נבדקה סיסמה %lld</string>
+			<key>two</key>
+			<string>נבדקו %lld סיסמאות</string>
+			<key>many</key>
+			<string>נבדקו %lld סיסמאות</string>
+			<key>other</key>
+			<string>נבדקו %lld סיסמאות</string>
+		</dict>
+	</dict>
+	<key>watchtower.total_findings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>סה״כ ממצא %lld</string>
+			<key>two</key>
+			<string>סה״כ %lld ממצאים</string>
+			<key>many</key>
+			<string>סה״כ %lld ממצאים</string>
+			<key>other</key>
+			<string>סה״כ %lld ממצאים</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

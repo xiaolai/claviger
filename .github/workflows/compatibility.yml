@@ -26,8 +26,10 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: ${{ steps.node-toolchain.outputs.node-version }}
-      - name: Cross-platform parity and golden contract gate
+      - name: Cross-platform parity, 22-locale i18n, and golden contract gate
         run: |
+          node scripts/verify-i18n.mjs --surface all
+          node --test apps/site/verify-site-i18n.test.mjs
           node scripts/verify-parity.mjs --wave all
           node apps/harmonyos/scripts/verify-harmonyos.mjs
       - name: Rust core workspace and ohos-napi tests
@@ -96,8 +98,11 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: ${{ steps.browser-toolchain.outputs.node-version }}
-      - name: Cross-platform parity gate and MV3 test suite
+      - name: Cross-platform parity gate, 22-locale site/web/MV3 i18n, and MV3 test suite
         run: |
+          node scripts/verify-i18n.mjs --surface all
+          node --test apps/site/verify-site-i18n.test.mjs
+          node --test apps/web/verify-web-vault.test.mjs
           node scripts/verify-parity.mjs --wave all
           npm --prefix extensions/mv3 test
       - name: Browser attachment, Safari runtime, and fixture OTP contracts

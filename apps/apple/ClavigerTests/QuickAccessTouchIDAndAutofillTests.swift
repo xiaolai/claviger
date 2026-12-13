@@ -120,7 +120,7 @@ import Testing
     #expect(panelSrc.contains("cancelTouchIDPromptIfActive()"))
 
     #expect(viewSrc.contains("isPasswordOrPINPending"))
-    #expect(viewSrc.contains("Esc Close · ⏎ Touch ID"))
+    #expect(viewSrc.contains(#"L10n("qa.footer.esc_close_touch_id")"#))
     #expect(viewSrc.contains(".keyboardShortcut(\"t\", modifiers: [.command])"))
 
     #expect(modelSrc.contains("var isTouchIDPromptActive = false"))

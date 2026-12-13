@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Tự động điền mật khẩu và passkeys nhanh, không lưu trữ trên trình duyệt, kết nối trực tiếp với Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Tự động điền đăng nhập cho trang hiện tại (hoặc ⌘\\ / Ctrl+\\ trên trang)"
+  },
+  "tabVault": {
+    "message": "Kho"
+  },
+  "tabGenerate": {
+    "message": "Tạo"
+  },
+  "lockVault": {
+    "message": "Khóa kho"
+  },
+  "saveToClaviger": {
+    "message": "Lưu vào Claviger"
+  },
+  "dismiss": {
+    "message": "Đóng"
+  },
+  "vaultLocked": {
+    "message": "Kho đã bị khóa"
+  },
+  "unlockDesktopHint": {
+    "message": "Mở khóa bằng Touch ID trong Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Mở khóa bằng Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Dùng mã PIN hoặc mật khẩu chính"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Mật khẩu chính"
+  },
+  "show": {
+    "message": "Hiện"
+  },
+  "hide": {
+    "message": "Ẩn"
+  },
+  "unlock": {
+    "message": "Mở khóa"
+  },
+  "backToTouchId": {
+    "message": "Quay lại Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Tìm thông tin đăng nhập hoặc nhập tên miền…"
+  },
+  "suggestedForSite": {
+    "message": "Gợi ý cho trang này"
+  },
+  "allItems": {
+    "message": "Tất cả mục"
+  },
+  "noMatchingLogins": {
+    "message": "Không tìm thấy thông tin đăng nhập phù hợp."
+  },
+  "qaUser": {
+    "message": "Tài khoản"
+  },
+  "qaPass": {
+    "message": "Mật khẩu"
+  },
+  "qaOpen": {
+    "message": "Mở"
+  },
+  "back": {
+    "message": "← Quay lại"
+  },
+  "fill": {
+    "message": "Điền"
+  },
+  "username": {
+    "message": "Tên người dùng"
+  },
+  "password": {
+    "message": "Mật khẩu"
+  },
+  "verificationCode": {
+    "message": "Mã xác minh"
+  },
+  "copy": {
+    "message": "Sao chép"
+  },
+  "reveal": {
+    "message": "Hiện"
+  },
+  "largeType": {
+    "message": "Chữ lớn"
+  },
+  "largeTypeTitle": {
+    "message": "Chữ lớn"
+  },
+  "close": {
+    "message": "Đóng"
+  },
+  "modeRandom": {
+    "message": "Ngẫu nhiên"
+  },
+  "modeMemorable": {
+    "message": "Dễ nhớ"
+  },
+  "strengthStrong": {
+    "message": "Mạnh"
+  },
+  "refresh": {
+    "message": "Tạo lại"
+  },
+  "fillPage": {
+    "message": "Điền trang"
+  },
+  "length": {
+    "message": "Độ dài"
+  },
+  "uppercase": {
+    "message": "Chữ hoa"
+  },
+  "numbers": {
+    "message": "Số"
+  },
+  "symbols": {
+    "message": "Ký hiệu"
+  },
+  "avoidAmbiguous": {
+    "message": "Tránh ký tự dễ nhầm"
+  },
+  "words": {
+    "message": "Số từ"
+  },
+  "separator": {
+    "message": "Ký tự ngăn cách"
+  },
+  "sepHyphen": {
+    "message": "Gạch ngang (-)"
+  },
+  "sepUnderscore": {
+    "message": "Gạch dưới (_)"
+  },
+  "sepPeriod": {
+    "message": "Dấu chấm (.)"
+  },
+  "sepSpace": {
+    "message": "Khoảng trắng"
+  },
+  "capitalizeWords": {
+    "message": "Viết hoa chữ cái đầu"
+  },
+  "contentSaveLogin": {
+    "message": "Lưu đăng nhập cho $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Cập nhật mật khẩu cho $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

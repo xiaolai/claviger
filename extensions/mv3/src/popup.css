@@ -1073,3 +1073,16 @@ select:focus-visible {
     transition: none;
   }
 }
+
+/* Strict LTR pinning for technical secrets, TOTP codes, and URLs in RTL locales */
+.origin-text,
+.detail-host,
+.field-value.mono,
+.totp-code,
+.qa-otp-code,
+.gen-output,
+.lt-grid,
+#fallbackSecretInput {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

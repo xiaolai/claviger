@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Claviger 密碼管理器主模組"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger 密碼庫主介面能力"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger 系統密碼自動填入服務"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger 自動填入"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "掃描二維碼以匯入 TOTP 動態驗證碼密鑰"
+    },
+    {
+      "name": "settings_title",
+      "value": "設定"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "生物辨識 / HUKS 硬體解鎖"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "本機 PIN 解鎖（5 次失敗清除）"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN 長度"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 位"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 位"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "儲存 PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "深色模式"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "摺疊時鎖定密碼庫"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "剪貼簿自動清除"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "自動鎖定逾時"
+    },
+    {
+      "name": "settings_language",
+      "value": "語言"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "跟隨系統"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "密碼庫與同步狀態"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "同步 / 重新整理"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "鎖定密碼庫"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "關於 Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "作者"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "預覽示範模式（非正式環境）"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "適用於 HarmonyOS NEXT 的零知識密碼庫"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "本機密碼庫 (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "伺服器登入"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "使用指紋 / 臉部解鎖"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "解鎖密碼庫"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "連續 5 次輸錯 PIN 已清除，請輸入主密碼。"
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "預覽示範模式（無原生核心）"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "付款卡詳情"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "身分資訊詳情"
+    },
+    {
+      "name": "detail_notes",
+      "value": "備註"
+    },
+    {
+      "name": "common_confirm",
+      "value": "確認"
+    },
+    {
+      "name": "common_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "common_delete",
+      "value": "刪除"
+    },
+    {
+      "name": "common_save",
+      "value": "儲存"
+    },
+    {
+      "name": "common_back",
+      "value": "返回"
+    }
+  ]
+}

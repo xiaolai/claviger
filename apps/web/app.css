@@ -899,3 +899,21 @@ body:has(dialog[open]) .sign-in { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .icon-btn, #items button, .strength-fill, .totp-ring-progress { transition: none; }
 }
+/* Strict LTR pinning for technical secrets, TOTP codes, URLs, and keys in RTL locales */
+input[type="password"],
+input[type="email"],
+input[type="url"],
+#authenticator,
+.origin-badge,
+.detail-row-value.mono,
+.field-link,
+#detail .verification-code,
+.generated-preview,
+.generated-value-input,
+.generator-history-value,
+.large-type-grid,
+.md-preview pre,
+.md-preview code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

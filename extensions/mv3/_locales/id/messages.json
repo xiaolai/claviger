@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Pengisian otomatis kata sandi dan passkeys cepat tanpa penyimpanan browser, didukung langsung oleh Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Isi otomatis info masuk situs ini (juga ⌘\\ / Ctrl+\\ di halaman)"
+  },
+  "tabVault": {
+    "message": "Brankas"
+  },
+  "tabGenerate": {
+    "message": "Buat"
+  },
+  "lockVault": {
+    "message": "Kunci brankas"
+  },
+  "saveToClaviger": {
+    "message": "Simpan ke Claviger"
+  },
+  "dismiss": {
+    "message": "Tutup"
+  },
+  "vaultLocked": {
+    "message": "Brankas Terkunci"
+  },
+  "unlockDesktopHint": {
+    "message": "Buka kunci dengan Touch ID di Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Buka kunci dengan Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Gunakan PIN atau kata sandi utama"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Kata sandi utama"
+  },
+  "show": {
+    "message": "Tampilkan"
+  },
+  "hide": {
+    "message": "Sembunyikan"
+  },
+  "unlock": {
+    "message": "Buka kunci"
+  },
+  "backToTouchId": {
+    "message": "Kembali ke Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Cari semua info masuk atau masukkan domain…"
+  },
+  "suggestedForSite": {
+    "message": "Disarankan untuk situs ini"
+  },
+  "allItems": {
+    "message": "Semua item"
+  },
+  "noMatchingLogins": {
+    "message": "Tidak ada info masuk yang cocok."
+  },
+  "qaUser": {
+    "message": "Pengguna"
+  },
+  "qaPass": {
+    "message": "Sandi"
+  },
+  "qaOpen": {
+    "message": "Buka"
+  },
+  "back": {
+    "message": "← Kembali"
+  },
+  "fill": {
+    "message": "Isi"
+  },
+  "username": {
+    "message": "Nama pengguna"
+  },
+  "password": {
+    "message": "Kata sandi"
+  },
+  "verificationCode": {
+    "message": "Kode verifikasi"
+  },
+  "copy": {
+    "message": "Salin"
+  },
+  "reveal": {
+    "message": "Tampilkan"
+  },
+  "largeType": {
+    "message": "Besar"
+  },
+  "largeTypeTitle": {
+    "message": "Huruf Besar"
+  },
+  "close": {
+    "message": "Tutup"
+  },
+  "modeRandom": {
+    "message": "Acak"
+  },
+  "modeMemorable": {
+    "message": "Mudah diingat"
+  },
+  "strengthStrong": {
+    "message": "Kuat"
+  },
+  "refresh": {
+    "message": "Segarkan"
+  },
+  "fillPage": {
+    "message": "Isi halaman"
+  },
+  "length": {
+    "message": "Panjang"
+  },
+  "uppercase": {
+    "message": "Huruf besar"
+  },
+  "numbers": {
+    "message": "Angka"
+  },
+  "symbols": {
+    "message": "Simbol"
+  },
+  "avoidAmbiguous": {
+    "message": "Hindari karakter ambigu"
+  },
+  "words": {
+    "message": "Kata"
+  },
+  "separator": {
+    "message": "Pemisah"
+  },
+  "sepHyphen": {
+    "message": "Tanda hubung (-)"
+  },
+  "sepUnderscore": {
+    "message": "Garis bawah (_)"
+  },
+  "sepPeriod": {
+    "message": "Titik (.)"
+  },
+  "sepSpace": {
+    "message": "Spasi"
+  },
+  "capitalizeWords": {
+    "message": "Kapitalisasi kata"
+  },
+  "contentSaveLogin": {
+    "message": "Simpan info masuk untuk $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Perbarui kata sandi untuk $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

@@ -10,7 +10,7 @@ set -euo pipefail
 #
 # Options:
 #   --team-id <id>                      Apple Developer Team ID (defaults to $APPLE_TEAM_ID)
-#   --version <ver>                     Override MARKETING_VERSION (default: 0.4.2)
+#   --version <ver>                     Override MARKETING_VERSION (default: 1.0.1)
 #   --build-number <n>                  Override CURRENT_PROJECT_VERSION (default: git rev-list --count HEAD)
 #   --output <dir>                      Output directory (default: .native-build/appstore-macos)
 #   --archive-only                      Stop after creating & verifying .xcarchive (skip -exportArchive)
@@ -158,6 +158,12 @@ test -f "$app_in_archive/Contents/Resources/PrivacyInfo.xcprivacy"
 test -f "$appex_in_archive/Contents/Resources/PrivacyInfo.xcprivacy"
 test -f "$app_in_archive/Contents/Resources/MenuBarIcon.png"
 test -f "$app_in_archive/Contents/Resources/MenuBarIcon@2x.png"
+for loc in en zh-Hans zh-Hant ja ko de fr es pt-BR it ru nl pl tr uk vi id th hi sv ar he; do
+    for lfile in Localizable.strings Localizable.stringsdict InfoPlist.strings; do
+        test -f "$app_in_archive/Contents/Resources/$loc.lproj/$lfile"
+        test -f "$appex_in_archive/Contents/Resources/$loc.lproj/$lfile"
+    done
+done
 plutil -lint "$app_in_archive/Contents/Resources/PrivacyInfo.xcprivacy" >/dev/null
 plutil -lint "$appex_in_archive/Contents/Resources/PrivacyInfo.xcprivacy" >/dev/null
 plutil -lint "$app_in_archive/Contents/Info.plist" >/dev/null
@@ -171,11 +177,15 @@ host_bld=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_in_archive/
 ext_ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$appex_in_archive/Contents/Info.plist")
 ext_bld=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$appex_in_archive/Contents/Info.plist")
 passkeys=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasskeys' "$appex_in_archive/Contents/Info.plist" 2>/dev/null || true)
+passwords=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasswords' "$appex_in_archive/Contents/Info.plist" 2>/dev/null || true)
+otc=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesOneTimeCodes' "$appex_in_archive/Contents/Info.plist" 2>/dev/null || true)
 
 [[ "$host_enc" == "false" ]] || { printf 'FAIL: host Info.plist missing ITSAppUsesNonExemptEncryption=false (got %s)\n' "$host_enc" >&2; exit 1; }
 [[ "$ext_enc" == "false" ]] || { printf 'FAIL: extension Info.plist missing ITSAppUsesNonExemptEncryption=false (got %s)\n' "$ext_enc" >&2; exit 1; }
 [[ "$host_cat" == public.app-category.* ]] || { printf 'FAIL: host Info.plist missing LSApplicationCategoryType (got %s)\n' "$host_cat" >&2; exit 1; }
+[[ "$passwords" == "true" ]] || { printf 'FAIL: extension Info.plist missing ProvidesPasswords=true (got %s)\n' "$passwords" >&2; exit 1; }
 [[ "$passkeys" == "true" ]] || { printf 'FAIL: extension Info.plist missing ProvidesPasskeys=true (got %s)\n' "$passkeys" >&2; exit 1; }
+[[ "$otc" == "true" ]] || { printf 'FAIL: extension Info.plist missing ProvidesOneTimeCodes=true (got %s)\n' "$otc" >&2; exit 1; }
 [[ "$host_ver" == "$ext_ver" && "$host_bld" == "$ext_bld" ]] || {
     printf 'FAIL: version mismatch host (%s/%s) vs extension (%s/%s)\n' "$host_ver" "$host_bld" "$ext_ver" "$ext_bld" >&2
     exit 1

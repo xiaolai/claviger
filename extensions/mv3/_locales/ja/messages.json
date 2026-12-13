@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Claviger デスクトップと直接連携する高速・ゼロストレージのパスワード＆パスキー自動入力。"
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "現在のサイトのログイン情報を自動入力（ページ内では ⌘\\ / Ctrl+\\）"
+  },
+  "tabVault": {
+    "message": "保管庫"
+  },
+  "tabGenerate": {
+    "message": "生成"
+  },
+  "lockVault": {
+    "message": "保管庫をロック"
+  },
+  "saveToClaviger": {
+    "message": "Claviger に保存"
+  },
+  "dismiss": {
+    "message": "閉じる"
+  },
+  "vaultLocked": {
+    "message": "保管庫はロック中です"
+  },
+  "unlockDesktopHint": {
+    "message": "Claviger デスクトップで Touch ID を使ってロック解除"
+  },
+  "unlockWithTouchId": {
+    "message": "Touch ID でロック解除"
+  },
+  "usePinOrPassword": {
+    "message": "PIN またはマスターパスワードを使用"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "マスターパスワード"
+  },
+  "show": {
+    "message": "表示"
+  },
+  "hide": {
+    "message": "隠す"
+  },
+  "unlock": {
+    "message": "ロック解除"
+  },
+  "backToTouchId": {
+    "message": "Touch ID に戻る"
+  },
+  "searchPlaceholder": {
+    "message": "すべてのログインを検索またはドメインを入力…"
+  },
+  "suggestedForSite": {
+    "message": "このサイトのおすすめ"
+  },
+  "allItems": {
+    "message": "すべてのアイテム"
+  },
+  "noMatchingLogins": {
+    "message": "一致するログインが見つかりません。"
+  },
+  "qaUser": {
+    "message": "ユーザー"
+  },
+  "qaPass": {
+    "message": "パスワード"
+  },
+  "qaOpen": {
+    "message": "開く"
+  },
+  "back": {
+    "message": "← 戻る"
+  },
+  "fill": {
+    "message": "入力"
+  },
+  "username": {
+    "message": "ユーザー名"
+  },
+  "password": {
+    "message": "パスワード"
+  },
+  "verificationCode": {
+    "message": "認証コード"
+  },
+  "copy": {
+    "message": "コピー"
+  },
+  "reveal": {
+    "message": "表示"
+  },
+  "largeType": {
+    "message": "拡大"
+  },
+  "largeTypeTitle": {
+    "message": "大きく表示"
+  },
+  "close": {
+    "message": "閉じる"
+  },
+  "modeRandom": {
+    "message": "ランダム"
+  },
+  "modeMemorable": {
+    "message": "覚えやすい"
+  },
+  "strengthStrong": {
+    "message": "強力"
+  },
+  "refresh": {
+    "message": "更新"
+  },
+  "fillPage": {
+    "message": "ページに入力"
+  },
+  "length": {
+    "message": "長さ"
+  },
+  "uppercase": {
+    "message": "大文字"
+  },
+  "numbers": {
+    "message": "数字"
+  },
+  "symbols": {
+    "message": "記号"
+  },
+  "avoidAmbiguous": {
+    "message": "紛らわしい文字を除外"
+  },
+  "words": {
+    "message": "単語数"
+  },
+  "separator": {
+    "message": "区切り文字"
+  },
+  "sepHyphen": {
+    "message": "ハイフン (-)"
+  },
+  "sepUnderscore": {
+    "message": "アンダースコア (_)"
+  },
+  "sepPeriod": {
+    "message": "ピリオド (.)"
+  },
+  "sepSpace": {
+    "message": "スペース"
+  },
+  "capitalizeWords": {
+    "message": "単語の先頭を大文字"
+  },
+  "contentSaveLogin": {
+    "message": "$HOST$ のログイン情報を保存しますか？",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "$HOST$ のパスワードを更新しますか？",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

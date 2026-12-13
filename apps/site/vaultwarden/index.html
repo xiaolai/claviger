@@ -7,7 +7,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>Self-Hosted Vaultwarden over Tailscale (and Headscale) · Claviger</title>
+    <title data-i18n="vw.pageTitle">Self-Hosted Vaultwarden over Tailscale (and Headscale) · Claviger</title>
     <meta
       name="description"
       content="Run a private Vaultwarden password server bound to loopback, reachable only over Tailscale HTTPS with zero open public ports, or replace Tailscale's control plane with Headscale."
@@ -17,14 +17,14 @@
     <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
     <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
-    <script src="/js/theme-init.js?v=20261213-2"></script>
-    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-2" />
-    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-2" />
-    <link rel="stylesheet" href="/styles/site.css?v=20261213-2" />
-    <script type="module" src="/js/site.js?v=20261213-2"></script>
+    <script src="/js/theme-init.js?v=20261213-4"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-4" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-4" />
+    <link rel="stylesheet" href="/styles/site.css?v=20261213-4" />
+    <script type="module" src="/js/site.js?v=20261213-4"></script>
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to main content</a>
+    <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
 
     <header class="site-header">
       <div class="container header-inner">
@@ -37,16 +37,16 @@
             height="28"
           />
           <span class="brand-name">Claviger</span>
-          <span class="version-pill">v0.4.2</span>
+          <span class="version-pill" dir="ltr">v1.0.1</span>
         </a>
 
-        <nav class="header-nav" aria-label="Primary">
-          <a class="nav-link" href="/#downloads">Platforms</a>
-          <a class="nav-link" href="/#security">Security</a>
-          <a class="nav-link" href="/guide">Security Guide</a>
-          <a class="nav-link" href="/vaultwarden" aria-current="page">Self-Host</a>
-          <a class="nav-link" href="/support">Support</a>
-          <a class="nav-link" href="/privacy">Privacy</a>
+        <nav class="header-nav" aria-label="Primary" data-i18n-aria="nav.primaryAria">
+          <a class="nav-link" href="/#downloads" data-i18n="nav.platforms">Platforms</a>
+          <a class="nav-link" href="/#security" data-i18n="nav.security">Security</a>
+          <a class="nav-link" href="/guide" data-i18n="nav.guide">Security Guide</a>
+          <a class="nav-link" href="/vaultwarden" aria-current="page" data-i18n="nav.selfHost">Self-Host</a>
+          <a class="nav-link" href="/support" data-i18n="nav.support">Support</a>
+          <a class="nav-link" href="/privacy" data-i18n="nav.privacy">Privacy</a>
           <a
             class="nav-link"
             href="https://github.com/xiaolai/claviger"
@@ -55,6 +55,7 @@
         </nav>
 
         <div class="header-controls">
+          <select class="lang-select" data-lang-select aria-label="Language" data-i18n-aria="lang.label"></select>
           <button
             class="control-btn"
             type="button"
@@ -75,26 +76,26 @@
     <main id="main">
       <div class="container read-shell">
         <aside class="toc-aside" aria-label="On this page">
-          <p class="toc-title">On this page</p>
+          <p class="toc-title" data-i18n="toc.onThisPage">On this page</p>
           <ul class="toc-list">
-            <li><a href="#why">1. Why Tailscale-only</a></li>
-            <li><a href="#step-1-vaultwarden">2. Run Vaultwarden locally</a></li>
-            <li><a href="#step-2-tailscale">3. Expose via Tailscale</a></li>
-            <li><a href="#step-3-lockdown-backups">4. Lock signups &amp; backups</a></li>
-            <li><a href="#step-4-claviger">5. Connect Claviger</a></li>
-            <li><a href="#step-5-headscale">6. Self-host with Headscale</a></li>
-            <li><a href="#sources">References</a></li>
+            <li><a href="#why" data-i18n="vw.toc1">1. Why Tailscale-only</a></li>
+            <li><a href="#step-1-vaultwarden" data-i18n="vw.toc2">2. Run Vaultwarden locally</a></li>
+            <li><a href="#step-2-tailscale" data-i18n="vw.toc3">3. Expose via Tailscale</a></li>
+            <li><a href="#step-3-lockdown-backups" data-i18n="vw.toc4">4. Lock signups &amp; backups</a></li>
+            <li><a href="#step-4-claviger" data-i18n="vw.toc5">5. Connect Claviger</a></li>
+            <li><a href="#step-5-headscale" data-i18n="vw.toc6">6. Self-host with Headscale</a></li>
+            <li><a href="#sources" data-i18n="vw.tocSources">References</a></li>
           </ul>
         </aside>
 
         <article class="prose-article">
-          <h1>Self-Hosted Vaultwarden over Tailscale Only</h1>
-          <p class="prose-meta">
-            Claviger v0.4.2 · Zero public ports · Optional Headscale sovereign control plane
+          <h1 data-i18n="vw.h1">Self-Hosted Vaultwarden over Tailscale Only</h1>
+          <p class="prose-meta" data-i18n="vw.meta">
+            Claviger v1.0.1 · Zero public ports · Optional Headscale sovereign control plane
           </p>
 
           <div class="prose-callout">
-            <p>
+            <p data-i18n="vw.callout">
               Bind Vaultwarden strictly to <code class="inline-code">127.0.0.1:8080</code>. Publish it privately inside your Tailnet with <code class="inline-code">tailscale serve</code> so you get valid HTTPS with zero public ports open to the internet. If you want zero reliance on Tailscale Inc.'s coordination servers, swap the control plane for your own self-hosted Headscale.
             </p>
           </div>
@@ -157,9 +158,9 @@
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="vwComposeSnippet"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="vwComposeSnippet">services:
+              <pre class="code-pre" dir="ltr"><code id="vwComposeSnippet">services:
   vaultwarden:
     image: vaultwarden/server:latest
     container_name: vaultwarden
@@ -188,9 +189,9 @@
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="vwStartSnippet"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="vwStartSnippet">mkdir -p ~/vaultwarden &amp;&amp; cd ~/vaultwarden
+              <pre class="code-pre" dir="ltr"><code id="vwStartSnippet">mkdir -p ~/vaultwarden &amp;&amp; cd ~/vaultwarden
 docker compose up -d
 curl -sI http://127.0.0.1:8080/alive
 ss -tlnp | grep 8080</code></pre>
@@ -214,9 +215,9 @@ ss -tlnp | grep 8080</code></pre>
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="tsServeSnippet"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="tsServeSnippet">sudo tailscale up
+              <pre class="code-pre" dir="ltr"><code id="tsServeSnippet">sudo tailscale up
 sudo tailscale serve --bg http://127.0.0.1:8080
 tailscale serve status</code></pre>
             </div>
@@ -235,9 +236,9 @@ tailscale serve status</code></pre>
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="ufwSnippet"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="ufwSnippet">sudo ufw default deny incoming
+              <pre class="code-pre" dir="ltr"><code id="ufwSnippet">sudo ufw default deny incoming
 sudo ufw default allow outgoing
 sudo ufw allow in on tailscale0
 sudo ufw enable
@@ -265,9 +266,9 @@ sudo ufw status verbose</code></pre>
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="lockSignupsSnippet"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="lockSignupsSnippet">sed -i 's/SIGNUPS_ALLOWED: "true"/SIGNUPS_ALLOWED: "false"/' ~/vaultwarden/docker-compose.yml
+              <pre class="code-pre" dir="ltr"><code id="lockSignupsSnippet">sed -i 's/SIGNUPS_ALLOWED: "true"/SIGNUPS_ALLOWED: "false"/' ~/vaultwarden/docker-compose.yml
 cd ~/vaultwarden &amp;&amp; docker compose up -d</code></pre>
             </div>
 
@@ -283,9 +284,9 @@ cd ~/vaultwarden &amp;&amp; docker compose up -d</code></pre>
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="backupSnippet"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="backupSnippet">#!/usr/bin/env bash
+              <pre class="code-pre" dir="ltr"><code id="backupSnippet">#!/usr/bin/env bash
 set -euo pipefail
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -352,9 +353,9 @@ find "$HOME/vaultwarden-backups" -name 'vw-*.tar.gz.age' -mtime +30 -delete</cod
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="headscaleJoinSnippet"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="headscaleJoinSnippet">sudo tailscale up --login-server https://headscale.&lt;your-domain&gt;</code></pre>
+              <pre class="code-pre" dir="ltr"><code id="headscaleJoinSnippet">sudo tailscale up --login-server https://headscale.&lt;your-domain&gt;</code></pre>
             </div>
 
             <h3>HTTPS certificates on a Headscale mesh</h3>
@@ -369,9 +370,9 @@ find "$HOME/vaultwarden-backups" -name 'vw-*.tar.gz.age' -mtime +30 -delete</cod
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="caddySnippet"
-                >Copy</button>
+                 data-i18n="action.copy">Copy</button>
               </div>
-              <pre class="code-pre"><code id="caddySnippet">vault.&lt;your-domain&gt; {
+              <pre class="code-pre" dir="ltr"><code id="caddySnippet">vault.&lt;your-domain&gt; {
   tls {
     dns cloudflare {env.CF_API_TOKEN}
   }
@@ -413,21 +414,22 @@ find "$HOME/vaultwarden-backups" -name 'vw-*.tar.gz.age' -mtime +30 -delete</cod
     <footer class="site-footer">
       <div class="container footer-inner">
         <div>
-          <span>Claviger v0.4.2 · ISC License · Built by</span>
+          <span data-i18n="footer.builtBy">Claviger v1.0.1 · ISC License · Built by</span>
           <a href="https://lixiaolai.com" rel="noopener noreferrer">@xiaolai</a>
         </div>
         <div class="footer-links">
-          <a href="/">Home</a>
-          <a href="/privacy">Privacy Policy</a>
-          <a href="/support">Support</a>
-          <a href="/guide">Security Guide</a>
-          <a href="/vaultwarden">Self-Host Guide</a>
+          <a href="/" data-i18n="footer.home">Home</a>
+          <a href="/privacy" data-i18n="footer.privacyPolicy">Privacy Policy</a>
+          <a href="/support" data-i18n="footer.support">Support</a>
+          <a href="/guide" data-i18n="footer.securityGuide">Security Guide</a>
+          <a href="/vaultwarden" data-i18n="footer.selfHostGuide">Self-Host Guide</a>
           <a href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a>
           <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">GitHub</a>
-          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
           <a
             href="https://github.com/xiaolai/claviger/security/advisories/new"
             rel="noopener noreferrer"
+            data-i18n="footer.advisories"
           >Security Advisories</a>
         </div>
       </div>

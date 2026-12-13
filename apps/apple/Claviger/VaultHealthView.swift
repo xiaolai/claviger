@@ -14,10 +14,10 @@ struct VaultHealthView: View {
             } else {
                 NavigationStack {
                     healthContent
-                        .navigationTitle("Watchtower")
+                        .navigationTitle(L10n("watchtower.title"))
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") { dismiss() }
+                                Button(L10n("common.done")) { dismiss() }
                             }
                         }
                 }
@@ -44,10 +44,10 @@ struct VaultHealthView: View {
                 List {
                     watchtowerSummarySection(scan.report)
                     hibpSection(generation: scan.generation)
-                    findings("Reused Passwords", items: scan.report.reused, badge: "Reused", badgeColor: .red, generation: scan.generation)
-                    findings("Weak Passwords", items: scan.report.weak, badge: "Weak", badgeColor: .orange, generation: scan.generation)
-                    findings("Short Passwords (< \(VaultHealthReport.shortPasswordThreshold) chars)",
-                             items: scan.report.short, badge: "Short", badgeColor: .orange, generation: scan.generation)
+                    findings(L10n("watchtower.category.reused"), items: scan.report.reused, badge: L10n("watchtower.badge.reused"), badgeColor: .red, generation: scan.generation)
+                    findings(L10n("watchtower.category.weak"), items: scan.report.weak, badge: L10n("watchtower.badge.weak"), badgeColor: .orange, generation: scan.generation)
+                    findings(L10n("watchtower.category.short_fmt", VaultHealthReport.shortPasswordThreshold),
+                             items: scan.report.short, badge: L10n("watchtower.badge.short"), badgeColor: .orange, generation: scan.generation)
                     httpFindingsSection(scan.report.insecureHTTP, generation: scan.generation)
                     cardFindingsSection(scan.report.expiringCards, generation: scan.generation)
                     twoFactorSection(scan.report.twoFactorEligible, generation: scan.generation)
@@ -57,10 +57,10 @@ struct VaultHealthView: View {
                 Form {
                     watchtowerSummarySection(scan.report)
                     hibpSection(generation: scan.generation)
-                    findings("Reused Passwords", items: scan.report.reused, badge: "Reused", badgeColor: .red, generation: scan.generation)
-                    findings("Weak Passwords", items: scan.report.weak, badge: "Weak", badgeColor: .orange, generation: scan.generation)
-                    findings("Short Passwords (< \(VaultHealthReport.shortPasswordThreshold) chars)",
-                             items: scan.report.short, badge: "Short", badgeColor: .orange, generation: scan.generation)
+                    findings(L10n("watchtower.category.reused"), items: scan.report.reused, badge: L10n("watchtower.badge.reused"), badgeColor: .red, generation: scan.generation)
+                    findings(L10n("watchtower.category.weak"), items: scan.report.weak, badge: L10n("watchtower.badge.weak"), badgeColor: .orange, generation: scan.generation)
+                    findings(L10n("watchtower.category.short_fmt", VaultHealthReport.shortPasswordThreshold),
+                             items: scan.report.short, badge: L10n("watchtower.badge.short"), badgeColor: .orange, generation: scan.generation)
                     httpFindingsSection(scan.report.insecureHTTP, generation: scan.generation)
                     cardFindingsSection(scan.report.expiringCards, generation: scan.generation)
                     twoFactorSection(scan.report.twoFactorEligible, generation: scan.generation)
@@ -69,16 +69,16 @@ struct VaultHealthView: View {
             }
         } else if model.healthReportFailed, model.phase == .open {
             ContentUnavailableView {
-                Label("Couldn’t Check Vault", systemImage: "exclamationmark.shield")
+                Label(L10n("watchtower.failed.title"), systemImage: "exclamationmark.shield")
             } description: {
-                Text("Try syncing your vault and checking again.")
+                Text(L10n("watchtower.failed.subtitle"))
             } actions: {
-                Button("Try Again") {
+                Button(L10n("common.try_again")) {
                     model.ensureHealthReport(force: true)
                 }
             }
         } else {
-            ProgressView("Running Watchtower audit…")
+            ProgressView(L10n("watchtower.running"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -90,10 +90,10 @@ struct VaultHealthView: View {
     }
 
     private func watchtowerSummarySection(_ report: VaultHealthReport) -> some View {
-        Section("Watchtower Overview") {
+        Section(L10n("watchtower.overview")) {
             HStack(spacing: ClavigerMetrics.Spacing.lg) {
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
-                    Text("Security Score")
+                    Text(L10n("watchtower.security_score"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: ClavigerMetrics.Spacing.xs) {
@@ -108,10 +108,10 @@ struct VaultHealthView: View {
                 }
                 Spacer(minLength: ClavigerMetrics.Spacing.md)
                 VStack(alignment: .trailing, spacing: ClavigerMetrics.Spacing.xs) {
-                    Label("\(report.passwordsChecked) passwords checked", systemImage: "key")
+                    Label(L10nPlural("watchtower.passwords_checked.count", count: report.passwordsChecked), systemImage: "key")
                         .font(.callout)
                         .monospacedDigit()
-                    Label("\(report.totalFindingsCount) total finding\(report.totalFindingsCount == 1 ? "" : "s")",
+                    Label(L10nPlural("watchtower.total_findings.count", count: report.totalFindingsCount),
                           systemImage: report.totalFindingsCount == 0 ? "checkmark.shield" : "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(report.totalFindingsCount == 0 ? Color.green : Color.orange)
@@ -123,7 +123,7 @@ struct VaultHealthView: View {
             .accessibilityIdentifier("WatchtowerScoreHeader")
 
             if model.vault?.stale == true {
-                Text("Using the last synced vault snapshot.")
+                Text(L10n("watchtower.stale_mac"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
@@ -133,14 +133,14 @@ struct VaultHealthView: View {
 
     @ViewBuilder
     private func hibpSection(generation: Int) -> some View {
-        Section("Breach Check (HIBP k-Anonymity)") {
+        Section(L10n("watchtower.hibp.section")) {
             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
                 HStack(spacing: ClavigerMetrics.Spacing.md) {
                     Button {
                         model.checkWatchtowerBreaches()
                     } label: {
                         Label(
-                            model.checkingBreaches ? "Checking Breaches…" : "Check Breaches (HIBP)",
+                            model.checkingBreaches ? L10n("watchtower.hibp.checking") : L10n("watchtower.hibp.button"),
                             systemImage: "shield.lefthalf.filled.badge.checkmark"
                         )
                     }
@@ -154,7 +154,7 @@ struct VaultHealthView: View {
                     }
                     Spacer()
                 }
-                Text("Opt-in privacy check: sends only the first 5 characters of each password's SHA-1 hash to Have I Been Pwned. Full hashes, passwords, and domains never leave this Mac.")
+                Text(L10n("watchtower.hibp.privacy_mac"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let error = model.breachCheckError {
@@ -168,15 +168,15 @@ struct VaultHealthView: View {
 
             if let breaches = model.breachFindings {
                 if breaches.isEmpty {
-                    Label("No compromised passwords found in Have I Been Pwned.", systemImage: "checkmark.circle.fill")
+                    Label(L10n("watchtower.hibp.none_mac"), systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                         .listRowSeparator(.hidden)
                 } else {
                     ForEach(breaches) { entry in
                         findingRow(
                             item: entry.item,
-                            detailText: "Seen in \(entry.breachCount.formatted()) breach\(entry.breachCount == 1 ? "" : "es")",
-                            badge: "Exposed",
+                            detailText: L10nPlural("watchtower.breaches.seen.count", count: entry.breachCount),
+                            badge: L10n("watchtower.badge.exposed"),
                             badgeColor: .red,
                             generation: generation
                         )
@@ -195,7 +195,7 @@ struct VaultHealthView: View {
         let scoped = items.map { ScopedFindingRow(id: "\(badge)-\($0.id.uuidString)", item: $0) }
         return Section("\(title) (\(items.count))") {
             if scoped.isEmpty {
-                Label("None found", systemImage: "checkmark.circle")
+                Label(L10n("common.none_found"), systemImage: "checkmark.circle")
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
             } else {
@@ -213,9 +213,9 @@ struct VaultHealthView: View {
     }
 
     private func httpFindingsSection(_ items: [WatchtowerHTTPFinding], generation: Int) -> some View {
-        Section("Unencrypted HTTP Websites (\(items.count))") {
+        Section(L10n("watchtower.category.http_count_fmt", items.count)) {
             if items.isEmpty {
-                Label("None found", systemImage: "checkmark.circle")
+                Label(L10n("common.none_found"), systemImage: "checkmark.circle")
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
             } else {
@@ -234,17 +234,17 @@ struct VaultHealthView: View {
     }
 
     private func cardFindingsSection(_ items: [WatchtowerCardFinding], generation: Int) -> some View {
-        Section("Expiring & Expired Cards (\(items.count))") {
+        Section(L10n("watchtower.category.cards_count_fmt", items.count)) {
             if items.isEmpty {
-                Label("None found", systemImage: "checkmark.circle")
+                Label(L10n("common.none_found"), systemImage: "checkmark.circle")
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
             } else {
                 ForEach(items, id: \.id) { entry in
                     findingRow(
                         item: entry.item,
-                        detailText: "Expires \(entry.expiryLabel)",
-                        badge: entry.expired ? "Expired" : "Expiring",
+                        detailText: L10n("watchtower.expires_fmt", entry.expiryLabel),
+                        badge: entry.expired ? L10n("watchtower.badge.expired") : L10n("watchtower.badge.expiring"),
                         badgeColor: entry.expired ? .red : .orange,
                         generation: generation
                     )
@@ -255,17 +255,17 @@ struct VaultHealthView: View {
     }
 
     private func twoFactorSection(_ items: [WatchtowerTwoFactorFinding], generation: Int) -> some View {
-        Section("2FA Available (\(items.count))") {
+        Section(L10n("watchtower.category.two_factor_count_fmt", items.count)) {
             if items.isEmpty {
-                Label("All 2FA-eligible logins are protected.", systemImage: "checkmark.circle")
+                Label(L10n("watchtower.two_factor.all_protected"), systemImage: "checkmark.circle")
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
             } else {
                 ForEach(items, id: \.id) { entry in
                     findingRow(
                         item: entry.item,
-                        detailText: "Supports 2FA on \(entry.domain)",
-                        badge: "Add 2FA",
+                        detailText: L10n("watchtower.two_factor_hint_fmt", entry.domain),
+                        badge: L10n("watchtower.badge.add_2fa"),
                         badgeColor: .blue,
                         generation: generation
                     )

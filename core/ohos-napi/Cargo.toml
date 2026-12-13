@@ -1,6 +1,6 @@
 [package]
 name = "claviger-ohos-napi"
-version = "0.4.2"
+version = "1.0.1"
 edition = "2021"
 publish = false
 description = "HarmonyOS NEXT (API 12) NAPI bridge for Claviger Rust core"

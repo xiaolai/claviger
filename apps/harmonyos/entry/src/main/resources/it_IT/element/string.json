@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Modulo principale del gestore password Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility della cassaforte Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Servizio di compilazione automatica password di sistema Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Compilazione automatica Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Scansiona codici QR per importare i segreti dell'autenticatore TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "Impostazioni"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Sblocco biometrico / hardware HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Sblocco con PIN locale (cancellazione dopo 5 tentativi)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Lunghezza PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 cifre"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 cifre"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Salva PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Modalità scura"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Blocca cassaforte quando piegato"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Pulizia automatica appunti"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Timeout blocco automatico"
+    },
+    {
+      "name": "settings_language",
+      "value": "Lingua"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Sistema"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Stato cassaforte e sincronizzazione"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Sincronizza / Aggiorna"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Blocca cassaforte"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Informazioni su Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Autore"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Modalità demo anteprima (non produzione)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Cassaforte a conoscenza zero per HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Cassaforte locale (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Accesso server"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Sblocca con impronta / volto"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Sblocca cassaforte"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN rimosso dopo 5 tentativi falliti — inserisci la password principale."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Modalità demo anteprima (senza core nativo)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Dettagli carta"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Dettagli identità"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Note"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Conferma"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Annulla"
+    },
+    {
+      "name": "common_delete",
+      "value": "Elimina"
+    },
+    {
+      "name": "common_save",
+      "value": "Salva"
+    },
+    {
+      "name": "common_back",
+      "value": "Indietro"
+    }
+  ]
+}

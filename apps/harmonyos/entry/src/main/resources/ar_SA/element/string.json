@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "الوحدة الأساسية لمدير كلمات المرور Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "واجهة UIAbility لخزنة Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "خدمة التعبئة التلقائية لكلمات المرور في النظام من Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "التعبئة التلقائية Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "مسح رموز QR لاستيراد مفاتيح المصادقة TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "الإعدادات"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "فتح القفل الحيوي / عبر عتاد HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "فتح برمز PIN محلي (يُمسح بعد 5 محاولات)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "طول رمز PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 أرقام"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 أرقام"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "حفظ رمز PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "الوضع الداكن"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "قفل الخزنة عند الطي"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "مسح الحافظة تلقائيًا"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "مهلة القفل التلقائي"
+    },
+    {
+      "name": "settings_language",
+      "value": "اللغة"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "النظام"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "حالة الخزنة والمزامنة"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "مزامنة / تحديث"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "قفل الخزنة"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "حول Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "المؤلف"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "وضع المعاينة التجريبي (غير مخصص للإنتاج)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "خزنة بمعرفة صفرية لنظام HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "خزنة محلية (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "تسجيل الدخول إلى الخادم"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "الفتح بالبصمة / الوجه"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "فتح الخزنة"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "تم مسح PIN بعد 5 محاولات فاشلة — أدخل كلمة المرور الرئيسية."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "وضع المعاينة التجريبي (دون النواة الأصلية)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "تفاصيل البطاقة"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "تفاصيل الهوية"
+    },
+    {
+      "name": "detail_notes",
+      "value": "ملاحظات"
+    },
+    {
+      "name": "common_confirm",
+      "value": "تأكيد"
+    },
+    {
+      "name": "common_cancel",
+      "value": "إلغاء"
+    },
+    {
+      "name": "common_delete",
+      "value": "حذف"
+    },
+    {
+      "name": "common_save",
+      "value": "حفظ"
+    },
+    {
+      "name": "common_back",
+      "value": "رجوع"
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Вхідний модуль менеджера паролів Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility сховища Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Системна служба автозаповнення паролів Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Автозаповнення Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Скануйте QR-коди для імпорту секретів TOTP-автентифікатора"
+    },
+    {
+      "name": "settings_title",
+      "value": "Налаштування"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Біометрія / апаратне розблокування HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Локальний PIN-код (стирання після 5 спроб)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Довжина PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 цифри"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 цифр"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Зберегти PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Темна тема"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Блокувати сховище при складанні"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Автоочищення буфера обміну"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Тайм-аут автоблокування"
+    },
+    {
+      "name": "settings_language",
+      "value": "Мова"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Системна"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Стан сховища та синхронізації"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Синхронізувати / Оновити"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Заблокувати сховище"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Про Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Автор"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Демо-режим перегляду (не для продакшену)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Сховище з нульовим розголошенням для HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Локальне сховище (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Вхід на сервер"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Розблокувати відбитком / обличчям"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Розблокувати сховище"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN стерто після 5 невдалих спроб — введіть головний пароль."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Демо-режим перегляду (без нативного ядра)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Дані картки"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Особисті дані"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Нотатки"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Підтвердити"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Скасувати"
+    },
+    {
+      "name": "common_delete",
+      "value": "Видалити"
+    },
+    {
+      "name": "common_save",
+      "value": "Зберегти"
+    },
+    {
+      "name": "common_back",
+      "value": "Назад"
+    }
+  ]
+}

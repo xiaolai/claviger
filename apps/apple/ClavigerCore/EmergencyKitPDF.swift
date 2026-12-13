@@ -37,8 +37,8 @@ public enum EmergencyKitPDFError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .renderingFailed: "Could not render Emergency Kit PDF."
-        case .writeFailed: "Could not save Emergency Kit PDF with 0600 permissions."
+        case .renderingFailed: L10n("emergency.error.render")
+        case .writeFailed: L10n("emergency.error.save")
         }
     }
 }
@@ -74,15 +74,15 @@ public enum EmergencyKitPDF {
 
         // Title & Subtitle
         cursorY = drawText(
-            "Claviger Cryptographic Emergency Kit",
+            L10n("emergency.title"),
             in: ctx, x: margin, topY: cursorY, width: contentWidth,
             fontName: "Helvetica-Bold", fontSize: 22, color: darkInk
         )
         cursorY -= 4
 
-        let dateStr = ISO8601DateFormatter().string(from: content.generatedAt)
+        let dateStr = ClavigerL10n.formatDate(content.generatedAt, dateStyle: .medium, timeStyle: .short)
         cursorY = drawText(
-            "Keep this sheet in a physical safe or lockbox. Generated \(dateStr).",
+            L10n("emergency.subtitle_fmt", dateStr),
             in: ctx, x: margin, topY: cursorY, width: contentWidth,
             fontName: "Helvetica", fontSize: 10, color: mutedInk
         )
@@ -95,20 +95,20 @@ public enum EmergencyKitPDF {
 
         var innerY = cursorY - 14
         innerY = drawText(
-            "VAULT METADATA",
+            L10n("emergency.section.metadata"),
             in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28,
             fontName: "Helvetica-Bold", fontSize: 9.5, color: accentColor
         )
         innerY -= 6
-        innerY = drawKeyValue("Vault Name:", content.vaultName, in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
-        innerY = drawKeyValue("Storage Mode:", content.isLocalVault ? "Local Encrypted File (.claviger)" : "Vaultwarden / Bitwarden Server", in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
+        innerY = drawKeyValue(L10n("emergency.label.vault_name"), content.vaultName, in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
+        innerY = drawKeyValue(L10n("emergency.label.storage_mode"), content.isLocalVault ? L10n("emergency.mode.local") : L10n("emergency.mode.server"), in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
         if let server = content.serverURL, !server.isEmpty {
-            innerY = drawKeyValue("Server URL:", server, in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
+            innerY = drawKeyValue(L10n("emergency.label.server_url"), server, in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
         }
         if let email = content.accountEmail, !email.isEmpty {
-            innerY = drawKeyValue("Account Email:", email, in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
+            innerY = drawKeyValue(L10n("emergency.label.account_email"), email, in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
         }
-        _ = drawKeyValue("Vault Path:", content.vaultLocation, in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
+        _ = drawKeyValue(L10n("emergency.label.vault_path"), content.vaultLocation, in: ctx, x: margin + 14, topY: innerY, width: contentWidth - 28, dark: darkInk, muted: mutedInk)
         cursorY -= (cardHeight + 16)
 
         // Handwritten Master Password Box
@@ -117,7 +117,7 @@ public enum EmergencyKitPDF {
         drawRoundedRect(ctx, rect: pwRect, radius: 8, fill: warnFill, stroke: warnBorder)
         var pwY = cursorY - 14
         pwY = drawText(
-            "MASTER PASSWORD (WRITE BY HAND — NEVER PRINTED AUTOMATICALLY)",
+            L10n("emergency.section.master_password"),
             in: ctx, x: margin + 14, topY: pwY, width: contentWidth - 28,
             fontName: "Helvetica-Bold", fontSize: 9.5, color: darkInk
         )
@@ -138,7 +138,7 @@ public enum EmergencyKitPDF {
             let textWidth = contentWidth - qrSize - 42
             var kfY = cursorY - 14
             kfY = drawText(
-                "KEYFILE BACKUP (.clavigerkey)",
+                L10n("emergency.section.keyfile"),
                 in: ctx, x: margin + 14, topY: kfY, width: textWidth,
                 fontName: "Helvetica-Bold", fontSize: 9.5, color: accentColor
             )
@@ -165,17 +165,17 @@ public enum EmergencyKitPDF {
 
         // Recovery Instructions
         cursorY = drawText(
-            "RECOVERY STEPS",
+            L10n("emergency.section.steps"),
             in: ctx, x: margin, topY: cursorY, width: contentWidth,
             fontName: "Helvetica-Bold", fontSize: 11, color: darkInk
         )
         cursorY -= 6
 
         let steps = [
-            "1. Install Claviger (macOS, iOS, Android, Windows, Linux, or claviger-cli).",
-            "2. Locate your encrypted .claviger vault file (or enter your Vaultwarden server URL and account email).",
-            "3. If a .clavigerkey keyfile is attached above, recreate it from the QR code or hex backup and select it alongside your vault.",
-            "4. Unlock using your handwritten Master Password above. Rotate any exposed credentials immediately if this sheet was compromised."
+            L10n("emergency.step.1"),
+            L10n("emergency.step.2"),
+            L10n("emergency.step.3"),
+            L10n("emergency.step.4"),
         ]
         for step in steps {
             cursorY = drawText(
@@ -188,7 +188,7 @@ public enum EmergencyKitPDF {
 
         // Footer
         _ = drawText(
-            "Zero-Knowledge Notice: Claviger cannot recover a lost Master Password or missing .clavigerkey keyfile.",
+            L10n("emergency.zero_knowledge"),
             in: ctx, x: margin, topY: 42, width: contentWidth,
             fontName: "Helvetica-Oblique", fontSize: 9, color: mutedInk
         )

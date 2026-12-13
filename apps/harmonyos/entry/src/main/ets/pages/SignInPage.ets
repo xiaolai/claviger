@@ -198,7 +198,7 @@ export struct SignInPage {
             .fontSize(ClavigerTypography.largeTypeGlyph)
             .fontWeight(FontWeight.Bold)
             .fontColor(getClavigerColors(this.darkMode).textPrimary)
-          Text('Zero-knowledge vault for HarmonyOS NEXT')
+          Text($r('app.string.signin_subtitle'))
             .fontSize(ClavigerTypography.rowTitle)
             .fontColor(getClavigerColors(this.darkMode).textSecondary)
         }
@@ -206,7 +206,7 @@ export struct SignInPage {
         .margin({ top: ClavigerSpacing.xl })
 
         Row({ space: ClavigerSpacing.sm }) {
-          Button('Local Vault (.claviger)')
+          Button($r('app.string.signin_local_vault'))
             .layoutWeight(1)
             .height(ClavigerLayout.controlHeight)
             .borderRadius(ClavigerRadius.control)
@@ -225,7 +225,7 @@ export struct SignInPage {
               this.errorMessage = '';
             })
 
-          Button('Server Sign-In')
+          Button($r('app.string.signin_server'))
             .layoutWeight(1)
             .height(ClavigerLayout.controlHeight)
             .borderRadius(ClavigerRadius.control)
@@ -333,7 +333,7 @@ export struct SignInPage {
               .fontColor(getClavigerColors(this.darkMode).statusDanger)
           }
 
-          Button('Unlock Vault')
+          Button($r('app.string.signin_unlock_vault'))
             .width('100%')
             .height(ClavigerLayout.primaryButtonHeight)
             .borderRadius(ClavigerRadius.control)
@@ -344,7 +344,7 @@ export struct SignInPage {
 
           if (!clavigerCore.isNativeCoreAttached()) {
             Row({ space: ClavigerSpacing.sm }) {
-              Text('Preview Demo Mode (No Native Core)')
+              Text($r('app.string.signin_preview_demo'))
                 .fontSize(ClavigerTypography.rowSubtitle)
                 .fontColor(getClavigerColors(this.darkMode).textSecondary)
                 .layoutWeight(1)
@@ -359,7 +359,7 @@ export struct SignInPage {
           }
 
           if (this.biometricHuksEnabled) {
-            Button('Unlock with Fingerprint / Face')
+            Button($r('app.string.signin_unlock_biometric'))
               .width('100%')
               .height(ClavigerLayout.primaryButtonHeight)
               .borderRadius(ClavigerRadius.control)

@@ -38,7 +38,7 @@ struct PasswordStrengthMeter: View {
                     .foregroundStyle(color)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Password strength: \(strength.label)")
+            .accessibilityLabel(L10n("strength.a11y_fmt", strength.label))
         }
     }
 }
@@ -51,28 +51,29 @@ struct InlineGeneratorPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.md) {
-            Text("Generate Password").font(.headline)
+            Text(L10n("editor.generate_password")).font(.headline)
             Text(preview)
                 .font(.body.monospaced())
                 .textSelection(.enabled)
+                .clavigerLTRData()
                 .padding(ClavigerMetrics.Spacing.sm)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: ClavigerMetrics.Radius.control, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Stepper("Length: \(options.length)", value: $options.length, in: 8...64)
-            Toggle("Uppercase", isOn: $options.uppercase)
-            Toggle("Lowercase", isOn: $options.lowercase)
-            Toggle("Digits", isOn: $options.digits)
-            Toggle("Symbols", isOn: $options.symbols)
-            Toggle("Avoid ambiguous (O, 0, I, l, 1)", isOn: $options.avoidAmbiguous)
+            Stepper(L10n("generator.length_fmt", options.length), value: $options.length, in: 8...64)
+            Toggle(L10n("generator.uppercase"), isOn: $options.uppercase)
+            Toggle(L10n("generator.lowercase"), isOn: $options.lowercase)
+            Toggle(L10n("generator.digits"), isOn: $options.digits)
+            Toggle(L10n("generator.symbols"), isOn: $options.symbols)
+            Toggle(L10n("generator.avoid_ambiguous"), isOn: $options.avoidAmbiguous)
             HStack {
                 ClavigerIconButton(
-                    title: "Regenerate password",
+                    title: L10n("generator.regenerate_password"),
                     systemName: "arrow.clockwise",
-                    helpText: "Regenerate password",
+                    helpText: L10n("generator.regenerate_password"),
                     action: regenerate
                 )
                 Spacer()
-                Button("Use Password") {
+                Button(L10n("generator.use_password")) {
                     password = preview
                     showPassword = true
                 }
@@ -104,27 +105,28 @@ struct OTPFieldEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                TextField("Authenticator Key (TOTP)", text: $totp, prompt: Text("otpauth://… or Base32 secret"))
+                TextField(L10n("otp.field.label"), text: $totp, prompt: Text(L10n("otp.field.prompt")))
                     .font(.body.monospaced())
+                    .clavigerLTRData()
                 ClavigerIconButton(
-                    title: "Scan QR Code on Screen",
+                    title: L10n("otp.scan_screen"),
                     systemName: "qrcode.viewfinder",
-                    helpText: "Scan QR Code on Screen",
+                    helpText: L10n("otp.scan_screen"),
                     action: scanFromScreen
                 )
                 .disabled(scanning)
 
                 ClavigerIconButton(
-                    title: "Paste QR Image or Key from Clipboard",
+                    title: L10n("otp.paste_clipboard"),
                     systemName: "doc.on.clipboard",
-                    helpText: "Paste QR Image or otpauth:// from Clipboard",
+                    helpText: L10n("otp.paste_clipboard_help"),
                     action: pasteFromClipboard
                 )
 
                 ClavigerIconButton(
-                    title: "Import QR Code Image File",
+                    title: L10n("otp.import_image"),
                     systemName: "photo",
-                    helpText: "Import QR Code Image File",
+                    helpText: L10n("otp.import_image"),
                     action: importFromFile
                 )
             }
@@ -151,7 +153,7 @@ struct OTPFieldEditor: View {
                                 .foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Live one-time code preview \(code.code), \(remaining) seconds remaining")
+                        .accessibilityLabel(L10n("otp.preview_a11y_fmt", code.code, remaining))
                     }
                 }
             }
@@ -201,7 +203,7 @@ struct OTPFieldEditor: View {
             } catch {
                 await MainActor.run {
                     scanning = false
-                    scanError = "Could not prepare private capture location."
+                    scanError = L10n("otp.error.private_dir")
                 }
                 return
             }
@@ -214,7 +216,7 @@ struct OTPFieldEditor: View {
             } catch {
                 await MainActor.run {
                     scanning = false
-                    scanError = "Could not start screen capture."
+                    scanError = L10n("otp.error.screencapture")
                 }
                 return
             }
@@ -231,7 +233,7 @@ struct OTPFieldEditor: View {
                     totp = payload.rawValue
                     scanError = nil
                 } else {
-                    scanError = "No valid authenticator QR code found in selection."
+                    scanError = L10n("otp.error.no_qr_selection")
                 }
             }
         }
@@ -250,7 +252,7 @@ struct OTPFieldEditor: View {
             totp = payload.rawValue
             return
         }
-        scanError = "Clipboard does not contain a valid QR image or otpauth:// key."
+        scanError = L10n("otp.error.no_qr_clipboard")
     }
 
     private func importFromFile() {
@@ -263,7 +265,7 @@ struct OTPFieldEditor: View {
         guard let image = NSImage(contentsOf: url),
               let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
               let payload = OTPAuthPayload.extractQRPayload(from: cgImage) else {
-            scanError = "No valid authenticator QR code found in image."
+            scanError = L10n("otp.error.no_qr_image")
             return
         }
         totp = payload.rawValue
@@ -274,14 +276,14 @@ struct URIMatchPicker: View {
     @Binding var match: Int?
 
     var body: some View {
-        Picker("Match", selection: $match) {
-            Text("Default").tag(nil as Int?)
-            Text("Base Domain").tag(Optional(0))
-            Text("Host").tag(Optional(1))
-            Text("Starts With").tag(Optional(2))
-            Text("Exact").tag(Optional(3))
-            Text("Regex").tag(Optional(4))
-            Text("Never").tag(Optional(5))
+        Picker(L10n("uri.match.label"), selection: $match) {
+            Text(L10n("uri.match.default")).tag(nil as Int?)
+            Text(L10n("uri.match.base_domain")).tag(Optional(0))
+            Text(L10n("uri.match.host")).tag(Optional(1))
+            Text(L10n("uri.match.starts_with")).tag(Optional(2))
+            Text(L10n("uri.match.exact")).tag(Optional(3))
+            Text(L10n("uri.match.regex")).tag(Optional(4))
+            Text(L10n("uri.match.never")).tag(Optional(5))
         }
         .labelsHidden()
         .fixedSize(horizontal: true, vertical: false)

@@ -5,6 +5,11 @@
  */
 
 import { renderBrandBadge } from "./brand-icons.js";
+import { initMv3I18n, mv3T } from "./i18n.js";
+
+if (typeof document !== "undefined") {
+  void initMv3I18n();
+}
 
 export const CLIPBOARD_CLEAR_MS = 30_000;
 const TOTP_RING_CIRCUMFERENCE = 2 * Math.PI * 9; // r=9 -> ~56.55

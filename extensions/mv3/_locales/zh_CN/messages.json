@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "由 Claviger 桌面端直接驱动的极速零存储密码与通行密钥自动填充。"
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "自动填充当前网站登录凭据（页面内亦可用 ⌘\\ / Ctrl+\\）"
+  },
+  "tabVault": {
+    "message": "密码库"
+  },
+  "tabGenerate": {
+    "message": "生成"
+  },
+  "lockVault": {
+    "message": "锁定密码库"
+  },
+  "saveToClaviger": {
+    "message": "保存到 Claviger"
+  },
+  "dismiss": {
+    "message": "关闭"
+  },
+  "vaultLocked": {
+    "message": "密码库已锁定"
+  },
+  "unlockDesktopHint": {
+    "message": "在 Claviger 桌面端使用触控 ID 解锁"
+  },
+  "unlockWithTouchId": {
+    "message": "使用触控 ID 解锁"
+  },
+  "usePinOrPassword": {
+    "message": "使用 PIN 或主密码"
+  },
+  "pin": {
+    "message": "PIN 码"
+  },
+  "masterPassword": {
+    "message": "主密码"
+  },
+  "show": {
+    "message": "显示"
+  },
+  "hide": {
+    "message": "隐藏"
+  },
+  "unlock": {
+    "message": "解锁"
+  },
+  "backToTouchId": {
+    "message": "返回触控 ID"
+  },
+  "searchPlaceholder": {
+    "message": "搜索全部登录凭据或输入域名…"
+  },
+  "suggestedForSite": {
+    "message": "此网站推荐"
+  },
+  "allItems": {
+    "message": "全部项目"
+  },
+  "noMatchingLogins": {
+    "message": "未找到匹配的登录凭据。"
+  },
+  "qaUser": {
+    "message": "账号"
+  },
+  "qaPass": {
+    "message": "密码"
+  },
+  "qaOpen": {
+    "message": "打开"
+  },
+  "back": {
+    "message": "← 返回"
+  },
+  "fill": {
+    "message": "填充"
+  },
+  "username": {
+    "message": "用户名"
+  },
+  "password": {
+    "message": "密码"
+  },
+  "verificationCode": {
+    "message": "动态验证码"
+  },
+  "copy": {
+    "message": "复制"
+  },
+  "reveal": {
+    "message": "显示"
+  },
+  "largeType": {
+    "message": "大字"
+  },
+  "largeTypeTitle": {
+    "message": "大字显示"
+  },
+  "close": {
+    "message": "关闭"
+  },
+  "modeRandom": {
+    "message": "随机字符"
+  },
+  "modeMemorable": {
+    "message": "易记短语"
+  },
+  "strengthStrong": {
+    "message": "强"
+  },
+  "refresh": {
+    "message": "换一个"
+  },
+  "fillPage": {
+    "message": "填充到页面"
+  },
+  "length": {
+    "message": "长度"
+  },
+  "uppercase": {
+    "message": "大写字母"
+  },
+  "numbers": {
+    "message": "数字"
+  },
+  "symbols": {
+    "message": "符号"
+  },
+  "avoidAmbiguous": {
+    "message": "排除易混淆字符"
+  },
+  "words": {
+    "message": "词数"
+  },
+  "separator": {
+    "message": "分隔符"
+  },
+  "sepHyphen": {
+    "message": "连字符 (-)"
+  },
+  "sepUnderscore": {
+    "message": "下划线 (_)"
+  },
+  "sepPeriod": {
+    "message": "句点 (.)"
+  },
+  "sepSpace": {
+    "message": "空格"
+  },
+  "capitalizeWords": {
+    "message": "首字母大写"
+  },
+  "contentSaveLogin": {
+    "message": "保存 $HOST$ 的登录凭据？",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "更新 $HOST$ 的密码？",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

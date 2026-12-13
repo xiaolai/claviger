@@ -1,0 +1,406 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>browser_host.installed.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Маніфест нативного хоста встановлено для %lld браузера. Перезавантажте розширення Claviger для підключення.</string>
+			<key>few</key>
+			<string>Маніфест нативного хоста встановлено для %lld браузерів. Перезавантажте розширення Claviger для підключення.</string>
+			<key>many</key>
+			<string>Маніфест нативного хоста встановлено для %lld браузерів. Перезавантажте розширення Claviger для підключення.</string>
+			<key>other</key>
+			<string>Маніфест нативного хоста встановлено для %lld браузера. Перезавантажте розширення Claviger для підключення.</string>
+		</dict>
+	</dict>
+	<key>import.commit.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Імпортувати %lld елемент</string>
+			<key>few</key>
+			<string>Імпортувати %lld елементи</string>
+			<key>many</key>
+			<string>Імпортувати %lld елементів</string>
+			<key>other</key>
+			<string>Імпортувати %lld елемента</string>
+		</dict>
+	</dict>
+	<key>import.imported.status.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Імпортовано %lld елемент.</string>
+			<key>few</key>
+			<string>Імпортовано %lld елементи.</string>
+			<key>many</key>
+			<string>Імпортовано %lld елементів.</string>
+			<key>other</key>
+			<string>Імпортовано %lld елемента.</string>
+		</dict>
+	</dict>
+	<key>import.matching_items.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld відповідний елемент уже є у сховищі</string>
+			<key>few</key>
+			<string>%lld відповідні елементи вже є у сховищі</string>
+			<key>many</key>
+			<string>%lld відповідних елементів уже є у сховищі</string>
+			<key>other</key>
+			<string>%lld відповідного елемента вже є у сховищі</string>
+		</dict>
+	</dict>
+	<key>import.warnings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld попередження імпорту</string>
+			<key>few</key>
+			<string>%lld попередження імпорту</string>
+			<key>many</key>
+			<string>%lld попереджень імпорту</string>
+			<key>other</key>
+			<string>%lld попередження імпорту</string>
+		</dict>
+	</dict>
+	<key>item.kind.card.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld картка</string>
+			<key>few</key>
+			<string>%lld картки</string>
+			<key>many</key>
+			<string>%lld карток</string>
+			<key>other</key>
+			<string>%lld картки</string>
+		</dict>
+	</dict>
+	<key>item.kind.identity.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld профіль</string>
+			<key>few</key>
+			<string>%lld профілі</string>
+			<key>many</key>
+			<string>%lld профілів</string>
+			<key>other</key>
+			<string>%lld профілю</string>
+		</dict>
+	</dict>
+	<key>item.kind.note.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld нотатка</string>
+			<key>few</key>
+			<string>%lld нотатки</string>
+			<key>many</key>
+			<string>%lld нотаток</string>
+			<key>other</key>
+			<string>%lld нотатки</string>
+		</dict>
+	</dict>
+	<key>item.kind.ssh_key.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld ключ SSH</string>
+			<key>few</key>
+			<string>%lld ключі SSH</string>
+			<key>many</key>
+			<string>%lld ключів SSH</string>
+			<key>other</key>
+			<string>%lld ключа SSH</string>
+		</dict>
+	</dict>
+	<key>largetype.characters.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld символ</string>
+			<key>few</key>
+			<string>%lld символи</string>
+			<key>many</key>
+			<string>%lld символів</string>
+			<key>other</key>
+			<string>%lld символу</string>
+		</dict>
+	</dict>
+	<key>otp.seconds_remaining.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Залишилася %lld секунда</string>
+			<key>few</key>
+			<string>Залишилося %lld секунди</string>
+			<key>many</key>
+			<string>Залишилося %lld секунд</string>
+			<key>other</key>
+			<string>Залишилося %lld секунди</string>
+		</dict>
+	</dict>
+	<key>pin.error.wrong_pin.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Неправильний PIN. Залишилася %lld спроба.</string>
+			<key>few</key>
+			<string>Неправильний PIN. Залишилося %lld спроби.</string>
+			<key>many</key>
+			<string>Неправильний PIN. Залишилося %lld спроб.</string>
+			<key>other</key>
+			<string>Неправильний PIN. Залишилося %lld спроби.</string>
+		</dict>
+	</dict>
+	<key>trash.empty_confirm.message.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld елемент у Кошику буде остаточно видалено без можливості відновлення.</string>
+			<key>few</key>
+			<string>Усі %lld елементи в Кошику буде остаточно видалено без можливості відновлення.</string>
+			<key>many</key>
+			<string>Усі %lld елементів у Кошику буде остаточно видалено без можливості відновлення.</string>
+			<key>other</key>
+			<string>Усі %lld елемента в Кошику буде остаточно видалено без можливості відновлення.</string>
+		</dict>
+	</dict>
+	<key>trash.items_in_trash.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld елемент у Кошику</string>
+			<key>few</key>
+			<string>%lld елементи в Кошику</string>
+			<key>many</key>
+			<string>%lld елементів у Кошику</string>
+			<key>other</key>
+			<string>%lld елемента в Кошику</string>
+		</dict>
+	</dict>
+	<key>vault.items.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld елемент</string>
+			<key>few</key>
+			<string>%lld елементи</string>
+			<key>many</key>
+			<string>%lld елементів</string>
+			<key>other</key>
+			<string>%lld елемента</string>
+		</dict>
+	</dict>
+	<key>watchtower.breaches.seen.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Виявлено в %lld витоку</string>
+			<key>few</key>
+			<string>Виявлено в %lld витоках</string>
+			<key>many</key>
+			<string>Виявлено в %lld витоках</string>
+			<key>other</key>
+			<string>Виявлено в %lld витоку</string>
+		</dict>
+	</dict>
+	<key>watchtower.breaches.short.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld витік</string>
+			<key>few</key>
+			<string>%lld витоки</string>
+			<key>many</key>
+			<string>%lld витоків</string>
+			<key>other</key>
+			<string>%lld витоку</string>
+		</dict>
+	</dict>
+	<key>watchtower.findings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld проблема</string>
+			<key>few</key>
+			<string>%lld проблеми</string>
+			<key>many</key>
+			<string>%lld проблем</string>
+			<key>other</key>
+			<string>%lld проблеми</string>
+		</dict>
+	</dict>
+	<key>watchtower.passwords_checked.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Перевірено %lld пароль</string>
+			<key>few</key>
+			<string>Перевірено %lld паролі</string>
+			<key>many</key>
+			<string>Перевірено %lld паролів</string>
+			<key>other</key>
+			<string>Перевірено %lld пароля</string>
+		</dict>
+	</dict>
+	<key>watchtower.total_findings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Усього %lld проблема</string>
+			<key>few</key>
+			<string>Усього %lld проблеми</string>
+			<key>many</key>
+			<string>Усього %lld проблем</string>
+			<key>other</key>
+			<string>Усього %lld проблеми</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

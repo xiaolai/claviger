@@ -7,7 +7,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>Privacy Policy — Claviger</title>
+    <title data-i18n="privacy.pageTitle">Privacy Policy — Claviger</title>
     <meta
       name="description"
       content="Claviger collects zero telemetry, zero analytics, and zero personal data. Read the full privacy policy for macOS, iOS, Android, HarmonyOS NEXT, Desktop, Browser, and CLI."
@@ -17,14 +17,14 @@
     <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
     <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
-    <script src="/js/theme-init.js?v=20261213-2"></script>
-    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-2" />
-    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-2" />
-    <link rel="stylesheet" href="/styles/site.css?v=20261213-2" />
-    <script type="module" src="/js/site.js?v=20261213-2"></script>
+    <script src="/js/theme-init.js?v=20261213-4"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-4" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-4" />
+    <link rel="stylesheet" href="/styles/site.css?v=20261213-4" />
+    <script type="module" src="/js/site.js?v=20261213-4"></script>
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to main content</a>
+    <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
 
     <header class="site-header">
       <div class="container header-inner">
@@ -37,16 +37,16 @@
             height="28"
           />
           <span class="brand-name">Claviger</span>
-          <span class="version-pill">v0.4.2</span>
+          <span class="version-pill" dir="ltr">v1.0.1</span>
         </a>
 
-        <nav class="header-nav" aria-label="Primary">
-          <a class="nav-link" href="/#downloads">Platforms</a>
-          <a class="nav-link" href="/#security">Security</a>
-          <a class="nav-link" href="/guide">Security Guide</a>
-          <a class="nav-link" href="/vaultwarden">Self-Host</a>
-          <a class="nav-link" href="/support">Support</a>
-          <a class="nav-link" href="/privacy" aria-current="page">Privacy</a>
+        <nav class="header-nav" aria-label="Primary" data-i18n-aria="nav.primaryAria">
+          <a class="nav-link" href="/#downloads" data-i18n="nav.platforms">Platforms</a>
+          <a class="nav-link" href="/#security" data-i18n="nav.security">Security</a>
+          <a class="nav-link" href="/guide" data-i18n="nav.guide">Security Guide</a>
+          <a class="nav-link" href="/vaultwarden" data-i18n="nav.selfHost">Self-Host</a>
+          <a class="nav-link" href="/support" data-i18n="nav.support">Support</a>
+          <a class="nav-link" href="/privacy" aria-current="page" data-i18n="nav.privacy">Privacy</a>
           <a
             class="nav-link"
             href="https://github.com/xiaolai/claviger"
@@ -55,6 +55,7 @@
         </nav>
 
         <div class="header-controls">
+          <select class="lang-select" data-lang-select aria-label="Language" data-i18n-aria="lang.label"></select>
           <button
             class="control-btn"
             type="button"
@@ -75,27 +76,27 @@
     <main id="main">
       <div class="container read-shell">
         <aside class="toc-aside" aria-label="Page sections">
-          <p class="toc-title">On this page</p>
+          <p class="toc-title" data-i18n="toc.onThisPage">On this page</p>
           <ul class="toc-list">
-            <li><a href="#scope">1. Scope</a></li>
-            <li><a href="#zero-collection">2. Zero Data Collection</a></li>
-            <li><a href="#encryption">3. On-Device Encryption</a></li>
-            <li><a href="#self-hosted">4. Self-Hosted Servers</a></li>
-            <li><a href="#permissions">5. Device Permissions</a></li>
-            <li><a href="#hibp">6. Optional HIBP Check</a></li>
-            <li><a href="#icons-site">7. Offline Icons &amp; Site</a></li>
-            <li><a href="#contact">8. Verification &amp; Contact</a></li>
+            <li><a href="#scope" data-i18n="privacy.toc1">1. Scope</a></li>
+            <li><a href="#zero-collection" data-i18n="privacy.toc2">2. Zero Data Collection</a></li>
+            <li><a href="#encryption" data-i18n="privacy.toc3">3. On-Device Encryption</a></li>
+            <li><a href="#self-hosted" data-i18n="privacy.toc4">4. Self-Hosted Servers</a></li>
+            <li><a href="#permissions" data-i18n="privacy.toc5">5. Device Permissions</a></li>
+            <li><a href="#hibp" data-i18n="privacy.toc6">6. Optional HIBP Check</a></li>
+            <li><a href="#icons-site" data-i18n="privacy.toc7">7. Offline Icons &amp; Site</a></li>
+            <li><a href="#contact" data-i18n="privacy.toc8">8. Verification &amp; Contact</a></li>
           </ul>
         </aside>
 
         <article class="prose-article">
-          <h1>Privacy Policy</h1>
-          <p class="prose-meta">
-            Effective Date: December 2026 · Version 0.4.2 · App Store Connect: Data Not Collected
+          <h1 data-i18n="privacy.h1">Privacy Policy</h1>
+          <p class="prose-meta" data-i18n="privacy.meta">
+            Effective Date: December 2026 · Version 1.0.1 · App Store Connect: Data Not Collected
           </p>
 
           <div class="prose-callout">
-            <p>
+            <p data-i18n="privacy.callout">
               Short version: Claviger collects zero personal data, zero telemetry, zero analytics, and zero crash reports. Your vault stays on your device or on the Vaultwarden server you configure.
             </p>
           </div>
@@ -178,21 +179,22 @@
     <footer class="site-footer">
       <div class="container footer-inner">
         <div>
-          <span>Claviger v0.4.2 · ISC License · Built by</span>
+          <span data-i18n="footer.builtBy">Claviger v1.0.1 · ISC License · Built by</span>
           <a href="https://lixiaolai.com" rel="noopener noreferrer">@xiaolai</a>
         </div>
         <div class="footer-links">
-          <a href="/">Home</a>
-          <a href="/privacy">Privacy Policy</a>
-          <a href="/support">Support</a>
-          <a href="/guide">Security Guide</a>
-          <a href="/vaultwarden">Self-Host Guide</a>
+          <a href="/" data-i18n="footer.home">Home</a>
+          <a href="/privacy" data-i18n="footer.privacyPolicy">Privacy Policy</a>
+          <a href="/support" data-i18n="footer.support">Support</a>
+          <a href="/guide" data-i18n="footer.securityGuide">Security Guide</a>
+          <a href="/vaultwarden" data-i18n="footer.selfHostGuide">Self-Host Guide</a>
           <a href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a>
           <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">GitHub</a>
-          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
           <a
             href="https://github.com/xiaolai/claviger/security/advisories/new"
             rel="noopener noreferrer"
+            data-i18n="footer.advisories"
           >Security Advisories</a>
         </div>
       </div>

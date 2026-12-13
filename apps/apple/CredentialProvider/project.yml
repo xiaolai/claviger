@@ -2,6 +2,30 @@ name: ClavigerCredentialProvider
 options:
   deploymentTarget:
     macOS: "14.0"
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - zh-Hans
+    - zh-Hant
+    - ja
+    - ko
+    - de
+    - fr
+    - es
+    - pt-BR
+    - it
+    - ru
+    - nl
+    - pl
+    - tr
+    - uk
+    - vi
+    - id
+    - th
+    - hi
+    - sv
+    - ar
+    - he
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -12,6 +36,7 @@ targets:
     sources:
       - Host.swift
       - CredentialProviderMetrics.swift
+      - path: ../Support/Localization
       - path: ../Support/Claviger.icon
         buildPhase: resources
     dependencies:
@@ -33,6 +58,7 @@ targets:
       - CredentialIdentityStoreSync.swift
       - CredentialProviderMetrics.swift
       - ../ClavigerCore
+      - path: ../Support/Localization
     dependencies:
       - sdk: AuthenticationServices.framework
       - sdk: LocalAuthentication.framework
@@ -40,9 +66,34 @@ targets:
     info:
       path: Support/ProviderInfo.plist
       properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+          - zh-Hant
+          - ja
+          - ko
+          - de
+          - fr
+          - es
+          - pt-BR
+          - it
+          - ru
+          - nl
+          - pl
+          - tr
+          - uk
+          - vi
+          - id
+          - th
+          - hi
+          - sv
+          - ar
+          - he
         NSExtension:
           NSExtensionAttributes:
             ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
               ProvidesPasskeys: true
               ProvidesOneTimeCodes: true
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui

@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Remplissage automatique rapide et sans stockage de mots de passe et clés d'accès via Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Remplir l'identifiant du site actuel (aussi ⌘\\ / Ctrl+\\)"
+  },
+  "tabVault": {
+    "message": "Coffre"
+  },
+  "tabGenerate": {
+    "message": "Générer"
+  },
+  "lockVault": {
+    "message": "Verrouiller le coffre"
+  },
+  "saveToClaviger": {
+    "message": "Enregistrer dans Claviger"
+  },
+  "dismiss": {
+    "message": "Ignorer"
+  },
+  "vaultLocked": {
+    "message": "Coffre verrouillé"
+  },
+  "unlockDesktopHint": {
+    "message": "Déverrouiller avec Touch ID dans Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Déverrouiller avec Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Utiliser le code PIN ou mot de passe maître"
+  },
+  "pin": {
+    "message": "Code PIN"
+  },
+  "masterPassword": {
+    "message": "Mot de passe maître"
+  },
+  "show": {
+    "message": "Afficher"
+  },
+  "hide": {
+    "message": "Masquer"
+  },
+  "unlock": {
+    "message": "Déverrouiller"
+  },
+  "backToTouchId": {
+    "message": "Retour à Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Rechercher un identifiant ou un domaine…"
+  },
+  "suggestedForSite": {
+    "message": "Suggestions pour ce site"
+  },
+  "allItems": {
+    "message": "Tous les éléments"
+  },
+  "noMatchingLogins": {
+    "message": "Aucun identifiant correspondant."
+  },
+  "qaUser": {
+    "message": "Identifiant"
+  },
+  "qaPass": {
+    "message": "Mot de passe"
+  },
+  "qaOpen": {
+    "message": "Ouvrir"
+  },
+  "back": {
+    "message": "← Retour"
+  },
+  "fill": {
+    "message": "Remplir"
+  },
+  "username": {
+    "message": "Nom d'utilisateur"
+  },
+  "password": {
+    "message": "Mot de passe"
+  },
+  "verificationCode": {
+    "message": "Code de vérification"
+  },
+  "copy": {
+    "message": "Copier"
+  },
+  "reveal": {
+    "message": "Afficher"
+  },
+  "largeType": {
+    "message": "Grand"
+  },
+  "largeTypeTitle": {
+    "message": "Grands caractères"
+  },
+  "close": {
+    "message": "Fermer"
+  },
+  "modeRandom": {
+    "message": "Aléatoire"
+  },
+  "modeMemorable": {
+    "message": "Mémorisable"
+  },
+  "strengthStrong": {
+    "message": "Fort"
+  },
+  "refresh": {
+    "message": "Actualiser"
+  },
+  "fillPage": {
+    "message": "Remplir la page"
+  },
+  "length": {
+    "message": "Longueur"
+  },
+  "uppercase": {
+    "message": "Majuscules"
+  },
+  "numbers": {
+    "message": "Chiffres"
+  },
+  "symbols": {
+    "message": "Symboles"
+  },
+  "avoidAmbiguous": {
+    "message": "Éviter les ambigus"
+  },
+  "words": {
+    "message": "Mots"
+  },
+  "separator": {
+    "message": "Séparateur"
+  },
+  "sepHyphen": {
+    "message": "Tiret (-)"
+  },
+  "sepUnderscore": {
+    "message": "Tiret bas (_)"
+  },
+  "sepPeriod": {
+    "message": "Point (.)"
+  },
+  "sepSpace": {
+    "message": "Espace"
+  },
+  "capitalizeWords": {
+    "message": "Majuscule initiale"
+  },
+  "contentSaveLogin": {
+    "message": "Enregistrer l'identifiant pour $HOST$ ?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Mettre à jour le mot de passe pour $HOST$ ?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

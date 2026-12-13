@@ -120,7 +120,7 @@ enum CredentialProviderRequest: Sendable {
     var label: String? {
         switch self {
         case .password(let target, _): target.serviceLabel
-        case .oneTimeCode(let target, _): target?.serviceLabel ?? "one-time code"
+        case .oneTimeCode(let target, _): target?.serviceLabel ?? L10n("autofill.otp_label_lower")
         case .passkey(let request, _): request.relyingPartyID
         case .registerPasskey(let request): request.relyingPartyID
         }
@@ -128,10 +128,10 @@ enum CredentialProviderRequest: Sendable {
 
     var actionTitle: String {
         switch self {
-        case .password: "Fill password"
-        case .oneTimeCode: "Fill verification code"
-        case .passkey: "Use passkey"
-        case .registerPasskey: "Save passkey"
+        case .password: L10n("autofill.fill_password")
+        case .oneTimeCode: L10n("autofill.fill_otp")
+        case .passkey: L10n("autofill.use_passkey")
+        case .registerPasskey: L10n("autofill.save_passkey")
         }
     }
 

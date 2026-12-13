@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Doğrudan Claviger Desktop tarafından desteklenen, depolamasız hızlı parola ve passkeys otomatik doldurma."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Geçerli site için giriş bilgilerini doldur (sayfada ⌘\\ / Ctrl+\\ ile de çalışır)"
+  },
+  "tabVault": {
+    "message": "Kasa"
+  },
+  "tabGenerate": {
+    "message": "Oluştur"
+  },
+  "lockVault": {
+    "message": "Kasayı kilitle"
+  },
+  "saveToClaviger": {
+    "message": "Claviger'e kaydet"
+  },
+  "dismiss": {
+    "message": "Kapat"
+  },
+  "vaultLocked": {
+    "message": "Kasa Kilitli"
+  },
+  "unlockDesktopHint": {
+    "message": "Claviger Desktop içinde Touch ID ile kilidi açın"
+  },
+  "unlockWithTouchId": {
+    "message": "Touch ID ile kilidi aç"
+  },
+  "usePinOrPassword": {
+    "message": "PIN veya ana parola kullan"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Ana parola"
+  },
+  "show": {
+    "message": "Göster"
+  },
+  "hide": {
+    "message": "Gizle"
+  },
+  "unlock": {
+    "message": "Kilidi aç"
+  },
+  "backToTouchId": {
+    "message": "Touch ID'ye dön"
+  },
+  "searchPlaceholder": {
+    "message": "Tüm girişlerde ara veya alan adı gir…"
+  },
+  "suggestedForSite": {
+    "message": "Bu site için önerilenler"
+  },
+  "allItems": {
+    "message": "Tüm öğeler"
+  },
+  "noMatchingLogins": {
+    "message": "Eşleşen giriş bulunamadı."
+  },
+  "qaUser": {
+    "message": "Kullanıcı"
+  },
+  "qaPass": {
+    "message": "Parola"
+  },
+  "qaOpen": {
+    "message": "Aç"
+  },
+  "back": {
+    "message": "← Geri"
+  },
+  "fill": {
+    "message": "Doldur"
+  },
+  "username": {
+    "message": "Kullanıcı adı"
+  },
+  "password": {
+    "message": "Parola"
+  },
+  "verificationCode": {
+    "message": "Doğrulama kodu"
+  },
+  "copy": {
+    "message": "Kopyala"
+  },
+  "reveal": {
+    "message": "Göster"
+  },
+  "largeType": {
+    "message": "Büyük"
+  },
+  "largeTypeTitle": {
+    "message": "Büyük Yazı"
+  },
+  "close": {
+    "message": "Kapat"
+  },
+  "modeRandom": {
+    "message": "Rastgele"
+  },
+  "modeMemorable": {
+    "message": "Akılda kalıcı"
+  },
+  "strengthStrong": {
+    "message": "Güçlü"
+  },
+  "refresh": {
+    "message": "Yenile"
+  },
+  "fillPage": {
+    "message": "Sayfayı doldur"
+  },
+  "length": {
+    "message": "Uzunluk"
+  },
+  "uppercase": {
+    "message": "Büyük harfler"
+  },
+  "numbers": {
+    "message": "Rakamlar"
+  },
+  "symbols": {
+    "message": "Semboller"
+  },
+  "avoidAmbiguous": {
+    "message": "Benzerleri hariç tut"
+  },
+  "words": {
+    "message": "Kelimeler"
+  },
+  "separator": {
+    "message": "Ayırıcı"
+  },
+  "sepHyphen": {
+    "message": "Tire (-)"
+  },
+  "sepUnderscore": {
+    "message": "Alt çizgi (_)"
+  },
+  "sepPeriod": {
+    "message": "Nokta (.)"
+  },
+  "sepSpace": {
+    "message": "Boşluk"
+  },
+  "capitalizeWords": {
+    "message": "İlk harfleri büyüt"
+  },
+  "contentSaveLogin": {
+    "message": "$HOST$ giriş bilgileri kaydedilsin mi?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "$HOST$ parolası güncellensin mi?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

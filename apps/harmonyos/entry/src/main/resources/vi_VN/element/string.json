@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Mô-đun chính của trình quản lý mật khẩu Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility kho Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Dịch vụ tự động điền mật khẩu hệ thống Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Tự động điền Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Quét mã QR để nhập khóa bí mật xác thực TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "Cài đặt"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Mở khóa sinh trắc học / phần cứng HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Mở khóa PIN cục bộ (xóa sau 5 lần sai)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Độ dài mã PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 chữ số"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 chữ số"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Lưu mã PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Chế độ tối"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Khóa kho khi gập máy"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Tự động xóa bộ nhớ tạm"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Thời gian tự động khóa"
+    },
+    {
+      "name": "settings_language",
+      "value": "Ngôn ngữ"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Hệ thống"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Trạng thái kho và đồng bộ"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Đồng bộ / Làm mới"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Khóa kho"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Giới thiệu Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Tác giả"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Chế độ xem trước demo (không dùng thực tế)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Kho bảo mật không tiết lộ cho HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Kho cục bộ (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Đăng nhập máy chủ"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Mở khóa bằng vân tay / khuôn mặt"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Mở khóa kho"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "Mã PIN đã bị xóa sau 5 lần sai — hãy nhập mật khẩu chính."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Chế độ xem trước demo (không có lõi gốc)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Chi tiết thẻ"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Chi tiết danh tính"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Ghi chú"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Xác nhận"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Hủy"
+    },
+    {
+      "name": "common_delete",
+      "value": "Xóa"
+    },
+    {
+      "name": "common_save",
+      "value": "Lưu"
+    },
+    {
+      "name": "common_back",
+      "value": "Quay lại"
+    }
+  ]
+}

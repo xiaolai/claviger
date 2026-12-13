@@ -28,7 +28,7 @@ xcrun vtool -show-build "$bin_dir/Claviger" | awk -v minimum="$deployment_target
     $1 == "sdk" && $2 == sdk { sdk_matches = 1 }
     END { exit !(minimum_matches && sdk_matches) }
 '
-build_number=$(git -C "$root" rev-list --count HEAD 2>/dev/null || echo 1)
+build_number="${CLAVIGER_BUILD_NUMBER:-$(git -C "$root" rev-list --count HEAD 2>/dev/null || echo 1)}"
 git_sha=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo dev)
 app="$root/.native-build/$bundle_name.app"
 rm -rf "$app"
@@ -40,13 +40,38 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>zh-Hans</string>
+        <string>zh-Hant</string>
+        <string>ja</string>
+        <string>ko</string>
+        <string>de</string>
+        <string>fr</string>
+        <string>es</string>
+        <string>pt-BR</string>
+        <string>it</string>
+        <string>ru</string>
+        <string>nl</string>
+        <string>pl</string>
+        <string>tr</string>
+        <string>uk</string>
+        <string>vi</string>
+        <string>id</string>
+        <string>th</string>
+        <string>hi</string>
+        <string>sv</string>
+        <string>ar</string>
+        <string>he</string>
+    </array>
     <key>CFBundleDisplayName</key><string>$bundle_name</string>
     <key>CFBundleExecutable</key><string>Claviger</string>
     <key>CFBundleIdentifier</key><string>$bundle_id</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>$bundle_name</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.4.2</string>
+    <key>CFBundleShortVersionString</key><string>1.0.1</string>
     <key>CFBundleVersion</key><string>$build_number</string>
     <key>ClavigerBuildSHA</key><string>$git_sha</string>
     <key>NSHumanReadableCopyright</key><string>© @xiaolai (https://lixiaolai.com) · ISC License</string>
@@ -65,9 +90,14 @@ for key in CFBundleIconFile CFBundleIconName; do
 done
 install -m 644 "$root/apps/apple/Support/icon18_safari.png" "$app/Contents/Resources/MenuBarIcon.png"
 install -m 644 "$root/apps/apple/Support/icon18_safari@2x.png" "$app/Contents/Resources/MenuBarIcon@2x.png"
-for localization in "$root/apps/apple/Support/ItemMetadata/"*.lproj; do
-    install -d "$app/Contents/Resources/${localization##*/}"
-    install -m 644 "$localization/Localizable.strings" "$app/Contents/Resources/${localization##*/}/"
+for localization in "$root/apps/apple/Support/Localization/"*.lproj; do
+    lproj_dest="$app/Contents/Resources/${localization##*/}"
+    install -d "$lproj_dest"
+    for lproj_file in Localizable.strings Localizable.stringsdict InfoPlist.strings; do
+        if [ -f "$localization/$lproj_file" ]; then
+            install -m 644 "$localization/$lproj_file" "$lproj_dest/$lproj_file"
+        fi
+    done
 done
 
 native_host_dest="$app/Contents/Helpers/claviger-native-host"
@@ -103,7 +133,7 @@ if [ -z "${1:-}" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
         test -x "$built_appex/Contents/MacOS/ClavigerPasswordProvider"
         mkdir -p "$app/Contents/PlugIns"
         cp -R "$built_appex" "$appex_dest"
-        plutil -replace CFBundleShortVersionString -string "0.4.2" "$appex_dest/Contents/Info.plist"
+        plutil -replace CFBundleShortVersionString -string "1.0.1" "$appex_dest/Contents/Info.plist"
         plutil -replace CFBundleVersion -string "$build_number" "$appex_dest/Contents/Info.plist"
     else
         printf '%s\n' '[build-native-app] Warning: xcodegen/xcodebuild not found; skipping ClavigerPasswordProvider.appex embedding.' >&2
@@ -118,7 +148,7 @@ fi
 
 sign_opts=(--force --sign "$sign_id")
 if [ "$sign_id" != "-" ]; then
-    sign_opts+=(--options runtime)
+    sign_opts+=(--options runtime --timestamp)
 fi
 
 if [ -x "$native_host_dest" ]; then

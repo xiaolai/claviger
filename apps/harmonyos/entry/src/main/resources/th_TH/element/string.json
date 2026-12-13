@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "โมดูลหลักของตัวจัดการรหัสผ่าน Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility ห้องนิรภัย Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "บริการกรอกรหัสผ่านอัตโนมัติของระบบ Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "กรอกอัตโนมัติ Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "สแกนคิวอาร์โค้ดเพื่อนำเข้าความลับตัวตรวจสอบสิทธิ์ TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "การตั้งค่า"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "ปลดล็อกด้วยไบโอเมตริก / ฮาร์ดแวร์ HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "ปลดล็อกด้วย PIN ในเครื่อง (ล้างหลังผิด 5 ครั้ง)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "ความยาว PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 หลัก"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 หลัก"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "บันทึก PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "โหมดมืด"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "ล็อกห้องนิรภัยเมื่อพับหน้าจอ"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "ล้างคลิปบอร์ดอัตโนมัติ"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "ระยะเวลาล็อกอัตโนมัติ"
+    },
+    {
+      "name": "settings_language",
+      "value": "ภาษา"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "ระบบ"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "สถานะห้องนิรภัยและการซิงค์"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "ซิงค์ / รีเฟรช"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "ล็อกห้องนิรภัย"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "เกี่ยวกับ Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "ผู้พัฒนา"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "โหมดตัวอย่างสาธิต (ไม่ใช่เวอร์ชันจริง)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "ห้องนิรภัยแบบความรู้ศูนย์สำหรับ HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "ห้องนิรภัยในเครื่อง (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "ลงชื่อเข้าใช้เซิร์ฟเวอร์"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "ปลดล็อกด้วยลายนิ้วมือ / ใบหน้า"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "ปลดล็อกห้องนิรภัย"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "ล้าง PIN แล้วหลังผิดครบ 5 ครั้ง — กรุณาป้อนรหัสผ่านหลัก"
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "โหมดตัวอย่างสาธิต (ไม่มีแกนเนทีฟ)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "รายละเอียดบัตร"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "รายละเอียดข้อมูลประจำตัว"
+    },
+    {
+      "name": "detail_notes",
+      "value": "บันทึก"
+    },
+    {
+      "name": "common_confirm",
+      "value": "ยืนยัน"
+    },
+    {
+      "name": "common_cancel",
+      "value": "ยกเลิก"
+    },
+    {
+      "name": "common_delete",
+      "value": "ลบ"
+    },
+    {
+      "name": "common_save",
+      "value": "บันทึก"
+    },
+    {
+      "name": "common_back",
+      "value": "กลับ"
+    }
+  ]
+}

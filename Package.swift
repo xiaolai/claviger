@@ -10,13 +10,14 @@ let appStoreSettings: [SwiftSetting] = environment["CLAVIGER_APP_STORE"] == "1" 
 
 let package = Package(
     name: "Claviger",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "Claviger", targets: ["Claviger"]),
         .executable(name: "claviger-cli", targets: ["ClavigerCLI"]),
     ],
     targets: [
-        .target(name: "CClavigerSDK", path: "apps/apple/Support", exclude: ["ItemMetadata"]),
+        .target(name: "CClavigerSDK", path: "apps/apple/Support", exclude: ["Localization"]),
         .target(name: "ClavigerCore", dependencies: ["CClavigerSDK"], path: "apps/apple/ClavigerCore",
                 swiftSettings: fixtureSettings + writeSettings + appStoreSettings,
                 linkerSettings: [.unsafeFlags([nativeArchive]), .linkedFramework("Security"), .linkedFramework("SystemConfiguration")]),

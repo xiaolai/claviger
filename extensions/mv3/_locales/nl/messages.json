@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Snel automatisch invullen van wachtwoorden en passkeys zonder browseropslag, direct gekoppeld aan Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Inloggegevens voor huidige site invullen (ook ⌘\\ / Ctrl+\\ op de pagina)"
+  },
+  "tabVault": {
+    "message": "Kluis"
+  },
+  "tabGenerate": {
+    "message": "Genereren"
+  },
+  "lockVault": {
+    "message": "Kluis vergrendelen"
+  },
+  "saveToClaviger": {
+    "message": "Opslaan in Claviger"
+  },
+  "dismiss": {
+    "message": "Sluiten"
+  },
+  "vaultLocked": {
+    "message": "Kluis vergrendeld"
+  },
+  "unlockDesktopHint": {
+    "message": "Ontgrendel met Touch ID in Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Ontgrendelen met Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "PIN of hoofdwachtwoord gebruiken"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Hoofdwachtwoord"
+  },
+  "show": {
+    "message": "Tonen"
+  },
+  "hide": {
+    "message": "Verbergen"
+  },
+  "unlock": {
+    "message": "Ontgrendelen"
+  },
+  "backToTouchId": {
+    "message": "Terug naar Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Zoek inloggegevens of voer domein in…"
+  },
+  "suggestedForSite": {
+    "message": "Aanbevolen voor deze site"
+  },
+  "allItems": {
+    "message": "Alle items"
+  },
+  "noMatchingLogins": {
+    "message": "Geen overeenkomende inloggegevens gevonden."
+  },
+  "qaUser": {
+    "message": "Gebr."
+  },
+  "qaPass": {
+    "message": "Wachtw."
+  },
+  "qaOpen": {
+    "message": "Openen"
+  },
+  "back": {
+    "message": "← Terug"
+  },
+  "fill": {
+    "message": "Invullen"
+  },
+  "username": {
+    "message": "Gebruikersnaam"
+  },
+  "password": {
+    "message": "Wachtwoord"
+  },
+  "verificationCode": {
+    "message": "Verificatiecode"
+  },
+  "copy": {
+    "message": "Kopiëren"
+  },
+  "reveal": {
+    "message": "Tonen"
+  },
+  "largeType": {
+    "message": "Groot"
+  },
+  "largeTypeTitle": {
+    "message": "Grote weergave"
+  },
+  "close": {
+    "message": "Sluiten"
+  },
+  "modeRandom": {
+    "message": "Willekeurig"
+  },
+  "modeMemorable": {
+    "message": "Onthoudbaar"
+  },
+  "strengthStrong": {
+    "message": "Sterk"
+  },
+  "refresh": {
+    "message": "Vernieuwen"
+  },
+  "fillPage": {
+    "message": "Pagina invullen"
+  },
+  "length": {
+    "message": "Lengte"
+  },
+  "uppercase": {
+    "message": "Hoofdletters"
+  },
+  "numbers": {
+    "message": "Cijfers"
+  },
+  "symbols": {
+    "message": "Symbolen"
+  },
+  "avoidAmbiguous": {
+    "message": "Dubbelzinnige vermijden"
+  },
+  "words": {
+    "message": "Woorden"
+  },
+  "separator": {
+    "message": "Scheidingsteken"
+  },
+  "sepHyphen": {
+    "message": "Koppelteken (-)"
+  },
+  "sepUnderscore": {
+    "message": "Onderstreping (_)"
+  },
+  "sepPeriod": {
+    "message": "Punt (.)"
+  },
+  "sepSpace": {
+    "message": "Spatie"
+  },
+  "capitalizeWords": {
+    "message": "Woorden met hoofdletter"
+  },
+  "contentSaveLogin": {
+    "message": "Inloggegevens voor $HOST$ opslaan?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Wachtwoord voor $HOST$ bijwerken?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

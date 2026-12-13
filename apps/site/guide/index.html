@@ -7,7 +7,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>Personal Password Security Guide · Claviger</title>
+    <title data-i18n="guide.pageTitle">Personal Password Security Guide · Claviger</title>
     <meta
       name="description"
       content="A practical password strategy: one Diceware passphrase, unique random passwords, a 3-tier account model, passkeys over SMS, a paper emergency kit, and a 15-minute migration."
@@ -17,14 +17,14 @@
     <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
     <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
-    <script src="/js/theme-init.js?v=20261213-2"></script>
-    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-2" />
-    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-2" />
-    <link rel="stylesheet" href="/styles/site.css?v=20261213-2" />
-    <script type="module" src="/js/site.js?v=20261213-2"></script>
+    <script src="/js/theme-init.js?v=20261213-4"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-4" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-4" />
+    <link rel="stylesheet" href="/styles/site.css?v=20261213-4" />
+    <script type="module" src="/js/site.js?v=20261213-4"></script>
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to main content</a>
+    <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
 
     <header class="site-header">
       <div class="container header-inner">
@@ -37,16 +37,16 @@
             height="28"
           />
           <span class="brand-name">Claviger</span>
-          <span class="version-pill">v0.4.2</span>
+          <span class="version-pill" dir="ltr">v1.0.1</span>
         </a>
 
-        <nav class="header-nav" aria-label="Primary">
-          <a class="nav-link" href="/#downloads">Platforms</a>
-          <a class="nav-link" href="/#security">Security</a>
-          <a class="nav-link" href="/guide" aria-current="page">Security Guide</a>
-          <a class="nav-link" href="/vaultwarden">Self-Host</a>
-          <a class="nav-link" href="/support">Support</a>
-          <a class="nav-link" href="/privacy">Privacy</a>
+        <nav class="header-nav" aria-label="Primary" data-i18n-aria="nav.primaryAria">
+          <a class="nav-link" href="/#downloads" data-i18n="nav.platforms">Platforms</a>
+          <a class="nav-link" href="/#security" data-i18n="nav.security">Security</a>
+          <a class="nav-link" href="/guide" aria-current="page" data-i18n="nav.guide">Security Guide</a>
+          <a class="nav-link" href="/vaultwarden" data-i18n="nav.selfHost">Self-Host</a>
+          <a class="nav-link" href="/support" data-i18n="nav.support">Support</a>
+          <a class="nav-link" href="/privacy" data-i18n="nav.privacy">Privacy</a>
           <a
             class="nav-link"
             href="https://github.com/xiaolai/claviger"
@@ -55,6 +55,7 @@
         </nav>
 
         <div class="header-controls">
+          <select class="lang-select" data-lang-select aria-label="Language" data-i18n-aria="lang.label"></select>
           <button
             class="control-btn"
             type="button"
@@ -75,29 +76,29 @@
     <main id="main">
       <div class="container read-shell">
         <aside class="toc-aside" aria-label="On this page">
-          <p class="toc-title">On this page</p>
+          <p class="toc-title" data-i18n="toc.onThisPage">On this page</p>
           <ul class="toc-list">
-            <li><a href="#memory">1. Memory fails</a></li>
-            <li><a href="#passphrase">2. One passphrase</a></li>
-            <li><a href="#tiers">3. Three tiers</a></li>
-            <li><a href="#factors">4. 2FA and passkeys</a></li>
-            <li><a href="#recovery">5. Recovery</a></li>
-            <li><a href="#kit">Emergency kit</a></li>
-            <li><a href="#autofill">6. AutoFill</a></li>
-            <li><a href="#vaults">7. Cloud or local</a></li>
-            <li><a href="#migrate">8. 15-minute move</a></li>
-            <li><a href="#sources">Sources</a></li>
+            <li><a href="#memory" data-i18n="guide.toc1">1. Memory fails</a></li>
+            <li><a href="#passphrase" data-i18n="guide.toc2">2. One passphrase</a></li>
+            <li><a href="#tiers" data-i18n="guide.toc3">3. Three tiers</a></li>
+            <li><a href="#factors" data-i18n="guide.toc4">4. 2FA and passkeys</a></li>
+            <li><a href="#recovery" data-i18n="guide.toc5">5. Recovery</a></li>
+            <li><a href="#kit" data-i18n="guide.tocKit">Emergency kit</a></li>
+            <li><a href="#autofill" data-i18n="guide.toc6">6. AutoFill</a></li>
+            <li><a href="#vaults" data-i18n="guide.toc7">7. Cloud or local</a></li>
+            <li><a href="#migrate" data-i18n="guide.toc8">8. 15-minute move</a></li>
+            <li><a href="#sources" data-i18n="guide.tocSources">Sources</a></li>
           </ul>
         </aside>
 
         <article class="prose-article">
-          <h1>Personal Password Management Security Strategy</h1>
-          <p class="prose-meta">
-            Claviger v0.4.2 · Practical security for everyday accounts and power users
+          <h1 data-i18n="guide.h1">Personal Password Management Security Strategy</h1>
+          <p class="prose-meta" data-i18n="guide.meta">
+            Claviger v1.0.1 · Practical security for everyday accounts and power users
           </p>
 
           <div class="prose-callout">
-            <p>
+            <p data-i18n="guide.callout">
               Memorize one passphrase. Generate a unique random password for every other account. Put a phishing-resistant second factor on the few accounts that can reset the rest. Write down how to get back in, on paper, before you need it.
             </p>
           </div>
@@ -607,7 +608,7 @@
                 <p class="step-kicker">Minutes 0 to 2</p>
                 <h3>Create the vault</h3>
                 <p>
-                  Install the manager. On a Mac that is Claviger, use the notarized disk image or <code class="inline-code">brew install --cask claviger</code>. Any manager that generates random passwords and binds them to domains is enough to start. Create the vault with a six-word Diceware passphrase you just rolled, not a password you have used. Write the six words on paper before you confirm, so a typo does not lock an empty vault. Lock it and unlock it once from memory. Turn on the OS credential provider. Leave the browser's built-in saver on for a few more minutes, only so you can see what it already stored.
+                  Install the manager. On a Mac that is Claviger, use the notarized disk image or <code class="inline-code">brew install --cask xiaolai/tap/claviger</code>. Any manager that generates random passwords and binds them to domains is enough to start. Create the vault with a six-word Diceware passphrase you just rolled, not a password you have used. Write the six words on paper before you confirm, so a typo does not lock an empty vault. Lock it and unlock it once from memory. Turn on the OS credential provider. Leave the browser's built-in saver on for a few more minutes, only so you can see what it already stored.
                 </p>
               </li>
               <li class="step-card">
@@ -683,21 +684,22 @@
     <footer class="site-footer">
       <div class="container footer-inner">
         <div>
-          <span>Claviger v0.4.2 · ISC License · Built by</span>
+          <span data-i18n="footer.builtBy">Claviger v1.0.1 · ISC License · Built by</span>
           <a href="https://lixiaolai.com" rel="noopener noreferrer">@xiaolai</a>
         </div>
         <div class="footer-links">
-          <a href="/">Home</a>
-          <a href="/privacy">Privacy Policy</a>
-          <a href="/support">Support</a>
-          <a href="/guide">Security Guide</a>
-          <a href="/vaultwarden">Self-Host Guide</a>
+          <a href="/" data-i18n="footer.home">Home</a>
+          <a href="/privacy" data-i18n="footer.privacyPolicy">Privacy Policy</a>
+          <a href="/support" data-i18n="footer.support">Support</a>
+          <a href="/guide" data-i18n="footer.securityGuide">Security Guide</a>
+          <a href="/vaultwarden" data-i18n="footer.selfHostGuide">Self-Host Guide</a>
           <a href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a>
           <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">GitHub</a>
-          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
           <a
             href="https://github.com/xiaolai/claviger/security/advisories/new"
             rel="noopener noreferrer"
+            data-i18n="footer.advisories"
           >Security Advisories</a>
         </div>
       </div>

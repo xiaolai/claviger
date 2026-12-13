@@ -87,3 +87,4 @@ export interface VaultSettings {
 export const STORAGE_KEY_CLIPBOARD_CLEAR_SEC = 'claviger_clipboard_clear_sec';
 export const STORAGE_KEY_DARK_MODE = 'claviger_dark_mode';
 export const STORAGE_KEY_AUTO_LOCK_MIN = 'claviger_auto_lock_min';
+export const STORAGE_KEY_PREFERRED_LOCALE = 'claviger_preferred_locale';

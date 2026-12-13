@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "由 Claviger 桌面端直接驅動的極速零儲存密碼與通行密鑰自動填入。"
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "自動填入目前網站登入憑證（頁面內亦可用 ⌘\\ / Ctrl+\\）"
+  },
+  "tabVault": {
+    "message": "密碼庫"
+  },
+  "tabGenerate": {
+    "message": "產生"
+  },
+  "lockVault": {
+    "message": "鎖定密碼庫"
+  },
+  "saveToClaviger": {
+    "message": "儲存至 Claviger"
+  },
+  "dismiss": {
+    "message": "關閉"
+  },
+  "vaultLocked": {
+    "message": "密碼庫已鎖定"
+  },
+  "unlockDesktopHint": {
+    "message": "在 Claviger 桌面端使用 Touch ID 解鎖"
+  },
+  "unlockWithTouchId": {
+    "message": "使用 Touch ID 解鎖"
+  },
+  "usePinOrPassword": {
+    "message": "使用 PIN 或主密碼"
+  },
+  "pin": {
+    "message": "PIN 碼"
+  },
+  "masterPassword": {
+    "message": "主密碼"
+  },
+  "show": {
+    "message": "顯示"
+  },
+  "hide": {
+    "message": "隱藏"
+  },
+  "unlock": {
+    "message": "解鎖"
+  },
+  "backToTouchId": {
+    "message": "返回 Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "搜尋全部登入憑證或輸入網域…"
+  },
+  "suggestedForSite": {
+    "message": "此網站推薦"
+  },
+  "allItems": {
+    "message": "全部項目"
+  },
+  "noMatchingLogins": {
+    "message": "找不到相符的登入憑證。"
+  },
+  "qaUser": {
+    "message": "帳號"
+  },
+  "qaPass": {
+    "message": "密碼"
+  },
+  "qaOpen": {
+    "message": "開啟"
+  },
+  "back": {
+    "message": "← 返回"
+  },
+  "fill": {
+    "message": "填入"
+  },
+  "username": {
+    "message": "使用者名稱"
+  },
+  "password": {
+    "message": "密碼"
+  },
+  "verificationCode": {
+    "message": "動態驗證碼"
+  },
+  "copy": {
+    "message": "複製"
+  },
+  "reveal": {
+    "message": "顯示"
+  },
+  "largeType": {
+    "message": "大字"
+  },
+  "largeTypeTitle": {
+    "message": "大字顯示"
+  },
+  "close": {
+    "message": "關閉"
+  },
+  "modeRandom": {
+    "message": "隨機字元"
+  },
+  "modeMemorable": {
+    "message": "易記短語"
+  },
+  "strengthStrong": {
+    "message": "強"
+  },
+  "refresh": {
+    "message": "換一個"
+  },
+  "fillPage": {
+    "message": "填入頁面"
+  },
+  "length": {
+    "message": "長度"
+  },
+  "uppercase": {
+    "message": "大寫字母"
+  },
+  "numbers": {
+    "message": "數字"
+  },
+  "symbols": {
+    "message": "符號"
+  },
+  "avoidAmbiguous": {
+    "message": "排除易混淆字元"
+  },
+  "words": {
+    "message": "詞數"
+  },
+  "separator": {
+    "message": "分隔符號"
+  },
+  "sepHyphen": {
+    "message": "連字號 (-)"
+  },
+  "sepUnderscore": {
+    "message": "底線 (_)"
+  },
+  "sepPeriod": {
+    "message": "句點 (.)"
+  },
+  "sepSpace": {
+    "message": "空格"
+  },
+  "capitalizeWords": {
+    "message": "首字母大寫"
+  },
+  "contentSaveLogin": {
+    "message": "儲存 $HOST$ 的登入憑證？",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "更新 $HOST$ 的密碼？",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

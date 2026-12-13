@@ -1,0 +1,406 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>browser_host.installed.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Zainstalowano manifest hosta natywnego dla %lld przeglądarki. Przeładuj rozszerzenie Claviger, aby połączyć.</string>
+			<key>few</key>
+			<string>Zainstalowano manifest hosta natywnego dla %lld przeglądarek. Przeładuj rozszerzenie Claviger, aby połączyć.</string>
+			<key>many</key>
+			<string>Zainstalowano manifest hosta natywnego dla %lld przeglądarek. Przeładuj rozszerzenie Claviger, aby połączyć.</string>
+			<key>other</key>
+			<string>Zainstalowano manifest hosta natywnego dla %lld przeglądarki. Przeładuj rozszerzenie Claviger, aby połączyć.</string>
+		</dict>
+	</dict>
+	<key>import.commit.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Importuj %lld element</string>
+			<key>few</key>
+			<string>Importuj %lld elementy</string>
+			<key>many</key>
+			<string>Importuj %lld elementów</string>
+			<key>other</key>
+			<string>Importuj %lld elementu</string>
+		</dict>
+	</dict>
+	<key>import.imported.status.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Zaimportowano %lld element.</string>
+			<key>few</key>
+			<string>Zaimportowano %lld elementy.</string>
+			<key>many</key>
+			<string>Zaimportowano %lld elementów.</string>
+			<key>other</key>
+			<string>Zaimportowano %lld elementu.</string>
+		</dict>
+	</dict>
+	<key>import.matching_items.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld pasujący element już istnieje w sejfie</string>
+			<key>few</key>
+			<string>%lld pasujące elementy już istnieją w sejfie</string>
+			<key>many</key>
+			<string>%lld pasujących elementów już istnieje w sejfie</string>
+			<key>other</key>
+			<string>%lld pasującego elementu już istnieje w sejfie</string>
+		</dict>
+	</dict>
+	<key>import.warnings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld ostrzeżenie importu</string>
+			<key>few</key>
+			<string>%lld ostrzeżenia importu</string>
+			<key>many</key>
+			<string>%lld ostrzeżeń importu</string>
+			<key>other</key>
+			<string>%lld ostrzeżenia importu</string>
+		</dict>
+	</dict>
+	<key>item.kind.card.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld karta</string>
+			<key>few</key>
+			<string>%lld karty</string>
+			<key>many</key>
+			<string>%lld kart</string>
+			<key>other</key>
+			<string>%lld karty</string>
+		</dict>
+	</dict>
+	<key>item.kind.identity.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld tożsamość</string>
+			<key>few</key>
+			<string>%lld tożsamości</string>
+			<key>many</key>
+			<string>%lld tożsamości</string>
+			<key>other</key>
+			<string>%lld tożsamości</string>
+		</dict>
+	</dict>
+	<key>item.kind.note.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld notatka</string>
+			<key>few</key>
+			<string>%lld notatki</string>
+			<key>many</key>
+			<string>%lld notatek</string>
+			<key>other</key>
+			<string>%lld notatki</string>
+		</dict>
+	</dict>
+	<key>item.kind.ssh_key.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld klucz SSH</string>
+			<key>few</key>
+			<string>%lld klucze SSH</string>
+			<key>many</key>
+			<string>%lld kluczy SSH</string>
+			<key>other</key>
+			<string>%lld klucza SSH</string>
+		</dict>
+	</dict>
+	<key>largetype.characters.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld znak</string>
+			<key>few</key>
+			<string>%lld znaki</string>
+			<key>many</key>
+			<string>%lld znaków</string>
+			<key>other</key>
+			<string>%lld znaku</string>
+		</dict>
+	</dict>
+	<key>otp.seconds_remaining.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Pozostała %lld sekunda</string>
+			<key>few</key>
+			<string>Pozostały %lld sekundy</string>
+			<key>many</key>
+			<string>Pozostało %lld sekund</string>
+			<key>other</key>
+			<string>Pozostało %lld sekundy</string>
+		</dict>
+	</dict>
+	<key>pin.error.wrong_pin.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Nieprawidłowy PIN. Pozostała %lld próba.</string>
+			<key>few</key>
+			<string>Nieprawidłowy PIN. Pozostały %lld próby.</string>
+			<key>many</key>
+			<string>Nieprawidłowy PIN. Pozostało %lld prób.</string>
+			<key>other</key>
+			<string>Nieprawidłowy PIN. Pozostało %lld próby.</string>
+		</dict>
+	</dict>
+	<key>trash.empty_confirm.message.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld element w Koszu zostanie trwale usunięty i nie będzie można go odzyskać.</string>
+			<key>few</key>
+			<string>Wszystkie %lld elementy w Koszu zostaną trwale usunięte i nie będzie można ich odzyskać.</string>
+			<key>many</key>
+			<string>Wszystkie %lld elementów w Koszu zostanie trwale usuniętych i nie będzie można ich odzyskać.</string>
+			<key>other</key>
+			<string>Wszystkie %lld elementu w Koszu zostanie trwale usuniętych i nie będzie można ich odzyskać.</string>
+		</dict>
+	</dict>
+	<key>trash.items_in_trash.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld element w Koszu</string>
+			<key>few</key>
+			<string>%lld elementy w Koszu</string>
+			<key>many</key>
+			<string>%lld elementów w Koszu</string>
+			<key>other</key>
+			<string>%lld elementu w Koszu</string>
+		</dict>
+	</dict>
+	<key>vault.items.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld element</string>
+			<key>few</key>
+			<string>%lld elementy</string>
+			<key>many</key>
+			<string>%lld elementów</string>
+			<key>other</key>
+			<string>%lld elementu</string>
+		</dict>
+	</dict>
+	<key>watchtower.breaches.seen.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Wykryto w %lld wycieku</string>
+			<key>few</key>
+			<string>Wykryto w %lld wyciekach</string>
+			<key>many</key>
+			<string>Wykryto w %lld wyciekach</string>
+			<key>other</key>
+			<string>Wykryto w %lld wycieku</string>
+		</dict>
+	</dict>
+	<key>watchtower.breaches.short.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld wyciek</string>
+			<key>few</key>
+			<string>%lld wycieki</string>
+			<key>many</key>
+			<string>%lld wycieków</string>
+			<key>other</key>
+			<string>%lld wycieku</string>
+		</dict>
+	</dict>
+	<key>watchtower.findings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld problem</string>
+			<key>few</key>
+			<string>%lld problemy</string>
+			<key>many</key>
+			<string>%lld problemów</string>
+			<key>other</key>
+			<string>%lld problemu</string>
+		</dict>
+	</dict>
+	<key>watchtower.passwords_checked.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Sprawdzono %lld hasło</string>
+			<key>few</key>
+			<string>Sprawdzono %lld hasła</string>
+			<key>many</key>
+			<string>Sprawdzono %lld haseł</string>
+			<key>other</key>
+			<string>Sprawdzono %lld hasła</string>
+		</dict>
+	</dict>
+	<key>watchtower.total_findings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Łącznie %lld problem</string>
+			<key>few</key>
+			<string>Łącznie %lld problemy</string>
+			<key>many</key>
+			<string>Łącznie %lld problemów</string>
+			<key>other</key>
+			<string>Łącznie %lld problemu</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

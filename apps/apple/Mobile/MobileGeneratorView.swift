@@ -42,6 +42,14 @@ struct MobileGeneratorView: View {
 
         var id: Self { self }
 
+        var localizedTitle: String {
+            switch self {
+            case .random: L10n("generator.mode.random")
+            case .memorable: L10n("generator.mode.memorable")
+            case .pin: L10n("generator.mode.pin")
+            }
+        }
+
         static func fromStored(_ raw: String) -> Mode {
             switch raw {
             case "Random", "Password": return .random
@@ -100,7 +108,7 @@ struct MobileGeneratorView: View {
                         HStack(alignment: .top, spacing: MobileMetrics.Spacing.sm) {
                             Group {
                                 if generated.isEmpty {
-                                    Text("Generating…")
+                                    Text(L10n("generator.generating"))
                                         .font(.title3.monospaced())
                                         .foregroundStyle(.secondary)
                                 } else {
@@ -108,6 +116,7 @@ struct MobileGeneratorView: View {
                                         value: generated,
                                         font: .system(size: MobileMetrics.Typography.generatorOutputSize, weight: .semibold, design: .monospaced)
                                     )
+                                    .clavigerLTRData()
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -115,11 +124,11 @@ struct MobileGeneratorView: View {
                             .onTapGesture { copyGenerated() }
 
                             HStack(spacing: MobileMetrics.Spacing.none) {
-                                MobileIconActionButton(label: "Regenerate", systemImage: "arrow.clockwise") {
+                                MobileIconActionButton(label: L10n("generator.regenerate"), systemImage: "arrow.clockwise") {
                                     regenerate(recordPrevious: true)
                                 }
                                 MobileIconActionButton(
-                                    label: "Copy password",
+                                    label: L10n("generator.copy_password"),
                                     systemImage: "doc.on.doc",
                                     confirmed: copied
                                 ) {
@@ -143,9 +152,9 @@ struct MobileGeneratorView: View {
                 }
 
                 Section {
-                    Picker("Type", selection: mode) {
+                    Picker(L10n("common.type"), selection: mode) {
                         ForEach(Mode.allCases) { option in
-                            Text(option.rawValue).tag(option)
+                            Text(option.localizedTitle).tag(option)
                         }
                     }
                     .pickerStyle(.menu)
@@ -154,9 +163,9 @@ struct MobileGeneratorView: View {
 
                 switch mode.wrappedValue {
                 case .random:
-                    Section("Length") {
+                    Section(L10n("generator.length")) {
                         VStack(spacing: MobileMetrics.Spacing.sm) {
-                            Stepper("Length: \(length)", value: $length, in: 8...maxPasswordLength)
+                            Stepper(L10n("generator.length_fmt", length), value: $length, in: 8...maxPasswordLength)
                                 .monospacedDigit()
                             Slider(
                                 value: Binding(
@@ -166,40 +175,40 @@ struct MobileGeneratorView: View {
                                 in: 8...Double(maxPasswordLength),
                                 step: 1
                             )
-                            .accessibilityLabel("Password length")
+                            .accessibilityLabel(L10n("generator.password_length"))
                         }
-                        Toggle("Extended length (up to 128)", isOn: $extendedLength)
+                        Toggle(L10n("generator.extended_length"), isOn: $extendedLength)
                     }
 
-                    Section("Characters") {
-                        Toggle("Uppercase (A–Z)", isOn: $uppercase)
+                    Section(L10n("generator.characters")) {
+                        Toggle(L10n("generator.uppercase_az"), isOn: $uppercase)
                             .disabled(uppercase && !lowercase && !digits && !symbols)
-                        Toggle("Lowercase (a–z)", isOn: $lowercase)
+                        Toggle(L10n("generator.lowercase_az"), isOn: $lowercase)
                             .disabled(lowercase && !uppercase && !digits && !symbols)
-                        Toggle("Digits (0–9)", isOn: $digits)
+                        Toggle(L10n("generator.digits_09"), isOn: $digits)
                             .disabled(digits && !uppercase && !lowercase && !symbols)
-                        Toggle("Symbols (!@#$…)", isOn: $symbols)
+                        Toggle(L10n("generator.symbols_ex"), isOn: $symbols)
                             .disabled(symbols && !uppercase && !lowercase && !digits)
-                        Toggle("Avoid Ambiguous (O, 0, I, l, 1)", isOn: $avoidAmbiguous)
+                        Toggle(L10n("generator.avoid_ambiguous"), isOn: $avoidAmbiguous)
                     }
 
                 case .memorable:
-                    Section("Passphrase Options") {
-                        Stepper("Words: \(wordCount)", value: $wordCount, in: PassphraseOptions.wordCounts)
+                    Section(L10n("generator.passphrase_options")) {
+                        Stepper(L10n("generator.words_fmt", wordCount), value: $wordCount, in: PassphraseOptions.wordCounts)
                             .monospacedDigit()
-                        Picker("Separator", selection: $separator) {
-                            Text("Hyphen (-)").tag("-")
-                            Text("Period (.)").tag(".")
-                            Text("Space ( )").tag(" ")
-                            Text("Underscore (_)").tag("_")
+                        Picker(L10n("generator.separator"), selection: $separator) {
+                            Text(L10n("generator.sep.hyphen")).tag("-")
+                            Text(L10n("generator.sep.period")).tag(".")
+                            Text(L10n("generator.sep.space")).tag(" ")
+                            Text(L10n("generator.sep.underscore")).tag("_")
                         }
-                        Toggle("Capitalize Words", isOn: $capitalize)
+                        Toggle(L10n("generator.capitalize_words"), isOn: $capitalize)
                     }
 
                 case .pin:
-                    Section("PIN Options") {
+                    Section(L10n("generator.pin_options")) {
                         VStack(spacing: MobileMetrics.Spacing.sm) {
-                            Stepper("Digits: \(pinLength)", value: $pinLength, in: 4...12)
+                            Stepper(L10n("generator.digits_count_fmt", pinLength), value: $pinLength, in: 4...12)
                                 .monospacedDigit()
                             Slider(
                                 value: Binding(
@@ -209,14 +218,14 @@ struct MobileGeneratorView: View {
                                 in: 4...12,
                                 step: 1
                             )
-                            .accessibilityLabel("PIN digits")
+                            .accessibilityLabel(L10n("generator.pin_digits"))
                         }
                     }
                 }
 
                 if !history.entries.isEmpty {
                     Section {
-                        DisclosureGroup("Recent History (\(history.entries.count))", isExpanded: $historyExpanded) {
+                        DisclosureGroup(L10n("generator.recent_history_fmt", history.entries.count), isExpanded: $historyExpanded) {
                             ForEach(history.entries) { entry in
                                 HStack(spacing: MobileMetrics.Spacing.sm) {
                                     VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
@@ -226,7 +235,7 @@ struct MobileGeneratorView: View {
                                         )
                                         .lineLimit(1)
                                         .truncationMode(.middle)
-                                        Text("\(entry.mode) · \(entry.createdAt.formatted(date: .omitted, time: .shortened))")
+                                        Text("\(Mode.fromStored(entry.mode).localizedTitle) · \(ClavigerL10n.formatDate(entry.createdAt, dateStyle: .none, timeStyle: .short))")
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                     }
@@ -235,7 +244,7 @@ struct MobileGeneratorView: View {
                                     .onTapGesture { copyHistoryEntry(entry) }
 
                                     MobileIconActionButton(
-                                        label: "Copy recent password",
+                                        label: L10n("generator.copy_recent"),
                                         systemImage: "doc.on.doc",
                                         confirmed: copiedHistoryID == entry.id
                                     ) {
@@ -243,13 +252,13 @@ struct MobileGeneratorView: View {
                                     }
                                 }
                             }
-                            Button("Clear History", role: .destructive) {
+                            Button(L10n("generator.clear_history"), role: .destructive) {
                                 history.clear()
                                 historyExpanded = false
                             }
                         }
                     } footer: {
-                        Text("Stored in memory only and cleared automatically when your vault locks.")
+                        Text(L10n("generator.history_footer"))
                     }
                 }
 
@@ -260,7 +269,7 @@ struct MobileGeneratorView: View {
                             onUse(generated)
                             dismiss()
                         } label: {
-                            Text("Use Password")
+                            Text(L10n("generator.use_password"))
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                         }
@@ -272,12 +281,13 @@ struct MobileGeneratorView: View {
                     }
                 }
             }
-            .navigationTitle("Generator")
+            .privacySensitive()
+            .navigationTitle(L10n("nav.generator"))
             .navigationBarTitleDisplayMode(onUse == nil ? .large : .inline)
             .toolbar {
                 if onUse != nil {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", role: .cancel) { dismiss() }
+                        Button(L10n("common.cancel"), role: .cancel) { dismiss() }
                     }
                 }
             }
@@ -303,7 +313,6 @@ struct MobileGeneratorView: View {
             .onChange(of: capitalize) { regenerate() }
             .onChange(of: pinLength) { regenerate() }
         }
-        .privacySensitive()
     }
 
     private func regenerate(recordPrevious: Bool = false) {

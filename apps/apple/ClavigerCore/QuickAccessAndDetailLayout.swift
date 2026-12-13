@@ -138,7 +138,7 @@ public struct QuickAccessSelectedActions: Equatable, Sendable {
                 showsCopyPassword: hasPassword || item.reprompt,
                 showsCopyOTP: effectiveHasTOTP,
                 showsFill: canFill,
-                primaryActionLabel: canFill ? "Fill" : "Copy",
+                primaryActionLabel: canFill ? L10n("common.fill") : L10n("common.copy"),
                 nonLoginCopyLabel: nil,
                 showsOpenInClaviger: true,
                 liveTOTP: safeLiveTOTP
@@ -149,8 +149,8 @@ public struct QuickAccessSelectedActions: Equatable, Sendable {
                 showsCopyPassword: false,
                 showsCopyOTP: effectiveHasTOTP,
                 showsFill: false,
-                primaryActionLabel: "Copy",
-                nonLoginCopyLabel: "Card",
+                primaryActionLabel: L10n("common.copy"),
+                nonLoginCopyLabel: L10n("item.kind.card"),
                 showsOpenInClaviger: true,
                 liveTOTP: safeLiveTOTP
             )
@@ -160,8 +160,8 @@ public struct QuickAccessSelectedActions: Equatable, Sendable {
                 showsCopyPassword: false,
                 showsCopyOTP: effectiveHasTOTP,
                 showsFill: false,
-                primaryActionLabel: "Copy",
-                nonLoginCopyLabel: "Email",
+                primaryActionLabel: L10n("common.copy"),
+                nonLoginCopyLabel: L10n("item.field.email"),
                 showsOpenInClaviger: true,
                 liveTOTP: safeLiveTOTP
             )
@@ -171,8 +171,8 @@ public struct QuickAccessSelectedActions: Equatable, Sendable {
                 showsCopyPassword: false,
                 showsCopyOTP: effectiveHasTOTP,
                 showsFill: false,
-                primaryActionLabel: "Copy",
-                nonLoginCopyLabel: "Note",
+                primaryActionLabel: L10n("common.copy"),
+                nonLoginCopyLabel: L10n("item.field.note"),
                 showsOpenInClaviger: true,
                 liveTOTP: safeLiveTOTP
             )
@@ -182,8 +182,8 @@ public struct QuickAccessSelectedActions: Equatable, Sendable {
                 showsCopyPassword: false,
                 showsCopyOTP: effectiveHasTOTP,
                 showsFill: false,
-                primaryActionLabel: "Copy",
-                nonLoginCopyLabel: "Key",
+                primaryActionLabel: L10n("common.copy"),
+                nonLoginCopyLabel: L10n("qa.short.key"),
                 showsOpenInClaviger: true,
                 liveTOTP: safeLiveTOTP
             )

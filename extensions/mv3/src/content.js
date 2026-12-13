@@ -3,6 +3,7 @@
  * Interactive Password Suggestion Popover, ⌘\ / Ctrl+\ Shortcut, Multi-Step Capture & 90s Save/Update Toast
  */
 
+import { mv3T } from "./i18n.js";
 import { normalizeAllowedOrigin } from "./origin.js";
 import {
   classifyInput,

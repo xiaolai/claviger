@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "מודול הכניסה של מנהל הסיסמאות Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "רכיב UIAbility של כספת Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "שירות המילוי האוטומטי לסיסמאות של Claviger במערכת"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "מילוי אוטומטי Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "סרוק קודי QR כדי לייבא סודות אימות TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "הגדרות"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "פתיחה ביומטרית / חומרת HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "פתיחה ב-PIN מקומי (מחיקה לאחר 5 ניסיונות)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "אורך PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 ספרות"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 ספרות"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "שמור PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "מצב כהה"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "נעל כספת בעת קיפול"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "ניקוי אוטומטי של הלוח"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "זמן לנעילה אוטומטית"
+    },
+    {
+      "name": "settings_language",
+      "value": "שפה"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "מערכת"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "מצב הכספת והסנכרון"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "סנכרן / רענן"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "נעל כספת"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "אודות Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "מחבר"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "מצב תצוגה מקדימה להדגמה (לא לייצור)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "כספת באפס-ידע עבור HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "כספת מקומית (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "התחברות לשרת"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "פתח באמצעות טביעת אצבע / פנים"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "פתח כספת"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "קוד ה-PIN נמחק לאחר 5 ניסיונות כושלים — הזן סיסמה ראשית."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "מצב תצוגה מקדימה להדגמה (ללא ליבה מקורית)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "פרטי כרטיס"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "פרטי זהות"
+    },
+    {
+      "name": "detail_notes",
+      "value": "הערות"
+    },
+    {
+      "name": "common_confirm",
+      "value": "אשר"
+    },
+    {
+      "name": "common_cancel",
+      "value": "ביטול"
+    },
+    {
+      "name": "common_delete",
+      "value": "מחק"
+    },
+    {
+      "name": "common_save",
+      "value": "שמור"
+    },
+    {
+      "name": "common_back",
+      "value": "חזרה"
+    }
+  ]
+}

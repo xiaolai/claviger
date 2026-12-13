@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Schnelles, speicherfreies Ausfüllen von Passwörtern und Passkeys direkt über Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Anmeldung für aktuelle Website ausfüllen (auch ⌘\\ / Strg+\\)"
+  },
+  "tabVault": {
+    "message": "Tresor"
+  },
+  "tabGenerate": {
+    "message": "Generieren"
+  },
+  "lockVault": {
+    "message": "Tresor sperren"
+  },
+  "saveToClaviger": {
+    "message": "In Claviger speichern"
+  },
+  "dismiss": {
+    "message": "Schließen"
+  },
+  "vaultLocked": {
+    "message": "Tresor gesperrt"
+  },
+  "unlockDesktopHint": {
+    "message": "Mit Touch ID in Claviger Desktop entsperren"
+  },
+  "unlockWithTouchId": {
+    "message": "Mit Touch ID entsperren"
+  },
+  "usePinOrPassword": {
+    "message": "PIN oder Master-Passwort verwenden"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Master-Passwort"
+  },
+  "show": {
+    "message": "Anzeigen"
+  },
+  "hide": {
+    "message": "Ausblenden"
+  },
+  "unlock": {
+    "message": "Entsperren"
+  },
+  "backToTouchId": {
+    "message": "Zurück zu Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Alle Anmeldungen durchsuchen oder Domain eingeben…"
+  },
+  "suggestedForSite": {
+    "message": "Vorschläge für diese Website"
+  },
+  "allItems": {
+    "message": "Alle Einträge"
+  },
+  "noMatchingLogins": {
+    "message": "Keine passenden Anmeldungen gefunden."
+  },
+  "qaUser": {
+    "message": "Benutzer"
+  },
+  "qaPass": {
+    "message": "Passwort"
+  },
+  "qaOpen": {
+    "message": "Öffnen"
+  },
+  "back": {
+    "message": "← Zurück"
+  },
+  "fill": {
+    "message": "Ausfüllen"
+  },
+  "username": {
+    "message": "Benutzername"
+  },
+  "password": {
+    "message": "Passwort"
+  },
+  "verificationCode": {
+    "message": "Bestätigungscode"
+  },
+  "copy": {
+    "message": "Kopieren"
+  },
+  "reveal": {
+    "message": "Anzeigen"
+  },
+  "largeType": {
+    "message": "Groß"
+  },
+  "largeTypeTitle": {
+    "message": "Großschrift"
+  },
+  "close": {
+    "message": "Schließen"
+  },
+  "modeRandom": {
+    "message": "Zufällig"
+  },
+  "modeMemorable": {
+    "message": "Merkbar"
+  },
+  "strengthStrong": {
+    "message": "Stark"
+  },
+  "refresh": {
+    "message": "Neu"
+  },
+  "fillPage": {
+    "message": "Seite ausfüllen"
+  },
+  "length": {
+    "message": "Länge"
+  },
+  "uppercase": {
+    "message": "Großbuchstaben"
+  },
+  "numbers": {
+    "message": "Zahlen"
+  },
+  "symbols": {
+    "message": "Symbole"
+  },
+  "avoidAmbiguous": {
+    "message": "Mehrdeutige vermeiden"
+  },
+  "words": {
+    "message": "Wörter"
+  },
+  "separator": {
+    "message": "Trennzeichen"
+  },
+  "sepHyphen": {
+    "message": "Bindestrich (-)"
+  },
+  "sepUnderscore": {
+    "message": "Unterstrich (_)"
+  },
+  "sepPeriod": {
+    "message": "Punkt (.)"
+  },
+  "sepSpace": {
+    "message": "Leerzeichen"
+  },
+  "capitalizeWords": {
+    "message": "Wörter großschreiben"
+  },
+  "contentSaveLogin": {
+    "message": "Anmeldung für $HOST$ speichern?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Passwort für $HOST$ aktualisieren?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

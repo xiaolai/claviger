@@ -58,6 +58,8 @@ private func appleSource(_ relativePath: String) throws -> String {
         "Mobile/provider-project.yml",
     ] {
         let source = try appleSource(relative)
+        #expect(source.contains("ProvidesPasswords: true"))
+        #expect(source.contains("ProvidesPasskeys: true"))
         #expect(source.contains("ProvidesOneTimeCodes: true"))
     }
     let request = try appleSource("ClavigerCore/CredentialProviderRequest.swift")

@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Módulo principal del gestor de contraseñas Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility de la bóveda Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Servicio del sistema de autocompletado de contraseñas Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Autocompletado Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Escanear códigos QR para importar secretos TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "Ajustes"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Desbloqueo biométrico / HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Desbloqueo por PIN local (borrado tras 5 fallos)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Longitud del PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 dígitos"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 dígitos"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Guardar PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Modo oscuro"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Bloquear bóveda al plegar"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Borrado automático del portapapeles"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Tiempo de bloqueo automático"
+    },
+    {
+      "name": "settings_language",
+      "value": "Idioma"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Sistema"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Estado de bóveda y sincronización"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Sincronizar / Actualizar"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Bloquear bóveda"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Acerca de Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Autor"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Modo demo de vista previa (no producción)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Bóveda de conocimiento cero para HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Bóveda local (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Iniciar en servidor"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Desbloquear con huella / rostro"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Desbloquear bóveda"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN borrado tras 5 fallos: introduce tu contraseña maestra."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Modo demo de vista previa (sin núcleo nativo)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Detalles de la tarjeta"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Detalles de identidad"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Notas"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Confirmar"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Cancelar"
+    },
+    {
+      "name": "common_delete",
+      "value": "Eliminar"
+    },
+    {
+      "name": "common_save",
+      "value": "Guardar"
+    },
+    {
+      "name": "common_back",
+      "value": "Volver"
+    }
+  ]
+}

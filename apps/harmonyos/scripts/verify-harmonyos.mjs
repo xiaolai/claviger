@@ -192,10 +192,18 @@ const entryAbilityText = readText('entry/src/main/ets/entryability/EntryAbility.
 check('EntryAbility enables setWindowPrivacyMode(true)', entryAbilityText.includes('setWindowPrivacyMode(true)'));
 check('EntryAbility starts foldPostureService', entryAbilityText.includes('foldPostureService.startObserving()'));
 
+const baseStringsJson = JSON.parse(readText('entry/src/main/resources/base/element/string.json') || '{"string":[]}');
+const baseStrings = Object.fromEntries((baseStringsJson.string || []).map((e) => [e.name, e.value]));
+
 const vaultTypesText = readText('entry/src/main/ets/model/VaultTypes.ets') || '';
 const settingsText = readText('entry/src/main/ets/pages/SettingsPage.ets') || '';
 check('VaultSettings declares lockOnFold', vaultTypesText.includes('lockOnFold: boolean'));
-check('SettingsPage exposes lockOnFold toggle', settingsText.includes('lockOnFold') && settingsText.includes('Lock vault when folded'));
+check(
+  'SettingsPage exposes lockOnFold toggle',
+  settingsText.includes('lockOnFold') &&
+    settingsText.includes("$r('app.string.settings_lock_on_fold')") &&
+    baseStrings.settings_lock_on_fold === 'Lock vault when folded'
+);
 
 const vaultListText = readText('entry/src/main/ets/pages/VaultListPage.ets') || '';
 check('VaultListPage uses FolderStack for tabletopFlex', vaultListText.includes('FolderStack') && vaultListText.includes('tabletopFlex'));
@@ -245,7 +253,9 @@ check(
 const signInText = readText('entry/src/main/ets/pages/SignInPage.ets') || '';
 check(
   'SignInPage exposes Unlock with Fingerprint / Face button',
-  signInText.includes('Unlock with Fingerprint / Face') && signInText.includes('authenticateAndUnwrap')
+  signInText.includes("$r('app.string.signin_unlock_biometric')") &&
+    baseStrings.signin_unlock_biometric === 'Unlock with Fingerprint / Face' &&
+    signInText.includes('authenticateAndUnwrap')
 );
 
 // 10. Local PIN Unlock (4/6-digit + PBKDF2-SHA256 + AES-256-GCM + 5-attempt wipe)
@@ -267,9 +277,12 @@ check(
 );
 check(
   'SettingsPage exposes Local PIN toggle & 4/6-digit selector',
-  settingsText.includes('Local PIN Unlock') &&
-    settingsText.includes('4-Digit') &&
-    settingsText.includes('6-Digit') &&
+  settingsText.includes("$r('app.string.settings_local_pin_unlock')") &&
+    settingsText.includes("$r('app.string.settings_pin_4_digit')") &&
+    settingsText.includes("$r('app.string.settings_pin_6_digit')") &&
+    baseStrings.settings_local_pin_unlock.includes('Local PIN Unlock') &&
+    baseStrings.settings_pin_4_digit === '4-Digit' &&
+    baseStrings.settings_pin_6_digit === '6-Digit' &&
     settingsText.includes('enrollPin')
 );
 check(
@@ -320,9 +333,12 @@ check(
 );
 check(
   'CipherDetailPage renders Notes, Card, Identity, and Large Type details',
-  detailText.includes('Card Details') &&
-    detailText.includes('Identity Details') &&
-    detailText.includes('Notes') &&
+  detailText.includes("$r('app.string.detail_card_details')") &&
+    detailText.includes("$r('app.string.detail_identity_details')") &&
+    detailText.includes("$r('app.string.detail_notes')") &&
+    baseStrings.detail_card_details === 'Card Details' &&
+    baseStrings.detail_identity_details === 'Identity Details' &&
+    baseStrings.detail_notes === 'Notes' &&
     detailText.includes('LargeTypeSheet')
 );
 check(
@@ -354,7 +370,9 @@ check(
 );
 check(
   'SettingsPage exposes Clipboard Auto-Clear setting',
-  settingsText.includes('Clipboard Auto-Clear') && settingsText.includes('clipboardClearSeconds')
+  settingsText.includes("$r('app.string.settings_clipboard_clear')") &&
+    baseStrings.settings_clipboard_clear === 'Clipboard Auto-Clear' &&
+    settingsText.includes('clipboardClearSeconds')
 );
 const autoFillText = readText('entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets') || '';
 check(
@@ -526,8 +544,10 @@ check(
 );
 check(
   'SignInPage & SettingsPage label non-production Preview Demo Mode cleanly',
-  signInText.includes('Preview Demo Mode (No Native Core)') &&
-    settingsText.includes('Preview Demo Mode (Non-Production)')
+  signInText.includes("$r('app.string.signin_preview_demo')") &&
+    baseStrings.signin_preview_demo === 'Preview Demo Mode (No Native Core)' &&
+    settingsText.includes("$r('app.string.settings_preview_demo')") &&
+    baseStrings.settings_preview_demo === 'Preview Demo Mode (Non-Production)'
 );
 
 // 13. Batch C P0/P1 Regression Suite (AutoFill origin match, Immediate AutoLock, RAM wipe, Clipboard ownership)
@@ -769,7 +789,7 @@ check(
 
 // 14. Wave 1B parity: canonical @xiaolai / GitHub About metadata & 321 offline brand vector icons
 const appMetadataRaw = readText('entry/src/main/ets/model/AppMetadata.ets') || '';
-check('AppMetadata defines version 0.4.2', appMetadataRaw.includes("APP_VERSION: string = '0.4.2'"));
+check('AppMetadata defines version 1.0.1', appMetadataRaw.includes("APP_VERSION: string = '1.0.1'"));
 check('AppMetadata defines @xiaolai author handle', appMetadataRaw.includes("APP_AUTHOR_HANDLE: string = '@xiaolai'"));
 check('AppMetadata defines https://lixiaolai.com author URL', appMetadataRaw.includes("APP_AUTHOR_URL: string = 'https://lixiaolai.com'"));
 check('AppMetadata defines https://github.com/xiaolai/claviger repo URL', appMetadataRaw.includes("APP_REPOSITORY_URL: string = 'https://github.com/xiaolai/claviger'"));
@@ -777,7 +797,8 @@ check('AppMetadata defines https://github.com/xiaolai/claviger repo URL', appMet
 const settingsRaw = readText('entry/src/main/ets/pages/SettingsPage.ets') || '';
 check(
   'SettingsPage displays About Claviger with clickable Author and GitHub links',
-  settingsRaw.includes("Text('About Claviger')") &&
+  settingsRaw.includes("$r('app.string.settings_about_claviger')") &&
+    baseStrings.settings_about_claviger === 'About Claviger' &&
     settingsRaw.includes('APP_AUTHOR_DISPLAY') &&
     settingsRaw.includes('APP_REPOSITORY_DISPLAY') &&
     settingsRaw.includes('APP_AUTHOR_URL') &&
@@ -811,7 +832,57 @@ check(
 // 15. Wave 1B P0: Honest Sync/Refresh label + @kit.ScanKit QR Scanner (zero hardcoded demo secret)
 check(
   'SettingsPage uses honest Sync / Refresh label (no Sync / Export Now)',
-  settingsRaw.includes("Button('Sync / Refresh')") && !settingsRaw.includes('Sync / Export Now')
+  settingsRaw.includes("$r('app.string.settings_sync_refresh')") &&
+    baseStrings.settings_sync_refresh === 'Sync / Refresh' &&
+    !settingsRaw.includes('Sync / Export Now')
+);
+
+// 16. 22-Locale i18n Resource Parity, Language Picker & RTL LTR-Data Pinning
+const hmLocaleDirs = [
+  'base', 'en_US', 'zh_CN', 'zh_TW', 'ja_JP', 'ko_KR', 'de_DE', 'fr_FR', 'es_ES',
+  'pt_BR', 'it_IT', 'ru_RU', 'nl_NL', 'pl_PL', 'tr_TR', 'uk_UA', 'vi_VN',
+  'id_ID', 'th_TH', 'hi_IN', 'sv_SE', 'ar_SA', 'he_IL'
+];
+const baseKeys = Object.keys(baseStrings).sort();
+let hmLocaleParityOk = baseKeys.length >= 40;
+for (const dir of hmLocaleDirs) {
+  const entryRaw = readText(`entry/src/main/resources/${dir}/element/string.json`);
+  const scopeRaw = readText(`AppScope/resources/${dir}/element/string.json`);
+  if (!entryRaw || !scopeRaw) {
+    hmLocaleParityOk = false;
+    break;
+  }
+  const entryMap = Object.fromEntries((JSON.parse(entryRaw).string || []).map((e) => [e.name, e.value]));
+  const scopeMap = Object.fromEntries((JSON.parse(scopeRaw).string || []).map((e) => [e.name, e.value]));
+  if (JSON.stringify(Object.keys(entryMap).sort()) !== JSON.stringify(baseKeys) || !scopeMap.app_name) {
+    hmLocaleParityOk = false;
+    break;
+  }
+  for (const k of baseKeys) {
+    if (typeof entryMap[k] !== 'string' || entryMap[k].trim().length === 0) {
+      hmLocaleParityOk = false;
+      break;
+    }
+  }
+}
+check(
+  'HarmonyOS ships full 22-locale string.json across AppScope & entry with 100% key parity',
+  hmLocaleParityOk,
+  `keys=${baseKeys.length}, dirs=${hmLocaleDirs.length}`
+);
+const detailPageRaw = readText('entry/src/main/ets/pages/CipherDetailPage.ets') || '';
+const componentsPageRaw = readText('entry/src/main/ets/components/ClavigerComponents.ets') || '';
+check(
+  'SettingsPage wires 22-locale Language Picker via i18n.System.setAppPreferredLanguage',
+  settingsRaw.includes('i18n.System.setAppPreferredLanguage') &&
+    settingsRaw.includes("$r('app.string.settings_language')") &&
+    settingsRaw.includes("'ar-SA'") &&
+    settingsRaw.includes("'he-IL'")
+);
+check(
+  'HarmonyOS pins passwords, TOTP codes, and URLs to Direction.Ltr for RTL locales',
+  componentsPageRaw.includes('.direction(Direction.Ltr)') &&
+    detailPageRaw.includes('.direction(Direction.Ltr)')
 );
 const scannerRaw = readText('entry/src/main/ets/services/TotpScannerService.ets') || '';
 check(

@@ -15,21 +15,21 @@ struct SSHKeyEditorSection: View {
     @State private var copiedPublicKey = false
 
     var body: some View {
-        Section("SSH Key") {
+        Section(L10n("item.kind.ssh_key")) {
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                Button("Generate Ed25519", systemImage: "key.badge.plus") {
+                Button(L10n("ssh.generate_ed25519"), systemImage: "key.badge.plus") {
                     generateKey(.ed25519)
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("GenerateSSHEd25519Button")
 
-                Button("Generate ECDSA P-256", systemImage: "key") {
+                Button(L10n("ssh.generate_ecdsa"), systemImage: "key") {
                     generateKey(.ecdsaP256)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("GenerateSSHEcdsaButton")
 
-                Button("Import OpenSSH Key…", systemImage: "square.and.arrow.down") {
+                Button(L10n("ssh.import_openssh"), systemImage: "square.and.arrow.down") {
                     importKeyFile()
                 }
                 .buttonStyle(.bordered)
@@ -37,21 +37,23 @@ struct SSHKeyEditorSection: View {
             }
 
             if !fingerprint.isEmpty {
-                LabeledContent("Fingerprint") {
+                LabeledContent(L10n("editor.template.fingerprint")) {
                     Text(fingerprint)
                         .font(.callout.monospaced())
                         .textSelection(.enabled)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .clavigerLTRData()
                 }
                 .accessibilityIdentifier("SSHKeyFingerprintRow")
             }
 
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                TextField("Public Key (ssh-ed25519 / ecdsa-sha2-nistp256)", text: $publicKey)
+                TextField(L10n("ssh.public_key_placeholder"), text: $publicKey)
                     .font(.callout.monospaced())
+                    .clavigerLTRData()
                 if !publicKey.isEmpty {
-                    Button(copiedPublicKey ? "Copied" : "Copy", systemImage: copiedPublicKey ? "checkmark" : "doc.on.doc") {
+                    Button(copiedPublicKey ? L10n("common.copied") : L10n("common.copy"), systemImage: copiedPublicKey ? "checkmark" : "doc.on.doc") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(publicKey, forType: .string)
                         copiedPublicKey = true
@@ -67,26 +69,28 @@ struct SSHKeyEditorSection: View {
 
             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
                 HStack {
-                    Text("Private Key")
+                    Text(L10n("editor.template.private_key"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button(showPrivateKey ? "Hide" : "Reveal", systemImage: showPrivateKey ? "eye.slash" : "eye") {
+                    Button(showPrivateKey ? L10n("common.hide") : L10n("common.reveal"), systemImage: showPrivateKey ? "eye.slash" : "eye") {
                         showPrivateKey.toggle()
                     }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
                 }
                 if showPrivateKey {
-                    TextField("OpenSSH Private Key", text: $privateKey, axis: .vertical)
+                    TextField(L10n("ssh.private_key_placeholder"), text: $privateKey, axis: .vertical)
                         .font(.callout.monospaced())
+                        .clavigerLTRData()
                         .lineLimit(ClavigerMetrics.Control.notesMinLines...ClavigerMetrics.Control.notesMaxLines)
                         .onChange(of: privateKey) {
                             refreshInspectionFromPrivateKey()
                         }
                 } else {
-                    SecureField("OpenSSH Private Key", text: $privateKey)
+                    SecureField(L10n("ssh.private_key_placeholder"), text: $privateKey)
                         .font(.callout.monospaced())
+                        .clavigerLTRData()
                         .onChange(of: privateKey) {
                             refreshInspectionFromPrivateKey()
                         }
@@ -115,7 +119,7 @@ struct SSHKeyEditorSection: View {
             privateKey = generated.privateKey
             publicKey = generated.publicKey
             fingerprint = generated.keyFingerprint
-            statusMessage = "Generated \(algorithm.displayName) key (\(generated.keyFingerprint))."
+            statusMessage = L10n("ssh.generated_fmt", algorithm.displayName, generated.keyFingerprint)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -128,7 +132,7 @@ struct SSHKeyEditorSection: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.showsHiddenFiles = true
-        panel.prompt = "Import SSH Key"
+        panel.prompt = L10n("ssh.import_prompt")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let text = try String(contentsOf: url, encoding: .utf8)
@@ -138,7 +142,7 @@ struct SSHKeyEditorSection: View {
             }
             publicKey = inspected.publicKey
             fingerprint = inspected.keyFingerprint
-            statusMessage = "Imported \(inspected.keyType) key (\(inspected.keyFingerprint))."
+            statusMessage = L10n("ssh.imported_fmt", inspected.keyType, inspected.keyFingerprint)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -171,17 +175,17 @@ struct MountLocalVaultSheet: View {
                             .foregroundStyle(.red)
                     }
                 }
-                Section("Local Vault File (.claviger)") {
+                Section(L10n("mount.section")) {
                     HStack {
-                        Label(vaultURL?.lastPathComponent ?? "No vault selected", systemImage: "lock.doc")
+                        Label(vaultURL?.lastPathComponent ?? L10n("mount.none_selected"), systemImage: "lock.doc")
                             .foregroundStyle(vaultURL == nil ? .secondary : .primary)
                             .lineLimit(1)
                         Spacer()
-                        Button("Choose Vault…") {
+                        Button(L10n("mount.choose_vault")) {
                             let panel = NSOpenPanel()
                             panel.canChooseDirectories = false
                             panel.allowsMultipleSelection = false
-                            panel.prompt = "Select Vault"
+                            panel.prompt = L10n("mount.select_vault")
                             if panel.runModal() == .OK {
                                 vaultURL = panel.url
                             }
@@ -189,38 +193,38 @@ struct MountLocalVaultSheet: View {
                     }
 
                     HStack {
-                        Label(keyfileURL?.lastPathComponent ?? "No keyfile (optional)", systemImage: "key.horizontal")
+                        Label(keyfileURL?.lastPathComponent ?? L10n("mount.no_keyfile"), systemImage: "key.horizontal")
                             .foregroundStyle(keyfileURL == nil ? .secondary : .primary)
                             .lineLimit(1)
                         Spacer()
                         if keyfileURL != nil {
-                            Button("Clear") { keyfileURL = nil }
+                            Button(L10n("common.clear")) { keyfileURL = nil }
                                 .buttonStyle(.borderless)
                         }
-                        Button("Choose Keyfile…") {
+                        Button(L10n("mount.choose_keyfile")) {
                             let panel = NSOpenPanel()
                             panel.canChooseDirectories = false
                             panel.allowsMultipleSelection = false
-                            panel.prompt = "Select Keyfile"
+                            panel.prompt = L10n("mount.select_keyfile")
                             if panel.runModal() == .OK {
                                 keyfileURL = panel.url
                             }
                         }
                     }
 
-                    SecureField("Vault Master Password", text: $password)
+                    SecureField(L10n("mount.master_password"), text: $password)
                         .onSubmit { mount() }
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Mount Local Vault")
+            .navigationTitle(L10n("mount.title"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n("common.cancel")) { dismiss() }
                         .disabled(mounting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(mounting ? "Mounting…" : "Mount Vault", action: mount)
+                    Button(mounting ? L10n("mount.mounting") : L10n("mount.button"), action: mount)
                         .buttonStyle(.borderedProminent)
                         .disabled(vaultURL == nil || password.isEmpty || mounting)
                 }

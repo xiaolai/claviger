@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "ब्राउज़र में डेटा सहेजे बिना, सीधे Claviger Desktop द्वारा समर्थित तेज़ पासवर्ड और passkeys ऑटोफ़िल।"
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "वर्तमान साइट का लॉगिन ऑटोफ़िल करें (पेज पर ⌘\\ / Ctrl+\\ भी)"
+  },
+  "tabVault": {
+    "message": "वॉल्ट"
+  },
+  "tabGenerate": {
+    "message": "जेनरेट"
+  },
+  "lockVault": {
+    "message": "वॉल्ट लॉक करें"
+  },
+  "saveToClaviger": {
+    "message": "Claviger में सहेजें"
+  },
+  "dismiss": {
+    "message": "बंद करें"
+  },
+  "vaultLocked": {
+    "message": "वॉल्ट लॉक है"
+  },
+  "unlockDesktopHint": {
+    "message": "Claviger Desktop में Touch ID से अनलॉक करें"
+  },
+  "unlockWithTouchId": {
+    "message": "Touch ID से अनलॉक करें"
+  },
+  "usePinOrPassword": {
+    "message": "PIN या मास्टर पासवर्ड उपयोग करें"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "मास्टर पासवर्ड"
+  },
+  "show": {
+    "message": "दिखाएँ"
+  },
+  "hide": {
+    "message": "छिपाएँ"
+  },
+  "unlock": {
+    "message": "अनलॉक करें"
+  },
+  "backToTouchId": {
+    "message": "Touch ID पर वापस जाएँ"
+  },
+  "searchPlaceholder": {
+    "message": "सभी लॉगिन खोजें या डोमेन दर्ज करें…"
+  },
+  "suggestedForSite": {
+    "message": "इस साइट के लिए सुझाव"
+  },
+  "allItems": {
+    "message": "सभी आइटम"
+  },
+  "noMatchingLogins": {
+    "message": "कोई मेल खाने वाला लॉगिन नहीं मिला।"
+  },
+  "qaUser": {
+    "message": "यूज़र"
+  },
+  "qaPass": {
+    "message": "पासवर्ड"
+  },
+  "qaOpen": {
+    "message": "खोलें"
+  },
+  "back": {
+    "message": "← वापस"
+  },
+  "fill": {
+    "message": "भरें"
+  },
+  "username": {
+    "message": "यूज़रनेम"
+  },
+  "password": {
+    "message": "पासवर्ड"
+  },
+  "verificationCode": {
+    "message": "सत्यापन कोड"
+  },
+  "copy": {
+    "message": "कॉपी करें"
+  },
+  "reveal": {
+    "message": "दिखाएँ"
+  },
+  "largeType": {
+    "message": "बड़ा"
+  },
+  "largeTypeTitle": {
+    "message": "बड़ा टेक्स्ट"
+  },
+  "close": {
+    "message": "बंद करें"
+  },
+  "modeRandom": {
+    "message": "रैंडम"
+  },
+  "modeMemorable": {
+    "message": "याद रखने योग्य"
+  },
+  "strengthStrong": {
+    "message": "मज़बूत"
+  },
+  "refresh": {
+    "message": "रीफ़्रेश करें"
+  },
+  "fillPage": {
+    "message": "पेज भरें"
+  },
+  "length": {
+    "message": "लंबाई"
+  },
+  "uppercase": {
+    "message": "बड़े अक्षर"
+  },
+  "numbers": {
+    "message": "अंक"
+  },
+  "symbols": {
+    "message": "प्रतीक"
+  },
+  "avoidAmbiguous": {
+    "message": "भ्रामक अक्षर टालें"
+  },
+  "words": {
+    "message": "शब्द"
+  },
+  "separator": {
+    "message": "विभाजक"
+  },
+  "sepHyphen": {
+    "message": "हाइफ़न (-)"
+  },
+  "sepUnderscore": {
+    "message": "अंडरस्कोर (_)"
+  },
+  "sepPeriod": {
+    "message": "बिंदु (.)"
+  },
+  "sepSpace": {
+    "message": "स्पेस"
+  },
+  "capitalizeWords": {
+    "message": "शब्दों का पहला अक्षर बड़ा करें"
+  },
+  "contentSaveLogin": {
+    "message": "क्या $HOST$ के लिए लॉगिन सहेजें?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "क्या $HOST$ के लिए पासवर्ड अपडेट करें?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

@@ -17,6 +17,7 @@
 #include <wchar.h>
 #include "ClavigerDesktop.h"
 #include "ClavigerDesktopCache.h"
+#include "ClavigerI18n.h"
 #include "ClavigerMetadata.h"
 #include "ClavigerQuickAccess.h"
 #include "resource.h"
@@ -697,12 +698,12 @@ static void show_health(App *app) {
 
 static const wchar_t *failure(int status) {
     switch (status) {
-        case 1: return L"Enter a valid HTTPS server and email address.";
-        case 2: return L"Sign-in was rejected. Check your credentials.";
-        case 3: return L"Enter the code from your authenticator app.";
-        case 4: return L"Vaultwarden could not be reached over verified HTTPS.";
+        case 1: return claviger_tr_w(CLAVIGER_STR_ERR_INVALID_SERVER_EMAIL);
+        case 2: return claviger_tr_w(CLAVIGER_STR_ERR_REJECTED_CREDENTIALS);
+        case 3: return claviger_tr_w(CLAVIGER_STR_ERR_ENTER_2FA_CODE);
+        case 4: return claviger_tr_w(CLAVIGER_STR_ERR_SERVER_UNREACHABLE);
         case CLAVIGER_CACHE_UNAVAILABLE: return L"No offline vault is available for this server and email.";
-        default: return L"The vault could not be opened.";
+        default: return claviger_tr_w(CLAVIGER_STR_ERR_VAULT_OPEN_FAILED);
     }
 }
 
@@ -2254,10 +2255,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                                           0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
             app->heading = control(app, L"STATIC", L"", WS_VISIBLE, 0);
             SendMessageW(app->heading, WM_SETFONT, (WPARAM)app->title_font, TRUE);
-            app->server_label = control(app, L"STATIC", L"Server URL", 0, 0);
-            app->email_label = control(app, L"STATIC", L"Email", 0, 0);
-            app->password_label = control(app, L"STATIC", L"Master password", 0, 0);
-            app->otp_label = control(app, L"STATIC", L"Authenticator code (optional)", 0, 0);
+            app->server_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_SERVER_LABEL), 0, 0);
+            app->email_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_EMAIL_LABEL), 0, 0);
+            app->password_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL), 0, 0);
+            app->otp_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_OTP_LABEL), 0, 0);
             SendMessageW(app->server_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
             SendMessageW(app->email_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
             SendMessageW(app->password_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
@@ -2267,10 +2268,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->password = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 0);
             app->otp = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_NUMBER, 0);
             SendMessageW(app->otp, EM_SETLIMITTEXT, 6, 0);
-            app->submit = control(app, L"BUTTON", L"Sign in", WS_TABSTOP | BS_DEFPUSHBUTTON, SIGN_IN);
-            app->unlock = control(app, L"BUTTON", L"Unlock offline", WS_TABSTOP, UNLOCK_OFFLINE);
-            app->remember = control(app, L"BUTTON", L"Keep an encrypted offline vault", WS_TABSTOP | BS_AUTOCHECKBOX, 0);
-            app->forget = control(app, L"BUTTON", L"Forget offline vault", WS_TABSTOP, FORGET);
+            app->submit = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_SIGN_IN), WS_TABSTOP | BS_DEFPUSHBUTTON, SIGN_IN);
+            app->unlock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_UNLOCK_OFFLINE), WS_TABSTOP, UNLOCK_OFFLINE);
+            app->remember = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_REMEMBER_OFFLINE), WS_TABSTOP | BS_AUTOCHECKBOX, 0);
+            app->forget = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_FORGET_CACHE), WS_TABSTOP, FORGET);
             app->status = control(app, L"STATIC", L"", WS_VISIBLE, 0);
             app->search = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER, SEARCH);
             app->filter = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_FILTER);
@@ -2313,8 +2314,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->proof = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 0);
             app->reveal = control(app, L"BUTTON", L"Reveal values", WS_TABSTOP, REVEAL);
             app->code = control(app, L"BUTTON", L"Verification code", WS_TABSTOP, CODE);
-            app->copy_password = control(app, L"BUTTON", L"Copy password", WS_TABSTOP, COPY_PASSWORD);
-            app->copy_code = control(app, L"BUTTON", L"Copy code", WS_TABSTOP, COPY_CODE);
+            app->copy_password = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_COPY_PASSWORD), WS_TABSTOP, COPY_PASSWORD);
+            app->copy_code = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_COPY_CODE), WS_TABSTOP, COPY_CODE);
             app->attachment_label = control(app, L"STATIC", L"Attachments", 0, 0);
             app->attachment_names = control(app, L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0);
             app->attachment_save = control(app, L"BUTTON", L"Save attachment", WS_TABSTOP, SAVE_ATTACHMENT);
@@ -2328,10 +2329,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             ShowWindow(app->attachment_retry, SW_HIDE);
             ShowWindow(app->attachment_discard, SW_HIDE);
 #endif
-            app->sync = control(app, L"BUTTON", L"Sync now", WS_TABSTOP, SYNC);
-            app->lock = control(app, L"BUTTON", L"Lock vault", WS_TABSTOP, LOCK);
-            app->about = control(app, L"BUTTON", L"About", WS_TABSTOP, ABOUT_APP);
-            app->health = control(app, L"BUTTON", L"Vault Health", WS_TABSTOP, OPEN_HEALTH);
+            app->sync = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_SYNC), WS_TABSTOP, SYNC);
+            app->lock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_LOCK), WS_TABSTOP, LOCK);
+            app->about = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_ABOUT), WS_TABSTOP, ABOUT_APP);
+            app->health = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_VAULT_HEALTH), WS_TABSTOP, OPEN_HEALTH);
             cue(app->server, L"https://vault.example.com");
             cue(app->email, L"you@example.com");
             cue(app->password, L"Enter master password");

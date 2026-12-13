@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Claviger 데스크톱과 직접 연동되는 빠른 제로 스토리지 비밀번호 및 패스키 자동 완성."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "현재 사이트 로그인 자동 완성 (페이지 내 ⌘\\ / Ctrl+\\ 지원)"
+  },
+  "tabVault": {
+    "message": "금고"
+  },
+  "tabGenerate": {
+    "message": "생성"
+  },
+  "lockVault": {
+    "message": "금고 잠금"
+  },
+  "saveToClaviger": {
+    "message": "Claviger에 저장"
+  },
+  "dismiss": {
+    "message": "닫기"
+  },
+  "vaultLocked": {
+    "message": "금고 잠김"
+  },
+  "unlockDesktopHint": {
+    "message": "Claviger 데스크톱에서 Touch ID로 잠금 해제"
+  },
+  "unlockWithTouchId": {
+    "message": "Touch ID로 잠금 해제"
+  },
+  "usePinOrPassword": {
+    "message": "PIN 또는 마스터 비밀번호 사용"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "마스터 비밀번호"
+  },
+  "show": {
+    "message": "표시"
+  },
+  "hide": {
+    "message": "숨기기"
+  },
+  "unlock": {
+    "message": "잠금 해제"
+  },
+  "backToTouchId": {
+    "message": "Touch ID로 돌아가기"
+  },
+  "searchPlaceholder": {
+    "message": "모든 로그인 검색 또는 도메인 입력…"
+  },
+  "suggestedForSite": {
+    "message": "이 사이트 추천"
+  },
+  "allItems": {
+    "message": "모든 항목"
+  },
+  "noMatchingLogins": {
+    "message": "일치하는 로그인이 없습니다."
+  },
+  "qaUser": {
+    "message": "계정"
+  },
+  "qaPass": {
+    "message": "비밀번호"
+  },
+  "qaOpen": {
+    "message": "열기"
+  },
+  "back": {
+    "message": "← 뒤로"
+  },
+  "fill": {
+    "message": "자동 완성"
+  },
+  "username": {
+    "message": "사용자 이름"
+  },
+  "password": {
+    "message": "비밀번호"
+  },
+  "verificationCode": {
+    "message": "인증 코드"
+  },
+  "copy": {
+    "message": "복사"
+  },
+  "reveal": {
+    "message": "보기"
+  },
+  "largeType": {
+    "message": "크게"
+  },
+  "largeTypeTitle": {
+    "message": "크게 보기"
+  },
+  "close": {
+    "message": "닫기"
+  },
+  "modeRandom": {
+    "message": "무작위"
+  },
+  "modeMemorable": {
+    "message": "기억하기 쉬운"
+  },
+  "strengthStrong": {
+    "message": "강함"
+  },
+  "refresh": {
+    "message": "새로고침"
+  },
+  "fillPage": {
+    "message": "페이지에 입력"
+  },
+  "length": {
+    "message": "길이"
+  },
+  "uppercase": {
+    "message": "대문자"
+  },
+  "numbers": {
+    "message": "숫자"
+  },
+  "symbols": {
+    "message": "기호"
+  },
+  "avoidAmbiguous": {
+    "message": "혼동 문자 제외"
+  },
+  "words": {
+    "message": "단어 수"
+  },
+  "separator": {
+    "message": "구분 기호"
+  },
+  "sepHyphen": {
+    "message": "하이픈 (-)"
+  },
+  "sepUnderscore": {
+    "message": "밑줄 (_)"
+  },
+  "sepPeriod": {
+    "message": "마침표 (.)"
+  },
+  "sepSpace": {
+    "message": "공백"
+  },
+  "capitalizeWords": {
+    "message": "첫 글자 대문자"
+  },
+  "contentSaveLogin": {
+    "message": "$HOST$의 로그인 정보를 저장할까요?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "$HOST$의 비밀번호를 업데이트할까요?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

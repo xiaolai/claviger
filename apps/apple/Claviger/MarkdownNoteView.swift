@@ -24,13 +24,13 @@ struct MarkdownNoteView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
             HStack {
-                Text("Secure Note")
+                Text(L10n("item.kind.note"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Picker("View Mode", selection: $showRaw) {
-                    Text("Preview").tag(false)
-                    Text("Raw").tag(true)
+                Picker(L10n("markdown.view_mode"), selection: $showRaw) {
+                    Text(L10n("markdown.preview")).tag(false)
+                    Text(L10n("markdown.raw")).tag(true)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
@@ -181,7 +181,7 @@ struct TagPillEditor: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("Remove tag \(tag)")
+                                .accessibilityLabel(L10n("tags.remove_fmt", tag))
                             }
                             .padding(.horizontal, ClavigerMetrics.Spacing.sm)
                             .padding(.vertical, ClavigerMetrics.Spacing.xs)
@@ -195,14 +195,14 @@ struct TagPillEditor: View {
             }
 
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                TextField("Add tag (e.g. dev, infra, finance)", text: $draftTag)
+                TextField(L10n("tags.add_placeholder"), text: $draftTag)
                     .onSubmit { commitDraftTag() }
                     .onChange(of: draftTag) {
                         if draftTag.contains(",") {
                             commitDraftTag()
                         }
                     }
-                Button("Add") {
+                Button(L10n("common.add")) {
                     commitDraftTag()
                 }
                 .disabled(VaultTagParser.normalizeTag(draftTag) == nil)

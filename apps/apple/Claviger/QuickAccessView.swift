@@ -15,6 +15,17 @@ private enum QuickAccessFilter: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .all: L10n("common.all")
+        case .logins: L10n("nav.logins")
+        case .notes: L10n("nav.notes")
+        case .cards: L10n("nav.cards")
+        case .identities: L10n("nav.identities")
+        case .favorites: L10n("nav.favorites")
+        }
+    }
+
     func matches(_ item: ItemSummary) -> Bool {
         switch self {
         case .all: true
@@ -29,6 +40,7 @@ private enum QuickAccessFilter: String, CaseIterable, Identifiable {
 
 struct QuickAccessView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var l10n = ClavigerLocalizationStore.shared
 
     @Bindable var model: VaultModel
     var context: QuickAccessContext
@@ -88,6 +100,7 @@ struct QuickAccessView: View {
     }
 
     var body: some View {
+        let _ = l10n.revision
         VStack(spacing: ClavigerMetrics.Spacing.none) {
             if model.phase == .open {
                 unlockedContent
@@ -95,6 +108,8 @@ struct QuickAccessView: View {
                 lockedContent
             }
         }
+        .environment(\.locale, l10n.effectiveLocale)
+        .environment(\.layoutDirection, l10n.effectiveLayoutDirection)
         .frame(
             width: ClavigerMetrics.QuickAccess.width,
             height: model.phase == .open
@@ -218,9 +233,9 @@ struct QuickAccessView: View {
                     .interpolation(.high)
                     .frame(width: ClavigerMetrics.Icon.appSm, height: ClavigerMetrics.Icon.appSm)
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
-                    Text("Claviger Quick Access")
+                    Text(L10n("qa.title"))
                         .font(.headline)
-                    Text(model.phase == .locked ? "Unlock to search your vault" : "Sign in from the main window")
+                    Text(model.phase == .locked ? L10n("qa.subtitle.unlock") : L10n("qa.subtitle.sign_in"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -228,7 +243,7 @@ struct QuickAccessView: View {
                 if model.phase == .locked && model.touchIDEnrolled {
                     Button("Touch ID", systemImage: "touchid", action: model.unlockWithTouchID)
                         .keyboardShortcut("t", modifiers: [.command])
-                        .help("Unlock with Touch ID (⌘T or ⏎)")
+                        .help(L10n("qa.touch_id_help"))
                         .disabled(model.pending)
                 }
             }
@@ -236,14 +251,14 @@ struct QuickAccessView: View {
             if model.phase == .locked {
                 if model.isLocalVault {
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                        Button("Use Keyfile…") { onChooseKeyfile { selectedKeyfileURL = $0 } }
+                        Button(L10n("auth.local.use_keyfile")) { onChooseKeyfile { selectedKeyfileURL = $0 } }
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                         if let url = selectedKeyfileURL {
                             Text(url.lastPathComponent)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Button("Remove") { selectedKeyfileURL = nil }
+                            Button(L10n("common.remove")) { selectedKeyfileURL = nil }
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -253,7 +268,7 @@ struct QuickAccessView: View {
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
                         QuickAccessNativeTextField(
                             text: $pinInputState.digits,
-                            placeholder: "Enter \(model.pinLength.rawValue)-digit PIN",
+                            placeholder: L10n("auth.enter_pin_fmt", model.pinLength.rawValue),
                             role: .pin,
                             isSecure: true,
                             isBordered: true,
@@ -285,7 +300,7 @@ struct QuickAccessView: View {
                             onCancel: { onDismiss(true) }
                         )
                         .frame(height: ClavigerMetrics.QuickAccess.nativeFieldHeight)
-                        Button("Unlock with PIN") {
+                        Button(L10n("auth.unlock_with_pin")) {
                             if let code = pinInputState.submitIfValid(
                                 length: model.pinLength,
                                 pending: model.isPasswordOrPINPending
@@ -301,7 +316,7 @@ struct QuickAccessView: View {
                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
                     QuickAccessNativeTextField(
                         text: $unlockPassword,
-                        placeholder: "Master password",
+                        placeholder: L10n("auth.master_password"),
                         role: .masterPassword,
                         isSecure: true,
                         isBordered: true,
@@ -320,7 +335,7 @@ struct QuickAccessView: View {
                         onCancel: { onDismiss(true) }
                     )
                     .frame(height: ClavigerMetrics.QuickAccess.nativeFieldHeight)
-                    Button("Unlock") {
+                    Button(L10n("auth.unlock")) {
                         guard !unlockPassword.isEmpty, !model.isPasswordOrPINPending else { return }
                         model.unlock(unlockPassword, keyfileURL: selectedKeyfileURL)
                     }
@@ -353,9 +368,9 @@ struct QuickAccessView: View {
 
     private var lockedFooterHint: String {
         if model.phase == .locked && model.touchIDEnrolled && model.touchIDHardwareAvailable {
-            return model.isTouchIDPromptActive ? "Listening for Touch ID…" : "Esc Close · ⏎ Touch ID"
+            return model.isTouchIDPromptActive ? L10n("qa.footer.listening_touch_id") : L10n("qa.footer.esc_close_touch_id")
         }
-        return "Esc Close"
+        return L10n("qa.footer.esc_close")
     }
 
     private var unlockedContent: some View {
@@ -367,7 +382,7 @@ struct QuickAccessView: View {
                     .foregroundStyle(.secondary)
                 QuickAccessNativeTextField(
                     text: $query,
-                    placeholder: "Search Claviger…",
+                    placeholder: L10n("qa.search.placeholder"),
                     role: .search,
                     isSecure: false,
                     isBordered: false,
@@ -392,7 +407,7 @@ struct QuickAccessView: View {
                 )
                 .frame(height: ClavigerMetrics.QuickAccess.searchFieldHeight)
                 if !query.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") {
+                    Button(L10n("common.clear"), systemImage: "xmark.circle.fill") {
                         query = ""
                     }
                     .clavigerIconAction()
@@ -410,7 +425,7 @@ struct QuickAccessView: View {
             HStack(spacing: ClavigerMetrics.Spacing.xs) {
                 ForEach(QuickAccessFilter.allCases) { tab in
                     let active = filter == tab
-                    Button(tab.rawValue) {
+                    Button(tab.localizedTitle) {
                         filter = tab
                     }
                     .buttonStyle(.plain)
@@ -431,7 +446,7 @@ struct QuickAccessView: View {
                     HStack(spacing: ClavigerMetrics.Spacing.xs) {
                         Image(systemName: "sparkles")
                             .fixedSize()
-                        Text("Suggested for \(suggestionLabel)")
+                        Text(L10n("qa.suggested_for_fmt", suggestionLabel))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -454,7 +469,7 @@ struct QuickAccessView: View {
                         .foregroundStyle(.secondary)
                     QuickAccessNativeTextField(
                         text: $repromptPassword,
-                        placeholder: "Verify master password…",
+                        placeholder: L10n("qa.verify_master_password"),
                         role: .reprompt,
                         isSecure: true,
                         isBordered: true,
@@ -469,13 +484,13 @@ struct QuickAccessView: View {
                         }
                     )
                     .frame(height: ClavigerMetrics.QuickAccess.nativeFieldHeight)
-                    Button("Continue") {
+                    Button(L10n("common.continue")) {
                         guard !repromptPassword.isEmpty else { return }
                         verifyCopy(verification)
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(repromptPassword.isEmpty)
-                    Button("Cancel") {
+                    Button(L10n("common.cancel")) {
                         pendingAutoPasteAfterVerify = false
                         model.cancelPrompt()
                         requestPrimaryFocus(preferredRole: .search)
@@ -492,7 +507,7 @@ struct QuickAccessView: View {
 
             if filtered.isEmpty {
                 ContentUnavailableView(
-                    query.isEmpty ? "No Items" : "No Results",
+                    query.isEmpty ? L10n("vault.empty.no_items") : L10n("vault.empty.no_results"),
                     systemImage: "magnifyingglass"
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -672,7 +687,7 @@ struct QuickAccessView: View {
                     HStack(spacing: ClavigerMetrics.Spacing.xs) {
                         Image(systemName: "lock.shield")
                             .foregroundStyle(.secondary)
-                        Text("Master password reprompt required to reveal fields")
+                        Text(L10n("qa.reprompt_required"))
                             .font(ClavigerMetrics.Typography.captionCompactFont)
                             .foregroundStyle(.secondary)
                     }
@@ -690,7 +705,7 @@ struct QuickAccessView: View {
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                             Spacer(minLength: ClavigerMetrics.Spacing.sm)
-                            Button("Copy OTP") {
+                            Button(L10n("qa.copy_otp_short")) {
                                 copySelected(.copyTOTP)
                             }
                             .buttonStyle(.borderless)
@@ -843,7 +858,7 @@ struct QuickAccessView: View {
         return HStack(spacing: ClavigerMetrics.Spacing.tight) {
             if actions.showsCopyUsername {
                 quickAccessActionPill(
-                    title: "User",
+                    title: L10n("qa.action.user"),
                     systemImage: "person",
                     shortcut: "⌘C",
                     accessibilityID: "quick-access-copy-username"
@@ -853,7 +868,7 @@ struct QuickAccessView: View {
             }
             if actions.showsCopyPassword {
                 quickAccessActionPill(
-                    title: "Pass",
+                    title: L10n("qa.action.pass"),
                     systemImage: "key",
                     shortcut: "⇧⌘C",
                     accessibilityID: "quick-access-copy-password"
@@ -866,7 +881,7 @@ struct QuickAccessView: View {
             }
             if let nonLoginCopy = actions.nonLoginCopyLabel {
                 quickAccessActionPill(
-                    title: "Copy \(nonLoginCopy)",
+                    title: L10n("item.action.copy_field_fmt", nonLoginCopy),
                     systemImage: "doc.on.doc",
                     shortcut: "⌘C",
                     accessibilityID: "quick-access-copy-primary"
@@ -879,7 +894,7 @@ struct QuickAccessView: View {
 
             if actions.showsOpenInClaviger {
                 quickAccessActionPill(
-                    title: "Open in Claviger",
+                    title: L10n("qa.action.open_in_claviger"),
                     systemImage: "arrow.up.forward.app",
                     shortcut: "⌘O",
                     accessibilityID: "quick-access-open-main"
@@ -960,6 +975,7 @@ struct QuickAccessView: View {
                         .font(ClavigerMetrics.Typography.quickAccessOTPFont)
                         .foregroundStyle(isExpiring ? .orange : .primary)
                         .lineLimit(1)
+                        .clavigerLTRData()
                 } else {
                     Image(systemName: item.reprompt ? "lock.shield" : "clock")
                         .font(ClavigerMetrics.Typography.captionCompactMedium)
@@ -992,7 +1008,7 @@ struct QuickAccessView: View {
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: false)
-        .help(liveTOTP.map { "Copy One-Time Code \($0.formattedCode) (⌥⌘C)" } ?? "Copy One-Time Code (⌥⌘C)")
+        .help(liveTOTP.map { L10n("qa.copy_otp_value_fmt", $0.formattedCode) } ?? L10n("qa.copy_otp_shortcut"))
         .accessibilityIdentifier("quick-access-copy-otp")
     }
 
@@ -1049,9 +1065,9 @@ struct QuickAccessView: View {
 
     private func primaryLabel(for item: ItemSummary) -> String {
         if item.kind == .login && !item.reprompt {
-            return "Fill"
+            return L10n("common.fill")
         }
-        return "Copy"
+        return L10n("common.copy")
     }
 
     private func submitSelected(_ item: ItemSummary) {

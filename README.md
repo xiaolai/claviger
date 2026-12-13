@@ -33,7 +33,7 @@ Claviger supports creating, storing, syncing, and signing in with FIDO2/WebAuthn
 
 - **Apple App Store (macOS, iOS & iPadOS):** Download [Claviger on the App Store](https://apps.apple.com/app/id6845828909) (macOS 14+, iOS & iPadOS 17+).
 - **macOS DMG (Direct Download):** Download the notarized `Claviger-<version>.dmg` from [GitHub Releases](https://github.com/xiaolai/claviger/releases) and drag `Claviger.app` to `/Applications`.
-- **macOS Homebrew Cask:** Run `brew install --cask claviger` (Cask template maintained at [`packaging/homebrew/claviger.rb`](packaging/homebrew/claviger.rb)).
+- **macOS Homebrew Cask:** Run `brew install --cask xiaolai/tap/claviger` (Cask template maintained at [`packaging/homebrew/claviger.rb`](packaging/homebrew/claviger.rb)).
 - **Android, Windows, Linux, Browser MV3 & CLI:** Download signed release bundles and checksums from [GitHub Releases](https://github.com/xiaolai/claviger/releases).
 
 ### Run Tests

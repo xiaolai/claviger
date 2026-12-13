@@ -503,7 +503,9 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     func dismissWithCopyFeedback(_ label: String) {
         dismiss(reactivatePrevious: true)
         let seconds = ClavigerPreferences.shared.clipboardClearSeconds
-        let message = seconds > 0 ? "\(label) copied · clears in \(seconds)s" : "\(label) copied"
+        let message = seconds > 0
+            ? L10n("vault.toast.copied_subject_clears_fmt", label, seconds)
+            : L10n("vault.toast.copied_subject_fmt", label)
         QuickAccessHUDController.shared.showMessage(message)
     }
 
@@ -538,7 +540,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         #if CLAVIGER_APP_STORE
         dismiss(reactivatePrevious: true)
         if let copiedLabel {
-            QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+            QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
         }
         #else
         let trusted = UniversalAutofillEngine.isAccessibilityTrusted()
@@ -563,14 +565,14 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
                     Self.logger.notice("paste skipped focused=\(focused, privacy: .public) targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                     if let copiedLabel {
-                        QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                        QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                     }
                     return
                 }
                 guard self.browserOriginMatches(pid: targetPID, bundleID: targetBundleID, expectedOrigin: initialBrowserURL) else {
                     Self.logger.notice("paste fallback=browserOriginMismatch targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                     if let copiedLabel {
-                        QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                        QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                     }
                     return
                 }
@@ -580,14 +582,14 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                           UniversalAutofillEngine.focusedElementMatchesBrowserOrigin(pid: targetPID, expectedOrigin: expectedOrigin) else {
                         Self.logger.notice("paste fallback=browserFocusedOriginMismatch targetBundle=\(bundleID, privacy: .public)")
                         if let copiedLabel {
-                            QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                            QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                         }
                         return
                     }
                 } else if UniversalAutofillEngine.focusedElementIsInWebArea(pid: targetPID) {
                     Self.logger.notice("paste fallback=unverifiedWebArea targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                     if let copiedLabel {
-                        QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                        QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                     }
                     return
                 }
@@ -600,7 +602,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             if !trusted {
                 QuickAccessHUDController.shared.showAccessibilityFallback(copiedLabel: copiedLabel)
             } else {
-                QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
             }
         }
         #endif
@@ -619,11 +621,11 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         _ = authorizedURL
         let cleanUser = username?.isEmpty == false ? username : nil
         let cleanPass = password?.isEmpty == false ? password : nil
-        let copiedLabel = cleanPass != nil ? "Password" : "Username"
+        let copiedLabel = cleanPass != nil ? L10n("item.field.password") : L10n("item.field.username")
         dismiss(reactivatePrevious: true)
         if let fallback = cleanPass ?? cleanUser {
             model?.copySecret(fallback, label: copiedLabel)
-            QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+            QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
         }
         #else
         let targetApp = previousApp
@@ -641,7 +643,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
         let cleanUser = username?.isEmpty == false ? username : nil
         let cleanPass = password?.isEmpty == false ? password : nil
         let cleanTotp = totp?.isEmpty == false ? totp : nil
-        let copiedLabel = cleanPass != nil ? "Password" : "Username"
+        let copiedLabel = cleanPass != nil ? L10n("item.field.password") : L10n("item.field.username")
         let initialRevision = model?.revision
         let initialVaultGeneration = model?.vaultGeneration
         let initialBrowserURL = authorizedURL ?? context.activeTabURL
@@ -670,7 +672,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             case .clipboardFallbackNoTargetApp(let text):
                 Self.logger.notice("autofill preflight=noTargetApp")
                 model?.copySecret(text, label: copiedLabel)
-                QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                 return
             case .clipboardFallbackNeedsAccessibility(let text):
                 Self.logger.notice("autofill preflight=needsAccessibility")
@@ -701,7 +703,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 Self.logger.notice("autofill fallback=focusHandoffTimeout targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                 if let fallback = cleanPass ?? cleanUser {
                     model.copySecret(fallback, label: copiedLabel)
-                    QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                 }
                 return
             }
@@ -718,7 +720,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 ), extResult.ok {
                     Self.logger.notice("autofill ok=extensionIPC filled=\(extResult.filledCount, privacy: .public) totpCopied=\(extResult.totpCopied, privacy: .public)")
                     QuickAccessHUDController.shared.showMessage(
-                        extResult.totpCopied ? "Filled via extension · 1-time code copied" : "Filled via extension"
+                        extResult.totpCopied ? L10n("qa.hud.filled_ext_totp") : L10n("qa.hud.filled_ext")
                     )
                     return
                 }
@@ -741,7 +743,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 Self.logger.notice("autofill fallback=browserOriginMismatch targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                 if let fallback = cleanPass ?? cleanUser {
                     model.copySecret(fallback, label: copiedLabel)
-                    QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                 }
                 return
             }
@@ -778,21 +780,21 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                 let wantedUser = cleanUser != nil
                 let wantedPass = cleanPass != nil
                 if wantedPass && !filledPassword, let pass = cleanPass {
-                    model.copySecret(pass, label: "Password")
-                    QuickAccessHUDController.shared.showMessage("Username filled · Password copied")
+                    model.copySecret(pass, label: L10n("item.field.password"))
+                    QuickAccessHUDController.shared.showMessage(L10n("qa.hud.user_filled_pass_copied"))
                 } else if filledPassword, let cleanTotp {
-                    model.copySecret(cleanTotp, label: "One-time code")
-                    QuickAccessHUDController.shared.showMessage("Filled login · TOTP copied")
+                    model.copySecret(cleanTotp, label: L10n("item.field.otp"))
+                    QuickAccessHUDController.shared.showMessage(L10n("qa.hud.filled_login_totp"))
                 } else if wantedUser && !filledUsername && filledPassword {
-                    QuickAccessHUDController.shared.showMessage("Password filled into \(targetName)")
+                    QuickAccessHUDController.shared.showMessage(L10n("qa.hud.password_filled_into_fmt", targetName))
                 } else {
-                    QuickAccessHUDController.shared.showMessage("Filled into \(targetName)")
+                    QuickAccessHUDController.shared.showMessage(L10n("qa.hud.filled_into_fmt", targetName))
                 }
             case .pasteWithClipboardRestore(let text):
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
                     Self.logger.notice("autofill fallback=lostFocusBeforePaste targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                     model.copySecret(text, label: copiedLabel)
-                    QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                     return
                 }
                 if let expectedBrowserOrigin {
@@ -803,22 +805,22 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
                     ) {
                         Self.logger.notice("autofill fallback=focusedOriginMismatch targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                         model.copySecret(text, label: copiedLabel)
-                        QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                        QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                         return
                     }
                 } else if UniversalAutofillEngine.focusedElementIsInWebArea(pid: pid) {
                     Self.logger.notice("autofill fallback=unverifiedWebArea targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                     model.copySecret(text, label: copiedLabel)
-                    QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                    QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
                     return
                 }
                 Self.logger.notice("autofill ok=pasteAndRestore targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                 model.clipboard.pasteAndRestore(text, targetPID: pid)
-                QuickAccessHUDController.shared.showMessage("Filled into \(targetName)")
+                QuickAccessHUDController.shared.showMessage(L10n("qa.hud.filled_into_fmt", targetName))
             case .clipboardFallbackAutoPasteDisabled(let text):
                 Self.logger.notice("autofill fallback=autoPasteDisabled targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                 model.copySecret(text, label: copiedLabel)
-                QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
             case .clipboardFallbackNeedsAccessibility(let text):
                 Self.logger.notice("autofill fallback=needsAccessibility targetBundle=\(targetBundleID ?? "none", privacy: .public)")
                 model.copySecret(text, label: copiedLabel)
@@ -826,7 +828,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
             case .clipboardFallbackNoTargetApp(let text):
                 Self.logger.notice("autofill fallback=noTargetApp")
                 model.copySecret(text, label: copiedLabel)
-                QuickAccessHUDController.shared.showMessage("\(copiedLabel) copied")
+                QuickAccessHUDController.shared.showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
             case .noCredentials:
                 break
             }

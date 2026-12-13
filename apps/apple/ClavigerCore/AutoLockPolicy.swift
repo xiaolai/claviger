@@ -10,10 +10,10 @@ public enum AutoLockTimeout: Int, CaseIterable, Codable, Sendable, Identifiable 
 
     public var label: String {
         switch self {
-        case .immediate: "Immediately"
-        case .oneMinute: "1 minute"
-        case .fiveMinutes: "5 minutes"
-        case .fifteenMinutes: "15 minutes"
+        case .immediate: L10n("settings.autolock.immediate")
+        case .oneMinute: L10n("settings.autolock.1m")
+        case .fiveMinutes: L10n("settings.autolock.5m")
+        case .fifteenMinutes: L10n("settings.autolock.15m")
         }
     }
 }

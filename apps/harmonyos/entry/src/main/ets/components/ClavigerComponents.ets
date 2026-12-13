@@ -390,6 +390,7 @@ export struct ColorCodedSecret {
           .fontFamily('monospace')
       }, (cell: SecretCharCell) => `${cell.index}-${cell.char}`)
     }
+    .direction(Direction.Ltr)
     .copyOption(CopyOptions.LocalDevice)
   }
 }

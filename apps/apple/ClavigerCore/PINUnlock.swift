@@ -8,7 +8,7 @@ public enum PINLength: Int, CaseIterable, Codable, Sendable, Identifiable {
     case six = 6
 
     public var id: Int { rawValue }
-    public var label: String { "\(rawValue) digits" }
+    public var label: String { L10n("importer.pin_digits_fmt", rawValue) }
 }
 
 public enum PINUnlockError: Error, Equatable, Sendable, LocalizedError {
@@ -21,15 +21,15 @@ public enum PINUnlockError: Error, Equatable, Sendable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidFormat:
-            return "Enter a valid numeric PIN."
+            return L10n("pin.error.invalid_format")
         case .notEnrolled:
-            return "PIN unlock is not enabled for this vault."
+            return L10n("pin.error.not_enrolled")
         case .wrongPIN(let remaining):
-            return "Incorrect PIN. \(remaining) attempt\(remaining == 1 ? "" : "s") remaining."
+            return L10nPlural("pin.error.wrong_pin.count", count: remaining)
         case .wipedAfterMaxAttempts:
-            return "Too many incorrect PIN attempts. PIN unlock has been removed; use your master password."
+            return L10n("pin.error.wiped")
         case .cryptoFailed:
-            return "Could not process PIN unlock."
+            return L10n("pin.error.crypto_failed")
         }
     }
 }

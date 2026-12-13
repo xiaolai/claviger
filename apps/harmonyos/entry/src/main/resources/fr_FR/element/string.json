@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Module principal du gestionnaire de mots de passe Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility du coffre Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Service système de remplissage automatique Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Remplissage auto Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Scanner les codes QR pour importer les secrets TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "Paramètres"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Déverrouillage biométrique / HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Déverrouillage PIN local (effacement après 5 échecs)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Longueur du PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 chiffres"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 chiffres"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Enregistrer le PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Mode sombre"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Verrouiller le coffre au pliage"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Effacement auto du presse-papiers"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Délai de verrouillage auto"
+    },
+    {
+      "name": "settings_language",
+      "value": "Langue"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Système"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "État du coffre et synchronisation"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Synchroniser / Actualiser"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Verrouiller le coffre"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "À propos de Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Auteur"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Mode démo d'aperçu (hors production)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Coffre à connaissance nulle pour HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Coffre local (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Connexion serveur"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Déverrouiller par empreinte / visage"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Déverrouiller le coffre"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN effacé après 5 échecs — saisissez le mot de passe maître."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Mode démo d'aperçu (sans noyau natif)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Détails de la carte"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Détails d'identité"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Notes"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Confirmer"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Annuler"
+    },
+    {
+      "name": "common_delete",
+      "value": "Supprimer"
+    },
+    {
+      "name": "common_save",
+      "value": "Enregistrer"
+    },
+    {
+      "name": "common_back",
+      "value": "Retour"
+    }
+  ]
+}

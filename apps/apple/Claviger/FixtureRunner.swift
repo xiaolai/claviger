@@ -1380,6 +1380,139 @@ enum FixtureLocalSoak {
         NSApp.terminate(nil)
     }
 
+    static func captureI18nProof(model: VaultModel, outputDir: String) async {
+        let outDirURL = URL(fileURLWithPath: outputDir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outDirURL, withIntermediateDirectories: true)
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-i18n-proof-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let vaultURL = tempDir.appendingPathComponent("i18n-proof.claviger")
+        let phrase = "i18n-proof-" + UUID().uuidString
+        let originalLang = ClavigerLocalizationStore.shared.language
+
+        model.createLocalVault(at: vaultURL, password: phrase)
+        for _ in 0..<200 {
+            if model.phase == .open && !model.pending { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard model.phase == .open else {
+            logger.error("I18N_CAPTURE failed to create local vault")
+            ClavigerAppDelegate.explicitQuitFromMenuBar = true
+            NSApp.terminate(nil)
+            return
+        }
+
+        _ = await model.createItem(
+            name: "GitHub Production",
+            notes: "SSH deploy & 2FA recovery notes",
+            details: .login(NewLogin(
+                username: "octocat@github.com",
+                password: "K9!vX2#mQ7@pL4$z",
+                website: "https://github.com/login"
+            )),
+            totp: "JBSWY3DPEHPK3PXP",
+            uris: [EditableURI(uri: "https://github.com/login", match: nil)],
+            favorite: true
+        )
+        _ = await model.createItem(
+            name: "Cloudflare Admin",
+            notes: "Primary DNS account",
+            details: .login(NewLogin(
+                username: "admin@claviger.pro",
+                password: "R4$tN8&wB3!kP6@y",
+                website: "https://dash.cloudflare.com"
+            )),
+            totp: "JBSWY3DPEHPK3PXP",
+            uris: [EditableURI(uri: "https://dash.cloudflare.com", match: nil)],
+            favorite: false
+        )
+        _ = await model.createItem(
+            name: "Emergency Recovery Note",
+            notes: "Backup codes stored offline.",
+            details: nil,
+            totp: nil,
+            uris: [],
+            favorite: false
+        )
+
+        let githubID = model.vault?.items.first(where: { $0.name == "GitHub Production" })?.id
+        if let githubID {
+            model.select(githubID)
+            for _ in 0..<40 {
+                if model.detail?.summary.id == githubID { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            model.request(.reveal(field: "password"), item: githubID)
+            try? await Task.sleep(for: .milliseconds(350))
+        }
+
+        func captureWindow(_ window: NSWindow, to path: String) {
+            window.makeKeyAndOrderFront(nil)
+            window.displayIfNeeded()
+            let winID = window.windowNumber
+            var ok = false
+            if winID > 0 {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                proc.arguments = ["-x", "-o", "-l", String(winID), path]
+                try? proc.run()
+                proc.waitUntilExit()
+                if proc.terminationStatus == 0,
+                   let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                   let size = attrs[.size] as? Int, size > 2048 {
+                    ok = true
+                }
+            }
+            if !ok, let contentView = window.contentView {
+                let bounds = contentView.bounds
+                if let rep = contentView.bitmapImageRepForCachingDisplay(in: bounds) {
+                    contentView.cacheDisplay(in: bounds, to: rep)
+                    if let png = rep.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: path))
+                    }
+                }
+            }
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        let targetLocales: [(String, ClavigerLanguage)] = [
+            ("en", .en),
+            ("zh-Hans", .zhHans),
+            ("ar", .ar),
+        ]
+
+        for (tag, lang) in targetLocales {
+            ClavigerLocalizationStore.shared.language = lang
+            NotificationCenter.default.post(
+                name: FixtureSoakNotification.setUIState,
+                object: nil,
+                userInfo: ["sidebar": "all"]
+            )
+            if let githubID {
+                model.select(githubID)
+                try? await Task.sleep(for: .milliseconds(250))
+                if model.revealed["password"] == nil {
+                    model.request(.reveal(field: "password"), item: githubID)
+                }
+            }
+            if let mainWindow = NSApp.windows.first(where: { ClavigerAppDelegate.isMainVaultWindow($0) }) {
+                mainWindow.contentView?.userInterfaceLayoutDirection = lang.isRTL ? .rightToLeft : .leftToRight
+                try? await Task.sleep(for: .milliseconds(600))
+                let mainPath = outDirURL.appendingPathComponent("claviger-macos-\(tag)-vault.png").path
+                captureWindow(mainWindow, to: mainPath)
+
+                model.openSettingsRequest = UUID()
+                try? await Task.sleep(for: .milliseconds(600))
+                let settingsPath = outDirURL.appendingPathComponent("claviger-macos-\(tag)-settings.png").path
+                captureWindow(mainWindow, to: settingsPath)
+            }
+        }
+
+        ClavigerLocalizationStore.shared.language = originalLang
+        try? FileManager.default.removeItem(at: tempDir)
+        ClavigerAppDelegate.explicitQuitFromMenuBar = true
+        NSApp.terminate(nil)
+    }
+
     private static func writeResult(_ url: URL?, payload: [String: Any]) {
         guard let url, let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else {
             return

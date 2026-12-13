@@ -1,0 +1,229 @@
+name: Release All Platforms
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-gates:
+    name: Verify i18n (22 locales), site, parity, and secret hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read pinned Node version
+        id: node-toolchain
+        run: |
+          source extensions/legacy-bitwarden/pin.env
+          printf 'node-version=%s\n' "${CLAVIGER_NODE_VERSION#v}" >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ steps.node-toolchain.outputs.node-version }}
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          ver="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("contracts/app-metadata.json","utf8")).version)')"
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          printf 'version=%s\ntag=%s\n' "$ver" "$tag" >>"$GITHUB_OUTPUT"
+      - name: Run 22-locale i18n, site, and parity gates
+        run: |
+          node scripts/verify-i18n.mjs --surface all
+          node --test apps/site/verify-site-i18n.test.mjs
+          node scripts/verify-parity.mjs --wave all
+
+  macos:
+    name: macOS DMG & darwin-arm64 CLI
+    needs: verify-gates
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build macOS DMG and CLI tarball
+        env:
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          mkdir -p release-artifacts
+          scripts/build-release-dmg.sh --no-notarize --version "$VERSION" --out release-artifacts
+          cli_bin="$(scripts/build-cli.sh)"
+          stage="$RUNNER_TEMP/claviger-cli-darwin-arm64"
+          mkdir -p "$stage"
+          cp "$cli_bin" "$stage/claviger-cli"
+          tar -C "$stage" -czf "release-artifacts/claviger-cli-${VERSION}-darwin-arm64.tar.gz" claviger-cli
+          rm -f release-artifacts/*.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-macos
+          path: release-artifacts/*
+
+  windows:
+    name: Windows Win32 Desktop (x86_64)
+    needs: verify-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install MinGW-w64 toolchain and Rust Windows GNU target
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 zip
+          rustup target add x86_64-pc-windows-gnu
+      - name: Build and package Windows Win32 zip (22 locales)
+        env:
+          CLAVIGER_DESKTOP_WRITES: "1"
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          mkdir -p release-artifacts "$RUNNER_TEMP/win-pkg/i18n"
+          scripts/build-windows-app.sh "$RUNNER_TEMP/win-pkg/Claviger.exe"
+          cp apps/desktop/i18n/*.json "$RUNNER_TEMP/win-pkg/i18n/"
+          cp LICENSE "$RUNNER_TEMP/win-pkg/LICENSE"
+          (cd "$RUNNER_TEMP/win-pkg" && zip -q -r -X "$GITHUB_WORKSPACE/release-artifacts/Claviger-${VERSION}-windows-x86_64.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-windows
+          path: release-artifacts/*
+
+  linux:
+    name: Linux GTK4 Desktop & linux-x86_64 CLI
+    needs: verify-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install GTK4, libsecret, and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libsecret-1-dev pkg-config xvfb
+      - name: Build Linux GTK4 desktop and CLI tarballs (22 locales)
+        env:
+          CLAVIGER_DESKTOP_WRITES: "1"
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          mkdir -p release-artifacts "$RUNNER_TEMP/linux-pkg/i18n" "$RUNNER_TEMP/linux-cli"
+          archive=$(scripts/build-native-sdk.sh desktop)
+          scripts/build-linux-app.sh "$archive" "$RUNNER_TEMP/linux-pkg/claviger"
+          xvfb-run -a "$RUNNER_TEMP/linux-pkg/claviger" --smoke
+          cp apps/desktop/i18n/*.json "$RUNNER_TEMP/linux-pkg/i18n/"
+          cp LICENSE "$RUNNER_TEMP/linux-pkg/LICENSE"
+          tar -C "$RUNNER_TEMP/linux-pkg" -czf "release-artifacts/claviger-${VERSION}-linux-x86_64.tar.gz" .
+          cli_bin=$(scripts/build-native-sdk.sh portable)
+          cp "$cli_bin" "$RUNNER_TEMP/linux-cli/claviger-cli"
+          tar -C "$RUNNER_TEMP/linux-cli" -czf "release-artifacts/claviger-cli-${VERSION}-linux-x86_64.tar.gz" claviger-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-linux
+          path: release-artifacts/*
+
+  android:
+    name: Android APK & Play AAB
+    needs: verify-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up JDK 21
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Rust Android arm64 target
+        run: rustup target add aarch64-linux-android
+      - name: Build Android Release APK and AAB
+        env:
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          mkdir -p release-artifacts
+          (cd apps/android && ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon)
+          apk="$(find apps/android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          aab="$(find apps/android/app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
+          cp "$apk" "release-artifacts/Claviger-${VERSION}-android.apk"
+          cp "$aab" "release-artifacts/Claviger-${VERSION}-android.aab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-android
+          path: release-artifacts/*
+
+  web-mv3-harmony:
+    name: Browser MV3 (Chrome & Firefox), Web Vault, and HarmonyOS bundle
+    needs: verify-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read pinned Node version
+        id: node-toolchain
+        run: |
+          source extensions/legacy-bitwarden/pin.env
+          printf 'node-version=%s\n' "${CLAVIGER_NODE_VERSION#v}" >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ steps.node-toolchain.outputs.node-version }}
+      - name: Package MV3 (Chrome & Firefox), Web Vault, and HarmonyOS source bundle
+        env:
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          mkdir -p release-artifacts
+          scripts/build-browser-ext.sh --skip-host
+          cp "dist/claviger-browser-ext-${VERSION}-chrome.zip" release-artifacts/
+          cp "dist/claviger-browser-ext-${VERSION}-firefox.zip" release-artifacts/
+          cargo install wasm-bindgen-cli --version 0.2.114 --locked
+          rustup target add wasm32-unknown-unknown
+          scripts/build-web-vault.sh "$RUNNER_TEMP/web-vault"
+          tar -C "$RUNNER_TEMP/web-vault" -czf "release-artifacts/claviger-web-vault-${VERSION}.tar.gz" .
+          node apps/harmonyos/scripts/verify-harmonyos.mjs
+          tar -czf "release-artifacts/claviger-harmonyos-${VERSION}-source.tar.gz" apps/harmonyos contracts/i18n-locales.json contracts/app-metadata.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-web-mv3-harmony
+          path: release-artifacts/*
+
+  publish:
+    name: Generate SHA256SUMS.txt and publish GitHub Release
+    needs: [verify-gates, macos, windows, linux, android, web-mv3-harmony]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd all-artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify-gates.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" all-artifacts/* --clobber
+          else
+            gh release create "$TAG" all-artifacts/* --title "Claviger ${TAG}" --generate-notes
+          fi

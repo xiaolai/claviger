@@ -168,6 +168,7 @@ struct ClavigerApp: App {
     private static let heartbeatTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @Environment(\.openWindow) private var openWindow
     @State private var model: VaultModel
+    @State private var l10n = ClavigerLocalizationStore.shared
     @State private var touchIDSetup = false
     @State private var vaultHealthOpen = false
     @State private var startAtLogin = false
@@ -198,7 +199,7 @@ struct ClavigerApp: App {
             .paragraphStyle: paragraph,
         ]
         let credits = NSMutableAttributedString()
-        credits.append(NSAttributedString(string: "Author: ", attributes: baseAttributes))
+        credits.append(NSAttributedString(string: L10n("app.about.author_prefix"), attributes: baseAttributes))
         credits.append(NSAttributedString(
             string: "\(ClavigerBuildInfo.authorHandle) (\(ClavigerBuildInfo.authorURLString))",
             attributes: baseAttributes.merging([.link: ClavigerBuildInfo.authorURL]) { _, new in new }
@@ -259,7 +260,10 @@ struct ClavigerApp: App {
 
     var body: some Scene {
         Window("Claviger", id: "vault") {
+            let _ = l10n.revision
             vaultContent
+                .environment(\.locale, l10n.effectiveLocale)
+                .environment(\.layoutDirection, l10n.effectiveLayoutDirection)
                 .frame(minWidth: ClavigerMetrics.Window.minLockedWidth,
                        minHeight: ClavigerMetrics.Window.minHeight)
                 .task {
@@ -278,7 +282,11 @@ struct ClavigerApp: App {
                     }.value
                     await model.restore()
                     #if CLAVIGER_FIXTURE_BUILD
-                    if let qaCaptureIdx = CommandLine.arguments.firstIndex(of: "--fixture-capture-qa-locked"),
+                    if let i18nCaptureIdx = CommandLine.arguments.firstIndex(of: "--fixture-capture-i18n"),
+                       i18nCaptureIdx + 1 < CommandLine.arguments.count {
+                        let outDir = CommandLine.arguments[i18nCaptureIdx + 1]
+                        await FixtureLocalSoak.captureI18nProof(model: model, outputDir: outDir)
+                    } else if let qaCaptureIdx = CommandLine.arguments.firstIndex(of: "--fixture-capture-qa-locked"),
                        qaCaptureIdx + 1 < CommandLine.arguments.count {
                         let outPath = CommandLine.arguments[qaCaptureIdx + 1]
                         await FixtureLocalSoak.captureQuickAccessLocked(model: model, outputPath: outPath)
@@ -302,6 +310,12 @@ struct ClavigerApp: App {
                 }
                 .sheet(isPresented: $vaultHealthOpen) {
                     VaultHealthView(model: model)
+                }
+                .onChange(of: l10n.isRTL, initial: true) { _, isRTL in
+                    let dir: NSUserInterfaceLayoutDirection = isRTL ? .rightToLeft : .leftToRight
+                    for window in NSApp.windows where ClavigerAppDelegate.isMainVaultWindow(window) {
+                        window.contentView?.userInterfaceLayoutDirection = dir
+                    }
                 }
                 .onChange(of: model.phase) {
                     if model.phase != .open {
@@ -343,14 +357,15 @@ struct ClavigerApp: App {
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
+            let _ = l10n.revision
             CommandGroup(replacing: .appInfo) {
-                Button("About Claviger") {
+                Button(L10n("app.menu.about")) {
                     Self.presentStandardAboutPanel()
                 }
             }
             CommandGroup(after: .newItem) {
                 Divider()
-                Button("Import Vault…") {
+                Button(L10n("app.menu.import_vault")) {
                     ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
                     model.activity()
                     model.importWizardOpen = true
@@ -358,7 +373,7 @@ struct ClavigerApp: App {
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(model.phase != .open || model.pending)
 
-                Button("Export Vault…") {
+                Button(L10n("app.menu.export_vault")) {
                     ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
                     model.activity()
                     model.openDataFoldersRequest = UUID()
@@ -367,7 +382,7 @@ struct ClavigerApp: App {
                 .disabled(model.phase != .open || model.pending)
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") {
+                Button(L10n("app.menu.settings")) {
                     ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
                     model.activity()
                     model.openSettingsRequest = UUID()
@@ -375,66 +390,66 @@ struct ClavigerApp: App {
                 .keyboardShortcut(",", modifiers: .command)
                 .disabled(model.phase != .open)
             }
-            CommandMenu("Vault") {
-                Button("Quick Access (\(ClavigerPreferences.shared.quickAccessShortcut.displayString))") {
+            CommandMenu(L10n("app.menu.vault")) {
+                Button(L10n("app.menu.quick_access_fmt", ClavigerPreferences.shared.quickAccessShortcut.displayString)) {
                     QuickAccessController.shared.toggle()
                 }
-                Button("New Item…") {
+                Button(L10n("app.menu.new_item")) {
                     model.activity()
                     model.newItemOpen = true
                 }
                 .keyboardShortcut("n")
                 .disabled(model.phase != .open || model.pending || model.vault?.itemCreation != .available)
-                Button("Find in Vault", action: model.focusSearch)
+                Button(L10n("app.menu.find_in_vault"), action: model.focusSearch)
                     .keyboardShortcut("f")
                     .disabled(model.phase != .open)
-                Button("Search Vault", action: model.focusSearch)
+                Button(L10n("app.menu.search_vault"), action: model.focusSearch)
                     .keyboardShortcut("k")
                     .disabled(model.phase != .open)
-                Button("Sync Vault", action: model.sync)
+                Button(L10n("app.menu.sync_vault"), action: model.sync)
                     .keyboardShortcut("r")
                     .disabled(model.phase != .open || model.pending || model.syncing)
-                Button("Password Generator…") {
+                Button(L10n("app.menu.password_generator")) {
                     model.activity()
                     model.generatorOpen = true
                 }
                 .keyboardShortcut("g")
                 .disabled(model.phase != .open)
-                Toggle("Live Sync", isOn: Binding(get: { model.liveSync }, set: { model.liveSync = $0 }))
-                Button("Vault Health…") {
+                Toggle(L10n("app.menu.live_sync"), isOn: Binding(get: { model.liveSync }, set: { model.liveSync = $0 }))
+                Button(L10n("app.menu.vault_health")) {
                     model.activity()
                     vaultHealthOpen = true
                 }
                 .disabled(model.phase != .open || model.pending || model.verification != nil || touchIDSetup)
                 if model.touchIDCanEnroll || model.touchIDEnrolled {
-                    Button(model.touchIDEnrolled ? "Disable Touch ID" : "Enable Touch ID") {
+                    Button(model.touchIDEnrolled ? L10n("app.menu.disable_touch_id") : L10n("app.menu.enable_touch_id")) {
                         if model.touchIDEnrolled { model.setTouchID(password: nil) }
                         else { touchIDSetup = true }
                     }
                     .disabled(model.phase != .open || model.pending || model.verification != nil)
                 }
-                Button("Lock Vault", action: model.lock)
+                Button(L10n("app.menu.lock_vault"), action: model.lock)
                     .keyboardShortcut("l")
                     .disabled(model.phase != .open)
                 Divider()
-                Button("Sign Out", action: model.signOut)
+                Button(L10n("app.menu.sign_out"), action: model.signOut)
                     .disabled(model.phase == .signedOut || model.pending)
             }
-            CommandMenu("Item") {
-                Button("Copy Username") {
+            CommandMenu(L10n("app.menu.item")) {
+                Button(L10n("app.menu.copy_username")) {
                     if let id = model.selection ?? model.detail?.summary.id {
                         model.request(.copy(field: "username"), item: id)
                     }
                 }
                 .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "username" }) != true)
-                Button("Copy Password") {
+                Button(L10n("app.menu.copy_password")) {
                     if let id = model.selection ?? model.detail?.summary.id {
                         model.request(.copy(field: "password"), item: id)
                     }
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "password" }) != true)
-                Button("Show Password in Large Type") {
+                Button(L10n("app.menu.show_large_type")) {
                     if let id = model.selection ?? model.detail?.summary.id {
                         model.activity()
                         model.largeTypeItemTarget = id
@@ -442,7 +457,7 @@ struct ClavigerApp: App {
                 }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "password" }) != true)
-                Button("Copy One-Time Code") {
+                Button(L10n("app.menu.copy_otp")) {
                     if let id = model.selection ?? model.detail?.summary.id {
                         model.request(.copyTOTP, item: id)
                     }
@@ -450,7 +465,7 @@ struct ClavigerApp: App {
                 .keyboardShortcut("c", modifiers: [.command, .option])
                 .disabled(model.phase != .open || model.detail?.hasTOTP != true)
                 Divider()
-                Button("Edit Item…") {
+                Button(L10n("app.menu.edit_item")) {
                     if let id = model.selection {
                         model.activity()
                         model.editItemTarget = id
@@ -458,7 +473,7 @@ struct ClavigerApp: App {
                 }
                 .keyboardShortcut("e", modifiers: [.command])
                 .disabled(model.phase != .open || model.selection == nil || model.pending)
-                Button("Archive Item…") {
+                Button(L10n("app.menu.archive_item")) {
                     if let id = model.selection {
                         model.activity()
                         model.archiveItemTarget = id
@@ -469,15 +484,16 @@ struct ClavigerApp: App {
             }
         }
         MenuBarExtra(isInserted: .constant(showsMenuBarExtra)) {
-            Button("Quick Access (\(ClavigerPreferences.shared.quickAccessShortcut.displayString))") {
+            let _ = l10n.revision
+            Button(L10n("app.menu.quick_access_fmt", ClavigerPreferences.shared.quickAccessShortcut.displayString)) {
                 QuickAccessController.shared.toggle()
             }
-            Button("Open Claviger") {
+            Button(L10n("app.menu.open_claviger")) {
                 ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
             }
-            Button("Lock Vault", action: model.lock)
+            Button(L10n("app.menu.lock_vault"), action: model.lock)
                 .disabled(model.phase != .open)
-            Toggle("Start at Login", isOn: Binding(
+            Toggle(L10n("app.menu.start_at_login"), isOn: Binding(
                 get: { startAtLogin },
                 set: { enabled in
                     do {
@@ -493,7 +509,7 @@ struct ClavigerApp: App {
                 }
             ))
             Divider()
-            Button("Quit Claviger") {
+            Button(L10n("app.menu.quit")) {
                 ClavigerAppDelegate.explicitQuitFromMenuBar = true
                 NSApp.terminate(nil)
             }
@@ -523,16 +539,16 @@ private struct TouchIDSetupView: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("Master Password", text: $password)
+                    SecureField(L10n("auth.master_password_title"), text: $password)
                         .accessibilityIdentifier("touch-id-master-password")
                         .focused($focused)
                         .onSubmit(submit)
                         .disabled(submitting)
                 } header: {
-                    Text("Enable Touch ID")
+                    Text(L10n("app.menu.enable_touch_id"))
                 } footer: {
                     VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
-                        Text("Confirm your master password to use Touch ID for offline unlock on this Mac.")
+                        Text(L10n("auth.touch_id.setup_footer"))
                         if let errorMessage {
                             Label(errorMessage, systemImage: "exclamationmark.circle")
                                 .foregroundStyle(.red)
@@ -543,11 +559,11 @@ private struct TouchIDSetupView: View {
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n("common.cancel")) { dismiss() }
                         .disabled(submitting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Enable Touch ID", action: submit)
+                    Button(L10n("app.menu.enable_touch_id"), action: submit)
                         .disabled(password.isEmpty || submitting)
                 }
             }
@@ -573,7 +589,7 @@ private struct TouchIDSetupView: View {
                 password = ""
                 dismiss()
             } catch {
-                errorMessage = (error as? PilotError)?.errorDescription ?? "Could not enable Touch ID."
+                errorMessage = (error as? PilotError)?.errorDescription ?? L10n("auth.touch_id.enable_failed")
                 focused = true
             }
         }

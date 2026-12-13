@@ -7,11 +7,11 @@ public enum ItemKind: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .login: "Login"
-        case .note: "Secure note"
-        case .card: "Card"
-        case .identity: "Identity"
-        case .sshKey: "SSH Key"
+        case .login: L10n("item.kind.login")
+        case .note: L10n("item.kind.note")
+        case .card: L10n("item.kind.card")
+        case .identity: L10n("item.kind.identity")
+        case .sshKey: L10n("item.kind.ssh_key")
         }
     }
 }
@@ -413,6 +413,46 @@ public struct ItemField: Identifiable, Hashable, Sendable {
         self.value = value
         self.secret = secret
     }
+
+    /// Dynamically localizes standard vault field labels while preserving custom user-defined field names.
+    public var localizedLabel: String {
+        if id == "website" || id.hasPrefix("uri-") || id.hasPrefix("uri") {
+            return L10n("item.section.website")
+        }
+        switch id {
+        case "username": return L10n("item.field.username")
+        case "password": return L10n("item.field.password")
+        case "notes": return L10n("item.field.notes")
+        case "cardholder", "cardholderName": return L10n("item.field.cardholder_name")
+        case "brand": return L10n("item.field.card_brand")
+        case "number": return L10n("item.field.card_number")
+        case "expMonth": return L10n("item.field.exp_month")
+        case "expYear": return L10n("item.field.exp_year")
+        case "code": return L10n("item.field.security_code")
+        case "title": return L10n("item.field.title")
+        case "firstName": return L10n("item.field.first_name")
+        case "middleName": return L10n("item.field.middle_name")
+        case "lastName": return L10n("item.field.last_name")
+        case "name", "fullName": return L10n("item.field.full_name")
+        case "company": return L10n("item.field.company")
+        case "email": return L10n("item.field.email")
+        case "phone": return L10n("item.field.phone")
+        case "ssn": return L10n("item.field.ssn")
+        case "passportNumber": return L10n("item.field.passport_number")
+        case "licenseNumber": return L10n("item.field.license_number")
+        case "address1": return L10n("item.field.address_1")
+        case "address2": return L10n("item.field.address_2")
+        case "address3": return L10n("item.field.address_3")
+        case "city": return L10n("item.field.city")
+        case "state": return L10n("item.field.state")
+        case "postalCode": return L10n("item.field.postal_code")
+        case "country": return L10n("item.field.country")
+        case "privateKey": return L10n("editor.template.private_key")
+        case "publicKey": return L10n("editor.template.public_key")
+        case "keyFingerprint": return L10n("editor.template.fingerprint")
+        default: return label
+        }
+    }
 }
 
 public struct PasswordHistoryEntry: Identifiable, Hashable, Codable, Sendable {
@@ -480,19 +520,19 @@ public struct EditableCustomField: Identifiable, Hashable, Sendable {
     public static func linkedFieldOptions(for kind: ItemKind) -> [(id: Int, label: String)] {
         switch kind {
         case .login:
-            return [(100, "Username"), (101, "Password")]
+            return [(100, L10n("item.field.username")), (101, L10n("item.field.password"))]
         case .card:
             return [
-                (300, "Cardholder Name"), (301, "Expiration Month"), (302, "Expiration Year"),
-                (303, "Security Code"), (304, "Brand"), (305, "Number"),
+                (300, L10n("item.field.cardholder_name")), (301, L10n("item.field.exp_month")), (302, L10n("item.field.exp_year")),
+                (303, L10n("item.field.security_code")), (304, L10n("item.field.card_brand")), (305, L10n("item.field.card_number")),
             ]
         case .identity:
             return [
-                (400, "Title"), (416, "First Name"), (401, "Middle Name"), (417, "Last Name"),
-                (418, "Full Name"), (413, "Username"), (409, "Company"), (410, "Email"),
-                (411, "Phone"), (412, "SSN"), (414, "Passport Number"), (415, "License Number"),
-                (402, "Address 1"), (403, "Address 2"), (404, "Address 3"), (405, "City"),
-                (406, "State"), (407, "Postal Code"), (408, "Country"),
+                (400, L10n("item.field.title")), (416, L10n("item.field.first_name")), (401, L10n("item.field.middle_name")), (417, L10n("item.field.last_name")),
+                (418, L10n("item.field.full_name")), (413, L10n("item.field.username")), (409, L10n("item.field.company")), (410, L10n("item.field.email")),
+                (411, L10n("item.field.phone")), (412, L10n("item.field.ssn")), (414, L10n("item.field.passport_number")), (415, L10n("item.field.license_number")),
+                (402, L10n("item.field.address_1")), (403, L10n("item.field.address_2")), (404, L10n("item.field.address_3")), (405, L10n("item.field.city")),
+                (406, L10n("item.field.state")), (407, L10n("item.field.postal_code")), (408, L10n("item.field.country")),
             ]
         case .note, .sshKey:
             return []
@@ -1315,7 +1355,7 @@ struct DecryptedVault: Decodable, Sendable {
                 let protected = reprompt || field.secret
                 return ItemField(id: field.id, label: field.label, value: protected ? nil : field.value, secret: protected)
             }, hasTOTP: totp != nil, attachments: (attachments ?? []).map { attachment in
-                VaultAttachment(id: attachment.id, name: reprompt ? "Protected attachment" : attachment.safeName,
+                VaultAttachment(id: attachment.id, name: reprompt ? L10n("item.field.protected_attachment") : attachment.safeName,
                                 encryptedSize: attachment.encryptedSize)
             }, passwordHistory: reprompt ? [] : (passwordHistory ?? []),
                passkeys: reprompt ? [] : (fido2Credentials ?? []))

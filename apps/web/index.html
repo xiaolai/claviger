@@ -17,96 +17,97 @@
   <header class="top">
     <h1>Claviger</h1>
     <div class="actions">
-      <button type="button" id="security-settings" hidden title="Session &amp; auto-lock settings" aria-label="Session and auto-lock settings">Auto-lock</button>
-      <button type="button" id="sync" hidden title="Sync vault now">Sync now</button>
-      <button type="button" id="lock" hidden title="Lock vault">Lock vault</button>
+      <select id="header-language-select" class="lang-select" aria-label="Language" data-i18n-aria-label="header.language"></select>
+      <button type="button" id="security-settings" hidden title="Session &amp; auto-lock settings" aria-label="Session and auto-lock settings" data-i18n="header.autoLock" data-i18n-title="header.autoLockTitle" data-i18n-aria-label="header.autoLockTitle">Auto-lock</button>
+      <button type="button" id="sync" hidden title="Sync vault now" data-i18n="header.syncNow" data-i18n-title="header.syncTitle">Sync now</button>
+      <button type="button" id="lock" hidden title="Lock vault" data-i18n="header.lockVault" data-i18n-title="header.lockVault">Lock vault</button>
     </div>
   </header>
   <main>
     <form id="login" class="sign-in">
-      <h2 id="login-title">Sign in to your vault</h2>
-      <p id="origin-badge" class="origin-badge" hidden></p>
+      <h2 id="login-title" data-i18n="login.title">Sign in to your vault</h2>
+      <p id="origin-badge" class="origin-badge" dir="ltr" hidden></p>
       <div id="locked-banner" class="locked-banner" hidden>
         <p id="locked-account-text"></p>
-        <button type="button" id="switch-account" class="text-btn">Switch account</button>
+        <button type="button" id="switch-account" class="text-btn" data-i18n="login.switchAccount">Switch account</button>
       </div>
-      <label id="email-label">Email <input id="email" type="email" autocomplete="username" spellcheck="false" required></label>
-      <label>Master password
+      <label id="email-label"><span data-i18n="login.email">Email</span> <input id="email" type="email" dir="ltr" autocomplete="username" spellcheck="false" required></label>
+      <label><span data-i18n="login.masterPassword">Master password</span>
         <span class="input-with-action">
-          <input id="password" type="password" autocomplete="current-password" required>
-          <button type="button" id="toggle-login-password" class="icon-btn" aria-label="Show master password" title="Show master password" aria-pressed="false">
+          <input id="password" type="password" dir="ltr" autocomplete="current-password" required>
+          <button type="button" id="toggle-login-password" class="icon-btn" aria-label="Show master password" title="Show master password" data-i18n-aria-label="login.showMasterPassword" data-i18n-title="login.showMasterPassword" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </span>
       </label>
       <details id="two-factor-section" class="two-factor-toggle">
-        <summary>Authenticator code (2FA)</summary>
-        <label>6-digit code <input id="authenticator" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" spellcheck="false"></label>
+        <summary data-i18n="login.twoFactorSummary">Authenticator code (2FA)</summary>
+        <label><span data-i18n="login.sixDigitCode">6-digit code</span> <input id="authenticator" dir="ltr" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" spellcheck="false"></label>
       </details>
-      <button type="submit">Sign in</button>
+      <button type="submit" data-i18n="login.signIn">Sign in</button>
       <p id="status" role="status"></p>
     </form>
     <aside id="extension-banner" class="extension-banner" hidden aria-label="Browser extension">
-      <p>Use the Claviger browser extension for faster autofill and passkeys on websites.</p>
-      <button type="button" id="dismiss-extension-banner" class="icon-btn" aria-label="Dismiss browser extension banner" title="Dismiss">
+      <p data-i18n="banner.extensionText">Use the Claviger browser extension for faster autofill and passkeys on websites.</p>
+      <button type="button" id="dismiss-extension-banner" class="icon-btn" aria-label="Dismiss browser extension banner" title="Dismiss" data-i18n-aria-label="banner.dismissAria" data-i18n-title="banner.dismiss">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </aside>
     <section id="vault" class="vault" hidden aria-label="Vault">
       <aside>
-        <label for="search">Search vault</label>
+        <label for="search" data-i18n="vault.search">Search vault</label>
         <input id="search" type="search" autocomplete="off">
         <div class="vault-filters">
-          <label>Folder <select id="vault-folder"></select></label>
-          <label>Item type
+          <label><span data-i18n="vault.folder">Folder</span> <select id="vault-folder"></select></label>
+          <label><span data-i18n="vault.itemType">Item type</span>
             <select id="vault-kind">
-              <option value="">All types</option>
-              <option value="login">Logins</option>
-              <option value="note">Secure notes</option>
-              <option value="card">Cards</option>
-              <option value="identity">Identities</option>
+              <option value="" data-i18n="vault.typeAll">All types</option>
+              <option value="login" data-i18n="vault.typeLogin">Logins</option>
+              <option value="note" data-i18n="vault.typeNote">Secure notes</option>
+              <option value="card" data-i18n="vault.typeCard">Cards</option>
+              <option value="identity" data-i18n="vault.typeIdentity">Identities</option>
             </select>
           </label>
-          <label class="vault-favorites"><input type="checkbox" id="vault-favorites"> Favorites only</label>
+          <label class="vault-favorites"><input type="checkbox" id="vault-favorites"> <span data-i18n="vault.favoritesOnly">Favorites only</span></label>
         </div>
         <p id="sync-status" role="status"></p>
         <div class="sidebar-actions">
-          <button id="vault-health" type="button">Vault Health</button>
-          <button id="open-generator" type="button">Generator</button>
-          <button id="new-item" type="button" hidden>New item</button>
-          <button id="manage-lifecycle" type="button" hidden>Archive &amp; Trash</button>
+          <button id="vault-health" type="button" data-i18n="vault.health">Vault Health</button>
+          <button id="open-generator" type="button" data-i18n="vault.generator">Generator</button>
+          <button id="new-item" type="button" hidden data-i18n="vault.newItem">New item</button>
+          <button id="manage-lifecycle" type="button" hidden data-i18n="vault.archiveTrash">Archive &amp; Trash</button>
         </div>
         <section id="attachment-recovery" hidden aria-label="Attachment recovery">
           <p id="attachment-recovery-status" role="status"></p>
           <div class="actions">
-            <button id="attachment-retry" type="button">Retry attachment change</button>
-            <button id="attachment-discard" type="button">Discard recovery</button>
+            <button id="attachment-retry" type="button" data-i18n="vault.retryAttachment">Retry attachment change</button>
+            <button id="attachment-discard" type="button" data-i18n="vault.discardRecovery">Discard recovery</button>
           </div>
         </section>
         <ul id="items" aria-label="Vault items"></ul>
       </aside>
       <article id="detail" aria-label="Item details">
-        <p>Select a vault item.</p>
+        <p data-i18n="vault.selectItem">Select a vault item.</p>
       </article>
     </section>
   </main>
   <dialog id="health" aria-labelledby="health-title">
-    <h2 id="health-title">Watchtower Lite · Vault Health</h2>
-    <p>Checks saved logins and cards locally on this device. Protected items are excluded.</p>
+    <h2 id="health-title" data-i18n="health.title">Watchtower Lite · Vault Health</h2>
+    <p data-i18n="health.desc">Checks saved logins and cards locally on this device. Protected items are excluded.</p>
     <div id="health-report"></div>
-    <form method="dialog" class="actions"><button>Done</button></form>
+    <form method="dialog" class="actions"><button data-i18n="common.done">Done</button></form>
   </dialog>
   <dialog id="generator" aria-labelledby="generator-title">
-    <h2 id="generator-title">Generator</h2>
+    <h2 id="generator-title" data-i18n="generator.title">Generator</h2>
     <form id="generator-form">
       <div class="generator-preview-card">
-        <div id="generated-preview" class="generated-preview" aria-hidden="true"></div>
+        <div id="generated-preview" class="generated-preview" dir="ltr" aria-hidden="true"></div>
         <div class="generator-preview-bar">
-          <input id="generated-value" class="generated-value-input" readonly autocomplete="off" spellcheck="false" aria-label="Generated value">
-          <button type="button" id="refresh-generated" class="icon-btn" aria-label="Regenerate" title="Regenerate">
+          <input id="generated-value" class="generated-value-input" dir="ltr" readonly autocomplete="off" spellcheck="false" aria-label="Generated value">
+          <button type="button" id="refresh-generated" class="icon-btn" aria-label="Regenerate" title="Regenerate" data-i18n-aria-label="generator.regenerate" data-i18n-title="generator.regenerate">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
           </button>
-          <button type="button" id="copy-generated" class="icon-btn" aria-label="Copy generated value" title="Copy generated value" disabled>
+          <button type="button" id="copy-generated" class="icon-btn" aria-label="Copy generated value" title="Copy generated value" data-i18n-aria-label="generator.copyGenerated" data-i18n-title="generator.copyGenerated" disabled>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
           </button>
         </div>
@@ -115,90 +116,93 @@
           <span class="strength-label"></span>
         </div>
       </div>
-      <label>Mode <select id="generator-mode"><option value="password">Password</option><option value="passphrase">Passphrase</option></select></label>
+      <label><span data-i18n="generator.mode">Mode</span> <select id="generator-mode"><option value="password" data-i18n="generator.modePassword">Password</option><option value="passphrase" data-i18n="generator.modePassphrase">Passphrase</option></select></label>
       <div id="password-options">
         <div class="slider-row">
-          <label for="generator-length">Length</label>
+          <label for="generator-length" data-i18n="generator.length">Length</label>
           <input id="generator-length-range" type="range" min="8" max="128" value="20" aria-label="Password length slider">
           <input id="generator-length" class="numeric-pill" type="number" min="8" max="128" value="20" required>
         </div>
         <fieldset class="generator-options">
-          <legend>Character types</legend>
-          <label><input id="generator-uppercase" type="checkbox" checked> Uppercase</label>
-          <label><input id="generator-lowercase" type="checkbox" checked> Lowercase</label>
-          <label><input id="generator-digits" type="checkbox" checked> Digits</label>
-          <label><input id="generator-symbols" type="checkbox" checked> Symbols</label>
-          <label><input id="generator-ambiguous" type="checkbox"> Avoid ambiguous</label>
+          <legend data-i18n="generator.charTypes">Character types</legend>
+          <label><input id="generator-uppercase" type="checkbox" checked> <span data-i18n="generator.uppercase">Uppercase</span></label>
+          <label><input id="generator-lowercase" type="checkbox" checked> <span data-i18n="generator.lowercase">Lowercase</span></label>
+          <label><input id="generator-digits" type="checkbox" checked> <span data-i18n="generator.digits">Digits</span></label>
+          <label><input id="generator-symbols" type="checkbox" checked> <span data-i18n="generator.symbols">Symbols</span></label>
+          <label><input id="generator-ambiguous" type="checkbox"> <span data-i18n="generator.avoidAmbiguous">Avoid ambiguous</span></label>
         </fieldset>
       </div>
       <div id="passphrase-options" hidden>
         <div class="slider-row">
-          <label for="generator-words">Words</label>
+          <label for="generator-words" data-i18n="generator.words">Words</label>
           <input id="generator-words-range" type="range" min="4" max="12" value="6" aria-label="Passphrase words slider" disabled>
           <input id="generator-words" class="numeric-pill" type="number" min="4" max="12" value="6" required disabled>
         </div>
         <div class="passphrase-extras">
-          <label>Separator
+          <label><span data-i18n="generator.separator">Separator</span>
             <select id="generator-separator" disabled>
-              <option value="-">Hyphen (-)</option>
-              <option value=".">Period (.)</option>
-              <option value="_">Underscore (_)</option>
-              <option value=" ">Space</option>
+              <option value="-" data-i18n="generator.sepHyphen">Hyphen (-)</option>
+              <option value="." data-i18n="generator.sepPeriod">Period (.)</option>
+              <option value="_" data-i18n="generator.sepUnderscore">Underscore (_)</option>
+              <option value=" " data-i18n="generator.sepSpace">Space</option>
             </select>
           </label>
-          <label class="vault-favorites"><input id="generator-capitalize" type="checkbox" disabled> Capitalize words</label>
+          <label class="vault-favorites"><input id="generator-capitalize" type="checkbox" disabled> <span data-i18n="generator.capitalize">Capitalize words</span></label>
         </div>
       </div>
       <details id="generator-history-panel" class="generator-history-panel">
-        <summary>Password history (<span id="generator-history-count">0</span>)</summary>
+        <summary><span data-i18n="generator.history">Password history</span> (<span id="generator-history-count">0</span>)</summary>
         <ul id="generator-history" class="generator-history-list"></ul>
       </details>
       <p id="generator-status" role="status"></p>
       <div class="actions">
-        <button type="button" id="close-generator">Done</button>
-        <button type="button" id="use-generated" class="primary-btn" hidden>Use password</button>
-        <button type="submit">Generate</button>
+        <button type="button" id="close-generator" data-i18n="common.done">Done</button>
+        <button type="button" id="use-generated" class="primary-btn" hidden data-i18n="generator.usePassword">Use password</button>
+        <button type="submit" data-i18n="generator.generate">Generate</button>
       </div>
     </form>
   </dialog>
   <dialog id="large-type" aria-labelledby="large-type-title">
-    <h2 id="large-type-title">Large Type</h2>
-    <div id="large-type-grid" class="large-type-grid" role="region" aria-label="Characters in large type"></div>
+    <h2 id="large-type-title" data-i18n="largeType.title">Large Type</h2>
+    <div id="large-type-grid" class="large-type-grid" dir="ltr" role="region" aria-label="Characters in large type"></div>
     <p class="large-type-legend">
-      <span class="legend-swatch char-letter">Aa</span> Letters
-      <span class="legend-swatch char-digit">09</span> Numbers
-      <span class="legend-swatch char-symbol">#!</span> Symbols
+      <span class="legend-swatch char-letter">Aa</span> <span data-i18n="largeType.letters">Letters</span>
+      <span class="legend-swatch char-digit">09</span> <span data-i18n="largeType.numbers">Numbers</span>
+      <span class="legend-swatch char-symbol">#!</span> <span data-i18n="largeType.symbols">Symbols</span>
     </p>
     <div class="actions">
-      <button type="button" id="large-type-copy">Copy</button>
-      <button type="button" id="large-type-close" class="primary-btn">Done</button>
+      <button type="button" id="large-type-copy" data-i18n="common.copy">Copy</button>
+      <button type="button" id="large-type-close" class="primary-btn" data-i18n="common.done">Done</button>
     </div>
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
     <form method="dialog">
-      <h2 id="confirm-title">Confirm action</h2>
+      <h2 id="confirm-title" data-i18n="common.confirmAction">Confirm action</h2>
       <p id="confirm-message"></p>
       <div class="actions">
-        <button value="cancel" formnovalidate>Cancel</button>
-        <button id="confirm-accept" value="confirm">Confirm</button>
+        <button value="cancel" formnovalidate data-i18n="common.cancel">Cancel</button>
+        <button id="confirm-accept" value="confirm" data-i18n="common.confirm">Confirm</button>
       </div>
     </form>
   </dialog>
   <dialog id="security-dialog" aria-labelledby="security-title">
     <form method="dialog">
-      <h2 id="security-title">Session security</h2>
-      <label>Auto-lock after
+      <h2 id="security-title" data-i18n="security.title">Session security</h2>
+      <label><span data-i18n="security.autoLockAfter">Auto-lock after</span>
         <select id="auto-lock-timeout">
-          <option value="300000">5 minutes</option>
-          <option value="900000">15 minutes</option>
-          <option value="3600000">1 hour</option>
-          <option value="0">Never</option>
+          <option value="300000" data-i18n="security.fiveMinutes">5 minutes</option>
+          <option value="900000" data-i18n="security.fifteenMinutes">15 minutes</option>
+          <option value="3600000" data-i18n="security.oneHour">1 hour</option>
+          <option value="0" data-i18n="security.never">Never</option>
         </select>
+      </label>
+      <label><span data-i18n="header.language">Language</span>
+        <select id="security-language-select"></select>
       </label>
       <div class="about-block">
         <div class="about-row">
-          <span class="about-label">About</span>
-          <span id="app-version" class="about-version">Claviger Web Vault · Version 0.4.2</span>
+          <span class="about-label" data-i18n="security.about">About</span>
+          <span id="app-version" class="about-version">Claviger Web Vault · Version 1.0.1</span>
         </div>
         <div class="about-links">
           <a id="about-author-link" class="about-link" href="https://lixiaolai.com" target="_blank" rel="noopener noreferrer">@xiaolai</a>
@@ -207,72 +211,72 @@
         </div>
       </div>
       <div class="actions">
-        <button value="done" class="primary-btn">Done</button>
+        <button value="done" class="primary-btn" data-i18n="common.done">Done</button>
       </div>
     </form>
   </dialog>
   <dialog id="verification" aria-labelledby="verification-title">
     <form method="dialog">
-      <h2 id="verification-title">Confirm your master password</h2>
+      <h2 id="verification-title" data-i18n="verify.title">Confirm your master password</h2>
       <p id="verification-reason" hidden></p>
-      <label>Master password <input id="proof" type="password" autocomplete="current-password" required></label>
+      <label><span data-i18n="login.masterPassword">Master password</span> <input id="proof" type="password" dir="ltr" autocomplete="current-password" required></label>
       <div class="actions">
-        <button value="cancel" formnovalidate>Cancel</button>
-        <button value="verify">Verify</button>
+        <button value="cancel" formnovalidate data-i18n="common.cancel">Cancel</button>
+        <button value="verify" data-i18n="verify.verify">Verify</button>
       </div>
     </form>
   </dialog>
   <dialog id="editor" aria-labelledby="edit-title">
     <form id="edit-form" autocomplete="off">
-      <h2 id="edit-title">Edit item</h2>
-      <label>Field
-        <select id="edit-field"><option value="name">Name</option><option value="notes">Notes</option></select>
+      <h2 id="edit-title" data-i18n="editor.title">Edit item</h2>
+      <label><span data-i18n="editor.field">Field</span>
+        <select id="edit-field"><option value="name" data-i18n="editor.name">Name</option><option value="notes" data-i18n="editor.notes">Notes</option></select>
       </label>
-      <label id="edit-name-label">Name <input id="edit-name" autocomplete="off"></label>
+      <label id="edit-name-label"><span data-i18n="editor.name">Name</span> <input id="edit-name" autocomplete="off"></label>
       <label id="edit-text-label" hidden><span id="edit-text-title">Value</span> <input id="edit-text" autocomplete="off" spellcheck="false"></label>
-      <label id="edit-notes-label" hidden>Notes <textarea id="edit-notes" rows="6" autocomplete="off"></textarea></label>
-      <label id="edit-password-label" hidden>New password
+      <label id="edit-notes-label" hidden><span data-i18n="editor.notes">Notes</span> <textarea id="edit-notes" rows="6" autocomplete="off"></textarea></label>
+      <label id="edit-password-label" hidden><span data-i18n="editor.newPassword">New password</span>
         <span class="input-with-action">
-          <input id="edit-password" type="password" autocomplete="new-password">
-          <button type="button" id="edit-password-toggle" class="icon-btn" aria-label="Show new password" title="Show new password" aria-pressed="false">
+          <input id="edit-password" type="password" dir="ltr" autocomplete="new-password">
+          <button type="button" id="edit-password-toggle" class="icon-btn" aria-label="Show new password" title="Show new password" data-i18n-aria-label="editor.showNewPassword" data-i18n-title="editor.showNewPassword" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
-          <button type="button" id="edit-password-generate" class="icon-btn" aria-label="Generate password" title="Generate password">
+          <button type="button" id="edit-password-generate" class="icon-btn" aria-label="Generate password" title="Generate password" data-i18n-aria-label="editor.generatePassword" data-i18n-title="editor.generatePassword">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/></svg>
           </button>
         </span>
       </label>
-      <label id="edit-favorite-label" hidden><span id="edit-favorite-title">Favorite</span>
-        <select id="edit-favorite" aria-labelledby="edit-favorite-title"><option value="true">Yes</option><option value="false">No</option></select>
+      <label id="edit-favorite-label" hidden><span id="edit-favorite-title" data-i18n="editor.favorite">Favorite</span>
+        <select id="edit-favorite" aria-labelledby="edit-favorite-title"><option value="true" data-i18n="editor.yes">Yes</option><option value="false" data-i18n="editor.no">No</option></select>
       </label>
-      <label id="edit-folder-label" hidden><span id="edit-folder-title">Folder</span>
+      <label id="edit-folder-label" hidden><span id="edit-folder-title" data-i18n="vault.folder">Folder</span>
         <select id="edit-folder" aria-labelledby="edit-folder-title"></select>
       </label>
       <p id="edit-status" role="status"></p>
       <div class="actions">
-        <button type="button" id="edit-close">Cancel</button>
-        <button type="submit" id="edit-save" disabled>Save</button>
+        <button type="button" id="edit-close" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" id="edit-save" disabled data-i18n="common.save">Save</button>
       </div>
     </form>
   </dialog>
   <dialog id="creator" aria-labelledby="create-title">
     <form id="create-form" autocomplete="off">
-      <h2 id="create-title">New personal item</h2>
+      <h2 id="create-title" data-i18n="creator.title">New personal item</h2>
       <fieldset id="create-inputs">
-        <label for="create-kind">Type</label>
+        <label for="create-kind" data-i18n="creator.type">Type</label>
         <select id="create-kind">
-          <option value="login">Login</option>
-          <option value="secureNote">Secure note</option>
-          <option value="card">Card</option>
-          <option value="identity">Identity</option>
+          <option value="login" data-i18n="creator.kindLogin">Login</option>
+          <option value="secureNote" data-i18n="creator.kindNote">Secure note</option>
+          <option value="card" data-i18n="creator.kindCard">Card</option>
+          <option value="identity" data-i18n="creator.kindIdentity">Identity</option>
         </select>
-        <label>Name <input id="create-name" maxlength="256" required></label>
+        <label><span data-i18n="editor.name">Name</span> <input id="create-name" maxlength="256" required></label>
         <div id="create-fields"></div>
       </fieldset>
       <p id="create-status" role="status"></p>
       <div class="actions">
-        <button type="button" id="create-close">Cancel</button>
-        <button type="submit" id="create-save">Save item</button>
+        <button type="button" id="create-close" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" id="create-save" data-i18n="creator.saveItem">Save item</button>
       </div>
     </form>
   </dialog>

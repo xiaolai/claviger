@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Claviger 비밀번호 관리자 기본 모듈"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger 금고 UIAbility"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger 시스템 비밀번호 자동 완성 서비스"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger 자동 완성"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "QR 코드를 스캔하여 TOTP 인증 비밀 키를 가져옵니다"
+    },
+    {
+      "name": "settings_title",
+      "value": "설정"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "생체 인식 / HUKS 하드웨어 잠금 해제"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "로컬 PIN 잠금 해제 (5회 실패 시 삭제)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN 길이"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4자리"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6자리"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "PIN 저장"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "다크 모드"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "접을 때 금고 잠금"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "클립보드 자동 삭제"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "자동 잠금 시간"
+    },
+    {
+      "name": "settings_language",
+      "value": "언어"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "시스템"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "금고 및 동기화 상태"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "동기화 / 새로고침"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "금고 잠금"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Claviger 정보"
+    },
+    {
+      "name": "settings_author",
+      "value": "개발자"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "미리보기 데모 모드 (비운영)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "HarmonyOS NEXT용 영지식 금고"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "로컬 금고 (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "서버 로그인"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "지문 / 얼굴 인식으로 잠금 해제"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "금고 잠금 해제"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN 5회 오류로 삭제되었습니다. 마스터 비밀번호를 입력하세요."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "미리보기 데모 모드 (네이티브 코어 없음)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "카드 세부정보"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "신원 세부정보"
+    },
+    {
+      "name": "detail_notes",
+      "value": "메모"
+    },
+    {
+      "name": "common_confirm",
+      "value": "확인"
+    },
+    {
+      "name": "common_cancel",
+      "value": "취소"
+    },
+    {
+      "name": "common_delete",
+      "value": "삭제"
+    },
+    {
+      "name": "common_save",
+      "value": "저장"
+    },
+    {
+      "name": "common_back",
+      "value": "뒤로"
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 #include <string.h>
 #include "ClavigerDesktop.h"
 #include "ClavigerDesktopCache.h"
+#include "ClavigerI18n.h"
 #include "ClavigerMetadata.h"
 #include "ClavigerQuickAccess.h"
 
@@ -83,11 +84,11 @@ static void free_login(gpointer data) {
 
 static const char *failure(int status) {
     switch (status) {
-        case 1: return "Enter a valid HTTPS server and email address.";
-        case 2: return "Sign-in was rejected. Check your credentials.";
-        case 3: return "Enter the code from your authenticator app.";
-        case 4: return "Vaultwarden could not be reached over verified HTTPS.";
-        default: return "The vault could not be opened.";
+        case 1: return claviger_tr(CLAVIGER_STR_ERR_INVALID_SERVER_EMAIL);
+        case 2: return claviger_tr(CLAVIGER_STR_ERR_REJECTED_CREDENTIALS);
+        case 3: return claviger_tr(CLAVIGER_STR_ERR_ENTER_2FA_CODE);
+        case 4: return claviger_tr(CLAVIGER_STR_ERR_SERVER_UNREACHABLE);
+        default: return claviger_tr(CLAVIGER_STR_ERR_VAULT_OPEN_FAILED);
     }
 }
 
@@ -2502,33 +2503,33 @@ static void activate(GtkApplication *application, gpointer data) {
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     app->create = button(top, "New item", G_CALLBACK(begin_create), app);
 #endif
-    app->sync = button(top, "Sync now", G_CALLBACK(begin_sync), app);
-    app->health = button(top, "Vault Health", G_CALLBACK(show_health), app);
-    button(top, "Quick Access", G_CALLBACK(show_quick_access_clicked), app);
-    app->lock = button(top, "Lock vault", G_CALLBACK(lock_clicked), app);
-    button(top, "About", G_CALLBACK(show_about), app);
+    app->sync = button(top, claviger_tr(CLAVIGER_STR_SYNC), G_CALLBACK(begin_sync), app);
+    app->health = button(top, claviger_tr(CLAVIGER_STR_VAULT_HEALTH), G_CALLBACK(show_health), app);
+    button(top, claviger_tr(CLAVIGER_STR_QUICK_ACCESS_TITLE), G_CALLBACK(show_quick_access_clicked), app);
+    app->lock = button(top, claviger_tr(CLAVIGER_STR_LOCK), G_CALLBACK(lock_clicked), app);
+    button(top, claviger_tr(CLAVIGER_STR_ABOUT), G_CALLBACK(show_about), app);
     app->login = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_box_append(GTK_BOX(root), app->login);
-    app->server = entry("HTTPS server", FALSE);
-    app->email = entry("Email", FALSE);
-    app->password = entry("Master password", TRUE);
-    app->otp = entry("Authenticator code", FALSE);
+    app->server = entry(claviger_tr(CLAVIGER_STR_SERVER_LABEL), FALSE);
+    app->email = entry(claviger_tr(CLAVIGER_STR_EMAIL_LABEL), FALSE);
+    app->password = entry(claviger_tr(CLAVIGER_STR_PASSWORD_LABEL), TRUE);
+    app->otp = entry(claviger_tr(CLAVIGER_STR_OTP_LABEL), FALSE);
     gtk_entry_set_max_length(GTK_ENTRY(app->otp), 6);
     GtkWidget *fields[] = {app->server, app->email, app->password, app->otp};
     for (size_t i = 0; i < G_N_ELEMENTS(fields); ++i) gtk_box_append(GTK_BOX(app->login), fields[i]);
-    app->submit = button(app->login, "Sign in", G_CALLBACK(begin_sign_in), app);
+    app->submit = button(app->login, claviger_tr(CLAVIGER_STR_SIGN_IN), G_CALLBACK(begin_sign_in), app);
     gtk_widget_add_css_class(app->submit, "suggested-action");
-    app->unlock = button(app->login, "Unlock offline", G_CALLBACK(begin_sign_in), app);
-    app->remember = gtk_check_button_new_with_label("Keep an encrypted offline vault");
+    app->unlock = button(app->login, claviger_tr(CLAVIGER_STR_UNLOCK_OFFLINE), G_CALLBACK(begin_sign_in), app);
+    app->remember = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_REMEMBER_OFFLINE));
     gtk_box_append(GTK_BOX(app->login), app->remember);
-    app->forget = button(app->login, "Forget offline vault", G_CALLBACK(forget_offline), app);
+    app->forget = button(app->login, claviger_tr(CLAVIGER_STR_FORGET_CACHE), G_CALLBACK(forget_offline), app);
     app->content = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_set_vexpand(app->content, TRUE);
     gtk_box_append(GTK_BOX(root), app->content);
     GtkWidget *sidebar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_size_request(sidebar, 260, -1);
     gtk_paned_set_start_child(GTK_PANED(app->content), sidebar);
-    app->search = entry("Search vault", FALSE);
+    app->search = entry(claviger_tr(CLAVIGER_STR_SEARCH_PLACEHOLDER), FALSE);
     g_signal_connect(app->search, "changed", G_CALLBACK(search_changed), app);
     gtk_box_append(GTK_BOX(sidebar), app->search);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
@@ -2543,7 +2544,14 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(app->filter), GTK_ACCESSIBLE_PROPERTY_LABEL, "Vault filter", -1);
     g_signal_connect(app->filter, "notify::selected", G_CALLBACK(list_scope_changed), app);
     gtk_box_append(GTK_BOX(sidebar), app->filter);
-    const char *types[] = {"All types", "Logins", "Secure notes", "Cards", "Identities", NULL};
+    const char *types[] = {
+        claviger_tr(CLAVIGER_STR_ALL_TYPES),
+        claviger_tr(CLAVIGER_STR_LOGINS),
+        claviger_tr(CLAVIGER_STR_SECURE_NOTES),
+        claviger_tr(CLAVIGER_STR_CARDS),
+        claviger_tr(CLAVIGER_STR_IDENTITIES),
+        NULL
+    };
     app->types = gtk_drop_down_new_from_strings(types);
     gtk_accessible_update_property(GTK_ACCESSIBLE(app->types), GTK_ACCESSIBLE_PROPERTY_LABEL, "Item type", -1);
     g_signal_connect(app->types, "notify::selected", G_CALLBACK(list_scope_changed), app);

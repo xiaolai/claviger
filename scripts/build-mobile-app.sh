@@ -76,8 +76,16 @@ xcodebuild build -quiet -project "$mobile/$project.xcodeproj" -scheme ClavigerMo
 
 app="$output/Build/Products/Release-$sdk/Claviger.app"
 test -x "$app/Claviger"
+for loc in en zh-Hans zh-Hant ja ko de fr es pt-BR it ru nl pl tr uk vi id th hi sv ar he; do
+    test -f "$app/$loc.lproj/Localizable.strings"
+    test -f "$app/$loc.lproj/Localizable.stringsdict"
+    test -f "$app/$loc.lproj/InfoPlist.strings"
+done
 if [[ "$spec" == "provider-project.yml" ]]; then
     test -x "$app/PlugIns/ClavigerMobilePasswordProvider.appex/ClavigerMobilePasswordProvider"
+    for loc in en zh-Hans zh-Hant ja ko de fr es pt-BR it ru nl pl tr uk vi id th hi sv ar he; do
+        test -f "$app/PlugIns/ClavigerMobilePasswordProvider.appex/$loc.lproj/Localizable.strings"
+    done
 fi
 if [[ ${signing[0]} == CODE_SIGN_STYLE=Manual ]]; then
     codesign --verify --deep --strict "$app"

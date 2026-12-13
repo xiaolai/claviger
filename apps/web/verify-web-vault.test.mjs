@@ -225,5 +225,45 @@ test('Web Vault index.html preserves strict CSP and exposes new editor/health ho
   assert.ok(indexHtml.includes("default-src 'none'"));
   assert.ok(indexHtml.includes('id="edit-text"'));
   assert.ok(indexHtml.includes('Watchtower Lite'));
+  assert.ok(indexHtml.includes('id="header-language-select"'));
+  assert.ok(indexHtml.includes('id="security-language-select"'));
   assert.ok(!/on(?:click|load|error)=/i.test(indexHtml), 'Zero inline event handlers');
+});
+
+test('Web Vault i18n bundles all 22 locales with 100% key, placeholder, and RTL parity', async () => {
+  const locales = [
+    'en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'de', 'fr', 'es',
+    'pt-BR', 'it', 'ru', 'nl', 'pl', 'tr', 'uk', 'vi',
+    'id', 'th', 'hi', 'sv', 'ar', 'he',
+  ];
+  const enData = JSON.parse(fs.readFileSync(path.join(__dirname, 'locales', 'en.json'), 'utf8'));
+  const enKeys = Object.keys(enData).sort();
+  assert.ok(enKeys.length >= 100, 'Expected full Web Vault key catalog');
+  const phRx = /\{[a-zA-Z0-9_]+\}/g;
+  for (const loc of locales) {
+    const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'locales', `${loc}.json`), 'utf8'));
+    assert.deepEqual(Object.keys(data).sort(), enKeys, `${loc}.json key parity mismatch`);
+    for (const key of enKeys) {
+      assert.ok(typeof data[key] === 'string' && data[key].trim().length > 0, `${loc}.${key} empty`);
+      const expectedPh = (enData[key].match(phRx) || []).sort();
+      const actualPh = (data[key].match(phRx) || []).sort();
+      assert.deepEqual(actualPh, expectedPh, `${loc}.${key} placeholder mismatch`);
+    }
+  }
+  const mod = await import('./i18n.js');
+  assert.equal(mod.SUPPORTED_LOCALES.length, 22);
+  assert.equal(mod.normalizeLocale('zh-CN'), 'zh-Hans');
+  assert.equal(mod.normalizeLocale('zh-TW'), 'zh-Hant');
+  assert.equal(mod.normalizeLocale('ja-JP'), 'ja');
+  assert.equal(mod.normalizeLocale('fr-CA'), 'fr');
+  assert.equal(mod.normalizeLocale('pt-BR'), 'pt-BR');
+  assert.equal(mod.normalizeLocale('pt_PT'), 'pt-BR');
+  assert.equal(mod.normalizeLocale('in-ID'), 'id');
+  assert.equal(mod.normalizeLocale('iw-IL'), 'he');
+  assert.equal(mod.isRtlLocale('ar'), true);
+  assert.equal(mod.isRtlLocale('he'), true);
+  assert.equal(mod.isRtlLocale('iw'), true);
+  assert.equal(mod.isRtlLocale('en'), false);
+  assert.ok(indexHtml.includes('id="password" type="password" dir="ltr"'));
+  assert.ok(indexHtml.includes('id="authenticator" dir="ltr"'));
 });

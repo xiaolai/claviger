@@ -30,7 +30,7 @@ struct VaultImportWizardSheet: View {
 
         var label: String {
             switch self {
-            case .auto: "Auto-Detect Format"
+            case .auto: L10n("import.format.auto")
             case .explicit(let f): f.displayName
             }
         }
@@ -87,7 +87,7 @@ struct VaultImportWizardSheet: View {
                 .font(.title2)
                 .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
-                Text("Import Vault Data")
+                Text(L10n("import.title"))
                     .font(.headline)
                 Text(headerSubtitle)
                     .font(.caption)
@@ -109,17 +109,17 @@ struct VaultImportWizardSheet: View {
 
     private var headerSubtitle: String {
         if importResult != nil {
-            return "Import completed and encrypted into your vault."
+            return L10n("import.subtitle.complete")
         }
         if let plan {
-            return "Dry-run preview for \(plan.fileName) — review before committing."
+            return L10n("import.subtitle.preview_fmt", plan.fileName)
         }
-        return "Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV."
+        return L10n("import.subtitle.supported")
     }
 
     private var sourcePickerSection: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.lg) {
-            Picker("Source Format", selection: formatChoiceBinding) {
+            Picker(L10n("import.format.source"), selection: formatChoiceBinding) {
                 Text(FormatChoice.auto.label).tag(FormatChoice.auto)
                 Divider()
                 ForEach(VaultImportFormat.allCases) { format in
@@ -133,13 +133,13 @@ struct VaultImportWizardSheet: View {
                 Image(systemName: "doc.badge.arrow.up")
                     .font(.largeTitle)
                     .foregroundStyle(dropTargeted ? Color.accentColor : Color.secondary)
-                Text("Drop an export file here or choose a file")
+                Text(L10n("import.drop.title"))
                     .font(.headline)
                 Text("1Password (.1pux) · Bitwarden (.json, .csv) · Chrome/Edge/Brave (.csv) · Apple Passwords (.csv)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Choose Export File…", systemImage: "folder") {
+                Button(L10n("import.drop.choose"), systemImage: "folder") {
                     chooseFile()
                 }
                 .buttonStyle(.borderedProminent)
@@ -170,9 +170,9 @@ struct VaultImportWizardSheet: View {
             }
 
             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
-                Label("Local-only zero-knowledge parsing", systemImage: "lock.shield")
+                Label(L10n("import.privacy.title"), systemImage: "lock.shield")
                     .font(.callout.weight(.medium))
-                Text("Exports are parsed entirely on this Mac (64 MB safety cap), previewed before writing, and encrypted with your vault key before saving to stock Vaultwarden or your local .claviger vault.")
+                Text(L10n("import.privacy.body"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -182,17 +182,17 @@ struct VaultImportWizardSheet: View {
     private func previewSection(_ plan: VaultImportPlan) -> some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.lg) {
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                summaryStatCard(title: "Total Items", value: "\(plan.totalCount)", symbol: "tray.full")
-                summaryStatCard(title: "Logins", value: "\(plan.loginCount)", symbol: "key")
-                summaryStatCard(title: "Folders", value: "\(plan.folders.count)", symbol: "folder")
-                summaryStatCard(title: "Duplicates", value: "\(plan.duplicateCount)", symbol: "doc.on.doc")
+                summaryStatCard(title: L10n("import.stat.total"), value: "\(plan.totalCount)", symbol: "tray.full")
+                summaryStatCard(title: L10n("nav.logins"), value: "\(plan.loginCount)", symbol: "key")
+                summaryStatCard(title: L10n("nav.folders"), value: "\(plan.folders.count)", symbol: "folder")
+                summaryStatCard(title: L10n("import.stat.duplicates"), value: "\(plan.duplicateCount)", symbol: "doc.on.doc")
             }
 
             let secondaryCounts = secondaryKindSummary(plan)
             if !secondaryCounts.isEmpty {
                 HStack(spacing: ClavigerMetrics.Spacing.md) {
-                    ForEach(secondaryCounts, id: \.0) { label, count in
-                        Label("\(count) \(label)", systemImage: symbolForLabel(label))
+                    ForEach(secondaryCounts, id: \.kind) { entry in
+                        Label(entry.label, systemImage: kindSymbol(entry.kind))
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -203,14 +203,12 @@ struct VaultImportWizardSheet: View {
             if plan.duplicateCount > 0 {
                 HStack(spacing: ClavigerMetrics.Spacing.md) {
                     Label(
-                        plan.duplicateCount == 1
-                            ? "1 matching item already exists in your vault"
-                            : "\(plan.duplicateCount) matching items already exist in your vault",
+                        L10nPlural("import.matching_items.count", count: plan.duplicateCount),
                         systemImage: "doc.on.doc"
                     )
                         .font(.callout)
                     Spacer()
-                    Picker("Duplicates", selection: $duplicateStrategy) {
+                    Picker(L10n("import.stat.duplicates"), selection: $duplicateStrategy) {
                         ForEach(VaultImportDuplicateStrategy.allCases) { option in
                             Text(option.displayName).tag(option)
                         }
@@ -231,7 +229,7 @@ struct VaultImportWizardSheet: View {
                 DisclosureGroup(isExpanded: $showWarnings) {
                     VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
                         ForEach(plan.warnings.prefix(20)) { warning in
-                            Text(warning.row.map { "Row \($0) · \(warning.itemName): \(warning.message)" } ?? "\(warning.itemName): \(warning.message)")
+                            Text(warning.row.map { L10n("import.warning_row_fmt", $0, warning.itemName, warning.message) } ?? "\(warning.itemName): \(warning.message)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -239,9 +237,7 @@ struct VaultImportWizardSheet: View {
                     .padding(.top, ClavigerMetrics.Spacing.xs)
                 } label: {
                     Label(
-                        plan.warnings.count == 1
-                            ? "1 import warning"
-                            : "\(plan.warnings.count) import warnings",
+                        L10nPlural("import.warnings.count", count: plan.warnings.count),
                         systemImage: "exclamationmark.triangle"
                     )
                         .font(.callout.weight(.medium))
@@ -256,10 +252,10 @@ struct VaultImportWizardSheet: View {
 
             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
                 HStack {
-                    Text("Preview Items")
+                    Text(L10n("import.preview_items"))
                         .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text("Will import \(plan.itemsToImport(strategy: duplicateStrategy).count) of \(plan.totalCount)")
+                    Text(L10n("import.will_import_fmt", plan.itemsToImport(strategy: duplicateStrategy).count, plan.totalCount))
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -271,7 +267,7 @@ struct VaultImportWizardSheet: View {
                             previewRow(item, isDuplicate: plan.isDuplicate(item))
                         }
                         if plan.items.count > 200 {
-                            Text("Showing first 200 of \(plan.items.count) items.")
+                            Text(L10n("import.showing_first_200_fmt", plan.items.count))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .padding(.vertical, ClavigerMetrics.Spacing.xs)
@@ -365,7 +361,7 @@ struct VaultImportWizardSheet: View {
                     .lineLimit(1)
             }
             if isDuplicate {
-                Text(skipped ? "Skip" : "Duplicate")
+                Text(skipped ? L10n("common.skip") : L10n("common.duplicate"))
                     .font(ClavigerMetrics.Typography.microSemiboldDigit)
                     .padding(.horizontal, ClavigerMetrics.Spacing.xs)
                     .padding(.vertical, ClavigerMetrics.Spacing.xxs)
@@ -385,18 +381,18 @@ struct VaultImportWizardSheet: View {
                     .font(.largeTitle)
                     .foregroundStyle(.green)
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
-                    Text("Import Complete")
+                    Text(L10n("import.complete.title"))
                         .font(.title3.weight(.semibold))
-                    Text("All imported credentials were encrypted and synced to your vault.")
+                    Text(L10n("import.complete.subtitle"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
 
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                summaryStatCard(title: "Imported", value: "\(result.importedCount)", symbol: "checkmark.shield")
-                summaryStatCard(title: "Folders Created", value: "\(result.createdFolderCount)", symbol: "folder.badge.plus")
-                summaryStatCard(title: "Skipped", value: "\(result.skippedDuplicateCount)", symbol: "arrow.uturn.left")
+                summaryStatCard(title: L10n("import.stat.imported"), value: "\(result.importedCount)", symbol: "checkmark.shield")
+                summaryStatCard(title: L10n("import.stat.folders_created"), value: "\(result.createdFolderCount)", symbol: "folder.badge.plus")
+                summaryStatCard(title: L10n("import.stat.skipped"), value: "\(result.skippedDuplicateCount)", symbol: "arrow.uturn.left")
             }
         }
         .accessibilityIdentifier("ImportCompleteSummary")
@@ -405,20 +401,20 @@ struct VaultImportWizardSheet: View {
     private var footerBar: some View {
         HStack(spacing: ClavigerMetrics.Spacing.sm) {
             if plan != nil && importResult == nil {
-                Button("Choose Different File…") {
+                Button(L10n("import.choose_different")) {
                     chooseFile()
                 }
                 .disabled(importing)
             }
             Spacer()
             if importResult != nil {
-                Button("Done") {
+                Button(L10n("common.done")) {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
             } else {
-                Button("Cancel", role: .cancel) {
+                Button(L10n("common.cancel"), role: .cancel) {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
@@ -433,10 +429,10 @@ struct VaultImportWizardSheet: View {
                             HStack(spacing: ClavigerMetrics.Spacing.xs) {
                                 ProgressView()
                                     .controlSize(.small)
-                                Text("Importing…")
+                                Text(L10n("import.importing"))
                             }
                         } else {
-                            Text("Import \(count) Item\(count == 1 ? "" : "s")")
+                            Text(L10nPlural("import.commit.count", count: count))
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -456,7 +452,7 @@ struct VaultImportWizardSheet: View {
         panel.allowsOtherFileTypes = true
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.message = "Select a 1Password (.1pux), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv), or Apple Passwords (.csv) export."
+        panel.message = L10n("import.drop.panel_message")
         if panel.runModal() == .OK, let url = panel.url {
             selectedFileURL = url
             loadPreview(from: url)
@@ -522,22 +518,17 @@ struct VaultImportWizardSheet: View {
         }
     }
 
-    private func secondaryKindSummary(_ plan: VaultImportPlan) -> [(String, Int)] {
-        var rows = [(String, Int)]()
-        if plan.noteCount > 0 { rows.append((plan.noteCount == 1 ? "Note" : "Notes", plan.noteCount)) }
-        if plan.cardCount > 0 { rows.append((plan.cardCount == 1 ? "Card" : "Cards", plan.cardCount)) }
-        if plan.identityCount > 0 { rows.append((plan.identityCount == 1 ? "Identity" : "Identities", plan.identityCount)) }
-        if plan.sshKeyCount > 0 { rows.append((plan.sshKeyCount == 1 ? "SSH Key" : "SSH Keys", plan.sshKeyCount)) }
-        return rows
+    private struct SecondaryKindCount {
+        let kind: ItemKind
+        let label: String
     }
 
-    private func symbolForLabel(_ label: String) -> String {
-        switch label {
-        case "Note", "Notes": "note.text"
-        case "Card", "Cards": "creditcard"
-        case "Identity", "Identities": "person.crop.rectangle"
-        case "SSH Key", "SSH Keys": "terminal"
-        default: "doc"
-        }
+    private func secondaryKindSummary(_ plan: VaultImportPlan) -> [SecondaryKindCount] {
+        var rows = [SecondaryKindCount]()
+        if plan.noteCount > 0 { rows.append(.init(kind: .note, label: L10nPlural("item.kind.note.count", count: plan.noteCount))) }
+        if plan.cardCount > 0 { rows.append(.init(kind: .card, label: L10nPlural("item.kind.card.count", count: plan.cardCount))) }
+        if plan.identityCount > 0 { rows.append(.init(kind: .identity, label: L10nPlural("item.kind.identity.count", count: plan.identityCount))) }
+        if plan.sshKeyCount > 0 { rows.append(.init(kind: .sshKey, label: L10nPlural("item.kind.ssh_key.count", count: plan.sshKeyCount))) }
+        return rows
     }
 }

@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Быстрое автозаполнение паролей и passkeys без хранения данных в браузере, напрямую через Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Заполнить вход для текущего сайта (также ⌘\\ / Ctrl+\\ на странице)"
+  },
+  "tabVault": {
+    "message": "Хранилище"
+  },
+  "tabGenerate": {
+    "message": "Создать"
+  },
+  "lockVault": {
+    "message": "Заблокировать"
+  },
+  "saveToClaviger": {
+    "message": "Сохранить в Claviger"
+  },
+  "dismiss": {
+    "message": "Закрыть"
+  },
+  "vaultLocked": {
+    "message": "Хранилище заблокировано"
+  },
+  "unlockDesktopHint": {
+    "message": "Разблокируйте с помощью Touch ID в Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Разблокировать с Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Использовать PIN или мастер-пароль"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Мастер-пароль"
+  },
+  "show": {
+    "message": "Показать"
+  },
+  "hide": {
+    "message": "Скрыть"
+  },
+  "unlock": {
+    "message": "Разблокировать"
+  },
+  "backToTouchId": {
+    "message": "Вернуться к Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Поиск логинов или ввод домена…"
+  },
+  "suggestedForSite": {
+    "message": "Подходящие для сайта"
+  },
+  "allItems": {
+    "message": "Все записи"
+  },
+  "noMatchingLogins": {
+    "message": "Подходящих логинов не найдено."
+  },
+  "qaUser": {
+    "message": "Логин"
+  },
+  "qaPass": {
+    "message": "Пароль"
+  },
+  "qaOpen": {
+    "message": "Открыть"
+  },
+  "back": {
+    "message": "← Назад"
+  },
+  "fill": {
+    "message": "Заполнить"
+  },
+  "username": {
+    "message": "Имя пользователя"
+  },
+  "password": {
+    "message": "Пароль"
+  },
+  "verificationCode": {
+    "message": "Код подтверждения"
+  },
+  "copy": {
+    "message": "Копировать"
+  },
+  "reveal": {
+    "message": "Показать"
+  },
+  "largeType": {
+    "message": "Крупно"
+  },
+  "largeTypeTitle": {
+    "message": "Крупный шрифт"
+  },
+  "close": {
+    "message": "Закрыть"
+  },
+  "modeRandom": {
+    "message": "Случайный"
+  },
+  "modeMemorable": {
+    "message": "Запоминаемый"
+  },
+  "strengthStrong": {
+    "message": "Надёжный"
+  },
+  "refresh": {
+    "message": "Обновить"
+  },
+  "fillPage": {
+    "message": "Заполнить страницу"
+  },
+  "length": {
+    "message": "Длина"
+  },
+  "uppercase": {
+    "message": "Заглавные"
+  },
+  "numbers": {
+    "message": "Цифры"
+  },
+  "symbols": {
+    "message": "Символы"
+  },
+  "avoidAmbiguous": {
+    "message": "Без неоднозначных"
+  },
+  "words": {
+    "message": "Слова"
+  },
+  "separator": {
+    "message": "Разделитель"
+  },
+  "sepHyphen": {
+    "message": "Дефис (-)"
+  },
+  "sepUnderscore": {
+    "message": "Подчёркивание (_)"
+  },
+  "sepPeriod": {
+    "message": "Точка (.)"
+  },
+  "sepSpace": {
+    "message": "Пробел"
+  },
+  "capitalizeWords": {
+    "message": "С заглавной буквы"
+  },
+  "contentSaveLogin": {
+    "message": "Сохранить вход для $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Обновить пароль для $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

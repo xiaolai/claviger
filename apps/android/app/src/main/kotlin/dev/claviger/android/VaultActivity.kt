@@ -91,6 +91,10 @@ class VaultActivity : FragmentActivity() {
     private val vaultStoreLock = Any()
     private var pendingAttachmentExport: PendingAttachmentExport? = null
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocaleManager.wrapContext(newBase))
+    }
+
     private fun saveSnapshotIfCurrent(epoch: Long, snapshot: JSONObject): Boolean {
         return synchronized(vaultStoreLock) {
             if (viewModel.isSessionEpochCurrent(epoch)) {
@@ -153,9 +157,9 @@ class VaultActivity : FragmentActivity() {
         try {
             qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
         } catch (_: android.content.ActivityNotFoundException) {
-            viewModel.setStatusMessage("QR scanner is unavailable on this device.")
+            viewModel.setStatusMessage(getString(R.string.status_qr_unavailable))
         } catch (_: SecurityException) {
-            viewModel.setStatusMessage("Camera permission denied for QR scanner.")
+            viewModel.setStatusMessage(getString(R.string.status_camera_denied))
         }
     }
 
@@ -297,7 +301,13 @@ class VaultActivity : FragmentActivity() {
                                     length = pinUnlock.pinLength(),
                                     failedAttempts = pinUnlock.failedAttempts(),
                                 )
-                                viewModel.setStatusMessage("Incorrect PIN (${result.remainingAttempts} attempts left)")
+                                viewModel.setStatusMessage(
+                                    resources.getQuantityString(
+                                        R.plurals.pin_attempts_remaining,
+                                        result.remainingAttempts,
+                                        result.remainingAttempts,
+                                    ),
+                                )
                             }
                             PinUnlockResult.WipedRequireMasterPassword -> {
                                 viewModel.setPinState(
@@ -305,11 +315,11 @@ class VaultActivity : FragmentActivity() {
                                     length = pinUnlock.pinLength(),
                                     failedAttempts = 0,
                                 )
-                                viewModel.setStatusMessage("PIN wiped after 5 failed attempts; enter Master Password")
+                                viewModel.setStatusMessage(getString(R.string.status_pin_wiped))
                             }
                             PinUnlockResult.NotEnrolled -> {
                                 viewModel.setPinState(false, pinUnlock.pinLength(), 0)
-                                viewModel.setStatusMessage("No Local PIN enrolled")
+                                viewModel.setStatusMessage(getString(R.string.status_pin_not_enrolled))
                             }
                         }
                     },
@@ -357,7 +367,7 @@ class VaultActivity : FragmentActivity() {
                                         keyMaterial.fill(0)
                                         prefs.edit().putBoolean(BiometricVaultUnlock.PREF_BIOMETRIC_ENABLED, true).apply()
                                         viewModel.setBiometricEnabled(true)
-                                        viewModel.setStatusMessage("Biometric unlock enabled")
+                                        viewModel.setStatusMessage(getString(R.string.status_biometric_enabled))
                                     },
                                     onError = { message ->
                                         keyMaterial.fill(0)
@@ -417,6 +427,10 @@ class VaultActivity : FragmentActivity() {
                     onDeleteFolder = { id -> deleteVaultFolder(id) },
                     onExportLocalVault = { exportLocalVaultLauncher.launch("claviger-vault.claviger") },
                     onSelectVault = viewModel::selectVault,
+                    selectedLanguageTag = AppLocaleManager.currentPreferredTag(this@VaultActivity),
+                    onSelectLanguage = { tag ->
+                        AppLocaleManager.applyPreferredTag(this@VaultActivity, tag)
+                    },
                 )
             }
         }

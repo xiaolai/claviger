@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Compilazione automatica rapida e senza archiviazione per password e passkey supportata direttamente da Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Compila accesso per il sito corrente (anche ⌘\\ / Ctrl+\\ nella pagina)"
+  },
+  "tabVault": {
+    "message": "Cassaforte"
+  },
+  "tabGenerate": {
+    "message": "Genera"
+  },
+  "lockVault": {
+    "message": "Blocca cassaforte"
+  },
+  "saveToClaviger": {
+    "message": "Salva in Claviger"
+  },
+  "dismiss": {
+    "message": "Chiudi"
+  },
+  "vaultLocked": {
+    "message": "Cassaforte bloccata"
+  },
+  "unlockDesktopHint": {
+    "message": "Sblocca con Touch ID in Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Sblocca con Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Usa PIN o password principale"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Password principale"
+  },
+  "show": {
+    "message": "Mostra"
+  },
+  "hide": {
+    "message": "Nascondi"
+  },
+  "unlock": {
+    "message": "Sblocca"
+  },
+  "backToTouchId": {
+    "message": "Torna a Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Cerca tutti gli accessi o inserisci un dominio…"
+  },
+  "suggestedForSite": {
+    "message": "Suggeriti per questo sito"
+  },
+  "allItems": {
+    "message": "Tutti gli elementi"
+  },
+  "noMatchingLogins": {
+    "message": "Nessun accesso corrispondente trovato."
+  },
+  "qaUser": {
+    "message": "Utente"
+  },
+  "qaPass": {
+    "message": "Pass"
+  },
+  "qaOpen": {
+    "message": "Apri"
+  },
+  "back": {
+    "message": "← Indietro"
+  },
+  "fill": {
+    "message": "Compila"
+  },
+  "username": {
+    "message": "Nome utente"
+  },
+  "password": {
+    "message": "Password"
+  },
+  "verificationCode": {
+    "message": "Codice di verifica"
+  },
+  "copy": {
+    "message": "Copia"
+  },
+  "reveal": {
+    "message": "Mostra"
+  },
+  "largeType": {
+    "message": "Grande"
+  },
+  "largeTypeTitle": {
+    "message": "Caratteri grandi"
+  },
+  "close": {
+    "message": "Chiudi"
+  },
+  "modeRandom": {
+    "message": "Casuale"
+  },
+  "modeMemorable": {
+    "message": "Memorizzabile"
+  },
+  "strengthStrong": {
+    "message": "Forte"
+  },
+  "refresh": {
+    "message": "Rigenera"
+  },
+  "fillPage": {
+    "message": "Compila pagina"
+  },
+  "length": {
+    "message": "Lunghezza"
+  },
+  "uppercase": {
+    "message": "Maiuscole"
+  },
+  "numbers": {
+    "message": "Numeri"
+  },
+  "symbols": {
+    "message": "Simboli"
+  },
+  "avoidAmbiguous": {
+    "message": "Evita ambigui"
+  },
+  "words": {
+    "message": "Parole"
+  },
+  "separator": {
+    "message": "Separatore"
+  },
+  "sepHyphen": {
+    "message": "Trattino (-)"
+  },
+  "sepUnderscore": {
+    "message": "Trattino basso (_)"
+  },
+  "sepPeriod": {
+    "message": "Punto (.)"
+  },
+  "sepSpace": {
+    "message": "Spazio"
+  },
+  "capitalizeWords": {
+    "message": "Iniziali maiuscole"
+  },
+  "contentSaveLogin": {
+    "message": "Salvare l'accesso per $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Aggiornare la password per $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

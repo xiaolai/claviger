@@ -24,14 +24,14 @@ struct MobileLargeTypeSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: MobileMetrics.Spacing.lg) {
                         HStack {
-                            Text("\(value.count) characters")
+                            Text(L10nPlural("largetype.characters.count", count: value.count))
                                 .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
                             Spacer()
                             HStack(spacing: MobileMetrics.Spacing.md) {
-                                legendDot("Letters", color: .primary)
-                                legendDot("Digits", color: .blue)
-                                legendDot("Symbols", color: .orange)
+                                legendDot(L10n("largetype.letters"), color: .primary)
+                                legendDot(L10n("largetype.digits"), color: .blue)
+                                legendDot(L10n("largetype.symbols"), color: .orange)
                             }
                         }
 
@@ -59,16 +59,18 @@ struct MobileLargeTypeSheet: View {
                                 )
                             }
                         }
+                        .clavigerLTRData()
                     }
                     .padding(MobileMetrics.Spacing.lg)
                 }
                 .background(Color(uiColor: .systemGroupedBackground))
             }
+            .privacySensitive()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    Button(copied ? L10n("common.copied") : L10n("common.copy"), systemImage: copied ? "checkmark" : "doc.on.doc") {
                         onCopy(value)
                         copied = true
                         Task {
@@ -79,11 +81,10 @@ struct MobileLargeTypeSheet: View {
                     .tint(copied ? .green : .accentColor)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(L10n("common.done")) { dismiss() }
                 }
             }
         }
-        .privacySensitive()
         .presentationDetents([.medium, .large])
     }
 

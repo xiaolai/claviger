@@ -1,0 +1,486 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>browser_host.installed.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>تم تثبيت بيان المضيف الأصلي لـ %lld متصفح. أعد تحميل إضافة Claviger للاتصال.</string>
+			<key>one</key>
+			<string>تم تثبيت بيان المضيف الأصلي لمتصفح واحد (%lld). أعد تحميل إضافة Claviger للاتصال.</string>
+			<key>two</key>
+			<string>تم تثبيت بيان المضيف الأصلي لمتصفحين (%lld). أعد تحميل إضافة Claviger للاتصال.</string>
+			<key>few</key>
+			<string>تم تثبيت بيان المضيف الأصلي لـ %lld متصفحات. أعد تحميل إضافة Claviger للاتصال.</string>
+			<key>many</key>
+			<string>تم تثبيت بيان المضيف الأصلي لـ %lld متصفحًا. أعد تحميل إضافة Claviger للاتصال.</string>
+			<key>other</key>
+			<string>تم تثبيت بيان المضيف الأصلي لـ %lld متصفح. أعد تحميل إضافة Claviger للاتصال.</string>
+		</dict>
+	</dict>
+	<key>import.commit.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>استيراد %lld عنصر</string>
+			<key>one</key>
+			<string>استيراد عنصر واحد (%lld)</string>
+			<key>two</key>
+			<string>استيراد عنصرين (%lld)</string>
+			<key>few</key>
+			<string>استيراد %lld عناصر</string>
+			<key>many</key>
+			<string>استيراد %lld عنصرًا</string>
+			<key>other</key>
+			<string>استيراد %lld عنصر</string>
+		</dict>
+	</dict>
+	<key>import.imported.status.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>تم استيراد %lld عنصر.</string>
+			<key>one</key>
+			<string>تم استيراد عنصر واحد (%lld).</string>
+			<key>two</key>
+			<string>تم استيراد عنصرين (%lld).</string>
+			<key>few</key>
+			<string>تم استيراد %lld عناصر.</string>
+			<key>many</key>
+			<string>تم استيراد %lld عنصرًا.</string>
+			<key>other</key>
+			<string>تم استيراد %lld عنصر.</string>
+		</dict>
+	</dict>
+	<key>import.matching_items.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld عنصر مطابق موجود بالفعل في خزنتك</string>
+			<key>one</key>
+			<string>عنصر مطابق واحد (%lld) موجود بالفعل في خزنتك</string>
+			<key>two</key>
+			<string>عنصران مطابقان (%lld) موجودان بالفعل في خزنتك</string>
+			<key>few</key>
+			<string>%lld عناصر مطابقة موجودة بالفعل في خزنتك</string>
+			<key>many</key>
+			<string>%lld عنصرًا مطابقًا موجودًا بالفعل في خزنتك</string>
+			<key>other</key>
+			<string>%lld عنصر مطابق موجود بالفعل في خزنتك</string>
+		</dict>
+	</dict>
+	<key>import.warnings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld تحذير استيراد</string>
+			<key>one</key>
+			<string>تحذير استيراد واحد (%lld)</string>
+			<key>two</key>
+			<string>تحذيرا استيراد (%lld)</string>
+			<key>few</key>
+			<string>%lld تحذيرات استيراد</string>
+			<key>many</key>
+			<string>%lld تحذير استيراد</string>
+			<key>other</key>
+			<string>%lld تحذير استيراد</string>
+		</dict>
+	</dict>
+	<key>item.kind.card.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld بطاقة</string>
+			<key>one</key>
+			<string>بطاقة واحدة (%lld)</string>
+			<key>two</key>
+			<string>بطاقتان (%lld)</string>
+			<key>few</key>
+			<string>%lld بطاقات</string>
+			<key>many</key>
+			<string>%lld بطاقة</string>
+			<key>other</key>
+			<string>%lld بطاقة</string>
+		</dict>
+	</dict>
+	<key>item.kind.identity.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld هوية</string>
+			<key>one</key>
+			<string>هوية واحدة (%lld)</string>
+			<key>two</key>
+			<string>هويتان (%lld)</string>
+			<key>few</key>
+			<string>%lld هويات</string>
+			<key>many</key>
+			<string>%lld هوية</string>
+			<key>other</key>
+			<string>%lld هوية</string>
+		</dict>
+	</dict>
+	<key>item.kind.note.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld ملاحظة</string>
+			<key>one</key>
+			<string>ملاحظة واحدة (%lld)</string>
+			<key>two</key>
+			<string>ملاحظتان (%lld)</string>
+			<key>few</key>
+			<string>%lld ملاحظات</string>
+			<key>many</key>
+			<string>%lld ملاحظة</string>
+			<key>other</key>
+			<string>%lld ملاحظة</string>
+		</dict>
+	</dict>
+	<key>item.kind.ssh_key.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld مفتاح SSH</string>
+			<key>one</key>
+			<string>مفتاح SSH واحد (%lld)</string>
+			<key>two</key>
+			<string>مفتاحا SSH (%lld)</string>
+			<key>few</key>
+			<string>%lld مفاتيح SSH</string>
+			<key>many</key>
+			<string>%lld مفتاح SSH</string>
+			<key>other</key>
+			<string>%lld مفتاح SSH</string>
+		</dict>
+	</dict>
+	<key>largetype.characters.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld حرف</string>
+			<key>one</key>
+			<string>حرف واحد (%lld)</string>
+			<key>two</key>
+			<string>حرفان (%lld)</string>
+			<key>few</key>
+			<string>%lld أحرف</string>
+			<key>many</key>
+			<string>%lld حرفًا</string>
+			<key>other</key>
+			<string>%lld حرف</string>
+		</dict>
+	</dict>
+	<key>otp.seconds_remaining.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>متبقٍ %lld ثانية</string>
+			<key>one</key>
+			<string>متبقٍ ثانية واحدة (%lld)</string>
+			<key>two</key>
+			<string>متبقٍ ثانيتان (%lld)</string>
+			<key>few</key>
+			<string>متبقٍ %lld ثوانٍ</string>
+			<key>many</key>
+			<string>متبقٍ %lld ثانية</string>
+			<key>other</key>
+			<string>متبقٍ %lld ثانية</string>
+		</dict>
+	</dict>
+	<key>pin.error.wrong_pin.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>رمز PIN غير صحيح. متبقٍ %lld محاولة.</string>
+			<key>one</key>
+			<string>رمز PIN غير صحيح. متبقٍ محاولة واحدة (%lld).</string>
+			<key>two</key>
+			<string>رمز PIN غير صحيح. متبقٍ محاولتان (%lld).</string>
+			<key>few</key>
+			<string>رمز PIN غير صحيح. متبقٍ %lld محاولات.</string>
+			<key>many</key>
+			<string>رمز PIN غير صحيح. متبقٍ %lld محاولة.</string>
+			<key>other</key>
+			<string>رمز PIN غير صحيح. متبقٍ %lld محاولة.</string>
+		</dict>
+	</dict>
+	<key>trash.empty_confirm.message.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>سيتم حذف %lld عنصر في سلة المهملات نهائيًا ولا يمكن استعادته.</string>
+			<key>one</key>
+			<string>سيتم حذف عنصر واحد (%lld) في سلة المهملات نهائيًا ولا يمكن استعادته.</string>
+			<key>two</key>
+			<string>سيتم حذف عنصرين (%lld) في سلة المهملات نهائيًا ولا يمكن استعادتهما.</string>
+			<key>few</key>
+			<string>سيتم حذف جميع العناصر الـ %lld في سلة المهملات نهائيًا ولا يمكن استعادتها.</string>
+			<key>many</key>
+			<string>سيتم حذف جميع الـ %lld عنصرًا في سلة المهملات نهائيًا ولا يمكن استعادتها.</string>
+			<key>other</key>
+			<string>سيتم حذف جميع الـ %lld عنصر في سلة المهملات نهائيًا ولا يمكن استعادتها.</string>
+		</dict>
+	</dict>
+	<key>trash.items_in_trash.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld عنصر في سلة المهملات</string>
+			<key>one</key>
+			<string>عنصر واحد (%lld) في سلة المهملات</string>
+			<key>two</key>
+			<string>عنصران (%lld) في سلة المهملات</string>
+			<key>few</key>
+			<string>%lld عناصر في سلة المهملات</string>
+			<key>many</key>
+			<string>%lld عنصرًا في سلة المهملات</string>
+			<key>other</key>
+			<string>%lld عنصر في سلة المهملات</string>
+		</dict>
+	</dict>
+	<key>vault.items.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld عنصر</string>
+			<key>one</key>
+			<string>عنصر واحد (%lld)</string>
+			<key>two</key>
+			<string>عنصران (%lld)</string>
+			<key>few</key>
+			<string>%lld عناصر</string>
+			<key>many</key>
+			<string>%lld عنصرًا</string>
+			<key>other</key>
+			<string>%lld عنصر</string>
+		</dict>
+	</dict>
+	<key>watchtower.breaches.seen.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>ظهر في %lld اختراق</string>
+			<key>one</key>
+			<string>ظهر في اختراق واحد (%lld)</string>
+			<key>two</key>
+			<string>ظهر في اختراقين (%lld)</string>
+			<key>few</key>
+			<string>ظهر في %lld اختراقات</string>
+			<key>many</key>
+			<string>ظهر في %lld اختراقًا</string>
+			<key>other</key>
+			<string>ظهر في %lld اختراق</string>
+		</dict>
+	</dict>
+	<key>watchtower.breaches.short.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld اختراق</string>
+			<key>one</key>
+			<string>اختراق واحد (%lld)</string>
+			<key>two</key>
+			<string>اختراقان (%lld)</string>
+			<key>few</key>
+			<string>%lld اختراقات</string>
+			<key>many</key>
+			<string>%lld اختراقًا</string>
+			<key>other</key>
+			<string>%lld اختراق</string>
+		</dict>
+	</dict>
+	<key>watchtower.findings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld مشكلة</string>
+			<key>one</key>
+			<string>مشكلة واحدة (%lld)</string>
+			<key>two</key>
+			<string>مشكلتان (%lld)</string>
+			<key>few</key>
+			<string>%lld مشكلات</string>
+			<key>many</key>
+			<string>%lld مشكلة</string>
+			<key>other</key>
+			<string>%lld مشكلة</string>
+		</dict>
+	</dict>
+	<key>watchtower.passwords_checked.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>تم فحص %lld كلمة مرور</string>
+			<key>one</key>
+			<string>تم فحص كلمة مرور واحدة (%lld)</string>
+			<key>two</key>
+			<string>تم فحص كلمتي مرور (%lld)</string>
+			<key>few</key>
+			<string>تم فحص %lld كلمات مرور</string>
+			<key>many</key>
+			<string>تم فحص %lld كلمة مرور</string>
+			<key>other</key>
+			<string>تم فحص %lld كلمة مرور</string>
+		</dict>
+	</dict>
+	<key>watchtower.total_findings.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>إجمالي %lld مشكلة</string>
+			<key>one</key>
+			<string>إجمالي مشكلة واحدة (%lld)</string>
+			<key>two</key>
+			<string>إجمالي مشكلتين (%lld)</string>
+			<key>few</key>
+			<string>إجمالي %lld مشكلات</string>
+			<key>many</key>
+			<string>إجمالي %lld مشكلة</string>
+			<key>other</key>
+			<string>إجمالي %lld مشكلة</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

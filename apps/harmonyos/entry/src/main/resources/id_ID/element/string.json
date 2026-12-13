@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Modul utama pengelola kata sandi Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility Brankas Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Layanan isi otomatis kata sandi sistem Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Isi Otomatis Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Pindai kode QR untuk mengimpor rahasia autentikator TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "Pengaturan"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Buka kunci biometrik / perangkat keras HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Buka kunci PIN lokal (hapus setelah 5 percobaan)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Panjang PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 digit"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 digit"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Simpan PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Mode gelap"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Kunci brankas saat dilipat"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Pembersihan otomatis papan klip"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Batas waktu kunci otomatis"
+    },
+    {
+      "name": "settings_language",
+      "value": "Bahasa"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Sistem"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Status Brankas & Sinkronisasi"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Sinkronkan / Segarkan"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Kunci brankas"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Tentang Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Pembuat"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Mode demo pratinjau (non-produksi)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Brankas tanpa pengetahuan untuk HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Brankas lokal (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Masuk ke server"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Buka kunci dengan sidik jari / wajah"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Buka kunci brankas"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN dihapus setelah 5 percobaan gagal — masukkan kata sandi utama."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Mode demo pratinjau (tanpa inti asli)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Detail kartu"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Detail identitas"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Catatan"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Konfirmasi"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Batal"
+    },
+    {
+      "name": "common_delete",
+      "value": "Hapus"
+    },
+    {
+      "name": "common_save",
+      "value": "Simpan"
+    },
+    {
+      "name": "common_back",
+      "value": "Kembali"
+    }
+  ]
+}

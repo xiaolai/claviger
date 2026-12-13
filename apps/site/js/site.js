@@ -1,44 +1,70 @@
+import { initSiteI18n, onSiteLocaleChange, siteT } from "./i18n.js?v=20261213-3";
+
 const APP_STORE_URL = "https://apps.apple.com/app/id6845828909";
 const RELEASES_URL = "https://github.com/xiaolai/claviger/releases/latest";
-const BADGE_IOS = { src: "/assets/badge-app-store.svg?v=20261213-2", alt: "Download on the App Store", width: "120" };
-const BADGE_MAC = { src: "/assets/badge-mac-app-store.svg?v=20261213-2", alt: "Download on the Mac App Store", width: "156" };
+const BADGE_IOS = {
+  src: "/assets/badge-app-store.svg?v=20261213-3",
+  altKey: "home.ctaIos",
+  altFallback: "Download on the App Store",
+  width: "120",
+};
+const BADGE_MAC = {
+  src: "/assets/badge-mac-app-store.svg?v=20261213-3",
+  altKey: "home.ctaMac",
+  altFallback: "Download on the Mac App Store",
+  width: "156",
+};
 
 const OS_DOWNLOADS = {
   macos: {
-    cta: "Download on the Mac App Store",
+    ctaKey: "home.ctaMac",
+    ctaFallback: "Download on the Mac App Store",
     href: APP_STORE_URL,
     badge: BADGE_MAC,
-    note: "macOS 14+ · Live on the Mac App Store (Apple Silicon & Universal) · Also Notarized .dmg & Homebrew Cask",
+    noteKey: "home.noteMac",
+    noteFallback:
+      "macOS 14+ · Live on the Mac App Store (Apple Silicon & Universal) · Also Notarized .dmg & Homebrew Cask",
   },
   ios: {
-    cta: "Download on the App Store",
+    ctaKey: "home.ctaIos",
+    ctaFallback: "Download on the App Store",
     href: APP_STORE_URL,
     badge: BADGE_IOS,
-    note: "iOS & iPadOS 17+ · Live on the App Store · Face ID, AutoFill & QuickType Passkeys",
+    noteKey: "home.noteIos",
+    noteFallback: "iOS & iPadOS 17+ · Live on the App Store · Face ID, AutoFill & QuickType Passkeys",
   },
   android: {
-    cta: "Download Android APK",
+    ctaKey: "home.ctaAndroid",
+    ctaFallback: "Download Android APK",
     href: RELEASES_URL,
     badge: null,
-    note: "Android 9+ (Passkeys on 14+) · Jetpack Compose · Signed arm64-v8a APK",
+    noteKey: "home.noteAndroid",
+    noteFallback: "Android 9+ (Passkeys on 14+) · Jetpack Compose · Signed arm64-v8a APK",
   },
   windows: {
-    cta: "Download for Windows (Win32)",
+    ctaKey: "home.ctaWindows",
+    ctaFallback: "Download for Windows (Win32)",
     href: RELEASES_URL,
     badge: null,
-    note: "Windows 10/11 · Native Win32 C17 + shared Rust core",
+    noteKey: "home.noteWindows",
+    noteFallback: "Windows 10/11 · Native Win32 C17 + shared Rust core",
   },
   linux: {
-    cta: "Download for Linux (GTK4)",
+    ctaKey: "home.ctaLinux",
+    ctaFallback: "Download for Linux (GTK4)",
     href: RELEASES_URL,
     badge: null,
-    note: "Linux · Native GTK4 C17 + libsecret + shared Rust core",
+    noteKey: "home.noteLinux",
+    noteFallback: "Linux · Native GTK4 C17 + libsecret + shared Rust core",
   },
   default: {
-    cta: "Download on the App Store",
+    ctaKey: "home.ctaIos",
+    ctaFallback: "Download on the App Store",
     href: APP_STORE_URL,
     badge: BADGE_IOS,
-    note: "Live on the Apple App Store for macOS 14+ & iOS 17+ · Signed DMG, APK & Cosign bundles on GitHub Releases",
+    noteKey: "home.noteDefault",
+    noteFallback:
+      "Live on the Apple App Store for macOS 14+ & iOS 17+ · Signed DMG, APK & Cosign bundles on GitHub Releases",
   },
 };
 
@@ -135,12 +161,15 @@ function updateThemeControls() {
   document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
     const labelEl = btn.querySelector("[data-theme-label]");
     if (labelEl) {
-      labelEl.textContent = theme === "dark" ? "Sumi" : "Light";
+      labelEl.textContent =
+        theme === "dark" ? siteT("theme.sumi", null, "Sumi") : siteT("theme.light", null, "Light");
     }
     btn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
     btn.setAttribute(
       "aria-label",
-      theme === "dark" ? "Switch to Light theme" : "Switch to Sumi dark theme"
+      theme === "dark"
+        ? siteT("theme.toLight", null, "Switch to Light theme")
+        : siteT("theme.toDark", null, "Switch to Sumi dark theme")
     );
   });
 }
@@ -156,23 +185,23 @@ function updateDownloadCTA() {
   if (info.badge && badgeImg) {
     cta.className = "app-store-badge";
     badgeImg.setAttribute("src", info.badge.src);
-    badgeImg.setAttribute("alt", info.badge.alt);
+    badgeImg.setAttribute("alt", siteT(info.badge.altKey, null, info.badge.altFallback));
     badgeImg.setAttribute("width", info.badge.width);
     badgeImg.hidden = false;
   } else {
     cta.className = "btn btn-primary btn-badge-match";
-    cta.textContent = info.cta;
+    cta.textContent = siteT(info.ctaKey, null, info.ctaFallback);
   }
   if (secondary) {
     if (info.badge) {
       secondary.setAttribute("href", RELEASES_URL);
-      secondary.textContent = "GitHub Releases";
+      secondary.textContent = siteT("home.githubReleases", null, "GitHub Releases");
     } else {
       secondary.setAttribute("href", APP_STORE_URL);
-      secondary.textContent = "App Store (macOS & iOS)";
+      secondary.textContent = siteT("home.appStoreCta", null, "App Store (macOS & iOS)");
     }
   }
-  note.textContent = info.note;
+  note.textContent = siteT(info.noteKey, null, info.noteFallback);
 }
 
 function damerauLevenshtein(a, b) {
@@ -260,9 +289,17 @@ function renderOmniSearch() {
   });
 
   if (matches.length === 0) {
-    status.textContent = "No matching demo entries. Try gihub, clodflare, has:passkey, or type:login has:totp.";
+    status.textContent = siteT(
+      "home.omniEmpty",
+      null,
+      "No matching demo entries. Try gihub, clodflare, has:passkey, or type:login has:totp."
+    );
   } else {
-    status.textContent = `${matches.length} of ${DEMO_ITEMS.length} synthetic demo items matched locally`;
+    status.textContent = siteT(
+      "home.omniStatus",
+      { matched: matches.length, total: DEMO_ITEMS.length },
+      `${matches.length} of ${DEMO_ITEMS.length} synthetic demo items matched locally`
+    );
   }
 
   list.textContent = "";
@@ -279,12 +316,14 @@ function renderOmniSearch() {
 
     const sub = document.createElement("span");
     sub.className = "result-sub";
+    sub.dir = "ltr";
     sub.textContent = item.sub;
 
     main.append(title, sub);
 
     const badge = document.createElement("span");
     badge.className = "result-reason";
+    badge.dir = "ltr";
     badge.textContent = reason;
 
     li.append(main, badge);
@@ -327,9 +366,9 @@ function wireControls() {
       if (!text) return;
       try {
         await navigator.clipboard.writeText(text);
-        btn.textContent = "Copied";
+        btn.textContent = siteT("action.copied", null, "Copied");
         window.setTimeout(() => {
-          btn.textContent = "Copy";
+          btn.textContent = siteT("action.copy", null, "Copy");
         }, 1600);
       } catch {
         // Clipboard unavailable in restricted context
@@ -338,7 +377,18 @@ function wireControls() {
   });
 }
 
+onSiteLocaleChange(() => {
+  updateThemeControls();
+  updateDownloadCTA();
+  renderOmniSearch();
+});
+
 wireControls();
 updateThemeControls();
 updateDownloadCTA();
 renderOmniSearch();
+initSiteI18n().then(() => {
+  updateThemeControls();
+  updateDownloadCTA();
+  renderOmniSearch();
+});

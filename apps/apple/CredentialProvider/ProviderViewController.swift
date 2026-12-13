@@ -14,11 +14,11 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
     private let status = NSTextField(wrappingLabelWithString: "")
     private let origin = NSTextField(wrappingLabelWithString: "")
     private let choices = NSPopUpButton()
-    private let touchIDButton = NSButton(title: "Unlock with Touch ID", target: nil, action: nil)
-    private let pinUnlockButton = NSButton(title: "Unlock with PIN", target: nil, action: nil)
-    private let signInButton = NSButton(title: "Sign in", target: nil, action: nil)
-    private let searchAllButton = NSButton(title: "Search all items", target: nil, action: nil)
-    private let fillButton = NSButton(title: "Fill password", target: nil, action: nil)
+    private let touchIDButton = NSButton(title: L10n("auth.unlock_with_touch_id"), target: nil, action: nil)
+    private let pinUnlockButton = NSButton(title: L10n("auth.unlock_with_pin"), target: nil, action: nil)
+    private let signInButton = NSButton(title: L10n("auth.sign_in"), target: nil, action: nil)
+    private let searchAllButton = NSButton(title: L10n("autofill.search_all_items"), target: nil, action: nil)
+    private let fillButton = NSButton(title: L10n("autofill.fill_password"), target: nil, action: nil)
     private let secondaryUnlockRow = NSStackView()
     private var request: CredentialProviderRequest?
     private var matches: [CredentialProviderChoice] = []
@@ -40,16 +40,21 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
             width: CredentialProviderMetrics.containerWidth,
             height: CredentialProviderMetrics.containerHeight
         ))
+        container.userInterfaceLayoutDirection = ClavigerL10n.isRTL ? .rightToLeft : .leftToRight
         let heading = NSTextField(labelWithString: "Claviger")
         heading.font = .systemFont(ofSize: CredentialProviderMetrics.headingFontSize, weight: .semibold)
-        server.placeholderString = "HTTPS Vaultwarden server"
-        email.placeholderString = "Email"
-        password.placeholderString = "Master password"
-        otp.placeholderString = "Authenticator code (if required)"
-        pinField.placeholderString = "Enter \(pinLength.rawValue)-digit PIN"
+        server.placeholderString = L10n("autofill.server_placeholder")
+        email.placeholderString = L10n("item.field.email")
+        password.placeholderString = L10n("auth.master_password")
+        otp.placeholderString = L10n("auth.authenticator_code_optional")
+        pinField.placeholderString = L10n("auth.enter_pin_fmt", pinLength.rawValue)
         pinField.delegate = self
-        proof.placeholderString = "Master password for this protected item"
-        searchField.placeholderString = "Search all vault logins"
+        proof.placeholderString = L10n("autofill.proof_placeholder")
+        for ltrField in [server, email, password, otp, pinField, proof] {
+            ltrField.userInterfaceLayoutDirection = .leftToRight
+            ltrField.baseWritingDirection = .leftToRight
+        }
+        searchField.placeholderString = L10n("autofill.search_placeholder")
         searchField.target = self
         searchField.action = #selector(searchQueryChanged)
         searchField.delegate = self
@@ -66,7 +71,7 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         fillButton.action = #selector(fill)
         choices.target = self
         choices.action = #selector(updateProof)
-        let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancel))
+        let cancelButton = NSButton(title: L10n("common.cancel"), target: self, action: #selector(cancel))
         secondaryUnlockRow.setViews([touchIDButton, pinUnlockButton], in: .leading)
         secondaryUnlockRow.orientation = .horizontal
         secondaryUnlockRow.spacing = CredentialProviderMetrics.buttonRowSpacing
@@ -191,7 +196,7 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         guard session != nil, canUseSearchAllFallback, !allLoginItems.isEmpty else { return }
         searchingAll = true
         searchField.stringValue = ""
-        status.stringValue = "Search all vault logins."
+        status.stringValue = L10n("autofill.status.search_all")
         renderFallbackSearchResults()
         refreshControls()
         view.window?.makeFirstResponder(searchField)
@@ -209,7 +214,7 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         signInButton.isEnabled = false
         pinUnlockButton.isEnabled = false
         touchIDButton.isEnabled = false
-        status.stringValue = "Opening vault…"
+        status.stringValue = L10n("autofill.status.opening")
         let revision = generation
         let isRegisterPasskey: Bool
         if case .registerPasskey = request {
@@ -257,7 +262,7 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         guard session == nil, let request, pinEnrolled else { return }
         let entered = PINUnlockCrypto.filterDigits(pinField.stringValue, length: pinLength)
         guard PINUnlockCrypto.isValidPIN(entered, length: pinLength) else {
-            status.stringValue = "Enter a \(pinLength.rawValue)-digit numeric PIN."
+            status.stringValue = L10n("auth.pin_numeric_error_fmt", pinLength.rawValue)
             refreshControls()
             return
         }
@@ -265,7 +270,7 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         pinUnlockButton.isEnabled = false
         touchIDButton.isEnabled = false
         signInButton.isEnabled = false
-        status.stringValue = "Unlocking with PIN…"
+        status.stringValue = L10n("autofill.status.unlocking_pin")
         let revision = generation
         guard let location = try? request.sessionDirectory() else { stop(.failed); return }
         let work = location.url
@@ -297,22 +302,22 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         let context = LAContext()
         var authError: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError) else {
-            status.stringValue = authError?.localizedDescription ?? "Biometric authentication is unavailable."
+            status.stringValue = authError?.localizedDescription ?? L10n("auth.biometrics.unavailable")
             refreshControls()
             return
         }
         touchIDButton.isEnabled = false
         pinUnlockButton.isEnabled = false
         signInButton.isEnabled = false
-        status.stringValue = "Verifying with \(biometricLabel(for: context))…"
+        status.stringValue = L10n("auth.biometrics.verifying_fmt", biometricLabel(for: context))
         let revision = generation
-        let reason = "Unlock Claviger to fill credentials"
+        let reason = L10n("auth.biometrics.autofill_reason")
         Task {
             do {
                 let verified = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
                 guard revision == generation else { return }
                 guard verified else {
-                    status.stringValue = "Biometric verification was not completed."
+                    status.stringValue = L10n("auth.biometrics.failed")
                     refreshControls()
                     return
                 }
@@ -375,11 +380,11 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
             if canUseSearchAllFallback && !allLoginItems.isEmpty {
                 searchingAll = true
                 searchField.stringValue = ""
-                status.stringValue = "No exact match for this site. Search all logins below."
+                status.stringValue = L10n("autofill.status.no_exact_match")
                 renderFallbackSearchResults()
             } else {
                 invalidate(keepRequest: true)
-                status.stringValue = "No vault credentials match this request."
+                status.stringValue = L10n("autofill.status.no_matches")
             }
         } else {
             searchingAll = false
@@ -418,7 +423,7 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         let menu = NSMenu()
         menu.autoenablesItems = false
         if filteredFallbackItems.isEmpty {
-            let empty = NSMenuItem(title: "No logins match \"\(searchField.stringValue)\"", action: nil, keyEquivalent: "")
+            let empty = NSMenuItem(title: L10n("autofill.status.no_search_match_fmt", searchField.stringValue), action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
         } else {
@@ -448,7 +453,7 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         case .faceID: "Face ID"
         case .touchID: "Touch ID"
         case .opticID: "Optic ID"
-        default: "Biometrics"
+        default: L10n("auth.biometrics.generic")
         }
     }
 
@@ -578,16 +583,16 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
     }
 
     private func refreshControls() {
-        origin.stringValue = request?.label.map { "Requested for \($0)" } ?? ""
+        origin.stringValue = request?.label.map { L10n("autofill.requested_for_fmt", $0) } ?? ""
         let unlocked = session != nil
         let selecting = unlocked && (!matches.isEmpty || searchingAll)
         let biometricsAvailable = canEvaluateBiometrics()
         for field in [server, email, password, otp] { field.isHidden = selecting }
-        pinField.placeholderString = "Enter \(pinLength.rawValue)-digit PIN"
+        pinField.placeholderString = L10n("auth.enter_pin_fmt", pinLength.rawValue)
         pinField.isHidden = selecting || !pinEnrolled
         pinUnlockButton.isHidden = selecting || !pinEnrolled
         pinUnlockButton.isEnabled = session == nil && request != nil && pinEnrolled && PINUnlockCrypto.isValidPIN(pinField.stringValue, length: pinLength)
-        touchIDButton.title = "Unlock with \(biometricLabel())"
+        touchIDButton.title = L10n("auth.unlock_with_biometric_fmt", biometricLabel())
         touchIDButton.isHidden = selecting || !biometricsAvailable
         touchIDButton.isEnabled = session == nil && request != nil && biometricsAvailable
         secondaryUnlockRow.isHidden = touchIDButton.isHidden && pinUnlockButton.isHidden
@@ -599,7 +604,7 @@ final class ProviderViewController: ASCredentialProviderViewController, NSSearch
         choices.isHidden = !selecting
         fillButton.isHidden = !selecting
         fillButton.isEnabled = selecting && (searchingAll ? !filteredFallbackItems.isEmpty : !matches.isEmpty)
-        fillButton.title = request?.actionTitle ?? "Fill password"
+        fillButton.title = request?.actionTitle ?? L10n("autofill.fill_password")
         updateProof()
     }
 

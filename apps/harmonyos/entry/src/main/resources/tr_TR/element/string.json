@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Claviger parola yöneticisi giriş modülü"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger Kasa UIAbility"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger sistem parola otomatik doldurma hizmeti"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger Otomatik Doldurma"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "TOTP doğrulayıcı gizli anahtarlarını içe aktarmak için QR kodlarını tarayın"
+    },
+    {
+      "name": "settings_title",
+      "value": "Ayarlar"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Biyometrik / HUKS donanım kilidi açma"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Yerel PIN kilidi açma (5 denemede silinir)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN Uzunluğu"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 hane"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 hane"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "PIN'i kaydet"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Koyu mod"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Katlandığında kasayı kilitle"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Panoyu otomatik temizle"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Otomatik kilit zaman aşımı"
+    },
+    {
+      "name": "settings_language",
+      "value": "Dil"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Sistem"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Kasa ve Eşitleme Durumu"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Eşitle / Yenile"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Kasayı kilitle"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Claviger Hakkında"
+    },
+    {
+      "name": "settings_author",
+      "value": "Geliştirici"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Önizleme demo modu (üretim dışı)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "HarmonyOS NEXT için sıfır bilgi kasası"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Yerel Kasa (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Sunucu oturumu aç"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Parmak izi / Yüz ile kilidi aç"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Kasanın kilidini aç"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "5 başarısız denemeden sonra PIN silindi — ana parolayı girin."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Önizleme demo modu (yerel çekirdek yok)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Kart bilgileri"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Kimlik bilgileri"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Notlar"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Onayla"
+    },
+    {
+      "name": "common_cancel",
+      "value": "İptal"
+    },
+    {
+      "name": "common_delete",
+      "value": "Sil"
+    },
+    {
+      "name": "common_save",
+      "value": "Kaydet"
+    },
+    {
+      "name": "common_back",
+      "value": "Geri"
+    }
+  ]
+}

@@ -558,6 +558,7 @@ export struct CipherDetailPage {
                   .fontSize(ClavigerTypography.totpCode)
                   .fontWeight(FontWeight.Bold)
                   .fontFamily('monospace')
+                  .direction(Direction.Ltr)
                   .fontColor(getClavigerColors(this.darkMode).accentPrimary)
               }
               .alignItems(HorizontalAlign.Start)
@@ -600,7 +601,7 @@ export struct CipherDetailPage {
           // Payment Card Details
           if (this.hasCardDetails()) {
             Column({ space: ClavigerSpacing.sm }) {
-              Text('Card Details')
+              Text($r('app.string.detail_card_details'))
                 .fontSize(ClavigerTypography.captionCompact)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(getClavigerColors(this.darkMode).textSecondary)
@@ -719,7 +720,7 @@ export struct CipherDetailPage {
           // Identity Details
           if (this.hasIdentityDetails()) {
             Column({ space: ClavigerSpacing.sm }) {
-              Text('Identity Details')
+              Text($r('app.string.detail_identity_details'))
                 .fontSize(ClavigerTypography.captionCompact)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(getClavigerColors(this.darkMode).textSecondary)
@@ -811,6 +812,7 @@ export struct CipherDetailPage {
                     Text(uri)
                       .fontSize(ClavigerTypography.rowTitle)
                       .fontColor(getClavigerColors(this.darkMode).accentPrimary)
+                      .direction(Direction.Ltr)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1)
@@ -843,7 +845,7 @@ export struct CipherDetailPage {
           if (this.cipher.notes && this.cipher.notes.trim().length > 0) {
             Column({ space: ClavigerSpacing.xs }) {
               Row({ space: ClavigerSpacing.xs }) {
-                Text('Notes')
+                Text($r('app.string.detail_notes'))
                   .fontSize(ClavigerTypography.captionCompact)
                   .fontColor(getClavigerColors(this.darkMode).textSecondary)
                   .layoutWeight(1)

@@ -1,4 +1,5 @@
 import common from '@ohos.app.ability.common';
+import { i18n } from '@kit.LocalizationKit';
 import { clavigerCore, syncVault } from '../bridge/ClavigerCoreBridge';
 import { copySecretWithFeedback, SymbolIconButton } from '../components/ClavigerComponents';
 import {
@@ -12,6 +13,7 @@ import {
   STORAGE_KEY_AUTO_LOCK_MIN,
   STORAGE_KEY_CLIPBOARD_CLEAR_SEC,
   STORAGE_KEY_DARK_MODE,
+  STORAGE_KEY_PREFERRED_LOCALE,
   VaultSession
 } from '../model/VaultTypes';
 import {
@@ -36,6 +38,37 @@ import {
 
 const CLIPBOARD_CLEAR_STEPS: number[] = [15, 30, 60, 0];
 
+interface LanguageOption {
+  code: string;
+  label: string;
+}
+
+const LANGUAGE_OPTIONS: LanguageOption[] = [
+  { code: 'default', label: 'System' },
+  { code: 'en-US', label: 'English' },
+  { code: 'zh-Hans', label: '简体中文' },
+  { code: 'zh-Hant', label: '繁體中文' },
+  { code: 'ja-JP', label: '日本語' },
+  { code: 'ko-KR', label: '한국어' },
+  { code: 'de-DE', label: 'Deutsch' },
+  { code: 'fr-FR', label: 'Français' },
+  { code: 'es-ES', label: 'Español' },
+  { code: 'pt-BR', label: 'Português (Brasil)' },
+  { code: 'it-IT', label: 'Italiano' },
+  { code: 'ru-RU', label: 'Русский' },
+  { code: 'nl-NL', label: 'Nederlands' },
+  { code: 'pl-PL', label: 'Polski' },
+  { code: 'tr-TR', label: 'Türkçe' },
+  { code: 'uk-UA', label: 'Українська' },
+  { code: 'vi-VN', label: 'Tiếng Việt' },
+  { code: 'id-ID', label: 'Bahasa Indonesia' },
+  { code: 'th-TH', label: 'ไทย' },
+  { code: 'hi-IN', label: 'हिन्दी' },
+  { code: 'sv-SE', label: 'Svenska' },
+  { code: 'ar-SA', label: 'العربية' },
+  { code: 'he-IL', label: 'עברית' }
+];
+
 @Entry
 @Component
 export struct SettingsPage {
@@ -54,6 +87,7 @@ export struct SettingsPage {
   @StorageLink(STORAGE_KEY_AUTO_LOCK_MIN) autoLockMinutes: number = 5;
   @StorageLink(STORAGE_KEY_CLIPBOARD_CLEAR_SEC) clipboardClearSeconds: number = ClavigerFoldable.clipboardAutoClearSec;
   @StorageLink(STORAGE_KEY_LOCK_ON_FOLD) lockOnFold: boolean = true;
+  @StorageLink(STORAGE_KEY_PREFERRED_LOCALE) preferredLocale: string = 'default';
   @State session: VaultSession = clavigerCore.getSession();
   @State statusMessage: string = '';
 
@@ -63,8 +97,35 @@ export struct SettingsPage {
       PersistentStorage.persistProp(STORAGE_KEY_AUTO_LOCK_MIN, 5);
       PersistentStorage.persistProp(STORAGE_KEY_DARK_MODE, this.darkMode);
       PersistentStorage.persistProp(STORAGE_KEY_LOCK_ON_FOLD, true);
+      PersistentStorage.persistProp(STORAGE_KEY_PREFERRED_LOCALE, 'default');
     } catch {
       // Previewer fallback when PersistentStorage is unavailable.
+    }
+  }
+
+  private preferredLanguageLabel(): string {
+    for (let i = 0; i < LANGUAGE_OPTIONS.length; i++) {
+      if (LANGUAGE_OPTIONS[i].code === this.preferredLocale) {
+        return LANGUAGE_OPTIONS[i].label;
+      }
+    }
+    return 'System';
+  }
+
+  private cyclePreferredLanguage(): void {
+    let currentIdx = 0;
+    for (let i = 0; i < LANGUAGE_OPTIONS.length; i++) {
+      if (LANGUAGE_OPTIONS[i].code === this.preferredLocale) {
+        currentIdx = i;
+        break;
+      }
+    }
+    const nextOption = LANGUAGE_OPTIONS[(currentIdx + 1) % LANGUAGE_OPTIONS.length];
+    this.preferredLocale = nextOption.code;
+    try {
+      i18n.System.setAppPreferredLanguage(nextOption.code);
+    } catch {
+      // Previewer fallback when LocalizationKit system call is unavailable.
     }
   }
 
@@ -197,7 +258,7 @@ export struct SettingsPage {
             })
           }
 
-          Text('Settings')
+          Text($r('app.string.settings_title'))
             .fontSize(ClavigerTypography.sectionTitle)
             .fontWeight(FontWeight.Bold)
             .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -207,7 +268,7 @@ export struct SettingsPage {
 
         Column({ space: ClavigerSpacing.md }) {
           Row() {
-            Text('Biometric / HUKS Hardware Unlock')
+            Text($r('app.string.settings_biometric_unlock'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .layoutWeight(1)
@@ -242,7 +303,7 @@ export struct SettingsPage {
           }
 
           Row() {
-            Text('Local PIN Unlock (5-attempt wipe)')
+            Text($r('app.string.settings_local_pin_unlock'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .layoutWeight(1)
@@ -254,12 +315,12 @@ export struct SettingsPage {
           .width('100%')
 
           Row({ space: ClavigerSpacing.sm }) {
-            Text('PIN Length')
+            Text($r('app.string.settings_pin_length'))
               .fontSize(ClavigerTypography.rowSubtitle)
               .fontColor(getClavigerColors(this.darkMode).textSecondary)
               .layoutWeight(1)
 
-            Button('4-Digit')
+            Button($r('app.string.settings_pin_4_digit'))
               .height(ClavigerLayout.controlHeight)
               .borderRadius(ClavigerRadius.control)
               .backgroundColor(
@@ -283,7 +344,7 @@ export struct SettingsPage {
                 pinUnlockService.setPreferredPinLength(4);
               })
 
-            Button('6-Digit')
+            Button($r('app.string.settings_pin_6_digit'))
               .height(ClavigerLayout.controlHeight)
               .borderRadius(ClavigerRadius.control)
               .backgroundColor(
@@ -345,7 +406,7 @@ export struct SettingsPage {
           }
 
           Row() {
-            Text('Dark Mode')
+            Text($r('app.string.settings_dark_mode'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .layoutWeight(1)
@@ -357,8 +418,22 @@ export struct SettingsPage {
           }
           .width('100%')
 
+          Row({ space: ClavigerSpacing.sm }) {
+            Text($r('app.string.settings_language'))
+              .fontSize(ClavigerTypography.body)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              .layoutWeight(1)
+            Button(this.preferredLanguageLabel())
+              .height(ClavigerLayout.compactTouchTarget)
+              .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              .borderRadius(ClavigerRadius.control)
+              .onClick(() => this.cyclePreferredLanguage())
+          }
+          .width('100%')
+
           Row() {
-            Text('Lock vault when folded')
+            Text($r('app.string.settings_lock_on_fold'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .layoutWeight(1)
@@ -370,7 +445,7 @@ export struct SettingsPage {
           .width('100%')
 
           Row({ space: ClavigerSpacing.sm }) {
-            Text('Clipboard Auto-Clear')
+            Text($r('app.string.settings_clipboard_clear'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .layoutWeight(1)
@@ -384,7 +459,7 @@ export struct SettingsPage {
           .width('100%')
 
           Row({ space: ClavigerSpacing.sm }) {
-            Text('Auto-Lock Timeout')
+            Text($r('app.string.settings_auto_lock_timeout'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .layoutWeight(1)
@@ -403,7 +478,7 @@ export struct SettingsPage {
         .borderRadius(ClavigerRadius.row)
 
         Column({ space: ClavigerSpacing.sm }) {
-          Text('Vault & Sync Status')
+          Text($r('app.string.settings_vault_sync_status'))
             .fontSize(ClavigerTypography.rowTitle)
             .fontWeight(FontWeight.Medium)
             .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -413,19 +488,25 @@ export struct SettingsPage {
           Text(`Keyfile: ${this.session.keyFilePath ? this.session.keyFilePath : 'Not attached'}`)
             .fontSize(ClavigerTypography.rowSubtitle)
             .fontColor(getClavigerColors(this.darkMode).textSecondary)
-          Text(`Core Engine: ${this.session.usingNativeCore ? 'Rust NAPI (.so)' : 'Preview Demo Mode (Non-Production)'}`)
-            .fontSize(ClavigerTypography.rowSubtitle)
-            .fontColor(getClavigerColors(this.darkMode).textSecondary)
+          if (this.session.usingNativeCore) {
+            Text('Core Engine: Rust NAPI (.so)')
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).textSecondary)
+          } else {
+            Text($r('app.string.settings_preview_demo'))
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).textSecondary)
+          }
 
           Row({ space: ClavigerSpacing.sm }) {
-            Button('Sync / Refresh')
+            Button($r('app.string.settings_sync_refresh'))
               .height(ClavigerLayout.compactTouchTarget)
               .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
               .fontColor(getClavigerColors(this.darkMode).textOnAccent)
               .borderRadius(ClavigerRadius.control)
               .onClick(() => this.handleSyncNow())
 
-            Button('Lock Vault')
+            Button($r('app.string.settings_lock_vault'))
               .height(ClavigerLayout.compactTouchTarget)
               .backgroundColor(getClavigerColors(this.darkMode).statusDanger)
               .fontColor(getClavigerColors(this.darkMode).textOnAccent)
@@ -450,7 +531,7 @@ export struct SettingsPage {
         .borderRadius(ClavigerRadius.row)
 
         Column({ space: ClavigerSpacing.sm }) {
-          Text('About Claviger')
+          Text($r('app.string.settings_about_claviger'))
             .fontSize(ClavigerTypography.rowTitle)
             .fontWeight(FontWeight.Medium)
             .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -459,7 +540,7 @@ export struct SettingsPage {
             .fontColor(getClavigerColors(this.darkMode).textSecondary)
 
           Row({ space: ClavigerSpacing.sm }) {
-            Text('Author')
+            Text($r('app.string.settings_author'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
             Blank()

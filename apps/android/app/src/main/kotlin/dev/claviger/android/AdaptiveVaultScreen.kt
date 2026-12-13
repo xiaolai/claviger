@@ -112,6 +112,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -134,7 +135,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -149,6 +152,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.layout.FoldingFeature
@@ -221,6 +225,8 @@ fun AdaptiveVaultScreen(
     onDeleteFolder: (folderId: String) -> Unit = {},
     onExportLocalVault: () -> Unit = {},
     onSelectVault: (String?) -> Unit = {},
+    selectedLanguageTag: String = AppLocaleManager.SYSTEM_TAG,
+    onSelectLanguage: (String) -> Unit = {},
 ) {
     val adaptiveInfo = currentWindowAdaptiveInfo()
     val windowSizeClass = adaptiveInfo.windowSizeClass
@@ -466,6 +472,8 @@ fun AdaptiveVaultScreen(
                         onManageFolders = { showManageFoldersDialog = true },
                         onExportLocalVault = onExportLocalVault,
                         folderCount = uiState.folders.size,
+                        selectedLanguageTag = selectedLanguageTag,
+                        onSelectLanguage = onSelectLanguage,
                         onLock = onLock,
                         onSignOut = onSignOut,
                     )
@@ -676,6 +684,11 @@ private fun ItemBadge(
         uris = uris,
         size = size,
     )
+}
+
+@Composable
+private fun LtrData(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content = content)
 }
 
 @Composable
@@ -2445,11 +2458,13 @@ private fun VaultInspectorPane(
                                     }
                                 }
                                 if (revealedPassword != null) {
-                                    Text(
-                                        text = buildColorCodedSecret(revealedPassword, colors),
-                                        fontFamily = FontFamily.Monospace,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
+                                    LtrData {
+                                        Text(
+                                            text = buildColorCodedSecret(revealedPassword, colors),
+                                            fontFamily = FontFamily.Monospace,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                    }
                                     Spacer(Modifier.height(ClavigerTokens.Spacing.xs))
                                     PasswordStrengthBar(password = revealedPassword)
                                 } else {
@@ -2536,12 +2551,14 @@ private fun VaultInspectorPane(
                                 strokeWidth = ClavigerTokens.Stroke.totpRing,
                             )
                             Spacer(Modifier.width(ClavigerTokens.Spacing.md))
-                            Text(
-                                text = if (!isTotpRevealed || item.totpCode == null) "••• •••" else item.totpCode,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.headlineSmall,
-                            )
+                            LtrData {
+                                Text(
+                                    text = if (!isTotpRevealed || item.totpCode == null) "••• •••" else item.totpCode,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                )
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (item.reprompt) {
@@ -2599,14 +2616,17 @@ private fun VaultInspectorPane(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = uri,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.totpRingActive,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                LtrData {
+                                    Text(
+                                        text = uri,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.totpRingActive,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                             Row {
                                 IconButton(
                                     onClick = { onOpenUri(uri) },
@@ -3183,40 +3203,42 @@ private fun VaultExtraPane(
                             Text("Digits", color = colors.secretDigit, style = MaterialTheme.typography.labelMedium)
                             Text("Symbols", color = colors.secretSymbol, style = MaterialTheme.typography.labelMedium)
                         }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
-                        ) {
-                            secret.forEachIndexed { index, ch ->
-                                val charColor = when {
-                                    ch.isDigit() -> colors.secretDigit
-                                    ch.isLetter() -> colors.secretLetter
-                                    else -> colors.secretSymbol
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(ClavigerTokens.Radius.control),
-                                    color = colors.bgSurface,
-                                    modifier = Modifier.widthIn(min = ClavigerTokens.Card.largeTypeCell),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(
-                                            horizontal = ClavigerTokens.Spacing.sm,
-                                            vertical = ClavigerTokens.Spacing.tight,
-                                        ),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
+                        LtrData {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                            ) {
+                                secret.forEachIndexed { index, ch ->
+                                    val charColor = when {
+                                        ch.isDigit() -> colors.secretDigit
+                                        ch.isLetter() -> colors.secretLetter
+                                        else -> colors.secretSymbol
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                                        color = colors.bgSurface,
+                                        modifier = Modifier.widthIn(min = ClavigerTokens.Card.largeTypeCell),
                                     ) {
-                                        Text(
-                                            text = ch.toString(),
-                                            color = charColor,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.headlineSmall,
-                                        )
-                                        Text(
-                                            text = "${index + 1}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(
+                                                horizontal = ClavigerTokens.Spacing.sm,
+                                                vertical = ClavigerTokens.Spacing.tight,
+                                            ),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Text(
+                                                text = ch.toString(),
+                                                color = charColor,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.headlineSmall,
+                                            )
+                                            Text(
+                                                text = "${index + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -3327,22 +3349,26 @@ private fun TabletopCredentialStage(
                         strokeWidth = ClavigerTokens.Stroke.totpRingTabletop,
                     )
                     Spacer(Modifier.width(ClavigerTokens.Spacing.md))
-                    Text(
-                        text = item.totpCode,
-                        fontSize = ClavigerTokens.Totp.digitsTabletopSp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    LtrData {
+                        Text(
+                            text = item.totpCode,
+                            fontSize = ClavigerTokens.Totp.digitsTabletopSp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                     Spacer(Modifier.width(ClavigerTokens.Spacing.xl))
                 }
                 Column {
                     Text("PASSWORD", style = MaterialTheme.typography.labelSmall)
                     if (revealedSecret != null) {
-                        Text(
-                            text = buildColorCodedSecret(revealedSecret, colors),
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                        LtrData {
+                            Text(
+                                text = buildColorCodedSecret(revealedSecret, colors),
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
                     } else {
                         Text(
                             text = "••••••••••••",
@@ -3547,6 +3573,8 @@ private fun SettingsPane(
     onManageFolders: () -> Unit = {},
     onExportLocalVault: () -> Unit = {},
     folderCount: Int = 0,
+    selectedLanguageTag: String = AppLocaleManager.SYSTEM_TAG,
+    onSelectLanguage: (String) -> Unit = {},
     onLock: () -> Unit,
     onSignOut: () -> Unit = {},
 ) {
@@ -3570,8 +3598,8 @@ private fun SettingsPane(
     if (showSignOutConfirm) {
         AlertDialog(
             onDismissRequest = { showSignOutConfirm = false },
-            title = { Text("Sign Out?") },
-            text = { Text("Signing out removes the cached vault, biometrics, and local PIN from this device.") },
+            title = { Text(stringResource(R.string.settings_sign_out_title)) },
+            text = { Text(stringResource(R.string.settings_sign_out_body)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -3579,12 +3607,12 @@ private fun SettingsPane(
                         onSignOut()
                     },
                 ) {
-                    Text("Sign Out")
+                    Text(stringResource(R.string.settings_sign_out))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSignOutConfirm = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -3598,20 +3626,22 @@ private fun SettingsPane(
                 .padding(ClavigerTokens.Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
         ) {
-            Text("Security & Auto-Lock", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.settings_security_title), style = MaterialTheme.typography.titleLarge)
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Unlock with Fingerprint / Biometrics", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_biometric_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        if (biometricAvailable) {
-                            "Uses AndroidKeyStore hardware-backed key (with OS device credential fallback)"
-                        } else {
-                            "No biometric or device credential enrolled on this device"
-                        },
+                        stringResource(
+                            if (biometricAvailable) {
+                                R.string.settings_biometric_available
+                            } else {
+                                R.string.settings_biometric_unavailable
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3629,9 +3659,9 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Unlock with Local PIN", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_pin_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "PBKDF2-SHA256 (200k) + AES-256-GCM · wipes after ${ClavigerTokens.Pin.maxAttempts} failed attempts",
+                        stringResource(R.string.settings_pin_subtitle, ClavigerTokens.Pin.maxAttempts),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3649,14 +3679,14 @@ private fun SettingsPane(
             }
             if (pinEnabled) {
                 OutlinedButton(onClick = { showPinSetupDialog = true }) {
-                    Text("Change $pinLength-digit PIN")
+                    Text(stringResource(R.string.settings_pin_change, pinLength))
                 }
             }
             HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
             Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
-                Text("Auto-Lock Timeout", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.settings_autolock_title), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Locks the vault after spending the selected time in the background",
+                    stringResource(R.string.settings_autolock_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3672,19 +3702,41 @@ private fun SettingsPane(
             }
             HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
             Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
-                Text("Clipboard Auto-Clear", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.settings_clipboard_title), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Automatically clears copied secrets from the clipboard",
+                    stringResource(R.string.settings_clipboard_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val neverLabel = stringResource(R.string.common_never)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
-                    val options = listOf(15 to "15s", 30 to "30s", 60 to "60s", 0 to "Never")
+                    val options = listOf(15 to "15s", 30 to "30s", 60 to "60s", 0 to neverLabel)
                     items(options, key = { it.first }) { (seconds, label) ->
                         FilterChip(
                             selected = clipboardClearSeconds == seconds,
                             onClick = { onSelectClipboardClearSeconds(seconds) },
                             label = { Text(label) },
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+            Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                Text(stringResource(R.string.settings_language_title), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.settings_language_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val systemLabel = stringResource(R.string.settings_language_system)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                    items(AppLocaleManager.supportedLanguages, key = { it.tag }) { lang ->
+                        FilterChip(
+                            selected = selectedLanguageTag == lang.tag,
+                            onClick = { onSelectLanguage(lang.tag) },
+                            label = {
+                                Text(if (lang.tag == AppLocaleManager.SYSTEM_TAG) systemLabel else lang.nativeLabel)
+                            },
                         )
                     }
                 }
@@ -3696,13 +3748,15 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("System AutoFill Service", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_autofill_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        if (autofillEnabled) {
-                            "Claviger is enabled as your Android AutoFill service"
-                        } else {
-                            "Enable Claviger in Android settings to autofill apps and browsers"
-                        },
+                        stringResource(
+                            if (autofillEnabled) {
+                                R.string.settings_autofill_enabled
+                            } else {
+                                R.string.settings_autofill_disabled
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3710,12 +3764,12 @@ private fun SettingsPane(
                 if (autofillEnabled) {
                     Icon(
                         imageVector = Icons.Outlined.VerifiedUser,
-                        contentDescription = "AutoFill Enabled",
+                        contentDescription = stringResource(R.string.settings_autofill_cd),
                         tint = LocalClavigerColors.current.strengthStrong,
                     )
                 } else {
                     OutlinedButton(onClick = onOpenAutofillSettings) {
-                        Text("Enable")
+                        Text(stringResource(R.string.common_enable))
                     }
                 }
             }
@@ -3726,9 +3780,9 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Lock vault when folded", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_lock_on_fold_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Automatically locks when folding shut to cover screen",
+                        stringResource(R.string.settings_lock_on_fold_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3742,19 +3796,24 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Vault Health", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_vault_health_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
                         if (vaultHealth.totalIssueCount == 0) {
-                            "${vaultHealth.checkedCount} logins checked · No weak or reused passwords"
+                            stringResource(R.string.settings_vault_health_clean, vaultHealth.checkedCount)
                         } else {
-                            "${vaultHealth.weakItems.size} weak · ${vaultHealth.reusedItems.size} reused across ${vaultHealth.checkedCount} logins"
+                            stringResource(
+                                R.string.settings_vault_health_issues,
+                                vaultHealth.weakItems.size,
+                                vaultHealth.reusedItems.size,
+                                vaultHealth.checkedCount,
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 OutlinedButton(onClick = onOpenVaultHealth) {
-                    Text("Inspect")
+                    Text(stringResource(R.string.common_inspect))
                 }
             }
             HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
@@ -3764,15 +3823,15 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Folders", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_folders_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "$folderCount folder(s) · Create, rename, or delete folders",
+                        pluralStringResource(R.plurals.settings_folders_summary, folderCount, folderCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 OutlinedButton(onClick = onManageFolders) {
-                    Text("Manage")
+                    Text(stringResource(R.string.common_manage))
                 }
             }
             HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
@@ -3782,21 +3841,21 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Encrypted Backup (.claviger)", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_backup_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Export AES-256-GCM encrypted local vault archive",
+                        stringResource(R.string.settings_backup_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 OutlinedButton(onClick = onExportLocalVault) {
-                    Text("Export")
+                    Text(stringResource(R.string.common_export))
                 }
             }
             if (accountEmail.isNotBlank()) {
                 HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
                 Text(
-                    text = "Account · $accountEmail",
+                    text = stringResource(R.string.settings_account, accountEmail),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3812,7 +3871,7 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("About Claviger", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
                         text = AppVersionInfo.currentDisplay,
                         style = MaterialTheme.typography.bodySmall,
@@ -3834,7 +3893,7 @@ private fun SettingsPane(
                     },
                     modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
                 ) {
-                    Text(if (copiedVersion) "Copied" else "Copy")
+                    Text(stringResource(if (copiedVersion) R.string.common_copied else R.string.common_copy))
                 }
             }
             HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
@@ -3850,7 +3909,7 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Author", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_author), style = MaterialTheme.typography.bodyLarge)
                     Text(
                         text = AppVersionInfo.AUTHOR_DISPLAY,
                         style = MaterialTheme.typography.bodySmall,
@@ -3862,7 +3921,7 @@ private fun SettingsPane(
                 Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                    contentDescription = "Open Author Website",
+                    contentDescription = stringResource(R.string.settings_open_author_cd),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -3879,7 +3938,7 @@ private fun SettingsPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("GitHub", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_github), style = MaterialTheme.typography.bodyLarge)
                     Text(
                         text = AppVersionInfo.REPOSITORY_DISPLAY,
                         style = MaterialTheme.typography.bodySmall,
@@ -3891,7 +3950,7 @@ private fun SettingsPane(
                 Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                    contentDescription = "Open GitHub Repository",
+                    contentDescription = stringResource(R.string.settings_open_github_cd),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -3902,7 +3961,7 @@ private fun SettingsPane(
             ) {
                 Icon(Icons.Default.Lock, contentDescription = null)
                 Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
-                Text("Lock Vault Now")
+                Text(stringResource(R.string.settings_lock_vault_now))
             }
             OutlinedButton(
                 onClick = { showSignOutConfirm = true },
@@ -3910,7 +3969,7 @@ private fun SettingsPane(
             ) {
                 Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
                 Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
-                Text("Sign Out")
+                Text(stringResource(R.string.settings_sign_out))
             }
         }
     }
@@ -4061,12 +4120,15 @@ private fun GeneratorPane(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = buildColorCodedSecret(generated, colors),
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            LtrData {
+                                Text(
+                                    text = buildColorCodedSecret(generated, colors),
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { regenerate(options) },
                             modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),

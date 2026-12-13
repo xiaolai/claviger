@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Входной модуль менеджера паролей Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility хранилища Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Системная служба автозаполнения паролей Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Автозаполнение Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Сканирование QR-кодов для импорта секретов TOTP-аутентификатора"
+    },
+    {
+      "name": "settings_title",
+      "value": "Настройки"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Биометрия / аппаратная разблокировка HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Локальный PIN-код (сброс после 5 попыток)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Длина PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 цифры"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 цифр"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Сохранить PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Тёмная тема"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Блокировать при складывании"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Автоочистка буфера обмена"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Тайм-аут автоблокировки"
+    },
+    {
+      "name": "settings_language",
+      "value": "Язык"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Системный"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Состояние хранилища и синхронизации"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Синхронизировать / Обновить"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Заблокировать хранилище"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "О Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Автор"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Демо-режим предпросмотра (не для продакшена)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Хранилище с нулевым разглашением для HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Локальное хранилище (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Вход на сервер"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Разблокировать по отпечатку / лицу"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Разблокировать хранилище"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN удалён после 5 неудачных попыток — введите мастер-пароль."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Демо-режим предпросмотра (без нативного ядра)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Данные карты"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Личные данные"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Заметки"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Подтвердить"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Отмена"
+    },
+    {
+      "name": "common_delete",
+      "value": "Удалить"
+    },
+    {
+      "name": "common_save",
+      "value": "Сохранить"
+    },
+    {
+      "name": "common_back",
+      "value": "Назад"
+    }
+  ]
+}

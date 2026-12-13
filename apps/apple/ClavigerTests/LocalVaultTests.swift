@@ -331,3 +331,34 @@ import Testing
         #expect(vault.items.first?.name == "Extension Test")
     }
 }
+
+@Test func localVaultLogoutClearsOfflineSessionBookmarkAndDoesNotReuseOldSession() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-logout-test-\(UUID().uuidString)")
+    let stateDir = dir.appendingPathComponent("state")
+    let vaultFile = dir.appendingPathComponent("Active.dat")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple!"
+    let session = VaultSession(stateDirectory: stateDir)
+    _ = try await session.createLocalVault(at: vaultFile, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    #expect(await session.offlineAccount() != nil)
+    #expect(await session.localVaultURL()?.standardizedFileURL.resolvingSymlinksInPath() == vaultFile.standardizedFileURL.resolvingSymlinksInPath())
+
+    try await session.enrollPIN("123456", length: .six)
+    let enrolledPIN = await session.pinState()
+    #expect(enrolledPIN.enrolled)
+    #expect(enrolledPIN.length == .six)
+
+    try await session.logOut()
+    #expect(await session.offlineAccount() == nil)
+    #expect(await session.localVaultURL() == nil)
+    let afterLogoutPIN = await session.pinState()
+    #expect(!afterLogoutPIN.enrolled)
+
+    _ = try await session.openLocalVault(at: vaultFile, password: password)
+    #expect(await session.offlineAccount() != nil)
+    let afterReopenPIN = await session.pinState()
+    #expect(!afterReopenPIN.enrolled)
+    try await session.logOut()
+}

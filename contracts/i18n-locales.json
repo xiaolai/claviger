@@ -1,0 +1,477 @@
+{
+  "schemaVersion": 2,
+  "sourceLocale": "en",
+  "locales": [
+    {
+      "code": "en",
+      "englishName": "English",
+      "nativeName": "English",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "zh-Hans",
+      "englishName": "Chinese (Simplified)",
+      "nativeName": "简体中文",
+      "direction": "ltr",
+      "pluralForms": ["other"]
+    },
+    {
+      "code": "zh-Hant",
+      "englishName": "Chinese (Traditional)",
+      "nativeName": "繁體中文",
+      "direction": "ltr",
+      "pluralForms": ["other"]
+    },
+    {
+      "code": "ja",
+      "englishName": "Japanese",
+      "nativeName": "日本語",
+      "direction": "ltr",
+      "pluralForms": ["other"]
+    },
+    {
+      "code": "ko",
+      "englishName": "Korean",
+      "nativeName": "한국어",
+      "direction": "ltr",
+      "pluralForms": ["other"]
+    },
+    {
+      "code": "de",
+      "englishName": "German",
+      "nativeName": "Deutsch",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "fr",
+      "englishName": "French",
+      "nativeName": "Français",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "es",
+      "englishName": "Spanish",
+      "nativeName": "Español",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "pt-BR",
+      "englishName": "Portuguese (Brazil)",
+      "nativeName": "Português (Brasil)",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "it",
+      "englishName": "Italian",
+      "nativeName": "Italiano",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "ru",
+      "englishName": "Russian",
+      "nativeName": "Русский",
+      "direction": "ltr",
+      "pluralForms": ["one", "few", "many", "other"]
+    },
+    {
+      "code": "nl",
+      "englishName": "Dutch",
+      "nativeName": "Nederlands",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "pl",
+      "englishName": "Polish",
+      "nativeName": "Polski",
+      "direction": "ltr",
+      "pluralForms": ["one", "few", "many", "other"]
+    },
+    {
+      "code": "tr",
+      "englishName": "Turkish",
+      "nativeName": "Türkçe",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "uk",
+      "englishName": "Ukrainian",
+      "nativeName": "Українська",
+      "direction": "ltr",
+      "pluralForms": ["one", "few", "many", "other"]
+    },
+    {
+      "code": "vi",
+      "englishName": "Vietnamese",
+      "nativeName": "Tiếng Việt",
+      "direction": "ltr",
+      "pluralForms": ["other"]
+    },
+    {
+      "code": "id",
+      "englishName": "Indonesian",
+      "nativeName": "Bahasa Indonesia",
+      "direction": "ltr",
+      "pluralForms": ["other"]
+    },
+    {
+      "code": "th",
+      "englishName": "Thai",
+      "nativeName": "ไทย",
+      "direction": "ltr",
+      "pluralForms": ["other"]
+    },
+    {
+      "code": "hi",
+      "englishName": "Hindi",
+      "nativeName": "हिन्दी",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "sv",
+      "englishName": "Swedish",
+      "nativeName": "Svenska",
+      "direction": "ltr",
+      "pluralForms": ["one", "other"]
+    },
+    {
+      "code": "ar",
+      "englishName": "Arabic",
+      "nativeName": "العربية",
+      "direction": "rtl",
+      "pluralForms": ["zero", "one", "two", "few", "many", "other"]
+    },
+    {
+      "code": "he",
+      "englishName": "Hebrew",
+      "nativeName": "עברית",
+      "direction": "rtl",
+      "pluralForms": ["one", "two", "many", "other"]
+    }
+  ],
+  "properNounAllowlist": [
+    "Claviger",
+    "Vaultwarden",
+    "Bitwarden",
+    "1Password",
+    "LastPass",
+    "Dashlane",
+    "KeePass",
+    "KeePassXC",
+    "Chrome",
+    "Chromium",
+    "Firefox",
+    "Safari",
+    "Edge",
+    "Brave",
+    "Arc",
+    "Vivaldi",
+    "Argon2id",
+    "AES-256-GCM",
+    "AES-256",
+    "HMAC-SHA256",
+    "SHA-1",
+    "SHA-256",
+    "PBKDF2",
+    "TOTP",
+    "HOTP",
+    "OTP",
+    "2FA",
+    "MFA",
+    "Passkey",
+    "Passkeys",
+    "SSH",
+    "Ed25519",
+    "RSA",
+    "ECDSA",
+    "WebAuthn",
+    "FIDO2",
+    "Face ID",
+    "Touch ID",
+    "Optic ID",
+    "AutoFill",
+    "HIBP",
+    "Have I Been Pwned",
+    "Watchtower",
+    "HTTP",
+    "HTTPS",
+    "URL",
+    "URI",
+    "PIN",
+    "CVV",
+    "CVC",
+    "CSV",
+    "JSON",
+    "KDBX",
+    "PDF",
+    "QR",
+    "HTML",
+    "Markdown",
+    "Base32",
+    "UUID",
+    "CLI",
+    "SDK",
+    "API",
+    "App Store",
+    "TestFlight",
+    "iCloud",
+    "iPhone",
+    "iPad",
+    "iPadOS",
+    "iOS",
+    "Mac",
+    "macOS",
+    "Apple",
+    "Android",
+    "HarmonyOS",
+    "HarmonyOS NEXT",
+    "Windows",
+    "Linux",
+    "GitHub",
+    "ISC",
+    "MIT",
+    "SSH_AUTH_SOCK",
+    "otpauth",
+    "claviger.pro",
+    "lixiaolai.com",
+    "@xiaolai"
+  ],
+  "untranslatedExemptKeys": [
+    "CFBundleDisplayName",
+    "CFBundleName",
+    "NSHumanReadableCopyright",
+    "app_name"
+  ],
+  "surfaces": {
+    "apple": {
+      "format": "apple-lproj",
+      "root": "apps/apple/Support/Localization",
+      "files": [
+        "Localizable.strings",
+        "Localizable.stringsdict",
+        "InfoPlist.strings"
+      ],
+      "requiredInfoPlistKeys": [
+        "CFBundleDisplayName",
+        "NSHumanReadableCopyright",
+        "NSFaceIDUsageDescription",
+        "NSCameraUsageDescription"
+      ],
+      "localeMap": {
+        "en": "en.lproj",
+        "zh-Hans": "zh-Hans.lproj",
+        "zh-Hant": "zh-Hant.lproj",
+        "ja": "ja.lproj",
+        "ko": "ko.lproj",
+        "de": "de.lproj",
+        "fr": "fr.lproj",
+        "es": "es.lproj",
+        "pt-BR": "pt-BR.lproj",
+        "it": "it.lproj",
+        "ru": "ru.lproj",
+        "nl": "nl.lproj",
+        "pl": "pl.lproj",
+        "tr": "tr.lproj",
+        "uk": "uk.lproj",
+        "vi": "vi.lproj",
+        "id": "id.lproj",
+        "th": "th.lproj",
+        "hi": "hi.lproj",
+        "sv": "sv.lproj",
+        "ar": "ar.lproj",
+        "he": "he.lproj"
+      },
+      "bundleWiring": {
+        "packageSwift": "Package.swift",
+        "xcodegenSpecs": [
+          "apps/apple/project.yml",
+          "apps/apple/Mobile/project.yml",
+          "apps/apple/Mobile/provider-project.yml",
+          "apps/apple/CredentialProvider/project.yml"
+        ],
+        "buildScripts": [
+          "scripts/build-native-app.sh",
+          "scripts/archive-macos-appstore.sh",
+          "scripts/archive-mobile-appstore.sh"
+        ],
+        "deprecatedPath": "Support/ItemMetadata"
+      }
+    },
+    "android": {
+      "format": "android-xml",
+      "root": "apps/android/res",
+      "file": "strings.xml",
+      "localeMap": {
+        "en": "values",
+        "zh-Hans": "values-b+zh+Hans",
+        "zh-Hant": "values-b+zh+Hant",
+        "ja": "values-ja",
+        "ko": "values-ko",
+        "de": "values-de",
+        "fr": "values-fr",
+        "es": "values-es",
+        "pt-BR": "values-pt-rBR",
+        "it": "values-it",
+        "ru": "values-ru",
+        "nl": "values-nl",
+        "pl": "values-pl",
+        "tr": "values-tr",
+        "uk": "values-uk",
+        "vi": "values-vi",
+        "id": "values-id",
+        "th": "values-th",
+        "hi": "values-hi",
+        "sv": "values-sv",
+        "ar": "values-ar",
+        "he": "values-he"
+      },
+      "alternateLocaleMap": {
+        "pt-BR": ["values-b+pt+BR"],
+        "id": ["values-in"],
+        "he": ["values-iw"]
+      }
+    },
+    "harmonyos": {
+      "format": "harmonyos-json",
+      "root": "apps/harmonyos/entry/src/main/resources",
+      "file": "element/string.json",
+      "localeMap": {
+        "en": "base",
+        "zh-Hans": "zh_CN",
+        "zh-Hant": "zh_TW",
+        "ja": "ja_JP",
+        "ko": "ko_KR",
+        "de": "de_DE",
+        "fr": "fr_FR",
+        "es": "es_ES",
+        "pt-BR": "pt_BR",
+        "it": "it_IT",
+        "ru": "ru_RU",
+        "nl": "nl_NL",
+        "pl": "pl_PL",
+        "tr": "tr_TR",
+        "uk": "uk_UA",
+        "vi": "vi_VN",
+        "id": "id_ID",
+        "th": "th_TH",
+        "hi": "hi_IN",
+        "sv": "sv_SE",
+        "ar": "ar_SA",
+        "he": "he_IL"
+      },
+      "alternateLocaleMap": {
+        "ar": ["ar_EG", "ar_AE", "ar"],
+        "he": ["iw_IL", "he"],
+        "id": ["in_ID", "id"],
+        "it": ["it"],
+        "ru": ["ru"],
+        "nl": ["nl"],
+        "pl": ["pl"],
+        "tr": ["tr"],
+        "uk": ["uk"],
+        "vi": ["vi"],
+        "th": ["th"],
+        "hi": ["hi"],
+        "sv": ["sv"]
+      }
+    },
+    "web": {
+      "format": "flat-json",
+      "root": "apps/web/i18n",
+      "alternateRoots": ["apps/web/locales"],
+      "localeMap": {
+        "en": "en.json",
+        "zh-Hans": "zh-Hans.json",
+        "zh-Hant": "zh-Hant.json",
+        "ja": "ja.json",
+        "ko": "ko.json",
+        "de": "de.json",
+        "fr": "fr.json",
+        "es": "es.json",
+        "pt-BR": "pt-BR.json",
+        "it": "it.json",
+        "ru": "ru.json",
+        "nl": "nl.json",
+        "pl": "pl.json",
+        "tr": "tr.json",
+        "uk": "uk.json",
+        "vi": "vi.json",
+        "id": "id.json",
+        "th": "th.json",
+        "hi": "hi.json",
+        "sv": "sv.json",
+        "ar": "ar.json",
+        "he": "he.json"
+      }
+    },
+    "mv3": {
+      "format": "mv3-messages-json",
+      "root": "extensions/mv3/_locales",
+      "file": "messages.json",
+      "localeMap": {
+        "en": "en",
+        "zh-Hans": "zh_CN",
+        "zh-Hant": "zh_TW",
+        "ja": "ja",
+        "ko": "ko",
+        "de": "de",
+        "fr": "fr",
+        "es": "es",
+        "pt-BR": "pt_BR",
+        "it": "it",
+        "ru": "ru",
+        "nl": "nl",
+        "pl": "pl",
+        "tr": "tr",
+        "uk": "uk",
+        "vi": "vi",
+        "id": "id",
+        "th": "th",
+        "hi": "hi",
+        "sv": "sv",
+        "ar": "ar",
+        "he": "he"
+      },
+      "alternateLocaleMap": {
+        "he": ["iw"]
+      }
+    },
+    "desktop": {
+      "format": "flat-json",
+      "root": "apps/desktop/i18n",
+      "alternateRoots": ["apps/desktop/locales"],
+      "localeMap": {
+        "en": "en.json",
+        "zh-Hans": "zh-Hans.json",
+        "zh-Hant": "zh-Hant.json",
+        "ja": "ja.json",
+        "ko": "ko.json",
+        "de": "de.json",
+        "fr": "fr.json",
+        "es": "es.json",
+        "pt-BR": "pt-BR.json",
+        "it": "it.json",
+        "ru": "ru.json",
+        "nl": "nl.json",
+        "pl": "pl.json",
+        "tr": "tr.json",
+        "uk": "uk.json",
+        "vi": "vi.json",
+        "id": "id.json",
+        "th": "th.json",
+        "hi": "hi.json",
+        "sv": "sv.json",
+        "ar": "ar.json",
+        "he": "he.json"
+      }
+    }
+  }
+}

@@ -6,12 +6,12 @@
  * Keep synchronized with contracts/app-metadata.json (enforced by scripts/verify-parity.mjs).
  */
 
-#define CLAVIGER_VERSION_MAJOR 0
-#define CLAVIGER_VERSION_MINOR 4
+#define CLAVIGER_VERSION_MAJOR 1
+#define CLAVIGER_VERSION_MINOR 0
 #define CLAVIGER_VERSION_PATCH 1
 
-#define CLAVIGER_VERSION_STRING "0.4.2"
-#define CLAVIGER_VERSION_WIDE L"0.4.2"
+#define CLAVIGER_VERSION_STRING "1.0.1"
+#define CLAVIGER_VERSION_WIDE L"1.0.1"
 
 #define CLAVIGER_AUTHOR_HANDLE "@xiaolai"
 #define CLAVIGER_AUTHOR_HANDLE_WIDE L"@xiaolai"

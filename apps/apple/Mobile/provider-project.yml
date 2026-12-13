@@ -22,11 +22,36 @@ targets:
       - MobileMetrics.swift
       - CredentialIdentityIndexer.swift
       - ../ClavigerCore
+      - path: ../Support/Localization
       - path: Support/PrivacyInfo.xcprivacy
         buildPhase: resources
     info:
       path: Support/PasswordProviderInfo.plist
       properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+          - zh-Hant
+          - ja
+          - ko
+          - de
+          - fr
+          - es
+          - pt-BR
+          - it
+          - ru
+          - nl
+          - pl
+          - tr
+          - uk
+          - vi
+          - id
+          - th
+          - hi
+          - sv
+          - ar
+          - he
         CFBundleDisplayName: Claviger
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -34,6 +59,7 @@ targets:
         NSExtension:
           NSExtensionAttributes:
             ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
               ProvidesPasskeys: true
               ProvidesOneTimeCodes: true
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui

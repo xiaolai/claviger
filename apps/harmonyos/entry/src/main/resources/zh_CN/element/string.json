@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Claviger 密码管理器主模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger 密码库主界面能力"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger 系统密码自动填充服务"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger 自动填充"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "扫描二维码以导入 TOTP 动态验证码密钥"
+    },
+    {
+      "name": "settings_title",
+      "value": "设置"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "生物识别 / HUKS 硬件解锁"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "本地 PIN 解锁（5 次失败清除）"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN 长度"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 位"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 位"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "保存 PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "深色模式"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "折叠时锁定密码库"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "剪贴板自动清除"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "自动锁定超时"
+    },
+    {
+      "name": "settings_language",
+      "value": "语言"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "跟随系统"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "密码库与同步状态"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "同步 / 刷新"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "锁定密码库"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "关于 Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "作者"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "预览演示模式（非生产环境）"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "适用于 HarmonyOS NEXT 的零知识密码库"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "本地密码库 (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "服务器登录"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "使用指纹 / 人脸解锁"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "解锁密码库"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "连续 5 次输错 PIN 已清除，请输入主密码。"
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "预览演示模式（无原生内核）"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "支付卡详情"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "身份信息详情"
+    },
+    {
+      "name": "detail_notes",
+      "value": "备注"
+    },
+    {
+      "name": "common_confirm",
+      "value": "确认"
+    },
+    {
+      "name": "common_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "common_delete",
+      "value": "删除"
+    },
+    {
+      "name": "common_save",
+      "value": "保存"
+    },
+    {
+      "name": "common_back",
+      "value": "返回"
+    }
+  ]
+}

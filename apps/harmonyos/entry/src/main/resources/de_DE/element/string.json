@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Claviger Passwortmanager-Hauptmodul"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger Tresor-UIAbility"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger System-Passwort-AutoFill-Dienst"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger AutoFill"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "QR-Codes scannen, um TOTP-Authentifizierungsschlüssel zu importieren"
+    },
+    {
+      "name": "settings_title",
+      "value": "Einstellungen"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Biometrische / HUKS-Hardware-Entsperrung"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Lokale PIN-Entsperrung (Löschung nach 5 Fehlversuchen)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN-Länge"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4-stellig"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6-stellig"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "PIN speichern"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Dunkelmodus"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Tresor beim Zusammenklappen sperren"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Zwischenablage automatisch leeren"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Auto-Sperre-Zeitlimit"
+    },
+    {
+      "name": "settings_language",
+      "value": "Sprache"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "System"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Tresor- & Synchronisierungsstatus"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Synchronisieren / Aktualisieren"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Tresor sperren"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Über Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Autor"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Vorschau-Demomodus (Nicht-Produktion)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Zero-Knowledge-Tresor für HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Lokaler Tresor (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Server-Anmeldung"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Mit Fingerabdruck / Gesicht entsperren"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Tresor entsperren"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN nach 5 Fehlversuchen gelöscht — Master-Passwort eingeben."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Vorschau-Demomodus (Kein nativer Kern)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Kartendetails"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Identitätsdetails"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Notizen"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Bestätigen"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Abbrechen"
+    },
+    {
+      "name": "common_delete",
+      "value": "Löschen"
+    },
+    {
+      "name": "common_save",
+      "value": "Speichern"
+    },
+    {
+      "name": "common_back",
+      "value": "Zurück"
+    }
+  ]
+}

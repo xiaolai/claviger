@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Preenchimento automático rápido e sem armazenamento de senhas e passkeys com suporte direto do Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Preencher acesso do site atual (também ⌘\\ / Ctrl+\\ na página)"
+  },
+  "tabVault": {
+    "message": "Cofre"
+  },
+  "tabGenerate": {
+    "message": "Gerar"
+  },
+  "lockVault": {
+    "message": "Bloquear cofre"
+  },
+  "saveToClaviger": {
+    "message": "Salvar no Claviger"
+  },
+  "dismiss": {
+    "message": "Dispensar"
+  },
+  "vaultLocked": {
+    "message": "Cofre bloqueado"
+  },
+  "unlockDesktopHint": {
+    "message": "Desbloqueie com Touch ID no Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Desbloquear com Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Usar PIN ou senha mestra"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Senha mestra"
+  },
+  "show": {
+    "message": "Mostrar"
+  },
+  "hide": {
+    "message": "Ocultar"
+  },
+  "unlock": {
+    "message": "Desbloquear"
+  },
+  "backToTouchId": {
+    "message": "Voltar ao Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Pesquisar acessos ou digitar domínio…"
+  },
+  "suggestedForSite": {
+    "message": "Sugeridos para este site"
+  },
+  "allItems": {
+    "message": "Todos os itens"
+  },
+  "noMatchingLogins": {
+    "message": "Nenhum acesso correspondente encontrado."
+  },
+  "qaUser": {
+    "message": "Usuário"
+  },
+  "qaPass": {
+    "message": "Senha"
+  },
+  "qaOpen": {
+    "message": "Abrir"
+  },
+  "back": {
+    "message": "← Voltar"
+  },
+  "fill": {
+    "message": "Preencher"
+  },
+  "username": {
+    "message": "Nome de usuário"
+  },
+  "password": {
+    "message": "Senha"
+  },
+  "verificationCode": {
+    "message": "Código de verificação"
+  },
+  "copy": {
+    "message": "Copiar"
+  },
+  "reveal": {
+    "message": "Revelar"
+  },
+  "largeType": {
+    "message": "Grande"
+  },
+  "largeTypeTitle": {
+    "message": "Texto grande"
+  },
+  "close": {
+    "message": "Fechar"
+  },
+  "modeRandom": {
+    "message": "Aleatória"
+  },
+  "modeMemorable": {
+    "message": "Memorável"
+  },
+  "strengthStrong": {
+    "message": "Forte"
+  },
+  "refresh": {
+    "message": "Atualizar"
+  },
+  "fillPage": {
+    "message": "Preencher página"
+  },
+  "length": {
+    "message": "Comprimento"
+  },
+  "uppercase": {
+    "message": "Maiúsculas"
+  },
+  "numbers": {
+    "message": "Números"
+  },
+  "symbols": {
+    "message": "Símbolos"
+  },
+  "avoidAmbiguous": {
+    "message": "Evitar ambíguos"
+  },
+  "words": {
+    "message": "Palavras"
+  },
+  "separator": {
+    "message": "Separador"
+  },
+  "sepHyphen": {
+    "message": "Hífen (-)"
+  },
+  "sepUnderscore": {
+    "message": "Sublinhado (_)"
+  },
+  "sepPeriod": {
+    "message": "Ponto (.)"
+  },
+  "sepSpace": {
+    "message": "Espaço"
+  },
+  "capitalizeWords": {
+    "message": "Capitalizar palavras"
+  },
+  "contentSaveLogin": {
+    "message": "Salvar acesso para $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Atualizar senha para $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

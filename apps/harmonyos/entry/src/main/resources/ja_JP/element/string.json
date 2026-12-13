@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Claviger パスワードマネージャー メインモジュール"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Claviger 保管庫 UIAbility"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Claviger システムパスワード自動入力サービス"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Claviger 自動入力"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "QRコードをスキャンしてTOTP認証シークレットを取り込みます"
+    },
+    {
+      "name": "settings_title",
+      "value": "設定"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "生体認証 / HUKS ハードウェアロック解除"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "ローカル PIN ロック解除（5回失敗で消去）"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "PIN の桁数"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4桁"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6桁"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "PIN を保存"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "ダークモード"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "折りたたみ時に保管庫をロック"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "クリップボード自動消去"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "自動ロックまでの時間"
+    },
+    {
+      "name": "settings_language",
+      "value": "言語"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "システム"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "保管庫と同期の状態"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "同期 / 更新"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "保管庫をロック"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Claviger について"
+    },
+    {
+      "name": "settings_author",
+      "value": "作者"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "プレビューデモモード（非本番）"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "HarmonyOS NEXT 向けゼロ知識保管庫"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "ローカル保管庫 (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "サーバーサインイン"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "指紋 / 顔認証でロック解除"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "保管庫のロック解除"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "5回連続で誤入力されたためPINを消去しました。マスターパスワードを入力してください。"
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "プレビューデモモード（ネイティブコアなし）"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "カード詳細"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "個人情報詳細"
+    },
+    {
+      "name": "detail_notes",
+      "value": "メモ"
+    },
+    {
+      "name": "common_confirm",
+      "value": "確認"
+    },
+    {
+      "name": "common_cancel",
+      "value": "キャンセル"
+    },
+    {
+      "name": "common_delete",
+      "value": "削除"
+    },
+    {
+      "name": "common_save",
+      "value": "保存"
+    },
+    {
+      "name": "common_back",
+      "value": "戻る"
+    }
+  ]
+}

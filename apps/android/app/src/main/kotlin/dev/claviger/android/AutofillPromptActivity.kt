@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -46,6 +47,10 @@ import org.json.JSONObject
 
 class AutofillPromptActivity : FragmentActivity() {
     private val vaultClient = VaultClient(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocaleManager.wrapContext(newBase))
+    }
 
     override fun onStop() {
         super.onStop()
@@ -125,15 +130,15 @@ class AutofillPromptActivity : FragmentActivity() {
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         Text(
-                            text = "Claviger Autofill",
+                            text = stringResource(R.string.autofill_prompt_title),
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         val targetLabel = webDomain?.takeIf { it.isNotBlank() }
                             ?: targetPackage?.takeIf { it.isNotBlank() }
-                            ?: "this app"
+                            ?: stringResource(R.string.autofill_this_app)
                         Text(
-                            text = "Fill credentials for $targetLabel",
+                            text = stringResource(R.string.autofill_fill_for, targetLabel),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -142,7 +147,7 @@ class AutofillPromptActivity : FragmentActivity() {
                         if (choices == null) {
                             if (needsAppApproval && !targetPackage.isNullOrBlank()) {
                                 Text(
-                                    text = "First-time fill for $targetPackage: unlocking and selecting a login will trust and pin this app's signing certificate.",
+                                    text = stringResource(R.string.autofill_first_time_app, targetPackage),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -153,7 +158,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                     password = it
                                     error = null
                                 },
-                                label = { Text("Master password") },
+                                label = { Text(stringResource(R.string.autofill_master_password)) },
                                 visualTransformation = PasswordVisualTransformation(),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -176,7 +181,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                     },
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text("Cancel")
+                                    Text(stringResource(R.string.common_cancel))
                                 }
                                 Button(
                                     enabled = !isUnlocking && password.isNotEmpty(),
@@ -264,14 +269,14 @@ class AutofillPromptActivity : FragmentActivity() {
                                     },
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text(if (isUnlocking) "Unlocking..." else "Unlock")
+                                    Text(stringResource(if (isUnlocking) R.string.common_unlocking else R.string.common_unlock))
                                 }
                             }
                         } else if (searchAllMode) {
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
-                                label = { Text("Search all logins") },
+                                label = { Text(stringResource(R.string.autofill_search_all)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -303,7 +308,7 @@ class AutofillPromptActivity : FragmentActivity() {
                             }
                             if (filteredAll.isEmpty()) {
                                 Text(
-                                    text = "No logins match \"$searchQuery\".",
+                                    text = stringResource(R.string.autofill_no_matches_query, searchQuery),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -356,11 +361,11 @@ class AutofillPromptActivity : FragmentActivity() {
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Back to site matches")
+                                Text(stringResource(R.string.autofill_back_to_matches))
                             }
                         } else if (choices.isEmpty()) {
                             Text(
-                                text = "No matching logins found for $targetLabel.",
+                                text = stringResource(R.string.autofill_no_matches_target, targetLabel),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -370,7 +375,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                     onClick = { searchAllMode = true },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Search all logins (${allFillableLogins.size})")
+                                    Text(stringResource(R.string.autofill_search_all_count, allFillableLogins.size))
                                 }
                             }
                             OutlinedButton(
@@ -380,7 +385,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Close")
+                                Text(stringResource(R.string.common_close))
                             }
                         } else {
                             LazyColumn(
@@ -428,7 +433,7 @@ class AutofillPromptActivity : FragmentActivity() {
                                     onClick = { searchAllMode = true },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Search all logins")
+                                    Text(stringResource(R.string.autofill_search_all))
                                 }
                             }
                         }

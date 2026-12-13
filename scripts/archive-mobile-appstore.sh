@@ -177,6 +177,12 @@ test -x "$app_in_archive/Claviger"
 test -x "$appex_in_archive/ClavigerMobilePasswordProvider"
 test -f "$app_in_archive/PrivacyInfo.xcprivacy"
 test -f "$appex_in_archive/PrivacyInfo.xcprivacy"
+for loc in en zh-Hans zh-Hant ja ko de fr es pt-BR it ru nl pl tr uk vi id th hi sv ar he; do
+    for lfile in Localizable.strings Localizable.stringsdict InfoPlist.strings; do
+        test -f "$app_in_archive/$loc.lproj/$lfile"
+        test -f "$appex_in_archive/$loc.lproj/$lfile"
+    done
+done
 plutil -lint "$app_in_archive/PrivacyInfo.xcprivacy" >/dev/null
 plutil -lint "$appex_in_archive/PrivacyInfo.xcprivacy" >/dev/null
 plutil -lint "$app_in_archive/Info.plist" >/dev/null
@@ -202,10 +208,14 @@ host_bld=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_in_archive/
 ext_ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$appex_in_archive/Info.plist")
 ext_bld=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$appex_in_archive/Info.plist")
 passkeys=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasskeys' "$appex_in_archive/Info.plist" 2>/dev/null || true)
+passwords=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasswords' "$appex_in_archive/Info.plist" 2>/dev/null || true)
+otc=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesOneTimeCodes' "$appex_in_archive/Info.plist" 2>/dev/null || true)
 
 [[ "$host_enc" == "false" ]] || { printf 'FAIL: host Info.plist missing ITSAppUsesNonExemptEncryption=false (got %s)\n' "$host_enc" >&2; exit 1; }
 [[ "$ext_enc" == "false" ]] || { printf 'FAIL: extension Info.plist missing ITSAppUsesNonExemptEncryption=false (got %s)\n' "$ext_enc" >&2; exit 1; }
+[[ "$passwords" == "true" ]] || { printf 'FAIL: extension Info.plist missing ProvidesPasswords=true (got %s)\n' "$passwords" >&2; exit 1; }
 [[ "$passkeys" == "true" ]] || { printf 'FAIL: extension Info.plist missing ProvidesPasskeys=true (got %s)\n' "$passkeys" >&2; exit 1; }
+[[ "$otc" == "true" ]] || { printf 'FAIL: extension Info.plist missing ProvidesOneTimeCodes=true (got %s)\n' "$otc" >&2; exit 1; }
 [[ "$host_ver" == "$ext_ver" && "$host_bld" == "$ext_bld" ]] || {
     printf 'FAIL: version mismatch host (%s/%s) vs extension (%s/%s)\n' "$host_ver" "$host_bld" "$ext_ver" "$ext_bld" >&2
     exit 1

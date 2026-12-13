@@ -14,11 +14,11 @@ public struct PasswordStrength: Equatable, Sendable {
 
         public var label: String {
             switch self {
-            case .veryWeak: "Very Weak"
-            case .weak: "Weak"
-            case .fair: "Fair"
-            case .strong: "Strong"
-            case .excellent: "Excellent"
+            case .veryWeak: L10n("strength.very_weak")
+            case .weak: L10n("strength.weak")
+            case .fair: L10n("strength.fair")
+            case .strong: L10n("strength.strong")
+            case .excellent: L10n("strength.excellent")
             }
         }
     }

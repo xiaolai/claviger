@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Módulo de entrada do gerenciador de senhas Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility do cofre Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Serviço de preenchimento automático de senhas do sistema Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Preenchimento automático Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Ler códigos QR para importar segredos do autenticador TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "Configurações"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Desbloqueio biométrico / HUKS por hardware"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Desbloqueio por PIN local (limpeza após 5 tentativas)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Comprimento do PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 dígitos"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 dígitos"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Salvar PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Modo escuro"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Bloquear cofre ao dobrar"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Limpeza automática da área de transferência"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Tempo de bloqueio automático"
+    },
+    {
+      "name": "settings_language",
+      "value": "Idioma"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Sistema"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Status do cofre e sincronização"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Sincronizar / Atualizar"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Bloquear cofre"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "Sobre o Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Autor"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Modo de demonstração (não produção)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Cofre de conhecimento zero para HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Cofre local (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Entrar no servidor"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Desbloquear com impressão digital / rosto"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Desbloquear cofre"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "PIN apagado após 5 tentativas incorretas — digite a senha mestra."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Modo de demonstração (sem núcleo nativo)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Detalhes do cartão"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Detalhes da identidade"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Notas"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Confirmar"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Cancelar"
+    },
+    {
+      "name": "common_delete",
+      "value": "Excluir"
+    },
+    {
+      "name": "common_save",
+      "value": "Salvar"
+    },
+    {
+      "name": "common_back",
+      "value": "Voltar"
+    }
+  ]
+}

@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "กรอกรหัสผ่านและ passkeys อัตโนมัติอย่างรวดเร็วโดยไม่เก็บข้อมูลในเบราว์เซอร์ เชื่อมต่อตรงกับ Claviger Desktop"
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "กรอกข้อมูลเข้าสู่ระบบสำหรับเว็บปัจจุบัน (หรือกด ⌘\\ / Ctrl+\\ บนหน้าเว็บ)"
+  },
+  "tabVault": {
+    "message": "ห้องนิรภัย"
+  },
+  "tabGenerate": {
+    "message": "สร้าง"
+  },
+  "lockVault": {
+    "message": "ล็อกห้องนิรภัย"
+  },
+  "saveToClaviger": {
+    "message": "บันทึกไปยัง Claviger"
+  },
+  "dismiss": {
+    "message": "ปิด"
+  },
+  "vaultLocked": {
+    "message": "ห้องนิรภัยถูกล็อก"
+  },
+  "unlockDesktopHint": {
+    "message": "ปลดล็อกด้วย Touch ID ใน Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "ปลดล็อกด้วย Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "ใช้ PIN หรือรหัสผ่านหลัก"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "รหัสผ่านหลัก"
+  },
+  "show": {
+    "message": "แสดง"
+  },
+  "hide": {
+    "message": "ซ่อน"
+  },
+  "unlock": {
+    "message": "ปลดล็อก"
+  },
+  "backToTouchId": {
+    "message": "กลับไปยัง Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "ค้นหาข้อมูลเข้าสู่ระบบหรือป้อนโดเมน…"
+  },
+  "suggestedForSite": {
+    "message": "แนะนำสำหรับเว็บไซต์นี้"
+  },
+  "allItems": {
+    "message": "ทุกรายการ"
+  },
+  "noMatchingLogins": {
+    "message": "ไม่พบข้อมูลเข้าสู่ระบบที่ตรงกัน"
+  },
+  "qaUser": {
+    "message": "ผู้ใช้"
+  },
+  "qaPass": {
+    "message": "รหัส"
+  },
+  "qaOpen": {
+    "message": "เปิด"
+  },
+  "back": {
+    "message": "← กลับ"
+  },
+  "fill": {
+    "message": "กรอก"
+  },
+  "username": {
+    "message": "ชื่อผู้ใช้"
+  },
+  "password": {
+    "message": "รหัสผ่าน"
+  },
+  "verificationCode": {
+    "message": "รหัสยืนยันตัวตน"
+  },
+  "copy": {
+    "message": "คัดลอก"
+  },
+  "reveal": {
+    "message": "แสดง"
+  },
+  "largeType": {
+    "message": "ขนาดใหญ่"
+  },
+  "largeTypeTitle": {
+    "message": "ตัวอักษรขนาดใหญ่"
+  },
+  "close": {
+    "message": "ปิด"
+  },
+  "modeRandom": {
+    "message": "สุ่ม"
+  },
+  "modeMemorable": {
+    "message": "จำง่าย"
+  },
+  "strengthStrong": {
+    "message": "แข็งแรง"
+  },
+  "refresh": {
+    "message": "รีเฟรช"
+  },
+  "fillPage": {
+    "message": "กรอกหน้าเว็บ"
+  },
+  "length": {
+    "message": "ความยาว"
+  },
+  "uppercase": {
+    "message": "ตัวพิมพ์ใหญ่"
+  },
+  "numbers": {
+    "message": "ตัวเลข"
+  },
+  "symbols": {
+    "message": "สัญลักษณ์"
+  },
+  "avoidAmbiguous": {
+    "message": "หลีกเลี่ยงอักขระคล้ายกัน"
+  },
+  "words": {
+    "message": "จำนวนคำ"
+  },
+  "separator": {
+    "message": "ตัวคั่น"
+  },
+  "sepHyphen": {
+    "message": "ยัติภังค์ (-)"
+  },
+  "sepUnderscore": {
+    "message": "ขีดล่าง (_)"
+  },
+  "sepPeriod": {
+    "message": "จุด (.)"
+  },
+  "sepSpace": {
+    "message": "เว้นวรรค"
+  },
+  "capitalizeWords": {
+    "message": "ขึ้นต้นคำด้วยตัวพิมพ์ใหญ่"
+  },
+  "contentSaveLogin": {
+    "message": "บันทึกข้อมูลเข้าสู่ระบบสำหรับ $HOST$ หรือไม่?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "อัปเดตรหัสผ่านสำหรับ $HOST$ หรือไม่?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

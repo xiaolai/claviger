@@ -655,6 +655,9 @@ public actor VaultSession {
             guard storage.removeTouchID(from: stored) else { throw PilotError.storage }
         }
         #endif
+        if !sameLocalAccount {
+            PINUnlockStore.shared.remove(for: pinAccountKey(for: snapshot))
+        }
         try storage.save(cached)
         do {
             try storage.saveLocalVaultBookmark(for: url)
@@ -748,6 +751,9 @@ public actor VaultSession {
             guard storage.removeTouchID(from: stored) else { throw PilotError.storage }
         }
         #endif
+        if !sameLocalAccount {
+            PINUnlockStore.shared.remove(for: pinAccountKey(for: snapshot))
+        }
         try storage.save(cached)
         do {
             try storage.saveLocalVaultBookmark(for: url)
@@ -3728,6 +3734,7 @@ public actor VaultSession {
         #if os(macOS) || os(iOS)
         guard storage.removeTouchID(from: stored) else { throw PilotError.storage }
         #endif
+        let pinKey = stored.map { pinAccountKey(for: $0.snapshot) }
         try storage.remove()
         storage.removeLocalVaultBookmark()
         cachedKeyfileData = nil
@@ -3737,6 +3744,9 @@ public actor VaultSession {
         pendingRotatedTokens.removeAll()
         stored = nil
         enrolled = false
+        if let pinKey {
+            PINUnlockStore.shared.remove(for: pinKey)
+        }
     }
 
     @discardableResult

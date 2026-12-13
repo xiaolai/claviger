@@ -7,6 +7,7 @@
  *   node scripts/verify-parity.mjs [--wave 1|2|all] [--json]
  */
 
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -302,13 +303,58 @@ check(
 );
 
 const ciWorkflow = readText(".github/workflows/compatibility.yml") || "";
+const releaseWorkflow = readText(".github/workflows/release.yml") || "";
+const i18nContract = readJson("contracts/i18n-locales.json");
+
+function runSubGate(cmd, cmdArgs) {
+  try {
+    execFileSync(cmd, cmdArgs, { cwd: REPO_ROOT, stdio: "pipe" });
+    return { ok: true, detail: "" };
+  } catch (err) {
+    const out = (err.stderr || err.stdout || err.message || "").toString().trim().split("\n").slice(-3).join(" | ");
+    return { ok: false, detail: out.slice(0, 180) };
+  }
+}
+
+check(
+  "i18n-contract",
+  1,
+  "contracts/i18n-locales.json defines 22 locales (20 LTR + RTL ar, he)",
+  Boolean(
+    i18nContract &&
+      Array.isArray(i18nContract.locales) &&
+      i18nContract.locales.length === 22 &&
+      i18nContract.locales.filter((l) => l.direction === "rtl").map((l) => l.code).sort().join(",") === "ar,he",
+  ),
+  String(i18nContract?.locales?.length || 0),
+);
+
+if (maxWave >= 3) {
+  const i18nGate = runSubGate(process.execPath, ["scripts/verify-i18n.mjs", "--surface", "all"]);
+  check("i18n-gate", 3, "verify-i18n.mjs --surface all passes (6/6 surfaces x 22/22 locales)", i18nGate.ok, i18nGate.detail);
+
+  const siteI18nGate = runSubGate(process.execPath, ["--test", "apps/site/verify-site-i18n.test.mjs"]);
+  check("site-i18n", 3, "apps/site/verify-site-i18n.test.mjs passes (22 locales + RTL + CSP)", siteI18nGate.ok, siteI18nGate.detail);
+}
+
 check(
   "ci-matrix",
   3,
-  "compatibility.yml defines all 6 platform jobs and enforces verify-parity --wave all",
+  "compatibility.yml defines all 6 platform jobs and enforces verify-parity --wave all + verify-i18n --surface all",
   ["rust-core:", "apple:", "android:", "web-and-mv3:", "linux-gtk4:", "windows-win32:"].every((job) =>
     ciWorkflow.includes(job),
-  ) && ciWorkflow.includes("node scripts/verify-parity.mjs --wave all"),
+  ) &&
+    ciWorkflow.includes("node scripts/verify-parity.mjs --wave all") &&
+    ciWorkflow.includes("node scripts/verify-i18n.mjs --surface all") &&
+    ciWorkflow.includes("apps/site/verify-site-i18n.test.mjs"),
+);
+check(
+  "ci-release",
+  3,
+  "release.yml automates all-platform release builds + SHA256SUMS.txt",
+  ["macos:", "windows:", "linux:", "android:", "web-mv3-harmony:", "publish:"].every((job) =>
+    releaseWorkflow.includes(job),
+  ) && releaseWorkflow.includes("SHA256SUMS.txt"),
 );
 
 const enforced = results.filter((r) => r.wave <= maxWave);

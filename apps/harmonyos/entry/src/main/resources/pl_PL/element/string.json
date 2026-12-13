@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Moduł główny menedżera haseł Claviger"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "UIAbility sejfu Claviger"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Claviger"
+    },
+    {
+      "name": "AutoFillExtension_desc",
+      "value": "Systemowa usługa autouzupełniania haseł Claviger"
+    },
+    {
+      "name": "AutoFillExtension_label",
+      "value": "Autouzupełnianie Claviger"
+    },
+    {
+      "name": "camera_permission_reason",
+      "value": "Skanuj kody QR, aby zaimportować sekrety uwierzytelniacza TOTP"
+    },
+    {
+      "name": "settings_title",
+      "value": "Ustawienia"
+    },
+    {
+      "name": "settings_biometric_unlock",
+      "value": "Odblokowanie biometryczne / sprzętowe HUKS"
+    },
+    {
+      "name": "settings_local_pin_unlock",
+      "value": "Lokalny PIN (usunięcie po 5 próbach)"
+    },
+    {
+      "name": "settings_pin_length",
+      "value": "Długość kodu PIN"
+    },
+    {
+      "name": "settings_pin_4_digit",
+      "value": "4 cyfry"
+    },
+    {
+      "name": "settings_pin_6_digit",
+      "value": "6 cyfr"
+    },
+    {
+      "name": "settings_save_pin",
+      "value": "Zapisz PIN"
+    },
+    {
+      "name": "settings_dark_mode",
+      "value": "Tryb ciemny"
+    },
+    {
+      "name": "settings_lock_on_fold",
+      "value": "Zablokuj sejf po złożeniu"
+    },
+    {
+      "name": "settings_clipboard_clear",
+      "value": "Automatyczne czyszczenie schowka"
+    },
+    {
+      "name": "settings_auto_lock_timeout",
+      "value": "Czas automatycznej blokady"
+    },
+    {
+      "name": "settings_language",
+      "value": "Język"
+    },
+    {
+      "name": "settings_language_system",
+      "value": "Systemowy"
+    },
+    {
+      "name": "settings_vault_sync_status",
+      "value": "Stan sejfu i synchronizacji"
+    },
+    {
+      "name": "settings_sync_refresh",
+      "value": "Synchronizuj / Odśwież"
+    },
+    {
+      "name": "settings_lock_vault",
+      "value": "Zablokuj sejf"
+    },
+    {
+      "name": "settings_about_claviger",
+      "value": "O aplikacji Claviger"
+    },
+    {
+      "name": "settings_author",
+      "value": "Autor"
+    },
+    {
+      "name": "settings_github",
+      "value": "GitHub"
+    },
+    {
+      "name": "settings_preview_demo",
+      "value": "Tryb demonstracyjny (nieprodukcyjny)"
+    },
+    {
+      "name": "signin_subtitle",
+      "value": "Sejf zero-knowledge dla HarmonyOS NEXT"
+    },
+    {
+      "name": "signin_local_vault",
+      "value": "Lokalny sejf (.claviger)"
+    },
+    {
+      "name": "signin_server",
+      "value": "Logowanie na serwer"
+    },
+    {
+      "name": "signin_unlock_biometric",
+      "value": "Odblokuj odciskiem palca / twarzą"
+    },
+    {
+      "name": "signin_unlock_vault",
+      "value": "Odblokuj sejf"
+    },
+    {
+      "name": "signin_pin_wiped",
+      "value": "Kod PIN usunięty po 5 nieudanych próbach — wpisz hasło główne."
+    },
+    {
+      "name": "signin_preview_demo",
+      "value": "Tryb demonstracyjny (bez natywnego rdzenia)"
+    },
+    {
+      "name": "detail_card_details",
+      "value": "Szczegóły karty"
+    },
+    {
+      "name": "detail_identity_details",
+      "value": "Szczegóły tożsamości"
+    },
+    {
+      "name": "detail_notes",
+      "value": "Notatki"
+    },
+    {
+      "name": "common_confirm",
+      "value": "Potwierdź"
+    },
+    {
+      "name": "common_cancel",
+      "value": "Anuluj"
+    },
+    {
+      "name": "common_delete",
+      "value": "Usuń"
+    },
+    {
+      "name": "common_save",
+      "value": "Zapisz"
+    },
+    {
+      "name": "common_back",
+      "value": "Wstecz"
+    }
+  ]
+}

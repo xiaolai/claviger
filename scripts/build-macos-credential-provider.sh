@@ -32,6 +32,10 @@ xcodebuild -project "$project/ClavigerCredentialProvider.xcodeproj" -scheme Clav
   "${signing[@]}" "${write_options[@]+"${write_options[@]}"}" "OTHER_LDFLAGS=\$(inherited) \"$archive\"" build >&2
 app="$work/Build/Build/Products/Release/ClavigerCredentialHost.app"
 test -x "$app/Contents/PlugIns/ClavigerPasswordProvider.appex/Contents/MacOS/ClavigerPasswordProvider"
+for loc in en zh-Hans zh-Hant ja ko de fr es pt-BR it ru nl pl tr uk vi id th hi sv ar he; do
+    test -f "$app/Contents/PlugIns/ClavigerPasswordProvider.appex/Contents/Resources/$loc.lproj/Localizable.strings"
+    test -f "$app/Contents/PlugIns/ClavigerPasswordProvider.appex/Contents/Resources/$loc.lproj/Localizable.stringsdict"
+done
 if [[ ${signing[0]} == CODE_SIGN_STYLE=Manual ]]; then
   codesign --verify --deep --strict "$app"
 fi

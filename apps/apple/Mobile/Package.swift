@@ -26,6 +26,7 @@ let package = Package(
                 "provider-project.yml",
             ],
             sources: [
+                "AutoFillSettingsCoordinator.swift",
                 "CredentialIdentityIndexer.swift",
                 "LocalVaultFileNaming.swift",
             ]
@@ -39,6 +40,7 @@ let package = Package(
                 "SimulatorSDKProbe.swift",
             ],
             sources: [
+                "AutoFillSettingsCoordinatorTests.swift",
                 "CredentialIdentityIndexerTests.swift",
                 "LocalVaultFileNamingTests.swift",
             ]

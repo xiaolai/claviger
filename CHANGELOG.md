@@ -2,6 +2,21 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.1] - 2026-12-13
+
+### Highlights
+- **Full 22-Language & RTL Internationalization Across Every Surface:**
+  - Localized macOS, iOS, both Apple AutoFill credential providers, Android, HarmonyOS NEXT, Web Vault, Browser MV3 extension, Desktop C17, and `claviger.pro` into 22 languages: `en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`, `it`, `ru`, `nl`, `pl`, `tr`, `uk`, `vi`, `id`, `th`, `hi`, `sv`, plus right-to-left `ar` (Arabic) and `he` (Hebrew).
+  - Enforced strict LTR pinning (`layoutDirection = .leftToRight` / `dir="ltr"`) on passwords, passphrases, generated secrets, 6-digit TOTP codes, URLs, usernames/emails, SSH keys, and recovery keys inside RTL layouts.
+  - Added canonical locale contract (`contracts/i18n-locales.json`) and machine-checked CI/parity gate (`scripts/verify-i18n.mjs --surface all` + `apps/site/verify-site-i18n.test.mjs`) verifying 100% key parity, plural forms, placeholder parity, and untranslated-string leak prevention across all 6 client surfaces and the website.
+- **Apple App Store & Platform Parity:**
+  - Aligned all platforms (`macOS` build 351, `iOS` build 6, `Android` `versionCode` 5, `HarmonyOS NEXT`, `Web Vault`, `Browser MV3`, `Desktop C17`, `CLI`, Homebrew cask, and `claviger.pro`) to unified version `1.0.1`.
+  - Added in-app Language Picker (System Default + 22 languages) across macOS, iOS, Android, HarmonyOS, Web Vault, and Browser MV3.
+- **Self-Hosted Vaultwarden + Tailscale / Headscale Guide:**
+  - Published the localized `/vaultwarden` deployment guide on `claviger.pro` covering zero-public-port Vaultwarden setups over Tailscale and sovereign Headscale control planes.
+- **Unified All-Platform Release Pipeline:**
+  - Added `.github/workflows/release.yml` automating tagged releases for macOS DMG, Windows Win32, Linux GTK4, cross-platform CLI, Android APK & AAB, Chrome & Firefox MV3 extension packages, Web Vault WASM bundle, HarmonyOS source bundle, and consolidated `SHA256SUMS.txt`.
+
 ## [0.4.2] - 2026-12-11
 
 ### Highlights

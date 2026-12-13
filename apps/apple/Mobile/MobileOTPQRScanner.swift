@@ -13,23 +13,24 @@ struct MobileOTPFieldEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MobileMetrics.Spacing.sm) {
-            TextField("Authenticator Key (TOTP)", text: $totp, prompt: Text("otpauth://… or Base32 secret"))
+            TextField(L10n("otp.field.label"), text: $totp, prompt: Text(L10n("otp.field.prompt")))
                 .font(.body.monospaced())
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .clavigerLTRData()
 
             HStack(spacing: MobileMetrics.Spacing.section) {
-                Button("Scan QR", systemImage: "qrcode.viewfinder") {
+                Button(L10n("otp.scan_qr"), systemImage: "qrcode.viewfinder") {
                     startCameraScan()
                 }
                 .buttonStyle(.borderless)
 
                 PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                    Label("Photos", systemImage: "photo")
+                    Label(L10n("otp.photos"), systemImage: "photo")
                 }
                 .buttonStyle(.borderless)
 
-                Button("Paste", systemImage: "doc.on.clipboard") {
+                Button(L10n("otp.paste"), systemImage: "doc.on.clipboard") {
                     pasteFromClipboard()
                 }
                 .buttonStyle(.borderless)
@@ -53,6 +54,7 @@ struct MobileOTPFieldEditor: View {
                                 .font(.caption)
                             Text(code.code)
                                 .font(.callout.weight(.medium).monospacedDigit())
+                                .clavigerLTRData()
                             Text("(\(remaining)s)")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
@@ -67,7 +69,7 @@ struct MobileOTPFieldEditor: View {
                     totp = payload.rawValue
                     scanError = nil
                 } else {
-                    scanError = "Scanned QR code is not a valid authenticator key."
+                    scanError = L10n("otp.error.invalid_scanned")
                 }
                 scannerPresented = false
             }
@@ -80,7 +82,7 @@ struct MobileOTPFieldEditor: View {
                       let uiImage = UIImage(data: data),
                       let cgImage = uiImage.cgImage,
                       let payload = OTPAuthPayload.extractQRPayload(from: cgImage) else {
-                    scanError = "No valid authenticator QR code found in selected photo."
+                    scanError = L10n("otp.error.no_qr_photo")
                     return
                 }
                 totp = payload.rawValue
@@ -92,12 +94,12 @@ struct MobileOTPFieldEditor: View {
     private func startCameraScan() {
         scanError = nil
         guard DataScannerViewController.isSupported, DataScannerViewController.isAvailable else {
-            scanError = "Camera QR scanning is unavailable on this device. Use Photos or Paste instead."
+            scanError = L10n("otp.error.camera_unavailable")
             return
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .denied, .restricted:
-            scanError = "Camera access is denied. Enable Camera access in Settings or use Photos/Paste."
+            scanError = L10n("otp.error.camera_denied")
         default:
             scannerPresented = true
         }
@@ -115,7 +117,7 @@ struct MobileOTPFieldEditor: View {
             totp = payload.rawValue
             return
         }
-        scanError = "Clipboard does not contain a valid QR image or otpauth:// key."
+        scanError = L10n("otp.error.no_qr_clipboard")
     }
 }
 

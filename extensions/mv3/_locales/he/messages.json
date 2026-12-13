@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "מילוי אוטומטי מהיר ללא אחסון בדפדפן עבור סיסמאות ו-passkeys, בגיבוי ישיר של Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "מלא פרטי התחברות לאתר הנוכחי (גם ⌘\\ / Ctrl+\\ בדף)"
+  },
+  "tabVault": {
+    "message": "כספת"
+  },
+  "tabGenerate": {
+    "message": "מחולל"
+  },
+  "lockVault": {
+    "message": "נעל כספת"
+  },
+  "saveToClaviger": {
+    "message": "שמור ב-Claviger"
+  },
+  "dismiss": {
+    "message": "סגור"
+  },
+  "vaultLocked": {
+    "message": "הכספת נעולה"
+  },
+  "unlockDesktopHint": {
+    "message": "פתח נעילה באמצעות Touch ID ב-Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "פתח נעילה עם Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "השתמש ב-PIN או בסיסמה ראשית"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "סיסמה ראשית"
+  },
+  "show": {
+    "message": "הצג"
+  },
+  "hide": {
+    "message": "הסתר"
+  },
+  "unlock": {
+    "message": "פתח נעילה"
+  },
+  "backToTouchId": {
+    "message": "חזרה אל Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "חפש פרטי התחברות או הזן דומיין…"
+  },
+  "suggestedForSite": {
+    "message": "מוצעים עבור אתר זה"
+  },
+  "allItems": {
+    "message": "כל הפריטים"
+  },
+  "noMatchingLogins": {
+    "message": "לא נמצאו פרטי התחברות מתאימים."
+  },
+  "qaUser": {
+    "message": "משתמש"
+  },
+  "qaPass": {
+    "message": "סיסמה"
+  },
+  "qaOpen": {
+    "message": "פתח"
+  },
+  "back": {
+    "message": "→ חזרה"
+  },
+  "fill": {
+    "message": "מלא"
+  },
+  "username": {
+    "message": "שם משתמש"
+  },
+  "password": {
+    "message": "סיסמה"
+  },
+  "verificationCode": {
+    "message": "קוד אימות"
+  },
+  "copy": {
+    "message": "העתק"
+  },
+  "reveal": {
+    "message": "חשוף"
+  },
+  "largeType": {
+    "message": "מוגדל"
+  },
+  "largeTypeTitle": {
+    "message": "תצוגה מוגדלת"
+  },
+  "close": {
+    "message": "סגור"
+  },
+  "modeRandom": {
+    "message": "אקראית"
+  },
+  "modeMemorable": {
+    "message": "קלה לזכירה"
+  },
+  "strengthStrong": {
+    "message": "חזקה"
+  },
+  "refresh": {
+    "message": "רענן"
+  },
+  "fillPage": {
+    "message": "מלא דף"
+  },
+  "length": {
+    "message": "אורך"
+  },
+  "uppercase": {
+    "message": "אותיות גדולות"
+  },
+  "numbers": {
+    "message": "ספרות"
+  },
+  "symbols": {
+    "message": "סמלים"
+  },
+  "avoidAmbiguous": {
+    "message": "הימנע מתווים דומים"
+  },
+  "words": {
+    "message": "מילים"
+  },
+  "separator": {
+    "message": "מפריד"
+  },
+  "sepHyphen": {
+    "message": "מקף (-)"
+  },
+  "sepUnderscore": {
+    "message": "קו תחתון (_)"
+  },
+  "sepPeriod": {
+    "message": "נקודה (.)"
+  },
+  "sepSpace": {
+    "message": "רווח"
+  },
+  "capitalizeWords": {
+    "message": "אות ראשונה גדולה"
+  },
+  "contentSaveLogin": {
+    "message": "לשמור פרטי התחברות עבור $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "לעדכן סיסמה עבור $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

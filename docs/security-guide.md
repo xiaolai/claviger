@@ -4,7 +4,7 @@ Memorize one passphrase. Generate a unique random password for every other accou
 
 This is a strategy for everyday accounts and for people who run their own domains, keys, and backups. It is not a product tour. Claviger is one way to carry it out. Any manager that generates random passwords, binds them to the real domain, and lets you keep an encrypted copy you control can follow the same plan.
 
-Claviger v0.4.2. The same text is published at <https://claviger.pro/guide>.
+Claviger v1.0.1. The same text is published at <https://claviger.pro/guide>.
 
 ## 1. Why human memory and clever patterns fail
 
@@ -311,7 +311,7 @@ The timer is a commitment, not a speedrun. If a site's 2FA enrollment runs long,
 
 **Minutes 0 to 2. Create the vault.**
 
-- Install the manager. On a Mac that is Claviger, use the notarized disk image or `brew install --cask claviger`. Any manager that generates random passwords and binds them to domains is enough to start.
+- Install the manager. On a Mac that is Claviger, use the notarized disk image or `brew install --cask xiaolai/tap/claviger`. Any manager that generates random passwords and binds them to domains is enough to start.
 - Create the vault with a six-word Diceware passphrase you just rolled, not a password you have used. Write the six words on paper before you confirm, so a typo does not lock an empty vault.
 - Lock it and unlock it once from memory.
 - Turn on the OS credential provider (AutoFill). Leave the browser's built-in saver on for a few more minutes, only so you can see what it already stored.

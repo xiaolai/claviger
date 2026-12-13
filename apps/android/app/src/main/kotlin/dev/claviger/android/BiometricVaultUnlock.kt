@@ -164,11 +164,11 @@ class BiometricVaultUnlock(private val context: Context) {
 
         val authenticators = resolvedAuthenticators()
         val infoBuilder = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Enable Fingerprint / Biometric Unlock")
-            .setSubtitle("Authenticate to protect your Claviger unlock key")
+            .setTitle(activity.getString(R.string.biometric_enroll_title))
+            .setSubtitle(activity.getString(R.string.biometric_enroll_subtitle))
             .setAllowedAuthenticators(authenticators)
         if (authenticators and BiometricManager.Authenticators.DEVICE_CREDENTIAL == 0) {
-            infoBuilder.setNegativeButtonText("Cancel")
+            infoBuilder.setNegativeButtonText(activity.getString(R.string.common_cancel))
         }
         val info = infoBuilder.build()
 
@@ -207,11 +207,11 @@ class BiometricVaultUnlock(private val context: Context) {
 
         val authenticators = resolvedAuthenticators()
         val infoBuilder = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Claviger")
-            .setSubtitle("Use your fingerprint, biometrics, or device credential to unlock")
+            .setTitle(activity.getString(R.string.biometric_unlock_title))
+            .setSubtitle(activity.getString(R.string.biometric_unlock_subtitle))
             .setAllowedAuthenticators(authenticators)
         if (authenticators and BiometricManager.Authenticators.DEVICE_CREDENTIAL == 0) {
-            infoBuilder.setNegativeButtonText("Use Master Password")
+            infoBuilder.setNegativeButtonText(activity.getString(R.string.biometric_use_master_password))
         }
         val info = infoBuilder.build()
 

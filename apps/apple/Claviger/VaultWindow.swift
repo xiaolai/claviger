@@ -33,6 +33,7 @@ private struct LargeTypePayload: Identifiable {
 
 struct VaultWindow: View {
     @Bindable var model: VaultModel
+    @Bindable private var l10n = ClavigerLocalizationStore.shared
     @State private var sidebar: SidebarDestination = .all
     @State private var sidebarSelection: SidebarDestination? = .all
     @State private var settingsCategory: SettingsCategory = .general
@@ -66,7 +67,7 @@ struct VaultWindow: View {
         Group {
             switch model.phase {
             case .starting:
-                ProgressView("Loading vault…")
+                ProgressView(L10n("auth.loading_vault"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .signedOut, .locked:
                 signInForm
@@ -132,7 +133,7 @@ struct VaultWindow: View {
                 model.largeTypeItemTarget = nil
                 if model.detail?.summary.id == id, let shown = model.revealed["password"] {
                     pendingLargeTypeItemID = nil
-                    largeTypePayload = LargeTypePayload(title: "Password", value: shown)
+                    largeTypePayload = LargeTypePayload(title: L10n("item.field.password"), value: shown)
                 } else {
                     pendingLargeTypeItemID = id
                     model.request(.reveal(field: "password"), item: id)
@@ -144,7 +145,7 @@ struct VaultWindow: View {
                   model.selection == target || model.detail?.summary.id == target,
                   let value = model.revealed["password"] else { return }
             pendingLargeTypeItemID = nil
-            largeTypePayload = LargeTypePayload(title: "Password", value: value)
+            largeTypePayload = LargeTypePayload(title: L10n("item.field.password"), value: value)
         }
         #if CLAVIGER_FIXTURE_BUILD
         .onReceive(NotificationCenter.default.publisher(for: FixtureSoakNotification.setUIState)) { note in
@@ -193,32 +194,32 @@ struct VaultWindow: View {
             LargeTypeSheet(title: payload.title, value: payload.value, onCopy: model.copySecret)
         }
         .confirmationDialog(
-            "Delete \"\(permanentDeleteTarget?.name ?? "")\" Permanently?",
+            L10n("item.delete_perm.title_fmt", permanentDeleteTarget?.name ?? ""),
             isPresented: Binding(
                 get: { permanentDeleteTarget != nil },
                 set: { if !$0 { permanentDeleteTarget = nil } }
             )
         ) {
-            Button("Delete Permanently", role: .destructive) {
+            Button(L10n("item.action.delete_permanently"), role: .destructive) {
                 if let item = permanentDeleteTarget {
                     model.permanentDelete(item.id)
                     if selectedInactive == item.id { selectedInactive = nil }
                 }
                 permanentDeleteTarget = nil
             }
-            Button("Cancel", role: .cancel) { permanentDeleteTarget = nil }
+            Button(L10n("common.cancel"), role: .cancel) { permanentDeleteTarget = nil }
         } message: {
-            Text("This item will be permanently deleted from your vault and cannot be recovered.")
+            Text(L10n("item.delete_perm.message"))
         }
-        .confirmationDialog("Empty Trash?", isPresented: $confirmEmptyTrash) {
+        .confirmationDialog(L10n("item.trash.empty.title"), isPresented: $confirmEmptyTrash) {
             let totalTrashCount = trashCount
-            Button("Empty Trash (\(totalTrashCount))", role: .destructive) {
+            Button(L10n("item.trash.empty.button_fmt", totalTrashCount), role: .destructive) {
                 model.emptyTrash()
                 selectedInactive = nil
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n("common.cancel"), role: .cancel) {}
         } message: {
-            Text("All \(trashCount) items in the Trash will be permanently deleted and cannot be recovered.")
+            Text(L10nPlural("trash.empty_confirm.message.count", count: trashCount))
         }
     }
 
@@ -231,7 +232,7 @@ struct VaultWindow: View {
                 .interpolation(.high)
                 .frame(width: ClavigerMetrics.Icon.appLg, height: ClavigerMetrics.Icon.appLg)
                 .accessibilityHidden(true)
-            Text(online ? (isLocalFlow ? "Local vault file" : "Sign in to your vault") : "Unlock your vault")
+            Text(online ? (isLocalFlow ? L10n("auth.title.local_vault") : L10n("auth.title.sign_in")) : L10n("auth.title.unlock"))
                 .font(.largeTitle.bold())
             if model.phase == .locked && !model.email.isEmpty {
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
@@ -246,9 +247,9 @@ struct VaultWindow: View {
                 }
             }
             if online && model.phase == .signedOut {
-                Picker("Mode", selection: $localMode) {
-                    Text("Server").tag(false)
-                    Text("Local File").tag(true)
+                Picker(L10n("auth.mode"), selection: $localMode) {
+                    Text(L10n("auth.mode.server")).tag(false)
+                    Text(L10n("auth.mode.local_file")).tag(true)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -256,10 +257,10 @@ struct VaultWindow: View {
             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.md) {
                 if isLocalFlow {
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                        Button("Create New Vault…", systemImage: "doc.badge.plus") {
+                        Button(L10n("auth.local.create_new_ellipsis"), systemImage: "doc.badge.plus") {
                             chooseLocalVaultToCreate()
                         }
-                        Button("Open Existing Vault…", systemImage: "folder") {
+                        Button(L10n("auth.local.open_existing_ellipsis"), systemImage: "folder") {
                             chooseLocalVaultToOpen()
                         }
                     }
@@ -271,13 +272,13 @@ struct VaultWindow: View {
                 }
                 if isLocalFlow || (model.phase == .locked && model.isLocalVault) {
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                        Button("Use Keyfile…", systemImage: "key.horizontal") {
+                        Button(L10n("auth.local.use_keyfile"), systemImage: "key.horizontal") {
                             chooseKeyfileToOpen()
                         }
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         if isLocalFlow && localCreating {
-                            Button("Generate Keyfile…", systemImage: "key.badge.plus") {
+                            Button(L10n("auth.local.generate_keyfile"), systemImage: "key.badge.plus") {
                                 chooseKeyfileToGenerate()
                             }
                             .lineLimit(1)
@@ -290,36 +291,39 @@ struct VaultWindow: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             ClavigerIconButton(
-                                title: "Remove Keyfile",
+                                title: L10n("auth.local.remove_keyfile"),
                                 systemName: "xmark.circle.fill",
-                                helpText: "Remove Keyfile"
+                                helpText: L10n("auth.local.remove_keyfile")
                             ) {
                                 selectedKeyfileURL = nil
                             }
                         }
                     }
                 } else if online && model.phase == .signedOut {
-                    TextField("Server address", text: $model.server, prompt: Text(verbatim: "https://claviger.pro"))
+                    TextField(L10n("auth.server_address"), text: $model.server, prompt: Text(verbatim: "https://claviger.pro"))
+                        .clavigerLTRData()
                         .accessibilityIdentifier("server-address")
-                    TextField("Email address", text: $model.email)
+                    TextField(L10n("auth.email_address"), text: $model.email)
+                        .clavigerLTRData()
                         .accessibilityIdentifier("email-address")
                 }
                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
                     if showPassword {
-                        TextField("Master password", text: $password)
+                        TextField(L10n("auth.master_password"), text: $password)
                             .accessibilityIdentifier("master-password")
                             .focused($passwordFocused)
                             .onSubmit { submit(online: online) }
                     } else {
-                        SecureField("Master password", text: $password)
+                        SecureField(L10n("auth.master_password"), text: $password)
+                        .clavigerLTRData()
                             .accessibilityIdentifier("master-password")
                             .focused($passwordFocused)
                             .onSubmit { submit(online: online) }
                     }
                     ClavigerIconButton(
-                        title: showPassword ? "Hide master password" : "Show master password",
+                        title: showPassword ? L10n("auth.hide_master_password") : L10n("auth.show_master_password"),
                         systemName: showPassword ? "eye.slash" : "eye",
-                        helpText: showPassword ? "Hide master password" : "Show master password",
+                        helpText: showPassword ? L10n("auth.hide_master_password") : L10n("auth.show_master_password"),
                         isEmphasized: showPassword
                     ) {
                         showPassword.toggle()
@@ -327,18 +331,19 @@ struct VaultWindow: View {
                     }
                 }
                 if isLocalFlow && localCreating {
-                    SecureField("Confirm master password", text: $confirmPassword)
+                    SecureField(L10n("auth.confirm_master_password"), text: $confirmPassword)
+                        .clavigerLTRData()
                         .onSubmit { submit(online: online) }
                 }
                 if !isLocalFlow && online && model.showAuthenticator {
-                    TextField("Authenticator code", text: $authenticator)
+                    TextField(L10n("auth.authenticator_code"), text: $authenticator)
                         .accessibilityIdentifier("authenticator-code")
                         .onSubmit { submit(online: online) }
                 }
                 if !isLocalFlow && online {
-                    Toggle("Keep an encrypted vault for offline unlock", isOn: $model.rememberOffline)
+                    Toggle(L10n("auth.keep_offline"), isOn: $model.rememberOffline)
                     if !model.showAuthenticator {
-                        Button("Use an authenticator code") { model.showAuthenticator = true }
+                        Button(L10n("auth.use_authenticator_code")) { model.showAuthenticator = true }
                             .buttonStyle(.link)
                     }
                 }
@@ -346,7 +351,8 @@ struct VaultWindow: View {
             .controlSize(.large)
             if !online && model.pinEnrolled {
                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                    SecureField("Enter \(model.pinLength.rawValue)-digit PIN", text: $pinEntry)
+                    SecureField(L10n("auth.enter_pin_fmt", model.pinLength.rawValue), text: $pinEntry)
+                        .clavigerLTRData()
                         .textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("unlock-pin-field")
                         .onChange(of: pinEntry) {
@@ -363,7 +369,7 @@ struct VaultWindow: View {
                             pinEntry = ""
                             model.unlockWithPIN(code)
                         }
-                    Button("Unlock with PIN") {
+                    Button(L10n("auth.unlock_with_pin")) {
                         let code = pinEntry
                         pinEntry = ""
                         model.unlockWithPIN(code)
@@ -374,14 +380,14 @@ struct VaultWindow: View {
                 .controlSize(.large)
             }
             if !online && model.touchIDEnrolled {
-                Button("Unlock with Touch ID", systemImage: "touchid", action: model.unlockWithTouchID)
+                Button(L10n("auth.unlock_with_touch_id"), systemImage: "touchid", action: model.unlockWithTouchID)
                     .controlSize(.large)
                     .accessibilityIdentifier("unlock-touch-id")
                     .disabled(model.pending)
             }
             if let alert = model.alert { message(alert) }
             HStack {
-                let primaryLabel = isLocalFlow ? (localCreating ? "Create Vault" : "Open Vault") : (online ? "Sign In" : "Unlock")
+                let primaryLabel = isLocalFlow ? (localCreating ? L10n("auth.local.create_button") : L10n("auth.local.open_button")) : (online ? L10n("auth.sign_in") : L10n("auth.unlock"))
                 let localDisabled = isLocalFlow && (selectedLocalURL == nil || (localCreating && password != confirmPassword))
                 Button(primaryLabel) { submit(online: online) }
                     .buttonStyle(.borderedProminent)
@@ -391,13 +397,13 @@ struct VaultWindow: View {
                 Spacer()
                 if model.phase == .locked {
                     if !model.isLocalVault {
-                        Button(online ? "Unlock offline" : "Sign in online") {
+                        Button(online ? L10n("auth.unlock_offline") : L10n("auth.sign_in_online")) {
                             model.showOnlineSignIn.toggle()
                             model.alert = nil
                         }
                         .disabled(model.pending || model.server.isEmpty)
                     }
-                    Button(model.isLocalVault ? "Close Vault" : "Sign Out") { model.signOut() }
+                    Button(model.isLocalVault ? L10n("auth.local.close_vault") : L10n("app.menu.sign_out")) { model.signOut() }
                         .disabled(model.pending)
                 }
             }
@@ -651,7 +657,7 @@ struct VaultWindow: View {
                     ideal: ClavigerMetrics.Columns.inspectorIdeal
                 )
         }
-        .searchable(text: $search, isPresented: $searchPresented, placement: .toolbar, prompt: "Search vault (Pinyin, typos, type:, has:totp)")
+        .searchable(text: $search, isPresented: $searchPresented, placement: .toolbar, prompt: L10n("vault.search.placeholder_mac"))
         .overlay(alignment: .bottom) {
             if let toast = model.copyToast {
                 VaultCopyToastView(message: toast)
@@ -664,33 +670,33 @@ struct VaultWindow: View {
     @ToolbarContentBuilder
     private var vaultToolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("New Item", systemImage: "plus") {
+            Button(L10n("item.action.new"), systemImage: "plus") {
                 model.activity()
                 model.newItemOpen = true
             }
             .labelStyle(.iconOnly)
-            .help("New Item (⌘N)")
-            .accessibilityLabel("New Item")
+            .help(L10n("item.action.new_shortcut"))
+            .accessibilityLabel(L10n("item.action.new"))
             .disabled(model.pending || model.vault?.itemCreation != .available)
 
-            Button("Sync", systemImage: "arrow.clockwise", action: model.sync)
+            Button(L10n("vault.toolbar.sync"), systemImage: "arrow.clockwise", action: model.sync)
                 .labelStyle(.iconOnly)
-                .help("Sync Vault (⌘R)")
-                .accessibilityLabel("Sync Vault")
+                .help(L10n("vault.toolbar.sync_shortcut"))
+                .accessibilityLabel(L10n("app.menu.sync_vault"))
                 .disabled(model.pending || model.syncing)
 
-            Button("Password Generator", systemImage: "dice") {
+            Button(L10n("vault.toolbar.generator"), systemImage: "dice") {
                 model.activity()
                 model.generatorOpen = true
             }
             .labelStyle(.iconOnly)
-            .help("Password Generator (⌘G)")
-            .accessibilityLabel("Password Generator")
+            .help(L10n("vault.toolbar.generator_shortcut"))
+            .accessibilityLabel(L10n("vault.toolbar.generator"))
 
-            Button("Lock", systemImage: "lock", action: model.lock)
+            Button(L10n("vault.toolbar.lock"), systemImage: "lock", action: model.lock)
                 .labelStyle(.iconOnly)
-                .help("Lock Vault (⌘L)")
-                .accessibilityLabel("Lock Vault")
+                .help(L10n("vault.toolbar.lock_shortcut"))
+                .accessibilityLabel(L10n("app.menu.lock_vault"))
         }
     }
 
@@ -810,13 +816,13 @@ struct VaultWindow: View {
     private var sidebarColumn: some View {
         VStack(spacing: ClavigerMetrics.Spacing.none) {
             List(selection: $sidebarSelection) {
-                Section("Vaults") {
+                Section(L10n("nav.vaults")) {
                     Button {
                         model.workspaceScope = .allVaults
                         recomputeFilteredItems()
                     } label: {
                         HStack {
-                            Label("All Vaults", systemImage: "square.stack.3d.up")
+                            Label(L10n("nav.all_vaults"), systemImage: "square.stack.3d.up")
                             Spacer()
                             if model.workspaceScope == .allVaults {
                                 Image(systemName: "checkmark")
@@ -864,7 +870,7 @@ struct VaultWindow: View {
                         .buttonStyle(.plain)
                         .badge(mounted.itemCount)
                         .contextMenu {
-                            Button("Unmount Vault", role: .destructive) {
+                            Button(L10n("nav.unmount_vault"), role: .destructive) {
                                 model.unmountLocalVault(mounted.id)
                                 recomputeFilteredItems()
                             }
@@ -874,33 +880,33 @@ struct VaultWindow: View {
                     Button {
                         model.mountVaultSheetOpen = true
                     } label: {
-                        Label("Mount Local Vault…", systemImage: "plus.circle")
+                        Label(L10n("nav.mount_local_vault"), systemImage: "plus.circle")
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("SidebarMountLocalVaultButton")
                 }
 
-                Section("Library") {
-                    Label("All Items", systemImage: "tray.full")
+                Section(L10n("nav.library")) {
+                    Label(L10n("nav.all_items"), systemImage: "tray.full")
                         .tag(SidebarDestination.all)
-                    Label("Favorites", systemImage: "star")
+                    Label(L10n("nav.favorites"), systemImage: "star")
                         .badge(favoritesCount)
                         .tag(SidebarDestination.favorites)
-                    Label("Logins", systemImage: "key")
+                    Label(L10n("nav.logins"), systemImage: "key")
                         .tag(SidebarDestination.kind(.login))
-                    Label("Notes", systemImage: "note.text")
+                    Label(L10n("nav.notes"), systemImage: "note.text")
                         .tag(SidebarDestination.kind(.note))
-                    Label("Cards", systemImage: "creditcard")
+                    Label(L10n("nav.cards"), systemImage: "creditcard")
                         .tag(SidebarDestination.kind(.card))
-                    Label("Identities", systemImage: "person.crop.rectangle")
+                    Label(L10n("nav.identities"), systemImage: "person.crop.rectangle")
                         .tag(SidebarDestination.kind(.identity))
-                    Label("SSH Keys", systemImage: "terminal")
+                    Label(L10n("nav.ssh_keys"), systemImage: "terminal")
                         .tag(SidebarDestination.kind(.sshKey))
                 }
 
                 if let folders = model.vault?.folders, !folders.isEmpty {
-                    Section("Folders") {
+                    Section(L10n("nav.folders")) {
                         ForEach(folders) { folder in
                             Label(folder.name, systemImage: "folder")
                                 .tag(SidebarDestination.folder(folder.id))
@@ -910,7 +916,7 @@ struct VaultWindow: View {
 
                 let workspaceTags = model.allWorkspaceTags
                 if !workspaceTags.isEmpty {
-                    Section("Tags") {
+                    Section(L10n("nav.tags")) {
                         ForEach(workspaceTags, id: \.tag) { entry in
                             Label(entry.tag, systemImage: "number")
                                 .badge(entry.count)
@@ -920,7 +926,7 @@ struct VaultWindow: View {
                 }
 
                 if let collections = model.vault?.collections, !collections.isEmpty {
-                    Section("Collections") {
+                    Section(L10n("nav.collections")) {
                         ForEach(collections) { collection in
                             Label(collection.name, systemImage: "rectangle.stack")
                                 .tag(SidebarDestination.collection(collection.id))
@@ -928,24 +934,25 @@ struct VaultWindow: View {
                     }
                 }
 
-                Section("Vault") {
-                    Label("Vault Health", systemImage: "checkmark.shield")
+                Section(L10n("nav.vault")) {
+                    Label(L10n("nav.vault_health"), systemImage: "checkmark.shield")
                         .badge(model.healthFindingsCount)
                         .tag(SidebarDestination.vaultHealth)
-                    Label("Archive", systemImage: "archivebox")
+                    Label(L10n("nav.archive"), systemImage: "archivebox")
                         .badge(archivedCount)
                         .tag(SidebarDestination.archive)
-                    Label("Trash", systemImage: "trash")
+                    Label(L10n("nav.trash"), systemImage: "trash")
                         .badge(trashCount)
                         .tag(SidebarDestination.trash)
                 }
 
                 Section {
-                    Label("Settings", systemImage: "gearshape")
+                    Label(L10n("nav.settings"), systemImage: "gearshape")
                         .tag(SidebarDestination.settings)
                 }
             }
             .listStyle(.sidebar)
+            .id(l10n.revision)
 
             if let vault = model.vault {
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
@@ -957,18 +964,18 @@ struct VaultWindow: View {
                                 Image(systemName: vault.stale ? "clock.arrow.circlepath" : "checkmark.circle")
                                     .foregroundStyle(vault.stale ? Color.orange : Color.secondary)
                                     .accessibilityHidden(true)
-                                Text(vault.stale ? "Offline" : "Synced")
+                                Text(vault.stale ? L10n("vault.status.offline") : L10n("vault.status.synced"))
                                 Text(vault.lastSync, format: .dateTime.month().day().hour().minute())
                                     .foregroundStyle(.secondary)
                             }
                         }
                         .buttonStyle(.plain)
                         .help(vault.stale
-                              ? (model.lastSyncError ?? "Unlocked from offline snapshot. Click Sync to connect.")
-                              : "Last synced \(vault.lastSync.formatted(date: .abbreviated, time: .shortened))")
+                              ? (model.lastSyncError ?? L10n("vault.status.offline_hint"))
+                              : L10n("vault.status.last_synced_fmt", ClavigerL10n.formatDate(vault.lastSync, dateStyle: .medium, timeStyle: .short)))
                         .popover(isPresented: $syncStatusPopover) {
                             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
-                                Label(vault.stale ? "Offline Snapshot" : "Connected & Synced",
+                                Label(vault.stale ? L10n("vault.status.offline_snapshot") : L10n("vault.status.connected_synced"),
                                       systemImage: vault.stale ? "clock.arrow.circlepath" : "checkmark.circle.fill")
                                     .font(.headline)
                                     .foregroundStyle(vault.stale ? Color.orange : Color.green)
@@ -977,15 +984,15 @@ struct VaultWindow: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Text("Last sync: \(vault.lastSync.formatted(date: .abbreviated, time: .shortened))")
+                                Text(L10n("vault.status.last_sync_fmt", ClavigerL10n.formatDate(vault.lastSync, dateStyle: .medium, timeStyle: .short)))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 if vault.stale {
-                                    Text(model.lastSyncError ?? "Unlocked offline. Sync to refresh and upload changes.")
+                                    Text(model.lastSyncError ?? L10n("vault.status.offline_refresh_hint"))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Button("Sync Now", systemImage: "arrow.clockwise") {
+                                Button(L10n("vault.toolbar.sync_now"), systemImage: "arrow.clockwise") {
                                     syncStatusPopover = false
                                     model.sync()
                                 }
@@ -999,9 +1006,9 @@ struct VaultWindow: View {
                         Spacer(minLength: ClavigerMetrics.Spacing.xs)
                         if vault.stale {
                             ClavigerIconButton(
-                                title: "Sync Now",
+                                title: L10n("vault.toolbar.sync_now"),
                                 systemName: "arrow.clockwise",
-                                helpText: "Sync Now (⌘R)",
+                                helpText: L10n("vault.toolbar.sync_now_shortcut"),
                                 action: model.sync
                             )
                             .disabled(model.pending || model.syncing)
@@ -1009,7 +1016,7 @@ struct VaultWindow: View {
                     }
                     .font(.caption)
                     if vault.unavailable > 0 {
-                        Text("\(vault.unavailable) unavailable")
+                        Text(L10n("vault.status.unavailable_fmt", vault.unavailable))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1046,7 +1053,7 @@ struct VaultWindow: View {
         if sidebar == .archive || sidebar == .trash {
             if inactiveItems.isEmpty {
                 ContentUnavailableView(
-                    sidebar == .archive ? "No Archived Items" : "Trash Is Empty",
+                    sidebar == .archive ? L10n("item.archive.empty_state") : L10n("item.trash.empty_state"),
                     systemImage: sidebar == .archive ? "archivebox" : "trash"
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1054,11 +1061,11 @@ struct VaultWindow: View {
                 VStack(spacing: ClavigerMetrics.Spacing.none) {
                     if sidebar == .trash {
                         HStack {
-                            Text("\(inactiveItems.count) item\(inactiveItems.count == 1 ? "" : "s") in Trash")
+                            Text(L10nPlural("trash.items_in_trash.count", count: inactiveItems.count))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button("Empty Trash…", role: .destructive) {
+                            Button(L10n("item.trash.empty.ellipsis"), role: .destructive) {
                                 confirmEmptyTrash = true
                             }
                             .buttonStyle(.borderless)
@@ -1133,23 +1140,23 @@ struct VaultWindow: View {
                 .overlay {
                     if displayedItems.isEmpty {
                         if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            ContentUnavailableView("No Items", systemImage: "lock.square.stack")
+                            ContentUnavailableView(L10n("vault.empty.no_items"), systemImage: "lock.square.stack")
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
                             ContentUnavailableView {
-                                Label("No Results", systemImage: "magnifyingglass")
+                                Label(L10n("vault.empty.no_results"), systemImage: "magnifyingglass")
                             } description: {
                                 VStack(spacing: ClavigerMetrics.Spacing.xs) {
-                                    Text("No items matched “\(search.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                                    Text(L10n("vault.empty.no_match_fmt", search.trimmingCharacters(in: .whitespacesAndNewlines)))
                                     if let suggestion = omniResponse.didYouMean {
-                                        Button("Did you mean “\(suggestion)”?") {
+                                        Button(L10n("vault.empty.did_you_mean_fmt", suggestion)) {
                                             search = suggestion
                                         }
                                         .buttonStyle(.link)
                                     }
                                 }
                             } actions: {
-                                Button("Clear Filters") {
+                                Button(L10n("vault.empty.clear_filters")) {
                                     search = ""
                                     sidebar = .all
                                     sidebarSelection = .all
@@ -1263,7 +1270,7 @@ struct VaultWindow: View {
         extraAll: Int
     ) -> some View {
         if extraAll > 0 {
-            Button("All Items (\(allVaultCount))") {
+            Button(L10n("nav.all_items_count", allVaultCount)) {
                 sidebar = .all
                 sidebarSelection = .all
             }
@@ -1272,7 +1279,7 @@ struct VaultWindow: View {
             .fixedSize(horizontal: true, vertical: false)
         }
         if archiveCount > 0 {
-            Button("Archive (\(archiveCount))") {
+            Button(L10n("nav.archive_count", archiveCount)) {
                 sidebar = .archive
                 sidebarSelection = .archive
             }
@@ -1281,7 +1288,7 @@ struct VaultWindow: View {
             .fixedSize(horizontal: true, vertical: false)
         }
         if trashCount > 0 {
-            Button("Trash (\(trashCount))") {
+            Button(L10n("nav.trash_count", trashCount)) {
                 sidebar = .trash
                 sidebarSelection = .trash
             }
@@ -1294,20 +1301,20 @@ struct VaultWindow: View {
     @ViewBuilder
     private func inactiveContextMenu(for item: InactiveVaultItem) -> some View {
         if item.state == .archived {
-            Button("Restore to Vault…", systemImage: "arrow.uturn.backward") {
+            Button(L10n("item.action.restore_to_vault_ellipsis"), systemImage: "arrow.uturn.backward") {
                 lifecycleTarget = LifecycleTarget(id: item.id, action: .unarchive)
             }
             .disabled(model.pending)
-            Button("Move to Trash…", systemImage: "trash", role: .destructive) {
+            Button(L10n("item.action.move_to_trash_ellipsis"), systemImage: "trash", role: .destructive) {
                 lifecycleTarget = LifecycleTarget(id: item.id, action: .trash)
             }
             .disabled(model.pending)
         } else if item.state == .trash {
-            Button("Restore…", systemImage: "arrow.uturn.backward") {
+            Button(L10n("common.restore.ellipsis"), systemImage: "arrow.uturn.backward") {
                 lifecycleTarget = LifecycleTarget(id: item.id, action: .restore)
             }
             .disabled(model.pending)
-            Button("Delete Permanently…", systemImage: "trash.slash", role: .destructive) {
+            Button(L10n("item.action.delete_permanently_ellipsis"), systemImage: "trash.slash", role: .destructive) {
                 permanentDeleteTarget = item
             }
             .disabled(model.pending)
@@ -1317,36 +1324,36 @@ struct VaultWindow: View {
     @ViewBuilder
     private func itemContextMenu(for item: ItemSummary) -> some View {
         if item.kind == .login {
-            Button("Copy Username", systemImage: "person") {
+            Button(L10n("app.menu.copy_username"), systemImage: "person") {
                 selectAndRequest(.copy(field: "username"), item: item.id)
             }
-            Button("Copy Password", systemImage: "key") {
+            Button(L10n("app.menu.copy_password"), systemImage: "key") {
                 selectAndRequest(.copy(field: "password"), item: item.id)
             }
-            Button("Show Password in Large Type", systemImage: "textformat.size") {
+            Button(L10n("app.menu.show_large_type"), systemImage: "textformat.size") {
                 if model.selection != item.id {
                     model.select(item.id)
                 }
                 model.largeTypeItemTarget = item.id
             }
             if item.hasTOTP {
-                Button("Copy One-Time Code", systemImage: "clock") {
+                Button(L10n("app.menu.copy_otp"), systemImage: "clock") {
                     selectAndRequest(.copyTOTP, item: item.id)
                 }
             }
             Divider()
         }
-        Button("Edit…", systemImage: "pencil") {
+        Button(L10n("common.edit.ellipsis"), systemImage: "pencil") {
             model.select(item.id)
             model.editItemTarget = item.id
         }
         .disabled(model.pending)
-        Button("Archive…", systemImage: "archivebox") {
+        Button(L10n("common.archive.ellipsis"), systemImage: "archivebox") {
             model.select(item.id)
             lifecycleTarget = LifecycleTarget(id: item.id, action: .archive)
         }
         .disabled(model.pending)
-        Button("Move to Trash…", systemImage: "trash", role: .destructive) {
+        Button(L10n("item.action.move_to_trash_ellipsis"), systemImage: "trash", role: .destructive) {
             model.select(item.id)
             lifecycleTarget = LifecycleTarget(id: item.id, action: .trash)
         }
@@ -1389,7 +1396,7 @@ struct VaultWindow: View {
                 }
             )
         } else {
-            ContentUnavailableView("Select an Item", systemImage: "lock.square.stack")
+            ContentUnavailableView(L10n("item.select_prompt"), systemImage: "lock.square.stack")
         }
     }
 
@@ -1445,7 +1452,7 @@ struct VaultWindow: View {
                 _ = try LocalVaultEnvelope.generateKeyfile(at: url)
                 selectedKeyfileURL = url
             } catch {
-                model.alert = "Could not generate keyfile."
+                model.alert = L10n("auth.local.generate_keyfile_failed")
             }
         }
     }
@@ -1491,25 +1498,25 @@ private struct InactiveItemInspectorView: View {
                 }
                 .padding(.vertical, ClavigerMetrics.Spacing.xs)
             }
-            Section("Status") {
-                LabeledContent("Location", value: item.state == .archived ? "Archive" : "Trash")
+            Section(L10n("common.status")) {
+                LabeledContent(L10n("common.location"), value: item.state == .archived ? L10n("nav.archive") : L10n("nav.trash"))
             }
-            Section("Actions") {
+            Section(L10n("common.actions")) {
                 if item.state == .archived {
-                    Button("Restore to Vault…", systemImage: "arrow.uturn.backward") {
+                    Button(L10n("item.action.restore_to_vault_ellipsis"), systemImage: "arrow.uturn.backward") {
                         perform(.unarchive)
                     }
                     .disabled(pending)
-                    Button("Move to Trash…", systemImage: "trash", role: .destructive) {
+                    Button(L10n("item.action.move_to_trash_ellipsis"), systemImage: "trash", role: .destructive) {
                         perform(.trash)
                     }
                     .disabled(pending)
                 } else if item.state == .trash {
-                    Button("Restore…", systemImage: "arrow.uturn.backward") {
+                    Button(L10n("common.restore.ellipsis"), systemImage: "arrow.uturn.backward") {
                         perform(.restore)
                     }
                     .disabled(pending)
-                    Button("Delete Permanently…", systemImage: "trash.slash", role: .destructive) {
+                    Button(L10n("item.action.delete_permanently_ellipsis"), systemImage: "trash.slash", role: .destructive) {
                         onPermanentDelete()
                     }
                     .disabled(pending)
@@ -1558,13 +1565,13 @@ private struct ItemListRow: View {
                     Image(systemName: "star.fill")
                         .font(.caption2)
                         .foregroundStyle(.yellow)
-                        .accessibilityLabel("Favorite")
+                        .accessibilityLabel(L10n("item.badge.favorite"))
                 }
                 if item.reprompt {
                     Image(systemName: "lock.shield")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel("Protected")
+                        .accessibilityLabel(L10n("item.badge.protected"))
                 }
             }
         }
@@ -1572,10 +1579,10 @@ private struct ItemListRow: View {
 }
 
 private struct InspectorSectionCard<Content: View>: View {
-    let title: LocalizedStringKey?
+    let title: String?
     @ViewBuilder let content: () -> Content
 
-    init(title: LocalizedStringKey? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(title: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.content = content
     }
@@ -1685,7 +1692,7 @@ private struct ItemInspectorView: View {
                                             Capsule()
                                                 .fill(Color.accentColor.opacity(ClavigerMetrics.Opacity.badgeTint))
                                         )
-                                        .help("Filter vault by #\(tag)")
+                                        .help(L10n("item.action.filter_by_tag_fmt", tag))
                                         .accessibilityIdentifier("InspectorTagPill-\(tag)")
                                     }
                                 }
@@ -1695,10 +1702,10 @@ private struct ItemInspectorView: View {
                     Spacer()
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
                         ClavigerIconButton(
-                            title: "Edit Item",
+                            title: L10n("item.action.edit"),
                             systemName: "pencil",
                             spec: ClavigerMetrics.Icon.headerAction,
-                            helpText: "Edit Item (⌘E)",
+                            helpText: L10n("item.action.edit_shortcut"),
                             accessibilityID: "edit-item"
                         ) {
                             model.activity()
@@ -1707,10 +1714,10 @@ private struct ItemInspectorView: View {
                         .disabled(model.pending)
 
                         ClavigerIconButton(
-                            title: "Archive Item",
+                            title: L10n("item.action.archive"),
                             systemName: "archivebox",
                             spec: ClavigerMetrics.Icon.headerAction,
-                            helpText: "Archive Item (⌘⌫)",
+                            helpText: L10n("item.action.archive_shortcut"),
                             accessibilityID: "archive-item"
                         ) {
                             onLifecycle(.archive)
@@ -1718,10 +1725,10 @@ private struct ItemInspectorView: View {
                         .disabled(model.pending)
 
                         ClavigerIconButton(
-                            title: "Move to Trash",
+                            title: L10n("item.action.move_to_trash"),
                             systemName: "trash",
                             spec: ClavigerMetrics.Icon.headerAction,
-                            helpText: "Move to Trash",
+                            helpText: L10n("item.action.move_to_trash"),
                             accessibilityID: "trash-item"
                         ) {
                             onLifecycle(.trash)
@@ -1730,7 +1737,7 @@ private struct ItemInspectorView: View {
                     }
                 }
                 if detail.summary.reprompt {
-                    Label("Master password required for each protected action", systemImage: "lock.shield")
+                    Label(L10n("item.reprompt.banner"), systemImage: "lock.shield")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -1744,7 +1751,7 @@ private struct ItemInspectorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.lg) {
                     if !scopedDetailRows.isEmpty {
-                        InspectorSectionCard(title: "Details") {
+                        InspectorSectionCard(title: L10n("item.section.details")) {
                             ForEach(scopedDetailRows) { entry in
                                 switch entry.row {
                                 case .field(let field):
@@ -1765,7 +1772,7 @@ private struct ItemInspectorView: View {
                     }
 
                     if !detail.passkeys.isEmpty {
-                        InspectorSectionCard(title: "Passkeys") {
+                        InspectorSectionCard(title: L10n("item.section.passkeys")) {
                             ForEach(Array(detail.passkeys.enumerated()), id: \.element.id) { index, passkey in
                                 InspectorPasskeyRow(passkey: passkey)
                                     .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
@@ -1778,7 +1785,7 @@ private struct ItemInspectorView: View {
                         }
                     }
 
-                    InspectorSectionCard(title: "Attachments") {
+                    InspectorSectionCard(title: L10n("item.section.attachments")) {
                         AttachmentDownloads(detail: detail, model: model)
                             .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
                             .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
@@ -1786,7 +1793,7 @@ private struct ItemInspectorView: View {
 
                     if !scopedPasswordHistory.isEmpty {
                         InspectorSectionCard {
-                            DisclosureGroup("Password History (\(detail.passwordHistory.count))") {
+                            DisclosureGroup(L10n("item.section.password_history_fmt", detail.passwordHistory.count)) {
                                 VStack(spacing: ClavigerMetrics.Spacing.sm) {
                                     ForEach(scopedPasswordHistory) { item in
                                         PasswordHistoryRow(entry: item.entry, onCopy: model.copySecret)
@@ -1800,16 +1807,16 @@ private struct ItemInspectorView: View {
                     }
 
                     if detail.creationDate != nil || detail.revisionDate != nil {
-                        InspectorSectionCard(title: "Item Information") {
+                        InspectorSectionCard(title: L10n("item.info.section")) {
                             if let created = detail.creationDate {
-                                timestampRow("Created", date: created)
+                                timestampRow(L10n("item.info.created"), date: created)
                             }
                             if detail.creationDate != nil, detail.revisionDate != nil {
                                 Divider()
                                     .padding(.leading, ClavigerMetrics.Row.inspectorPaddingH)
                             }
                             if let modified = detail.revisionDate {
-                                timestampRow("Modified", date: modified)
+                                timestampRow(L10n("item.info.modified"), date: modified)
                             }
                         }
                     }
@@ -1824,12 +1831,12 @@ private struct ItemInspectorView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private func timestampRow(_ label: LocalizedStringKey, date: Date) -> some View {
+    private func timestampRow(_ label: String, date: Date) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: ClavigerMetrics.Spacing.md) {
             Text(label)
                 .foregroundStyle(.secondary)
             Spacer(minLength: ClavigerMetrics.Spacing.none)
-            Text(date, format: .dateTime.year().month().day().hour().minute())
+            Text(ClavigerL10n.formatDate(date, dateStyle: .medium, timeStyle: .short))
                 .multilineTextAlignment(.trailing)
         }
         .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
@@ -1857,7 +1864,7 @@ private struct InspectorFieldRow: View {
 
     var body: some View {
         HStack(alignment: field.id == "notes" ? .top : .center, spacing: ClavigerMetrics.Spacing.md) {
-            Text(field.label)
+            Text(field.localizedLabel)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -1874,6 +1881,7 @@ private struct InspectorFieldRow: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .multilineTextAlignment(.trailing)
+                            .clavigerLTRData()
                     }
                     .buttonStyle(.link)
                     .help(url.absoluteString)
@@ -1887,6 +1895,7 @@ private struct InspectorFieldRow: View {
                             .font(.body)
                             .multilineTextAlignment(.leading)
                             .textSelection(.enabled)
+                            .clavigerLTRData()
                             .accessibilityIdentifier("field-\(field.id)")
                     }
                 } else {
@@ -1896,6 +1905,7 @@ private struct InspectorFieldRow: View {
                         .truncationMode(.middle)
                         .multilineTextAlignment(.trailing)
                         .textSelection(.enabled)
+                        .clavigerLTRData()
                         .help(field.secret ? "" : (shown ?? field.value ?? ""))
                         .accessibilityIdentifier("field-\(field.id)")
                 }
@@ -1903,7 +1913,7 @@ private struct InspectorFieldRow: View {
                 HStack(spacing: ClavigerMetrics.Spacing.xs) {
                     if field.secret {
                         ClavigerIconButton(
-                            title: shown == nil ? "Reveal \(field.label)" : "Hide \(field.label)",
+                            title: shown == nil ? L10n("item.action.reveal_field_fmt", field.localizedLabel) : L10n("item.action.hide_field_fmt", field.localizedLabel),
                             systemName: shown == nil ? "eye" : "eye.slash",
                             accessibilityID: "reveal-field-\(field.id)",
                             isEmphasized: shown != nil
@@ -1913,7 +1923,7 @@ private struct InspectorFieldRow: View {
                         }
                     }
                     ClavigerIconButton(
-                        title: "Copy \(field.label)",
+                        title: L10n("item.action.copy_field_fmt", field.localizedLabel),
                         systemName: "doc.on.doc",
                         accessibilityID: "copy-field-\(field.id)"
                     ) {
@@ -1925,18 +1935,18 @@ private struct InspectorFieldRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
-            Button("Copy \(field.label)", systemImage: "doc.on.doc") {
+            Button(L10n("item.action.copy_field_fmt", field.localizedLabel), systemImage: "doc.on.doc") {
                 model.request(.copy(field: field.id), item: itemID)
             }
             if field.secret {
-                Button(shown == nil ? "Reveal \(field.label)" : "Hide \(field.label)",
+                Button(shown == nil ? L10n("item.action.reveal_field_fmt", field.localizedLabel) : L10n("item.action.hide_field_fmt", field.localizedLabel),
                        systemImage: shown == nil ? "eye" : "eye.slash") {
                     if shown == nil { model.request(.reveal(field: field.id), item: itemID) }
                     else { model.hide(field.id) }
                 }
             }
             if field.id == "password" {
-                Button("Show Password in Large Type", systemImage: "textformat.size") {
+                Button(L10n("app.menu.show_large_type"), systemImage: "textformat.size") {
                     model.activity()
                     model.largeTypeItemTarget = itemID
                 }
@@ -1959,7 +1969,7 @@ private struct LargeTypeSheet: View {
                 Text(title)
                     .font(.headline)
                 Spacer()
-                Text("\(value.count) characters")
+                Text(L10nPlural("largetype.characters.count", count: value.count))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -1984,21 +1994,22 @@ private struct LargeTypeSheet: View {
                     }
                 }
                 .padding(.vertical, ClavigerMetrics.Spacing.xs)
+                .clavigerLTRData()
             }
             .frame(maxHeight: ClavigerMetrics.LargeType.scrollMaxHeight)
 
             HStack {
                 HStack(spacing: ClavigerMetrics.Spacing.md) {
-                    Label("Letters", systemImage: "circle.fill").foregroundStyle(.primary)
-                    Label("Digits", systemImage: "circle.fill").foregroundStyle(.blue)
-                    Label("Symbols", systemImage: "circle.fill").foregroundStyle(.orange)
+                    Label(L10n("largetype.letters"), systemImage: "circle.fill").foregroundStyle(.primary)
+                    Label(L10n("largetype.digits"), systemImage: "circle.fill").foregroundStyle(.blue)
+                    Label(L10n("largetype.symbols"), systemImage: "circle.fill").foregroundStyle(.orange)
                 }
                 .font(.caption2)
                 Spacer()
-                Button("Copy") {
+                Button(L10n("common.copy")) {
                     onCopy(value)
                 }
-                Button("Done") { dismiss() }
+                Button(L10n("common.done")) { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -2047,6 +2058,7 @@ private struct InspectorPasskeyRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
+                    .clavigerLTRData()
                 if let accountLabel {
                     Text(accountLabel)
                         .font(.caption)
@@ -2054,6 +2066,7 @@ private struct InspectorPasskeyRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
+                        .clavigerLTRData()
                 }
             }
             Spacer(minLength: ClavigerMetrics.Spacing.sm)
@@ -2077,11 +2090,11 @@ private struct PasswordHistoryRow: View {
     @State private var revealed = false
 
     private var formattedDate: String {
-        guard let raw = entry.lastUsedDate else { return "Previous password" }
+        guard let raw = entry.lastUsedDate else { return L10n("item.field.previous_password") }
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) {
-            return date.formatted(date: .abbreviated, time: .shortened)
+            return ClavigerL10n.formatDate(date, dateStyle: .medium, timeStyle: .short)
         }
         return raw
     }
@@ -2102,17 +2115,18 @@ private struct PasswordHistoryRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
+                    .clavigerLTRData()
 
                 HStack(spacing: ClavigerMetrics.Spacing.xs) {
                     ClavigerIconButton(
-                        title: revealed ? "Hide previous password" : "Reveal previous password",
+                        title: revealed ? L10n("item.action.hide_prev_password") : L10n("item.action.reveal_prev_password"),
                         systemName: revealed ? "eye.slash" : "eye",
                         isEmphasized: revealed
                     ) {
                         revealed.toggle()
                     }
                     ClavigerIconButton(
-                        title: "Copy previous password",
+                        title: L10n("item.action.copy_prev_password"),
                         systemName: "doc.on.doc"
                     ) {
                         onCopy(entry.password)
@@ -2138,7 +2152,7 @@ private struct TOTPRow: View {
             let progress = Double(remaining) / Double(period)
 
             HStack(spacing: ClavigerMetrics.Spacing.md) {
-                Text("One-Time Code")
+                Text(L10n("item.field.otp"))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -2162,19 +2176,20 @@ private struct TOTPRow: View {
                         }
                         .frame(width: ClavigerMetrics.TOTP.ringSize, height: ClavigerMetrics.TOTP.ringSize)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Code expires in")
-                        .accessibilityValue("\(remaining) seconds remaining")
+                        .accessibilityLabel(L10n("item.otp.expires_in"))
+                        .accessibilityValue(L10nPlural("otp.seconds_remaining.count", count: remaining))
                     }
 
                     Text(model.code?.code ?? "••••••")
                         .font(.title3.weight(.medium).monospacedDigit())
                         .textSelection(.enabled)
+                        .clavigerLTRData()
                         .accessibilityIdentifier("item-totp")
 
                     HStack(spacing: ClavigerMetrics.Spacing.xs) {
                         if reprompt && model.code == nil {
                             ClavigerIconButton(
-                                title: "Reveal one-time code",
+                                title: L10n("item.action.reveal_otp"),
                                 systemName: "eye",
                                 accessibilityID: "reveal-totp"
                             ) {
@@ -2182,7 +2197,7 @@ private struct TOTPRow: View {
                             }
                         }
                         ClavigerIconButton(
-                            title: "Copy one-time code",
+                            title: L10n("item.action.copy_otp"),
                             systemName: "doc.on.doc",
                             accessibilityID: "copy-totp"
                         ) {
@@ -2209,27 +2224,27 @@ private struct LifecycleItemSheet: View {
 
     private var title: String {
         switch action {
-        case .archive: "Archive Item"
-        case .unarchive: "Restore to Vault"
-        case .trash: "Move to Trash"
-        case .restore: "Restore Item"
+        case .archive: L10n("item.action.archive")
+        case .unarchive: L10n("item.action.restore_to_vault")
+        case .trash: L10n("item.action.move_to_trash")
+        case .restore: L10n("item.action.restore_item")
         }
     }
 
     private var confirmLabel: String {
         switch action {
-        case .archive: "Archive"
-        case .unarchive, .restore: "Restore"
-        case .trash: "Move to Trash"
+        case .archive: L10n("common.archive")
+        case .unarchive, .restore: L10n("common.restore")
+        case .trash: L10n("item.action.move_to_trash")
         }
     }
 
     private var promptText: String {
         switch action {
-        case .archive: "Confirm your master password to move this item to the archive."
-        case .unarchive: "Confirm your master password to restore this item to your vault."
-        case .trash: "Confirm your master password to move this item to the trash."
-        case .restore: "Confirm your master password to restore this item from the trash."
+        case .archive: L10n("item.lifecycle.archive_prompt")
+        case .unarchive: L10n("item.lifecycle.unarchive_prompt")
+        case .trash: L10n("item.lifecycle.trash_prompt")
+        case .restore: L10n("item.lifecycle.restore_trash_prompt")
         }
     }
 
@@ -2237,7 +2252,7 @@ private struct LifecycleItemSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("Master Password", text: $password)
+                    SecureField(L10n("auth.master_password_title"), text: $password)
                         .focused($focused)
                         .onSubmit(submit)
                         .disabled(submitting)
@@ -2256,7 +2271,7 @@ private struct LifecycleItemSheet: View {
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n("common.cancel")) { dismiss() }
                         .disabled(submitting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -2286,7 +2301,7 @@ private struct LifecycleItemSheet: View {
                 password = ""
                 dismiss()
             } catch {
-                errorMessage = (error as? PilotError)?.errorDescription ?? "Could not update this item."
+                errorMessage = (error as? PilotError)?.errorDescription ?? L10n("item.lifecycle.update_error")
                 focused = true
             }
         }
@@ -2303,51 +2318,62 @@ private enum QuickTemplate: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .sshKey: L10n("item.kind.ssh_key")
+        case .apiCredential: L10n("editor.template.api_credential")
+        case .server: L10n("auth.mode.server")
+        case .database: L10n("editor.template.database")
+        case .softwareLicense: L10n("editor.template.software_license")
+        case .document: L10n("editor.template.document")
+        }
+    }
+
     var fields: [EditableCustomField] {
         switch self {
         case .sshKey:
             [
-                .init(name: "Public Key", value: "", type: 0),
-                .init(name: "Private Key", value: "", type: 1),
-                .init(name: "Fingerprint", value: "", type: 0),
-                .init(name: "Passphrase", value: "", type: 1),
+                .init(name: L10n("editor.template.public_key"), value: "", type: 0),
+                .init(name: L10n("editor.template.private_key"), value: "", type: 1),
+                .init(name: L10n("editor.template.fingerprint"), value: "", type: 0),
+                .init(name: L10n("editor.template.passphrase"), value: "", type: 1),
             ]
         case .apiCredential:
             [
-                .init(name: "Endpoint", value: "", type: 0),
-                .init(name: "API Key", value: "", type: 1),
-                .init(name: "API Secret", value: "", type: 1),
-                .init(name: "Token", value: "", type: 1),
+                .init(name: L10n("editor.template.endpoint"), value: "", type: 0),
+                .init(name: L10n("editor.template.api_key"), value: "", type: 1),
+                .init(name: L10n("editor.template.api_secret"), value: "", type: 1),
+                .init(name: L10n("editor.template.token"), value: "", type: 1),
             ]
         case .server:
             [
-                .init(name: "Hostname", value: "", type: 0),
-                .init(name: "Port", value: "22", type: 0),
-                .init(name: "Username", value: "", type: 0),
-                .init(name: "Password", value: "", type: 1),
+                .init(name: L10n("editor.template.hostname"), value: "", type: 0),
+                .init(name: L10n("editor.template.port"), value: "22", type: 0),
+                .init(name: L10n("item.field.username"), value: "", type: 0),
+                .init(name: L10n("item.field.password"), value: "", type: 1),
             ]
         case .database:
             [
-                .init(name: "Type", value: "", type: 0),
-                .init(name: "Server", value: "", type: 0),
-                .init(name: "Port", value: "", type: 0),
-                .init(name: "Database", value: "", type: 0),
-                .init(name: "Username", value: "", type: 0),
-                .init(name: "Password", value: "", type: 1),
+                .init(name: L10n("common.type"), value: "", type: 0),
+                .init(name: L10n("auth.mode.server"), value: "", type: 0),
+                .init(name: L10n("editor.template.port"), value: "", type: 0),
+                .init(name: L10n("editor.template.database"), value: "", type: 0),
+                .init(name: L10n("item.field.username"), value: "", type: 0),
+                .init(name: L10n("item.field.password"), value: "", type: 1),
             ]
         case .softwareLicense:
             [
-                .init(name: "Version", value: "", type: 0),
-                .init(name: "License Key", value: "", type: 1),
-                .init(name: "Licensed To", value: "", type: 0),
-                .init(name: "Order Number", value: "", type: 0),
+                .init(name: L10n("editor.template.version"), value: "", type: 0),
+                .init(name: L10n("editor.template.license_key"), value: "", type: 1),
+                .init(name: L10n("editor.template.licensed_to"), value: "", type: 0),
+                .init(name: L10n("editor.template.order_number"), value: "", type: 0),
             ]
         case .document:
             [
-                .init(name: "Document Type", value: "", type: 0),
-                .init(name: "Reference Number", value: "", type: 0),
-                .init(name: "Issued By", value: "", type: 0),
-                .init(name: "Expiry Date", value: "", type: 0),
+                .init(name: L10n("editor.template.document_type"), value: "", type: 0),
+                .init(name: L10n("editor.template.reference_number"), value: "", type: 0),
+                .init(name: L10n("editor.template.issued_by"), value: "", type: 0),
+                .init(name: L10n("editor.template.expiry_date"), value: "", type: 0),
             ]
         }
     }
@@ -2407,63 +2433,63 @@ private struct NewItemSheet: View {
                             .foregroundStyle(.red)
                     }
                 }
-                Section("Item") {
-                    Picker("Type", selection: $kind) {
-                        Text("Login").tag(ItemKind.login)
-                        Text("Card").tag(ItemKind.card)
-                        Text("Identity").tag(ItemKind.identity)
-                        Text("Secure Note").tag(ItemKind.note)
-                        Text("SSH Key").tag(ItemKind.sshKey)
+                Section(L10n("item.section.item")) {
+                    Picker(L10n("common.type"), selection: $kind) {
+                        Text(L10n("item.kind.login")).tag(ItemKind.login)
+                        Text(L10n("item.kind.card")).tag(ItemKind.card)
+                        Text(L10n("item.kind.identity")).tag(ItemKind.identity)
+                        Text(L10n("item.kind.note")).tag(ItemKind.note)
+                        Text(L10n("item.kind.ssh_key")).tag(ItemKind.sshKey)
                     }
                     .pickerStyle(.segmented)
-                    Menu("Quick Template…", systemImage: "square.grid.2x2") {
+                    Menu(L10n("editor.quick_template"), systemImage: "square.grid.2x2") {
                         ForEach(QuickTemplate.allCases) { template in
-                            Button(template.rawValue) {
+                            Button(template.localizedTitle) {
                                 kind = .note
-                                if name.isEmpty { name = template.rawValue }
+                                if name.isEmpty { name = template.localizedTitle }
                                 customFields = template.fields
                             }
                         }
                     }
-                    TextField("Name", text: $name)
+                    TextField(L10n("common.name"), text: $name)
                     if let folders = model.vault?.folders, !folders.isEmpty {
-                        Picker("Folder", selection: $folderID) {
-                            Text("No Folder").tag(nil as UUID?)
+                        Picker(L10n("editor.folder"), selection: $folderID) {
+                            Text(L10n("editor.no_folder")).tag(nil as UUID?)
                             ForEach(folders) { folder in
                                 Text(folder.name).tag(Optional(folder.id))
                             }
                         }
                     }
-                    Toggle("Favorite", isOn: $favorite)
-                    Toggle("Require master password re-prompt", isOn: $reprompt)
+                    Toggle(L10n("item.badge.favorite"), isOn: $favorite)
+                    Toggle(L10n("item.reprompt.toggle"), isOn: $reprompt)
                 }
 
                 switch kind {
                 case .login:
-                    Section("Credentials") {
-                        TextField("Username", text: $username)
+                    Section(L10n("item.section.credentials")) {
+                        TextField(L10n("item.field.username"), text: $username)
                         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.tight) {
                             HStack(spacing: ClavigerMetrics.Spacing.tight) {
                                 if showPassword {
-                                    TextField("Password", text: $password)
+                                    TextField(L10n("item.field.password"), text: $password)
                                         .font(.body.monospaced())
                                 } else {
-                                    SecureField("Password", text: $password)
+                                    SecureField(L10n("item.field.password"), text: $password)
                                 }
                                 ClavigerIconButton(
-                                    title: showPassword ? "Hide password" : "Show password",
+                                    title: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
                                     systemName: showPassword ? "eye.slash" : "eye",
-                                    helpText: showPassword ? "Hide password" : "Show password",
+                                    helpText: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
                                     isEmphasized: showPassword
                                 ) {
                                     showPassword.toggle()
                                 }
-                                Button("Generate Password", systemImage: "dice") {
+                                Button(L10n("editor.generate_password"), systemImage: "dice") {
                                     showGenerator.toggle()
                                 }
                                 .clavigerIconAction()
-                                .help("Generate Password")
-                                .accessibilityLabel("Generate Password")
+                                .help(L10n("editor.generate_password"))
+                                .accessibilityLabel(L10n("editor.generate_password"))
                                 .popover(isPresented: $showGenerator) {
                                     InlineGeneratorPopover(password: $password, showPassword: $showPassword)
                                         .frame(width: ClavigerMetrics.Popover.generatorWidth,
@@ -2474,57 +2500,58 @@ private struct NewItemSheet: View {
                         }
                         OTPFieldEditor(totp: $totp)
                     }
-                    Section("Websites") {
+                    Section(L10n("item.section.websites")) {
                         ForEach($uris) { $entry in
                             HStack(spacing: ClavigerMetrics.Spacing.tight) {
-                                TextField("Website", text: $entry.uri, prompt: Text("https://example.com"))
+                                TextField(L10n("item.section.website"), text: $entry.uri, prompt: Text("https://example.com"))
+                                    .clavigerLTRData()
                                 URIMatchPicker(match: $entry.match)
                                 ClavigerIconButton(
-                                    title: "Remove Website",
+                                    title: L10n("editor.remove_website"),
                                     systemName: "minus.circle",
-                                    helpText: "Remove Website"
+                                    helpText: L10n("editor.remove_website")
                                 ) {
                                     uris.removeAll { $0.id == entry.id }
                                 }
                             }
                         }
-                        Button("Add Website", systemImage: "plus") {
+                        Button(L10n("editor.add_website"), systemImage: "plus") {
                             uris.append(EditableURI(uri: "", match: ClavigerPreferences.shared.defaultURIMatch))
                         }
                     }
 
                 case .card:
-                    Section("Card Details") {
-                        TextField("Cardholder Name", text: binding(for: $cardFields, key: "cardholderName"))
-                        TextField("Brand", text: binding(for: $cardFields, key: "brand"))
-                        SecureField("Number", text: binding(for: $cardFields, key: "number"))
-                        TextField("Expiration Month", text: binding(for: $cardFields, key: "expMonth"))
-                        TextField("Expiration Year", text: binding(for: $cardFields, key: "expYear"))
-                        SecureField("Security Code (CVV)", text: binding(for: $cardFields, key: "code"))
+                    Section(L10n("item.section.card_details")) {
+                        TextField(L10n("item.field.cardholder_name"), text: binding(for: $cardFields, key: "cardholderName"))
+                        TextField(L10n("item.field.card_brand"), text: binding(for: $cardFields, key: "brand"))
+                        SecureField(L10n("item.field.card_number"), text: binding(for: $cardFields, key: "number"))
+                        TextField(L10n("item.field.exp_month"), text: binding(for: $cardFields, key: "expMonth"))
+                        TextField(L10n("item.field.exp_year"), text: binding(for: $cardFields, key: "expYear"))
+                        SecureField(L10n("item.field.security_code_cvv"), text: binding(for: $cardFields, key: "code"))
                     }
 
                 case .identity:
-                    Section("Identity") {
-                        TextField("Title", text: binding(for: $identityFields, key: "title"))
-                        TextField("First Name", text: binding(for: $identityFields, key: "firstName"))
-                        TextField("Middle Name", text: binding(for: $identityFields, key: "middleName"))
-                        TextField("Last Name", text: binding(for: $identityFields, key: "lastName"))
-                        TextField("Username", text: binding(for: $identityFields, key: "username"))
-                        TextField("Company", text: binding(for: $identityFields, key: "company"))
-                        TextField("Email", text: binding(for: $identityFields, key: "email"))
-                        TextField("Phone", text: binding(for: $identityFields, key: "phone"))
-                        SecureField("Social Security Number", text: binding(for: $identityFields, key: "ssn"))
-                        SecureField("Passport Number", text: binding(for: $identityFields, key: "passportNumber"))
-                        SecureField("License Number", text: binding(for: $identityFields, key: "licenseNumber"))
+                    Section(L10n("item.kind.identity")) {
+                        TextField(L10n("item.field.title"), text: binding(for: $identityFields, key: "title"))
+                        TextField(L10n("item.field.first_name"), text: binding(for: $identityFields, key: "firstName"))
+                        TextField(L10n("item.field.middle_name"), text: binding(for: $identityFields, key: "middleName"))
+                        TextField(L10n("item.field.last_name"), text: binding(for: $identityFields, key: "lastName"))
+                        TextField(L10n("item.field.username"), text: binding(for: $identityFields, key: "username"))
+                        TextField(L10n("item.field.company"), text: binding(for: $identityFields, key: "company"))
+                        TextField(L10n("item.field.email"), text: binding(for: $identityFields, key: "email"))
+                        TextField(L10n("item.field.phone"), text: binding(for: $identityFields, key: "phone"))
+                        SecureField(L10n("item.field.ssn_full"), text: binding(for: $identityFields, key: "ssn"))
+                        SecureField(L10n("item.field.passport_number"), text: binding(for: $identityFields, key: "passportNumber"))
+                        SecureField(L10n("item.field.license_number"), text: binding(for: $identityFields, key: "licenseNumber"))
                     }
-                    Section("Address") {
-                        TextField("Address 1", text: binding(for: $identityFields, key: "address1"))
-                        TextField("Address 2", text: binding(for: $identityFields, key: "address2"))
-                        TextField("Address 3", text: binding(for: $identityFields, key: "address3"))
-                        TextField("City", text: binding(for: $identityFields, key: "city"))
-                        TextField("State / Province", text: binding(for: $identityFields, key: "state"))
-                        TextField("Postal Code", text: binding(for: $identityFields, key: "postalCode"))
-                        TextField("Country", text: binding(for: $identityFields, key: "country"))
+                    Section(L10n("item.section.address")) {
+                        TextField(L10n("item.field.address_1"), text: binding(for: $identityFields, key: "address1"))
+                        TextField(L10n("item.field.address_2"), text: binding(for: $identityFields, key: "address2"))
+                        TextField(L10n("item.field.address_3"), text: binding(for: $identityFields, key: "address3"))
+                        TextField(L10n("item.field.city"), text: binding(for: $identityFields, key: "city"))
+                        TextField(L10n("item.field.state_province"), text: binding(for: $identityFields, key: "state"))
+                        TextField(L10n("item.field.postal_code"), text: binding(for: $identityFields, key: "postalCode"))
+                        TextField(L10n("item.field.country"), text: binding(for: $identityFields, key: "country"))
                     }
 
                 case .sshKey:
@@ -2539,42 +2566,42 @@ private struct NewItemSheet: View {
                     EmptyView()
                 }
 
-                Section("Tags") {
+                Section(L10n("nav.tags")) {
                     TagPillEditor(tags: $tags, suggestions: model.allWorkspaceTags.map(\.tag))
                 }
 
-                Section("Notes") {
-                    TextField("Notes", text: $notes, axis: .vertical)
+                Section(L10n("item.field.notes")) {
+                    TextField(L10n("item.field.notes"), text: $notes, axis: .vertical)
                         .lineLimit(ClavigerMetrics.Control.notesMinLines...ClavigerMetrics.Control.notesMaxLines)
                 }
 
-                Section("Custom Fields") {
+                Section(L10n("item.section.custom_fields")) {
                     let linkedOptions = EditableCustomField.linkedFieldOptions(for: kind)
                     ForEach($customFields) { $field in
                         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
                             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                                TextField("Name", text: $field.name)
+                                TextField(L10n("common.name"), text: $field.name)
                                     .layoutPriority(1)
-                                Picker("Type", selection: $field.type) {
-                                    Text("Text").tag(0)
-                                    Text("Hidden").tag(1)
-                                    Text("Boolean").tag(2)
+                                Picker(L10n("common.type"), selection: $field.type) {
+                                    Text(L10n("editor.field.text")).tag(0)
+                                    Text(L10n("editor.field.hidden")).tag(1)
+                                    Text(L10n("editor.field.boolean")).tag(2)
                                     if !linkedOptions.isEmpty {
-                                        Text("Linked").tag(3)
+                                        Text(L10n("editor.field.linked")).tag(3)
                                     }
                                 }
                                 .labelsHidden()
                                 .fixedSize(horizontal: true, vertical: false)
                                 ClavigerIconButton(
-                                    title: "Delete Custom Field",
+                                    title: L10n("editor.field.delete"),
                                     systemName: "trash",
-                                    helpText: "Delete Custom Field"
+                                    helpText: L10n("editor.field.delete")
                                 ) {
                                     customFields.removeAll { $0.id == field.id }
                                 }
                             }
                             if field.type == 3, !linkedOptions.isEmpty {
-                                Picker("Linked Field", selection: Binding(
+                                Picker(L10n("editor.field.linked_field"), selection: Binding(
                                     get: { field.linkedId ?? linkedOptions[0].id },
                                     set: { field.linkedId = $0 }
                                 )) {
@@ -2584,26 +2611,26 @@ private struct NewItemSheet: View {
                                 }
                                 .labelsHidden()
                             } else if field.type == 2 {
-                                Toggle("Enabled", isOn: Binding(
+                                Toggle(L10n("common.enabled"), isOn: Binding(
                                     get: { field.value == "true" },
                                     set: { field.value = $0 ? "true" : "false" }
                                 ))
                             } else if field.type == 1 {
-                                SecureField("Value", text: $field.value)
+                                SecureField(L10n("common.value"), text: $field.value)
                             } else {
-                                TextField("Value", text: $field.value)
+                                TextField(L10n("common.value"), text: $field.value)
                             }
                         }
                         .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
                     }
-                    Button("Add Custom Field", systemImage: "plus") {
+                    Button(L10n("editor.field.add"), systemImage: "plus") {
                         customFields.append(EditableCustomField(name: "", value: "", type: 0))
                     }
                 }
 
-                Section("Attachments") {
+                Section(L10n("item.section.attachments")) {
                     if pendingAttachments.isEmpty {
-                        Label("No attachments staged", systemImage: "paperclip")
+                        Label(L10n("editor.staged_attachments.empty"), systemImage: "paperclip")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     } else {
@@ -2618,20 +2645,20 @@ private struct NewItemSheet: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 ClavigerIconButton(
-                                    title: "Remove \(url.lastPathComponent)",
+                                    title: L10n("attachments.remove_fmt", url.lastPathComponent),
                                     systemName: "xmark.circle",
-                                    helpText: "Remove staged attachment"
+                                    helpText: L10n("editor.staged_attachments.remove")
                                 ) {
                                     pendingAttachments.removeAll { $0 == url }
                                 }
                             }
                         }
                     }
-                    Button("Attach File…", systemImage: "paperclip") {
+                    Button(L10n("attachments.attach_file"), systemImage: "paperclip") {
                         let panel = NSOpenPanel()
                         panel.canChooseDirectories = false
                         panel.allowsMultipleSelection = true
-                        panel.prompt = "Attach"
+                        panel.prompt = L10n("common.attach")
                         if panel.runModal() == .OK {
                             for url in panel.urls where !pendingAttachments.contains(url) {
                                 pendingAttachments.append(url)
@@ -2643,19 +2670,19 @@ private struct NewItemSheet: View {
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button(L10n("common.cancel")) {
                         if hasUnsavedInput { confirmDiscard = true } else { dismiss() }
                     }
                     .disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
+                    Button(L10n("common.save"), action: save)
                         .disabled(!canSave)
                 }
             }
-            .alert("Discard unsaved changes?", isPresented: $confirmDiscard) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
-                Button("Keep Editing", role: .cancel) {}
+            .alert(L10n("common.discard_changes.title"), isPresented: $confirmDiscard) {
+                Button(L10n("common.discard_changes.confirm"), role: .destructive) { dismiss() }
+                Button(L10n("common.discard_changes.keep"), role: .cancel) {}
             }
         }
         .interactiveDismissDisabled(hasUnsavedInput)
@@ -2717,38 +2744,44 @@ private struct NewItemSheet: View {
 }
 
 private struct EditItemSheet: View {
-    private static let cardFieldSpecs: [(key: String, label: String, secret: Bool)] = [
-        ("cardholderName", "Cardholder Name", false),
-        ("brand", "Brand", false),
-        ("number", "Number", true),
-        ("expMonth", "Expiration Month", false),
-        ("expYear", "Expiration Year", false),
-        ("code", "Security Code (CVV)", true),
-    ]
+    private static var cardFieldSpecs: [(key: String, label: String, secret: Bool)] {
+        [
+            ("cardholderName", L10n("item.field.cardholder_name"), false),
+            ("brand", L10n("item.field.card_brand"), false),
+            ("number", L10n("item.field.card_number"), true),
+            ("expMonth", L10n("item.field.exp_month"), false),
+            ("expYear", L10n("item.field.exp_year"), false),
+            ("code", L10n("item.field.security_code_cvv"), true),
+        ]
+    }
 
-    private static let identityPrimarySpecs: [(key: String, label: String, secret: Bool)] = [
-        ("title", "Title", false),
-        ("firstName", "First Name", false),
-        ("middleName", "Middle Name", false),
-        ("lastName", "Last Name", false),
-        ("username", "Username", false),
-        ("company", "Company", false),
-        ("email", "Email", false),
-        ("phone", "Phone", false),
-        ("ssn", "Social Security Number", true),
-        ("passportNumber", "Passport Number", true),
-        ("licenseNumber", "License Number", true),
-    ]
+    private static var identityPrimarySpecs: [(key: String, label: String, secret: Bool)] {
+        [
+            ("title", L10n("item.field.title"), false),
+            ("firstName", L10n("item.field.first_name"), false),
+            ("middleName", L10n("item.field.middle_name"), false),
+            ("lastName", L10n("item.field.last_name"), false),
+            ("username", L10n("item.field.username"), false),
+            ("company", L10n("item.field.company"), false),
+            ("email", L10n("item.field.email"), false),
+            ("phone", L10n("item.field.phone"), false),
+            ("ssn", L10n("item.field.ssn_full"), true),
+            ("passportNumber", L10n("item.field.passport_number"), true),
+            ("licenseNumber", L10n("item.field.license_number"), true),
+        ]
+    }
 
-    private static let identityAddressSpecs: [(key: String, label: String)] = [
-        ("address1", "Address 1"),
-        ("address2", "Address 2"),
-        ("address3", "Address 3"),
-        ("city", "City"),
-        ("state", "State / Province"),
-        ("postalCode", "Postal Code"),
-        ("country", "Country"),
-    ]
+    private static var identityAddressSpecs: [(key: String, label: String)] {
+        [
+            ("address1", L10n("item.field.address_1")),
+            ("address2", L10n("item.field.address_2")),
+            ("address3", L10n("item.field.address_3")),
+            ("city", L10n("item.field.city")),
+            ("state", L10n("item.field.state_province")),
+            ("postalCode", L10n("item.field.postal_code")),
+            ("country", L10n("item.field.country")),
+        ]
+    }
 
     @Environment(\.dismiss) private var dismiss
     let model: VaultModel
@@ -2885,47 +2918,47 @@ private struct EditItemSheet: View {
                     }
                 }
                 if let draft {
-                    Section("Item") {
-                        TextField("Name", text: $name)
+                    Section(L10n("item.section.item")) {
+                        TextField(L10n("common.name"), text: $name)
                         if let meta = draft.metadata {
-                            Picker("Folder", selection: $folderID) {
-                                Text("No Folder").tag(nil as UUID?)
+                            Picker(L10n("editor.folder"), selection: $folderID) {
+                                Text(L10n("editor.no_folder")).tag(nil as UUID?)
                                 ForEach(meta.folders) { folder in
                                     Text(folder.name).tag(Optional(folder.id))
                                 }
                             }
-                            Toggle("Favorite", isOn: $favorite)
+                            Toggle(L10n("item.badge.favorite"), isOn: $favorite)
                         }
-                        Toggle("Require master password re-prompt", isOn: $reprompt)
+                        Toggle(L10n("item.reprompt.toggle"), isOn: $reprompt)
                     }
 
                     switch draft.kind {
                     case .login:
-                        Section("Credentials") {
-                            TextField("Username", text: $username)
+                        Section(L10n("item.section.credentials")) {
+                            TextField(L10n("item.field.username"), text: $username)
                             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.tight) {
                                 HStack(spacing: ClavigerMetrics.Spacing.tight) {
                                     if showPassword {
-                                        TextField("Password", text: $password)
+                                        TextField(L10n("item.field.password"), text: $password)
                                             .font(.body.monospaced())
                                     } else {
-                                        SecureField("Password", text: $password)
+                                        SecureField(L10n("item.field.password"), text: $password)
                                     }
                                     ClavigerIconButton(
-                                        title: showPassword ? "Hide password" : "Show password",
+                                        title: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
                                         systemName: showPassword ? "eye.slash" : "eye",
-                                        helpText: showPassword ? "Hide password" : "Show password",
+                                        helpText: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
                                         isEmphasized: showPassword
                                     ) {
                                         showPassword.toggle()
                                     }
 
-                                    Button("Generate Password", systemImage: "dice") {
+                                    Button(L10n("editor.generate_password"), systemImage: "dice") {
                                         showGenerator.toggle()
                                     }
                                     .clavigerIconAction()
-                                    .help("Generate Password")
-                                    .accessibilityLabel("Generate Password")
+                                    .help(L10n("editor.generate_password"))
+                                    .accessibilityLabel(L10n("editor.generate_password"))
                                     .popover(isPresented: $showGenerator) {
                                         InlineGeneratorPopover(password: $password, showPassword: $showPassword)
                                             .frame(width: ClavigerMetrics.Popover.generatorWidth,
@@ -2939,26 +2972,27 @@ private struct EditItemSheet: View {
                         Section {
                             ForEach($uris) { $entry in
                                 HStack(spacing: ClavigerMetrics.Spacing.tight) {
-                                    TextField("Website", text: $entry.uri, prompt: Text("https://example.com"))
+                                    TextField(L10n("item.section.website"), text: $entry.uri, prompt: Text("https://example.com"))
+                                    .clavigerLTRData()
                                     URIMatchPicker(match: $entry.match)
                                     ClavigerIconButton(
-                                        title: "Remove Website",
+                                        title: L10n("editor.remove_website"),
                                         systemName: "minus.circle",
-                                        helpText: "Remove Website"
+                                        helpText: L10n("editor.remove_website")
                                     ) {
                                         uris.removeAll { $0.id == entry.id }
                                     }
                                 }
                             }
-                            Button("Add Website", systemImage: "plus") {
+                            Button(L10n("editor.add_website"), systemImage: "plus") {
                                 uris.append(EditableURI(uri: "", match: ClavigerPreferences.shared.defaultURIMatch))
                             }
                         } header: {
-                            Text("Websites")
+                            Text(L10n("item.section.websites"))
                         }
 
                     case .card:
-                        Section("Card Details") {
+                        Section(L10n("item.section.card_details")) {
                             ForEach(Self.cardFieldSpecs, id: \.key) { spec in
                                 if spec.secret {
                                     secretEditRow(label: spec.label, key: "card.\(spec.key)",
@@ -2970,7 +3004,7 @@ private struct EditItemSheet: View {
                         }
 
                     case .identity:
-                        Section("Identity") {
+                        Section(L10n("item.kind.identity")) {
                             ForEach(Self.identityPrimarySpecs, id: \.key) { spec in
                                 if spec.secret {
                                     secretEditRow(label: spec.label, key: "identity.\(spec.key)",
@@ -2980,7 +3014,7 @@ private struct EditItemSheet: View {
                                 }
                             }
                         }
-                        Section("Address") {
+                        Section(L10n("item.section.address")) {
                             ForEach(Self.identityAddressSpecs, id: \.key) { spec in
                                 TextField(spec.label, text: binding(for: $identityFields, key: spec.key))
                             }
@@ -2998,42 +3032,42 @@ private struct EditItemSheet: View {
                         EmptyView()
                     }
 
-                    Section("Tags") {
+                    Section(L10n("nav.tags")) {
                         TagPillEditor(tags: $tags, suggestions: model.allWorkspaceTags.map(\.tag))
                     }
 
-                    Section("Notes") {
-                        TextField("Notes", text: $notes, axis: .vertical)
+                    Section(L10n("item.field.notes")) {
+                        TextField(L10n("item.field.notes"), text: $notes, axis: .vertical)
                             .lineLimit(ClavigerMetrics.Control.notesMinLines...ClavigerMetrics.Control.notesMaxLines)
                     }
 
-                    Section("Custom Fields") {
+                    Section(L10n("item.section.custom_fields")) {
                         let linkedOptions = EditableCustomField.linkedFieldOptions(for: draft.kind)
                         ForEach($customFields) { $field in
                             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
                                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                                    TextField("Name", text: $field.name)
+                                    TextField(L10n("common.name"), text: $field.name)
                                         .layoutPriority(1)
-                                    Picker("Type", selection: $field.type) {
-                                        Text("Text").tag(0)
-                                        Text("Hidden").tag(1)
-                                        Text("Boolean").tag(2)
+                                    Picker(L10n("common.type"), selection: $field.type) {
+                                        Text(L10n("editor.field.text")).tag(0)
+                                        Text(L10n("editor.field.hidden")).tag(1)
+                                        Text(L10n("editor.field.boolean")).tag(2)
                                         if !linkedOptions.isEmpty {
-                                            Text("Linked").tag(3)
+                                            Text(L10n("editor.field.linked")).tag(3)
                                         }
                                     }
                                     .labelsHidden()
                                     .fixedSize(horizontal: true, vertical: false)
                                     ClavigerIconButton(
-                                        title: "Delete Custom Field",
+                                        title: L10n("editor.field.delete"),
                                         systemName: "trash",
-                                        helpText: "Delete Custom Field"
+                                        helpText: L10n("editor.field.delete")
                                     ) {
                                         customFields.removeAll { $0.id == field.id }
                                     }
                                 }
                                 if field.type == 3, !linkedOptions.isEmpty {
-                                    Picker("Linked Field", selection: Binding(
+                                    Picker(L10n("editor.field.linked_field"), selection: Binding(
                                         get: { field.linkedId ?? linkedOptions[0].id },
                                         set: { field.linkedId = $0 }
                                     )) {
@@ -3043,54 +3077,54 @@ private struct EditItemSheet: View {
                                     }
                                     .labelsHidden()
                                 } else if field.type == 2 {
-                                    Toggle("Enabled", isOn: Binding(
+                                    Toggle(L10n("common.enabled"), isOn: Binding(
                                         get: { field.value == "true" },
                                         set: { field.value = $0 ? "true" : "false" }
                                     ))
                                 } else if field.type == 1 {
-                                    SecureField("Value", text: $field.value)
+                                    SecureField(L10n("common.value"), text: $field.value)
                                 } else {
-                                    TextField("Value", text: $field.value)
+                                    TextField(L10n("common.value"), text: $field.value)
                                 }
                             }
                             .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
                         }
-                        Button("Add Custom Field", systemImage: "plus") {
+                        Button(L10n("editor.field.add"), systemImage: "plus") {
                             customFields.append(EditableCustomField(name: "", value: "", type: 0))
                         }
                     }
 
                     if let detail = model.detail, detail.summary.id == itemID {
-                        Section("Attachments") {
+                        Section(L10n("item.section.attachments")) {
                             AttachmentDownloads(detail: detail, model: model) {
                                 await model.refreshItemEdit(draft.id)
                             }
                         }
                     }
                     if needsPasswordProof {
-                        Section("Verify Master Password") {
-                            SecureField("Master Password", text: $passwordProof)
+                        Section(L10n("editor.verify_master_password")) {
+                            SecureField(L10n("auth.master_password_title"), text: $passwordProof)
                         }
                     }
                 } else if needsUnlockProof {
-                    Section("Verify Master Password") {
-                        SecureField("Master Password", text: $unlockProof)
+                    Section(L10n("editor.verify_master_password")) {
+                        SecureField(L10n("auth.master_password_title"), text: $unlockProof)
                             .onSubmit { Task { await loadDraft(proof: unlockProof) } }
-                        Button("Unlock Item for Editing") {
+                        Button(L10n("editor.unlock_for_editing")) {
                             Task { await loadDraft(proof: unlockProof) }
                         }
                         .disabled(unlockProof.isEmpty)
                     }
                 } else if errorMessage == nil {
                     Section {
-                        ProgressView("Loading item…")
+                        ProgressView(L10n("editor.loading_item"))
                     }
                 }
             }
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button(L10n("common.cancel")) {
                         if !pendingChanges.isEmpty {
                             confirmDiscard = true
                         } else {
@@ -3101,18 +3135,18 @@ private struct EditItemSheet: View {
                     .disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
+                    Button(L10n("common.save"), action: save)
                         .disabled(draft == nil || pendingChanges.isEmpty ||
                                   name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                                   (needsPasswordProof && passwordProof.isEmpty) || saving)
                 }
             }
-            .alert("Discard unsaved changes?", isPresented: $confirmDiscard) {
-                Button("Discard Changes", role: .destructive) {
+            .alert(L10n("common.discard_changes.title"), isPresented: $confirmDiscard) {
+                Button(L10n("common.discard_changes.confirm"), role: .destructive) {
                     if let draft { model.cancelItemEdit(draft.id) }
                     dismiss()
                 }
-                Button("Keep Editing", role: .cancel) {}
+                Button(L10n("common.discard_changes.keep"), role: .cancel) {}
             }
         }
         .interactiveDismissDisabled(!pendingChanges.isEmpty)
@@ -3161,7 +3195,7 @@ private struct EditItemSheet: View {
                 errorMessage = PilotError.wrongPassword.errorDescription
             }
         } catch {
-            errorMessage = (error as? PilotError)?.errorDescription ?? "Could not open item for editing."
+            errorMessage = (error as? PilotError)?.errorDescription ?? L10n("editor.open_failed")
         }
     }
 
@@ -3176,9 +3210,9 @@ private struct EditItemSheet: View {
                 SecureField(label, text: text)
             }
             ClavigerIconButton(
-                title: shown ? "Hide \(label)" : "Show \(label)",
+                title: shown ? L10n("item.action.hide_field_fmt", label) : L10n("item.action.show_field_fmt", label),
                 systemName: shown ? "eye.slash" : "eye",
-                helpText: shown ? "Hide \(label)" : "Show \(label)",
+                helpText: shown ? L10n("item.action.hide_field_fmt", label) : L10n("item.action.show_field_fmt", label),
                 isEmphasized: shown
             ) {
                 if shown { revealedSecrets.remove(key) } else { revealedSecrets.insert(key) }
@@ -3203,7 +3237,7 @@ private struct EditItemSheet: View {
                     saveProofRequested = true
                     passwordProof = ""
                 }
-                errorMessage = (error as? PilotError)?.errorDescription ?? "Could not save changes."
+                errorMessage = (error as? PilotError)?.errorDescription ?? L10n("editor.save_failed")
             }
         }
     }
@@ -3221,13 +3255,13 @@ struct VerificationView: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("Master Password", text: $password)
+                    SecureField(L10n("auth.master_password_title"), text: $password)
                         .accessibilityIdentifier("reprompt-password")
                         .focused($focused)
                         .onSubmit(submit)
                         .disabled(submitted)
                 } header: {
-                    Text("Verify Master Password")
+                    Text(L10n("editor.verify_master_password"))
                 } footer: {
                     if let error = model.verificationError {
                         Label(error, systemImage: "exclamationmark.circle")
@@ -3238,11 +3272,11 @@ struct VerificationView: View {
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: model.cancelPrompt)
+                    Button(L10n("common.cancel"), action: model.cancelPrompt)
                         .disabled(submitted)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Continue", action: submit)
+                    Button(L10n("common.continue"), action: submit)
                         .disabled(password.isEmpty || submitted)
                 }
             }
@@ -3286,45 +3320,46 @@ struct GeneratorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Generated Value") {
+                Section(L10n("generator.generated_value")) {
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
                         Text(model.generatedPassword.isEmpty ? emptyMessage : model.generatedPassword)
                             .font(.body.monospaced())
                             .textSelection(.enabled)
+                            .clavigerLTRData()
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("generated-password")
                         ClavigerIconButton(
-                            title: "Regenerate",
+                            title: L10n("generator.regenerate"),
                             systemName: "arrow.clockwise",
-                            helpText: "Regenerate",
+                            helpText: L10n("generator.regenerate"),
                             action: generate
                         )
                     }
                 }
-                Section("Options") {
-                    Picker("Type", selection: $kind) {
-                        Text("Password").tag(Kind.password)
-                        Text("Passphrase").tag(Kind.passphrase)
+                Section(L10n("generator.options")) {
+                    Picker(L10n("common.type"), selection: $kind) {
+                        Text(L10n("item.field.password")).tag(Kind.password)
+                        Text(L10n("editor.template.passphrase")).tag(Kind.passphrase)
                     }
                     .pickerStyle(.segmented)
                     if kind == .password {
-                        Stepper("Length: \(options.length)", value: $options.length, in: 8...128)
-                        Toggle("Uppercase letters", isOn: $options.uppercase)
-                        Toggle("Lowercase letters", isOn: $options.lowercase)
-                        Toggle("Digits", isOn: $options.digits)
-                        Toggle("Symbols", isOn: $options.symbols)
+                        Stepper(L10n("generator.length_fmt", options.length), value: $options.length, in: 8...128)
+                        Toggle(L10n("generator.uppercase_letters"), isOn: $options.uppercase)
+                        Toggle(L10n("generator.lowercase_letters"), isOn: $options.lowercase)
+                        Toggle(L10n("generator.digits"), isOn: $options.digits)
+                        Toggle(L10n("generator.symbols"), isOn: $options.symbols)
                     } else {
-                        Stepper("Words: \(passphrase.words)", value: $passphrase.words, in: PassphraseOptions.wordCounts)
+                        Stepper(L10n("generator.words_fmt", passphrase.words), value: $passphrase.words, in: PassphraseOptions.wordCounts)
                     }
                 }
             }
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button(L10n("common.done")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Copy") { model.copyGenerated() }
+                    Button(L10n("common.copy")) { model.copyGenerated() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.generatedPassword.isEmpty)
                 }
@@ -3353,7 +3388,7 @@ struct GeneratorView: View {
     }
 
     private var emptyMessage: String {
-        kind == .password ? "Choose at least one character group." : "Could not generate a passphrase."
+        kind == .password ? L10n("generator.error.choose_group") : L10n("generator.error.passphrase_failed")
     }
 }
 

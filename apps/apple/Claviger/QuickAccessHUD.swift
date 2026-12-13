@@ -1,4 +1,5 @@
 import AppKit
+import ClavigerCore
 import SwiftUI
 
 /// Lightweight non-activating floating HUD for Quick Access copy & Accessibility fallback feedback.
@@ -22,12 +23,12 @@ final class QuickAccessHUDController {
 
     func showAccessibilityFallback(copiedLabel: String) {
         #if CLAVIGER_APP_STORE
-        showMessage("\(copiedLabel) copied")
+        showMessage(L10n("vault.toast.copied_subject_fmt", copiedLabel))
         #else
         present(
-            message: "\(copiedLabel) copied — enable Accessibility in System Settings to fill directly",
+            message: L10n("qa.hud.needs_accessibility_fmt", copiedLabel),
             systemImage: "hand.raised.circle.fill",
-            actionTitle: "Open Settings",
+            actionTitle: L10n("common.open_settings"),
             duration: ClavigerMetrics.HUD.actionDuration
         ) {
             Self.openAccessibilitySettings()

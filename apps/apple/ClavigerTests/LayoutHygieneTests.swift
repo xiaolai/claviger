@@ -84,7 +84,7 @@ private func appleSource(_ relativePath: String) throws -> String {
 @MainActor
 @Test func quickAccessFilterPillsStaySingleLineWithLongContextTitle() throws {
     let quickAccessSource = try appleSource("Claviger/QuickAccessView.swift")
-    #expect(quickAccessSource.contains("Text(\"Suggested for \\(suggestionLabel)\")"))
+    #expect(quickAccessSource.contains("L10n(\"qa.suggested_for_fmt\", suggestionLabel)"))
     #expect(quickAccessSource.contains(".truncationMode(.middle)"))
 
     let tabs = ["All", "Logins", "Notes", "Cards", "Identities", "Favorites"]
@@ -208,7 +208,7 @@ private func appleSource(_ relativePath: String) throws -> String {
 
     let vaultWindowSource = try appleSource("Claviger/VaultWindow.swift")
     #expect(vaultWindowSource.contains("if !detail.passkeys.isEmpty"))
-    #expect(vaultWindowSource.contains(#"InspectorSectionCard(title: "Passkeys")"#))
+    #expect(vaultWindowSource.contains(#"InspectorSectionCard(title: L10n("item.section.passkeys"))"#))
     #expect(vaultWindowSource.contains("InspectorPasskeyRow"))
 
     let quickAccessSource = try appleSource("Claviger/QuickAccessView.swift")

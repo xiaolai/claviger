@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "Fast, zero-storage password & passkey autofill backed directly by Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "Autofill login for current site (also ⌘\\ / Ctrl+\\ in page)"
+  },
+  "tabVault": {
+    "message": "Vault"
+  },
+  "tabGenerate": {
+    "message": "Generate"
+  },
+  "lockVault": {
+    "message": "Lock vault"
+  },
+  "saveToClaviger": {
+    "message": "Save to Claviger"
+  },
+  "dismiss": {
+    "message": "Dismiss"
+  },
+  "vaultLocked": {
+    "message": "Vault Locked"
+  },
+  "unlockDesktopHint": {
+    "message": "Unlock with Touch ID in Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "Unlock with Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "Use PIN or Master Password"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "Master Password"
+  },
+  "show": {
+    "message": "Show"
+  },
+  "hide": {
+    "message": "Hide"
+  },
+  "unlock": {
+    "message": "Unlock"
+  },
+  "backToTouchId": {
+    "message": "Back to Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "Search all logins or enter domain…"
+  },
+  "suggestedForSite": {
+    "message": "Suggested for this site"
+  },
+  "allItems": {
+    "message": "All items"
+  },
+  "noMatchingLogins": {
+    "message": "No matching logins found."
+  },
+  "qaUser": {
+    "message": "User"
+  },
+  "qaPass": {
+    "message": "Pass"
+  },
+  "qaOpen": {
+    "message": "Open"
+  },
+  "back": {
+    "message": "← Back"
+  },
+  "fill": {
+    "message": "Fill"
+  },
+  "username": {
+    "message": "Username"
+  },
+  "password": {
+    "message": "Password"
+  },
+  "verificationCode": {
+    "message": "Verification Code"
+  },
+  "copy": {
+    "message": "Copy"
+  },
+  "reveal": {
+    "message": "Reveal"
+  },
+  "largeType": {
+    "message": "Large"
+  },
+  "largeTypeTitle": {
+    "message": "Large Type"
+  },
+  "close": {
+    "message": "Close"
+  },
+  "modeRandom": {
+    "message": "Random"
+  },
+  "modeMemorable": {
+    "message": "Memorable"
+  },
+  "strengthStrong": {
+    "message": "Strong"
+  },
+  "refresh": {
+    "message": "Refresh"
+  },
+  "fillPage": {
+    "message": "Fill Page"
+  },
+  "length": {
+    "message": "Length"
+  },
+  "uppercase": {
+    "message": "Uppercase"
+  },
+  "numbers": {
+    "message": "Numbers"
+  },
+  "symbols": {
+    "message": "Symbols"
+  },
+  "avoidAmbiguous": {
+    "message": "Avoid ambiguous"
+  },
+  "words": {
+    "message": "Words"
+  },
+  "separator": {
+    "message": "Separator"
+  },
+  "sepHyphen": {
+    "message": "Hyphen (-)"
+  },
+  "sepUnderscore": {
+    "message": "Underscore (_)"
+  },
+  "sepPeriod": {
+    "message": "Period (.)"
+  },
+  "sepSpace": {
+    "message": "Space"
+  },
+  "capitalizeWords": {
+    "message": "Capitalize words"
+  },
+  "contentSaveLogin": {
+    "message": "Save login for $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "Update password for $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

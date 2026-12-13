@@ -1,6 +1,7 @@
 import initCrypto, { OpenVault, make_passphrase, make_password, server_password_hash } from "./claviger_web_crypto.js";
 import { attachmentDigest, clearAttachmentRecovery, readAttachmentRecovery, retainAttachmentRecovery } from "./attachment-recovery.js";
 import { renderBrandBadge } from "./brand-icons.js";
+import { initI18n, populateLanguageSelect, setLocale, t } from "./i18n.js";
 
 const login = document.querySelector("#login");
 const loginTitle = document.querySelector("#login-title");
@@ -17,8 +18,10 @@ const vault = document.querySelector("#vault");
 const securitySettingsButton = document.querySelector("#security-settings");
 const securityDialog = document.querySelector("#security-dialog");
 const autoLockSelect = document.querySelector("#auto-lock-timeout");
+const headerLanguageSelect = document.querySelector("#header-language-select");
+const securityLanguageSelect = document.querySelector("#security-language-select");
 const appVersionLabel = document.querySelector("#app-version");
-const APP_VERSION = "0.4.2";
+const APP_VERSION = "1.0.1";
 const APP_METADATA = Object.freeze({
   version: APP_VERSION,
   author: "@xiaolai",
@@ -206,17 +209,17 @@ function renderColoredText(container, value) {
 }
 
 function evaluateStrength(value) {
-  if (!value) return { level: "weak", label: "Weak" };
+  if (!value) return { level: "weak", label: t("strength.weak") };
   let pool = 0;
   if (/[a-z]/.test(value)) pool += 26;
   if (/[A-Z]/.test(value)) pool += 26;
   if (/[0-9]/.test(value)) pool += 10;
   if (/[^A-Za-z0-9]/.test(value)) pool += 32;
   const entropy = value.length * Math.log2(Math.max(pool, 1));
-  if (entropy >= 80 && value.length >= 14) return { level: "strong", label: "Strong" };
-  if (entropy >= 60 && value.length >= 10) return { level: "good", label: "Good" };
-  if (entropy >= 40 && value.length >= 8) return { level: "fair", label: "Fair" };
-  return { level: "weak", label: "Weak" };
+  if (entropy >= 80 && value.length >= 14) return { level: "strong", label: t("strength.strong") };
+  if (entropy >= 60 && value.length >= 10) return { level: "good", label: t("strength.good") };
+  if (entropy >= 40 && value.length >= 8) return { level: "fair", label: t("strength.fair") };
+  return { level: "weak", label: t("strength.weak") };
 }
 
 function updateStrengthMeter(meter, value) {
@@ -279,7 +282,7 @@ function closeLargeType() {
 function openLargeType(label, value) {
   if (!largeTypeDialog || !largeTypeGrid || !value) return;
   largeTypeValue = value;
-  largeTypeTitle.textContent = `${label} — Large Type`;
+  largeTypeTitle.textContent = t("largeType.titleFor", { label });
   largeTypeGrid.replaceChildren();
   const chars = [...value];
   chars.forEach((ch, index) => {
@@ -313,7 +316,7 @@ largeTypeCopy?.addEventListener("click", async () => {
     scheduleClipboardClear(value);
     showCopyToast();
   } catch {
-    showCopyToast("Couldn’t copy to clipboard.");
+    showCopyToast(t("common.copyFailed"));
   }
 });
 
@@ -345,8 +348,28 @@ switchAccountButton?.addEventListener("click", () => {
   lastAccountEmail = "";
   login.querySelector("#email").value = "";
   lockedBanner.hidden = true;
-  if (loginTitle) loginTitle.textContent = "Sign in to your vault";
+  if (loginTitle) loginTitle.textContent = t("login.title");
   login.querySelector("#email").focus();
+});
+
+async function handleLocaleChange(nextValue) {
+  await setLocale(nextValue);
+  populateLanguageSelect(headerLanguageSelect);
+  populateLanguageSelect(securityLanguageSelect);
+  if (appVersionLabel) appVersionLabel.textContent = t("security.versionLabel", { version: APP_VERSION });
+}
+
+headerLanguageSelect?.addEventListener("change", () => {
+  void handleLocaleChange(headerLanguageSelect.value);
+});
+securityLanguageSelect?.addEventListener("change", () => {
+  void handleLocaleChange(securityLanguageSelect.value);
+});
+
+void initI18n().then(() => {
+  populateLanguageSelect(headerLanguageSelect);
+  populateLanguageSelect(securityLanguageSelect);
+  if (appVersionLabel) appVersionLabel.textContent = t("security.versionLabel", { version: APP_VERSION });
 });
 
 dismissExtensionBanner?.addEventListener("click", () => {
@@ -357,7 +380,8 @@ dismissExtensionBanner?.addEventListener("click", () => {
 securitySettingsButton?.addEventListener("click", () => {
   if (!openVault || request || securityDialog?.open) return;
   if (autoLockSelect) autoLockSelect.value = String(autoLockMs);
-  if (appVersionLabel) appVersionLabel.textContent = `Claviger Web Vault · Version ${APP_VERSION}`;
+  populateLanguageSelect(securityLanguageSelect);
+  if (appVersionLabel) appVersionLabel.textContent = t("security.versionLabel", { version: APP_VERSION });
   securityDialog?.showModal();
 });
 
@@ -377,7 +401,7 @@ function hideCopyToast() {
   copyToast.textContent = "";
 }
 
-function showCopyToast(message = "Copied — clipboard clears in 30s") {
+function showCopyToast(message = t("common.copiedToast")) {
   if (!copyToast) return;
   clearTimeout(copyToastTimer);
   copyToast.textContent = message;

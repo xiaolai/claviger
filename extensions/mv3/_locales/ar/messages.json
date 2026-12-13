@@ -1,0 +1,177 @@
+{
+  "extName": {
+    "message": "Claviger"
+  },
+  "extDescription": {
+    "message": "تعبئة تلقائية سريعة دون تخزين في المتصفح لكلمات المرور ومفاتيح passkeys، مدعومة مباشرة من Claviger Desktop."
+  },
+  "actionTitle": {
+    "message": "Claviger"
+  },
+  "commandAutofillLogin": {
+    "message": "تعبئة بيانات الدخول للموقع الحالي (أو ⌘\\ / Ctrl+\\ داخل الصفحة)"
+  },
+  "tabVault": {
+    "message": "الخزنة"
+  },
+  "tabGenerate": {
+    "message": "توليد"
+  },
+  "lockVault": {
+    "message": "قفل الخزنة"
+  },
+  "saveToClaviger": {
+    "message": "حفظ في Claviger"
+  },
+  "dismiss": {
+    "message": "إغلاق"
+  },
+  "vaultLocked": {
+    "message": "الخزنة مقفلة"
+  },
+  "unlockDesktopHint": {
+    "message": "افتح القفل عبر Touch ID في Claviger Desktop"
+  },
+  "unlockWithTouchId": {
+    "message": "فتح القفل عبر Touch ID"
+  },
+  "usePinOrPassword": {
+    "message": "استخدام PIN أو كلمة المرور الرئيسية"
+  },
+  "pin": {
+    "message": "PIN"
+  },
+  "masterPassword": {
+    "message": "كلمة المرور الرئيسية"
+  },
+  "show": {
+    "message": "إظهار"
+  },
+  "hide": {
+    "message": "إخفاء"
+  },
+  "unlock": {
+    "message": "فتح القفل"
+  },
+  "backToTouchId": {
+    "message": "العودة إلى Touch ID"
+  },
+  "searchPlaceholder": {
+    "message": "ابحث في بيانات الدخول أو أدخل النطاق…"
+  },
+  "suggestedForSite": {
+    "message": "مقترحة لهذا الموقع"
+  },
+  "allItems": {
+    "message": "كل العناصر"
+  },
+  "noMatchingLogins": {
+    "message": "لم يتم العثور على بيانات دخول مطابقة."
+  },
+  "qaUser": {
+    "message": "المستخدم"
+  },
+  "qaPass": {
+    "message": "المرور"
+  },
+  "qaOpen": {
+    "message": "فتح"
+  },
+  "back": {
+    "message": "→ رجوع"
+  },
+  "fill": {
+    "message": "تعبئة"
+  },
+  "username": {
+    "message": "اسم المستخدم"
+  },
+  "password": {
+    "message": "كلمة المرور"
+  },
+  "verificationCode": {
+    "message": "رمز التحقق"
+  },
+  "copy": {
+    "message": "نسخ"
+  },
+  "reveal": {
+    "message": "كشف"
+  },
+  "largeType": {
+    "message": "مكبّر"
+  },
+  "largeTypeTitle": {
+    "message": "عرض مكبّر"
+  },
+  "close": {
+    "message": "إغلاق"
+  },
+  "modeRandom": {
+    "message": "عشوائي"
+  },
+  "modeMemorable": {
+    "message": "سهل التذكر"
+  },
+  "strengthStrong": {
+    "message": "قوية"
+  },
+  "refresh": {
+    "message": "تحديث"
+  },
+  "fillPage": {
+    "message": "تعبئة الصفحة"
+  },
+  "length": {
+    "message": "الطول"
+  },
+  "uppercase": {
+    "message": "أحرف كبيرة"
+  },
+  "numbers": {
+    "message": "أرقام"
+  },
+  "symbols": {
+    "message": "رموز"
+  },
+  "avoidAmbiguous": {
+    "message": "تجنب الأحرف المتشابهة"
+  },
+  "words": {
+    "message": "الكلمات"
+  },
+  "separator": {
+    "message": "الفاصل"
+  },
+  "sepHyphen": {
+    "message": "شرطة (-)"
+  },
+  "sepUnderscore": {
+    "message": "شرطة سفلية (_)"
+  },
+  "sepPeriod": {
+    "message": "نقطة (.)"
+  },
+  "sepSpace": {
+    "message": "مسافة"
+  },
+  "capitalizeWords": {
+    "message": "أول حرف كبير"
+  },
+  "contentSaveLogin": {
+    "message": "حفظ بيانات الدخول لـ $HOST$؟",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "contentUpdateLogin": {
+    "message": "تحديث كلمة المرور لـ $HOST$؟",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  }
+}

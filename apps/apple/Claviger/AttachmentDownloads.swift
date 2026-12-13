@@ -23,7 +23,7 @@ struct AttachmentDownloads: View {
 
         var label: String {
             switch self {
-            case .download: "Save Attachment"
+            case .download: L10n("attachments.save_title")
             case .write(let request): request.label
             }
         }
@@ -53,7 +53,7 @@ struct AttachmentDownloads: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
             if detail.attachments.isEmpty {
-                Label("No attachments", systemImage: "paperclip")
+                Label(L10n("attachments.none"), systemImage: "paperclip")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
@@ -65,20 +65,20 @@ struct AttachmentDownloads: View {
                             .help(attachmentLabel(index, attachment))
                         Spacer()
                         ClavigerIconButton(
-                            title: "Download \(attachmentLabel(index, attachment))",
+                            title: L10n("attachments.download_fmt", attachmentLabel(index, attachment)),
                             systemName: "arrow.down.circle",
-                            helpText: "Download \(attachmentLabel(index, attachment))"
+                            helpText: L10n("attachments.download_fmt", attachmentLabel(index, attachment))
                         ) {
                             chooseDestination(for: attachment)
                         }
                         .disabled(model.pending)
 
                         ClavigerIconButton(
-                            title: "Remove \(attachmentLabel(index, attachment))",
+                            title: L10n("attachments.remove_fmt", attachmentLabel(index, attachment)),
                             systemName: "trash",
-                            helpText: "Remove \(attachmentLabel(index, attachment))"
+                            helpText: L10n("attachments.remove_fmt", attachmentLabel(index, attachment))
                         ) {
-                            verifyChange(.remove(attachment.id), label: "Remove Attachment")
+                            verifyChange(.remove(attachment.id), label: L10n("attachments.remove_title"))
                         }
                         .disabled(model.pending)
                     }
@@ -86,14 +86,14 @@ struct AttachmentDownloads: View {
             }
 
             HStack(spacing: ClavigerMetrics.Spacing.md) {
-                Button("Attach File…", systemImage: "paperclip", action: chooseSource)
+                Button(L10n("attachments.attach_file"), systemImage: "paperclip", action: chooseSource)
                     .disabled(model.pending)
                     .accessibilityIdentifier("item-attachments")
 
                 if writeState == .pending {
-                    Button("Retry Pending…") { verifyChange(.retry, label: "Retry Attachment Change") }
+                    Button(L10n("attachments.retry_pending")) { verifyChange(.retry, label: L10n("attachments.retry_change")) }
                         .disabled(model.pending)
-                    Button("Discard Recovery…", role: .destructive) { confirmDiscard = true }
+                    Button(L10n("attachments.discard_recovery_ellipsis"), role: .destructive) { confirmDiscard = true }
                         .disabled(model.pending)
                 }
             }
@@ -101,7 +101,7 @@ struct AttachmentDownloads: View {
             if let uploading = model.attachmentUploadingName {
                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
                     ProgressView().controlSize(.small)
-                    Text("Uploading \(uploading)…")
+                    Text(L10n("attachments.uploading_fmt", uploading))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -132,15 +132,15 @@ struct AttachmentDownloads: View {
                 }
             }
         }
-        .confirmationDialog("Discard Attachment Recovery?", isPresented: $confirmDiscard) {
-            Button("Discard Recovery", role: .destructive) {
+        .confirmationDialog(L10n("attachments.discard_dialog_title"), isPresented: $confirmDiscard) {
+            Button(L10n("attachments.discard_recovery"), role: .destructive) {
                 Task {
                     await model.discardAttachmentRecovery(item: detail.summary.id)
                     await updateWriteState()
                 }
             }
         } message: {
-            Text("Any change already saved to the vault will remain.")
+            Text(L10n("attachments.discard_dialog_message"))
         }
     }
 
@@ -157,7 +157,7 @@ struct AttachmentDownloads: View {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
+        panel.prompt = L10n("common.choose")
         #if CLAVIGER_FIXTURE_BUILD
         let fixture = FixtureArguments()
         if let state = fixture.stateDirectory,
@@ -175,7 +175,7 @@ struct AttachmentDownloads: View {
         panel.begin { result in
             guard result == .OK, let url = panel.url, model.phase == .open, model.selection == item,
                   model.attachmentSelectionRevision == selectedAt else { return }
-            verifyChange(.upload(url), label: "Upload Attachment")
+            verifyChange(.upload(url), label: L10n("attachments.upload_title"))
         }
     }
 
@@ -227,8 +227,8 @@ private struct AttachmentProof: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Verify Master Password") {
-                    SecureField("Master Password", text: $password)
+                Section(L10n("editor.verify_master_password")) {
+                    SecureField(L10n("auth.master_password_title"), text: $password)
                         .focused($focused)
                         .onSubmit(submit)
                 }
@@ -236,7 +236,7 @@ private struct AttachmentProof: View {
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(L10n("common.cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(label, action: submit)

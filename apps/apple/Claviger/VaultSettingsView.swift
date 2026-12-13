@@ -18,6 +18,18 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .general: L10n("settings.category.general")
+        case .security: L10n("settings.category.security")
+        case .autofill: L10n("settings.category.autofill")
+        case .syncAccount: L10n("settings.category.sync_account")
+        case .dataFolders: L10n("settings.category.data_folders")
+        case .developer: L10n("settings.category.developer")
+        case .about: L10n("settings.category.about")
+        }
+    }
+
     var symbol: String {
         switch self {
         case .general: "gearshape"
@@ -33,11 +45,13 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
 struct SettingsCategoryList: View {
     @Binding var selection: SettingsCategory
+    @Bindable private var l10n = ClavigerLocalizationStore.shared
 
     var body: some View {
+        let _ = l10n.revision
         List(selection: $selection) {
             ForEach(SettingsCategory.allCases) { category in
-                Label(category.rawValue, systemImage: category.symbol)
+                Label(category.localizedTitle, systemImage: category.symbol)
                     .padding(.vertical, ClavigerMetrics.Row.settingsCategoryPaddingV)
                     .frame(minHeight: ClavigerMetrics.Row.settingsCategoryMinHeight, alignment: .leading)
                     .tag(category)
@@ -46,6 +60,7 @@ struct SettingsCategoryList: View {
             }
         }
         .listStyle(.inset)
+        .id(l10n.revision)
         .safeAreaInset(edge: .bottom, spacing: ClavigerMetrics.Spacing.none) {
             VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
                 Divider()
@@ -73,6 +88,7 @@ struct SettingsDetailView: View {
     let category: SettingsCategory
     @Bindable var model: VaultModel
     @Bindable private var prefs = ClavigerPreferences.shared
+    @Bindable private var l10n = ClavigerLocalizationStore.shared
     @State private var startAtLogin = SMAppService.mainApp.status == .enabled
     @State private var confirmExport = false
     @State private var confirmDecryptedExport = false
@@ -97,9 +113,10 @@ struct SettingsDetailView: View {
     #endif
 
     var body: some View {
+        let _ = l10n.revision
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
             if category != .about {
-                Text(category.rawValue)
+                Text(category.localizedTitle)
                     .font(.title2.bold())
                     .padding(.horizontal, ClavigerMetrics.Spacing.xl)
                     .padding(.top, ClavigerMetrics.Spacing.lg)
@@ -152,68 +169,83 @@ struct SettingsDetailView: View {
             sshAgentActive = SSHKeySupport.isAgentSocketActive()
             biometricCLIRunning = BiometricCLIBridge.shared.isRunning
         }
-        .alert("Export Encrypted Vault", isPresented: $confirmExport) {
-            SecureField("Master password", text: $exportPasswordProof)
-            Button("Export Encrypted (.claviger)…") {
+        .alert(L10n("settings.export.encrypted_title"), isPresented: $confirmExport) {
+            SecureField(L10n("auth.master_password"), text: $exportPasswordProof)
+            Button(L10n("settings.export.encrypted_confirm")) {
                 let proof = exportPasswordProof
                 exportPasswordProof = ""
                 exportVault(masterPasswordProof: proof)
             }
-            Button("Cancel", role: .cancel) {
+            Button(L10n("common.cancel"), role: .cancel) {
                 exportPasswordProof = ""
             }
         } message: {
-            Text("Enter your master password to export a complete AES-256-GCM encrypted .claviger backup (0600 permissions) containing all items, secrets, passkeys, SSH keys, folders, and archived/trashed entries.")
+            Text(L10n("settings.export.encrypted_alert_mac"))
         }
-        .alert("Export Decrypted JSON", isPresented: $confirmDecryptedExport) {
-            SecureField("Master password", text: $exportPasswordProof)
-            Button("Export Unencrypted JSON…", role: .destructive) {
+        .alert(L10n("settings.export.decrypted_title"), isPresented: $confirmDecryptedExport) {
+            SecureField(L10n("auth.master_password"), text: $exportPasswordProof)
+            Button(L10n("settings.export.decrypted_confirm"), role: .destructive) {
                 let proof = exportPasswordProof
                 exportPasswordProof = ""
                 exportDecryptedJSON(masterPasswordProof: proof)
             }
-            Button("Cancel", role: .cancel) {
+            Button(L10n("common.cancel"), role: .cancel) {
                 exportPasswordProof = ""
             }
         } message: {
-            Text("Warning: This creates an unencrypted plaintext JSON file (0600 permissions) containing your passwords and secrets. Enter your master password to confirm.")
+            Text(L10n("settings.export.decrypted_alert"))
         }
-        .alert("Rename Folder", isPresented: Binding(
+        .alert(L10n("settings.folders.rename_title"), isPresented: Binding(
             get: { renamingFolder != nil },
             set: { if !$0 { renamingFolder = nil } }
         )) {
-            TextField("Folder name", text: $renameFolderText)
-            Button("Rename") {
+            TextField(L10n("settings.folders.name_placeholder"), text: $renameFolderText)
+            Button(L10n("common.rename")) {
                 if let folder = renamingFolder {
                     model.renameFolder(folder.id, name: renameFolderText)
                 }
                 renamingFolder = nil
             }
-            Button("Cancel", role: .cancel) { renamingFolder = nil }
+            Button(L10n("common.cancel"), role: .cancel) { renamingFolder = nil }
         }
         .confirmationDialog(
-            "Delete Folder \"\(deletingFolder?.name ?? "")\"?",
+            L10n("settings.folders.delete_confirm_fmt", deletingFolder?.name ?? ""),
             isPresented: Binding(
                 get: { deletingFolder != nil },
                 set: { if !$0 { deletingFolder = nil } }
             )
         ) {
-            Button("Delete Folder", role: .destructive) {
+            Button(L10n("settings.folders.delete_title"), role: .destructive) {
                 if let folder = deletingFolder {
                     model.deleteFolder(folder.id)
                 }
                 deletingFolder = nil
             }
-            Button("Cancel", role: .cancel) { deletingFolder = nil }
+            Button(L10n("common.cancel"), role: .cancel) { deletingFolder = nil }
         } message: {
-            Text("Items in this folder will remain in your vault without a folder.")
+            Text(L10n("settings.folders.delete_message"))
         }
     }
 
     @ViewBuilder
     private var generalPane: some View {
-        Section("Startup & Window") {
-            Toggle("Start Claviger at Login", isOn: Binding(
+        Section {
+            Picker(L10n("settings.language.picker"), selection: $l10n.language) {
+                Text(ClavigerLanguage.system.displayName).tag(ClavigerLanguage.system)
+                Divider()
+                ForEach(ClavigerLanguage.supportedLocales) { lang in
+                    Text(lang.displayName).tag(lang)
+                }
+            }
+            .accessibilityIdentifier("SettingsLanguagePicker")
+        } header: {
+            Text(L10n("settings.language.section"))
+        } footer: {
+            Text(L10n("settings.language.footer_mac"))
+        }
+
+        Section(L10n("settings.startup.section")) {
+            Toggle(L10n("settings.startup.login"), isOn: Binding(
                 get: { startAtLogin },
                 set: { enabled in
                     do {
@@ -223,35 +255,35 @@ struct SettingsDetailView: View {
                     startAtLogin = SMAppService.mainApp.status == .enabled
                 }
             ))
-            Toggle("Keep running in Menu Bar when closed or on ⌘Q", isOn: $prefs.keepRunningInMenuBar)
+            Toggle(L10n("settings.startup.menubar"), isOn: $prefs.keepRunningInMenuBar)
         }
 
-        Section("Password Generator Defaults") {
-            Stepper("Default length: \(prefs.genLength)", value: $prefs.genLength, in: 8...128)
-            Toggle("Uppercase letters (A–Z)", isOn: $prefs.genUppercase)
-            Toggle("Lowercase letters (a–z)", isOn: $prefs.genLowercase)
-            Toggle("Digits (0–9)", isOn: $prefs.genDigits)
-            Toggle("Symbols (!@#$…)", isOn: $prefs.genSymbols)
-            Toggle("Avoid ambiguous characters (O, 0, I, l, 1)", isOn: $prefs.genAvoidAmbiguous)
+        Section(L10n("settings.generator.section")) {
+            Stepper(L10n("generator.default_length_fmt", prefs.genLength), value: $prefs.genLength, in: 8...128)
+            Toggle(L10n("generator.uppercase_letters_az"), isOn: $prefs.genUppercase)
+            Toggle(L10n("generator.lowercase_letters_az"), isOn: $prefs.genLowercase)
+            Toggle(L10n("generator.digits_09"), isOn: $prefs.genDigits)
+            Toggle(L10n("generator.symbols_ex"), isOn: $prefs.genSymbols)
+            Toggle(L10n("generator.avoid_ambiguous_chars"), isOn: $prefs.genAvoidAmbiguous)
         }
 
-        Section("Passphrase Defaults") {
-            Stepper("Words: \(prefs.genPassphraseWords)", value: $prefs.genPassphraseWords, in: PassphraseOptions.wordCounts)
-            Picker("Separator", selection: $prefs.genPassphraseSeparator) {
-                Text("Hyphen (-)").tag("-")
-                Text("Period (.)").tag(".")
-                Text("Space ( )").tag(" ")
-                Text("Underscore (_)").tag("_")
+        Section(L10n("settings.passphrase.section")) {
+            Stepper(L10n("generator.words_fmt", prefs.genPassphraseWords), value: $prefs.genPassphraseWords, in: PassphraseOptions.wordCounts)
+            Picker(L10n("generator.separator"), selection: $prefs.genPassphraseSeparator) {
+                Text(L10n("generator.sep.hyphen")).tag("-")
+                Text(L10n("generator.sep.period")).tag(".")
+                Text(L10n("generator.sep.space")).tag(" ")
+                Text(L10n("generator.sep.underscore")).tag("_")
             }
-            Toggle("Capitalize words", isOn: $prefs.genPassphraseCapitalize)
+            Toggle(L10n("generator.capitalize_words"), isOn: $prefs.genPassphraseCapitalize)
         }
     }
 
     @ViewBuilder
     private var securityPane: some View {
-        Section("Biometrics") {
+        Section(L10n("settings.biometrics.section")) {
             if model.touchIDCanEnroll || model.touchIDEnrolled {
-                Toggle("Unlock with Touch ID", isOn: Binding(
+                Toggle(L10n("auth.unlock_with_touch_id"), isOn: Binding(
                     get: { model.touchIDEnrolled },
                     set: { enabled in
                         if enabled {
@@ -263,13 +295,13 @@ struct SettingsDetailView: View {
                 ))
                 .disabled(model.pending)
             } else {
-                LabeledContent("Touch ID", value: model.isLocalVault ? "Unavailable on this Mac" : "Unavailable (enable offline unlock first)")
+                LabeledContent("Touch ID", value: model.isLocalVault ? L10n("settings.biometrics.unavailable_mac") : L10n("settings.biometrics.unavailable_offline"))
                     .foregroundStyle(.secondary)
             }
         }
 
-        Section("PIN Unlock") {
-            Picker("PIN length", selection: $pinLengthChoice) {
+        Section(L10n("settings.pin.section")) {
+            Picker(L10n("settings.pin.length"), selection: $pinLengthChoice) {
                 ForEach(PINLength.allCases) { option in
                     Text(option.label).tag(option)
                 }
@@ -286,7 +318,7 @@ struct SettingsDetailView: View {
                 }
             }
 
-            Toggle("Unlock with PIN", isOn: Binding(
+            Toggle(L10n("auth.unlock_with_pin"), isOn: Binding(
                 get: { model.pinEnrolled || settingPIN },
                 set: { enabled in
                     if enabled {
@@ -307,20 +339,20 @@ struct SettingsDetailView: View {
 
             if settingPIN {
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
-                    SecureField("Enter \(pinLengthChoice.rawValue)-digit PIN", text: $newPIN)
+                    SecureField(L10n("auth.enter_pin_fmt", pinLengthChoice.rawValue), text: $newPIN)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: newPIN) {
                             let filtered = PINUnlockCrypto.filterDigits(newPIN, length: pinLengthChoice)
                             if filtered != newPIN { newPIN = filtered }
                         }
-                    SecureField("Confirm \(pinLengthChoice.rawValue)-digit PIN", text: $confirmPIN)
+                    SecureField(L10n("auth.confirm_pin_fmt", pinLengthChoice.rawValue), text: $confirmPIN)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: confirmPIN) {
                             let filtered = PINUnlockCrypto.filterDigits(confirmPIN, length: pinLengthChoice)
                             if filtered != confirmPIN { confirmPIN = filtered }
                         }
                     HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                        Button("Save PIN") {
+                        Button(L10n("settings.pin.save")) {
                             let candidate = newPIN
                             newPIN = ""
                             confirmPIN = ""
@@ -329,7 +361,7 @@ struct SettingsDetailView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(!PINUnlockCrypto.canSavePIN(pin: newPIN, confirm: confirmPIN, length: pinLengthChoice) || model.pending)
-                        Button("Cancel") {
+                        Button(L10n("common.cancel")) {
                             newPIN = ""
                             confirmPIN = ""
                             settingPIN = false
@@ -338,13 +370,13 @@ struct SettingsDetailView: View {
                         .disabled(model.pending)
                     }
                     if PINUnlockCrypto.hasConfirmationMismatch(pin: newPIN, confirm: confirmPIN, length: pinLengthChoice) {
-                        Text("PINs do not match.")
+                        Text(L10n("auth.pin_mismatch"))
                             .font(.caption)
                             .foregroundStyle(.red)
                     }
                 }
             } else if model.pinEnrolled {
-                Button("Change PIN") {
+                Button(L10n("settings.pin.change")) {
                     pinLengthChoice = model.pinLength
                     newPIN = ""
                     confirmPIN = ""
@@ -355,10 +387,10 @@ struct SettingsDetailView: View {
         }
 
         if !model.isLocalVault {
-            Section("Offline Vault Access") {
-                Toggle("Keep an encrypted vault for offline unlock", isOn: $model.rememberOffline)
+            Section(L10n("settings.offline.section")) {
+                Toggle(L10n("auth.keep_offline"), isOn: $model.rememberOffline)
                 if model.rememberOffline {
-                    Button("Remove Offline Vault & Sign Out", role: .destructive) {
+                    Button(L10n("settings.offline.remove_sign_out"), role: .destructive) {
                         model.signOut()
                     }
                     .disabled(model.pending)
@@ -366,39 +398,39 @@ struct SettingsDetailView: View {
             }
         }
 
-        Section("Auto-Lock") {
-            Picker("Lock after inactivity", selection: $prefs.autoLockSeconds) {
-                Text("Immediate").tag(0)
-                Text("1 minute").tag(60)
-                Text("5 minutes").tag(300)
-                Text("15 minutes").tag(900)
-                Text("30 minutes").tag(1800)
-                Text("Never").tag(-1)
+        Section(L10n("settings.autolock.section")) {
+            Picker(L10n("settings.autolock.inactivity"), selection: $prefs.autoLockSeconds) {
+                Text(L10n("settings.autolock.immediate")).tag(0)
+                Text(L10n("settings.autolock.1m")).tag(60)
+                Text(L10n("settings.autolock.5m")).tag(300)
+                Text(L10n("settings.autolock.15m")).tag(900)
+                Text(L10n("settings.autolock.30m")).tag(1800)
+                Text(L10n("settings.autolock.never")).tag(-1)
             }
-            Toggle("Lock when Mac sleeps", isOn: $prefs.lockOnSleep)
-            Toggle("Lock when screen locks", isOn: $prefs.lockOnScreenLock)
-            Toggle("Lock when folded", isOn: $prefs.lockOnFold)
+            Toggle(L10n("settings.autolock.sleep"), isOn: $prefs.lockOnSleep)
+            Toggle(L10n("settings.autolock.screen"), isOn: $prefs.lockOnScreenLock)
+            Toggle(L10n("settings.autolock.fold"), isOn: $prefs.lockOnFold)
         }
 
-        Section("Clipboard") {
-            Picker("Clear copied secrets after", selection: $prefs.clipboardClearSeconds) {
-                Text("10 seconds").tag(10)
-                Text("30 seconds").tag(30)
-                Text("1 minute").tag(60)
-                Text("2 minutes").tag(120)
-                Text("Never").tag(0)
+        Section(L10n("settings.clipboard.section")) {
+            Picker(L10n("settings.clipboard.clear_after"), selection: $prefs.clipboardClearSeconds) {
+                Text(L10n("settings.clipboard.10s")).tag(10)
+                Text(L10n("settings.clipboard.30s")).tag(30)
+                Text(L10n("settings.autolock.1m")).tag(60)
+                Text(L10n("settings.autolock.2m")).tag(120)
+                Text(L10n("settings.autolock.never")).tag(0)
             }
         }
     }
 
     @ViewBuilder
     private var autofillPane: some View {
-        Section("Quick Access") {
-            Toggle("Enable global Quick Access", isOn: $prefs.quickAccessEnabled)
+        Section(L10n("settings.quick_access.section")) {
+            Toggle(L10n("settings.quick_access.enable"), isOn: $prefs.quickAccessEnabled)
                 .onChange(of: prefs.quickAccessEnabled) {
                     QuickAccessController.shared.syncHotkeyRegistration()
                 }
-            LabeledContent("Global Shortcut") {
+            LabeledContent(L10n("settings.quick_access.shortcut")) {
                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
                     ShortcutRecorderButton(shortcut: Binding(
                         get: { prefs.quickAccessShortcut },
@@ -411,7 +443,7 @@ struct SettingsDetailView: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .disabled(!prefs.quickAccessEnabled)
                     if prefs.quickAccessShortcut != .defaultShortcut {
-                        Button("Reset (\(QuickAccessShortcut.defaultShortcut.displayString))") {
+                        Button(L10n("settings.quick_access.reset_fmt", QuickAccessShortcut.defaultShortcut.displayString)) {
                             prefs.quickAccessShortcut = .defaultShortcut
                             QuickAccessController.shared.syncHotkeyRegistration()
                         }
@@ -423,11 +455,11 @@ struct SettingsDetailView: View {
                 }
             }
             #if CLAVIGER_APP_STORE
-            Text("Quick Access copies credentials to your auto-clearing clipboard. Enable Claviger in macOS Passwords & AutoFill below to fill passwords and passkeys directly in Safari and apps.")
+            Text(L10n("settings.quick_access.mas_note"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             #else
-            Toggle("Auto-Paste into Active App", isOn: Binding(
+            Toggle(L10n("settings.quick_access.auto_paste"), isOn: Binding(
                 get: { prefs.quickAccessAutoPaste },
                 set: { enabled in
                     prefs.quickAccessAutoPaste = enabled
@@ -444,9 +476,9 @@ struct SettingsDetailView: View {
             #endif
         }
 
-        Section("System AutoFill") {
-            LabeledContent("macOS Passwords & AutoFill") {
-                Button("Open System Settings…") {
+        Section(L10n("settings.autofill.section")) {
+            LabeledContent(L10n("settings.autofill.macos_label")) {
+                Button(L10n("settings.autofill.open_system_settings")) {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.Passwords-Settings.extension") {
                         NSWorkspace.shared.open(url)
                     }
@@ -455,13 +487,13 @@ struct SettingsDetailView: View {
         }
 
         #if !CLAVIGER_APP_STORE
-        Section("Browser Extension (Chrome / Brave / Arc / Edge)") {
-            LabeledContent("Extension Bridge") {
-                Text(NativeMessagingBridge.shared.isExtensionConnected ? "Connected" : "Waiting for browser extension")
+        Section(L10n("settings.browser_ext.section")) {
+            LabeledContent(L10n("settings.browser_ext.bridge")) {
+                Text(NativeMessagingBridge.shared.isExtensionConnected ? L10n("settings.browser_ext.connected") : L10n("settings.browser_ext.waiting"))
                     .foregroundStyle(NativeMessagingBridge.shared.isExtensionConnected ? .green : .secondary)
             }
-            LabeledContent("Extension ID") {
-                TextField("32-character Chrome extension ID", text: $browserExtensionID)
+            LabeledContent(L10n("settings.browser_ext.id")) {
+                TextField(L10n("settings.browser_ext.id_placeholder"), text: $browserExtensionID)
                     .textFieldStyle(.roundedBorder)
                     .font(.body.monospaced())
                     .onChange(of: browserExtensionID) {
@@ -469,12 +501,12 @@ struct SettingsDetailView: View {
                     }
             }
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                Button("Install Native Host…") {
+                Button(L10n("settings.browser_ext.install")) {
                     installBrowserNativeHostManifests()
                 }
                 .disabled(!isValidBrowserExtensionID(browserExtensionID))
                 if let helperURL = bundledNativeHostHelperURL() {
-                    Button("Reveal Native Host…") {
+                    Button(L10n("settings.browser_ext.reveal")) {
                         NSWorkspace.shared.activateFileViewerSelecting([helperURL])
                     }
                 }
@@ -487,27 +519,27 @@ struct SettingsDetailView: View {
         }
         #endif
 
-        Section("URI Matching") {
-            Picker("Default URI match detection", selection: $prefs.defaultURIMatch) {
-                Text("Base Domain").tag(0)
-                Text("Host").tag(1)
-                Text("Exact").tag(3)
+        Section(L10n("settings.uri.section")) {
+            Picker(L10n("settings.uri.default_detection"), selection: $prefs.defaultURIMatch) {
+                Text(L10n("uri.match.base_domain")).tag(0)
+                Text(L10n("uri.match.host")).tag(1)
+                Text(L10n("uri.match.exact")).tag(3)
             }
         }
 
-        Section("Keyboard Shortcuts") {
+        Section(L10n("settings.shortcuts.section")) {
             VStack(spacing: ClavigerMetrics.Spacing.sm) {
-                shortcutRow("Quick Access", prefs.quickAccessShortcut.displayString)
-                shortcutRow("New Item", "⌘N")
-                shortcutRow("Find in Vault", "⌘F")
-                shortcutRow("Sync Vault", "⌘R")
-                shortcutRow("Password Generator", "⌘G")
-                shortcutRow("Lock Vault", "⌘L")
-                shortcutRow("Copy Username", "⌥⌘U")
-                shortcutRow("Copy Password", "⇧⌘C")
-                shortcutRow("Copy One-Time Code", "⌥⌘C")
-                shortcutRow("Edit Item", "⌘E")
-                shortcutRow("Settings", "⌘,")
+                shortcutRow(L10n("settings.quick_access.section"), prefs.quickAccessShortcut.displayString)
+                shortcutRow(L10n("item.action.new"), "⌘N")
+                shortcutRow(L10n("app.menu.find_in_vault"), "⌘F")
+                shortcutRow(L10n("app.menu.sync_vault"), "⌘R")
+                shortcutRow(L10n("vault.toolbar.generator"), "⌘G")
+                shortcutRow(L10n("app.menu.lock_vault"), "⌘L")
+                shortcutRow(L10n("app.menu.copy_username"), "⌥⌘U")
+                shortcutRow(L10n("app.menu.copy_password"), "⇧⌘C")
+                shortcutRow(L10n("app.menu.copy_otp"), "⌥⌘C")
+                shortcutRow(L10n("item.action.edit"), "⌘E")
+                shortcutRow(L10n("nav.settings"), "⌘,")
             }
             .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
         }
@@ -537,11 +569,11 @@ struct SettingsDetailView: View {
     private func installBrowserNativeHostManifests() {
         let extID = browserExtensionID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard isValidBrowserExtensionID(extID) else {
-            browserHostStatus = "Enter a valid 32-character Chromium extension ID (a–p)."
+            browserHostStatus = L10n("settings.browser_ext.err_invalid_id")
             return
         }
         guard let helperURL = bundledNativeHostHelperURL() else {
-            browserHostStatus = "Native host helper not found inside Claviger.app/Contents/Helpers."
+            browserHostStatus = L10n("settings.browser_ext.err_missing_helper")
             return
         }
         let manifest: [String: Any] = [
@@ -552,7 +584,7 @@ struct SettingsDetailView: View {
             "allowed_origins": ["chrome-extension://\(extID)/"],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys]) else {
-            browserHostStatus = "Could not serialize native messaging host manifest."
+            browserHostStatus = L10n("settings.browser_ext.err_serialize")
             return
         }
         let support = FileManager.default.homeDirectoryForCurrentUser
@@ -576,17 +608,17 @@ struct SettingsDetailView: View {
             }
         }
         browserHostStatus = installedCount > 0
-            ? "Installed native host manifest for \(installedCount) browsers. Reload the Claviger extension to connect."
-            : "Could not write native host manifests."
+            ? L10nPlural("browser_host.installed.count", count: installedCount)
+            : L10n("settings.browser_ext.err_write")
     }
     #endif
 
     @ViewBuilder
     private var syncAccountPane: some View {
         if model.isLocalVault {
-            Section("Local Vault File") {
+            Section(L10n("auth.local.file_header")) {
                 let fileName = model.localVaultURL?.lastPathComponent ?? model.email
-                LabeledContent("File") {
+                LabeledContent(L10n("common.file")) {
                     Text(fileName)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -594,63 +626,63 @@ struct SettingsDetailView: View {
                 }
                 if let url = model.localVaultURL {
                     let dirPath = url.deletingLastPathComponent().path
-                    LabeledContent("Location") {
+                    LabeledContent(L10n("common.location")) {
                         Text(dirPath)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .help(dirPath)
                     }
-                    Button("Reveal in Finder", systemImage: "folder") {
+                    Button(L10n("settings.account.reveal_finder"), systemImage: "folder") {
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
                 }
             }
-            Section("Sync") {
-                Button("Sync Now", systemImage: "arrow.clockwise", action: model.sync)
+            Section(L10n("vault.toolbar.sync")) {
+                Button(L10n("vault.toolbar.sync_now"), systemImage: "arrow.clockwise", action: model.sync)
                     .disabled(model.pending)
             }
             Section {
-                Button("Close Vault", role: .destructive, action: model.signOut)
+                Button(L10n("auth.local.close_vault"), role: .destructive, action: model.signOut)
                     .disabled(model.pending)
             }
         } else {
-            Section("Account") {
+            Section(L10n("settings.account.section")) {
                 let emailText = model.email.isEmpty ? "—" : model.email
-                LabeledContent("Email") {
+                LabeledContent(L10n("item.field.email")) {
                     Text(emailText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(emailText)
                 }
                 let serverText = model.server.isEmpty ? "—" : model.server
-                LabeledContent("Server") {
+                LabeledContent(L10n("settings.account.server")) {
                     Text(serverText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(serverText)
                 }
                 if let serverURL = URL(string: model.server), !model.server.isEmpty {
-                    Button("Open Web Vault", systemImage: "safari") {
+                    Button(L10n("settings.account.open_web_vault"), systemImage: "safari") {
                         NSWorkspace.shared.open(serverURL)
                     }
                 }
             }
 
-            Section("Sync") {
+            Section(L10n("vault.toolbar.sync")) {
                 if let vault = model.vault {
-                    LabeledContent("Status", value: vault.stale ? "Offline Snapshot" : "Connected & Synced")
-                    LabeledContent("Last Sync", value: vault.lastSync.formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent(L10n("common.status"), value: vault.stale ? L10n("vault.status.offline_snapshot") : L10n("vault.status.connected_synced"))
+                    LabeledContent(L10n("settings.account.last_sync"), value: ClavigerL10n.formatDate(vault.lastSync, dateStyle: .medium, timeStyle: .short))
                 }
-                Toggle("Live Sync (WebSocket)", isOn: Binding(
+                Toggle(L10n("settings.account.live_sync_ws"), isOn: Binding(
                     get: { model.liveSync },
                     set: { model.liveSync = $0 }
                 ))
-                Button("Sync Now", systemImage: "arrow.clockwise", action: model.sync)
+                Button(L10n("vault.toolbar.sync_now"), systemImage: "arrow.clockwise", action: model.sync)
                     .disabled(model.pending)
             }
 
             Section {
-                Button("Sign Out", role: .destructive, action: model.signOut)
+                Button(L10n("app.menu.sign_out"), role: .destructive, action: model.signOut)
                     .disabled(model.pending)
             }
         }
@@ -658,9 +690,9 @@ struct SettingsDetailView: View {
 
     @ViewBuilder
     private var dataFoldersPane: some View {
-        Section("Folders") {
+        Section(L10n("nav.folders")) {
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                TextField("New folder name", text: $newFolderName)
+                TextField(L10n("settings.folders.new_placeholder"), text: $newFolderName)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
                         let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -668,7 +700,7 @@ struct SettingsDetailView: View {
                         model.createFolder(name: name)
                         newFolderName = ""
                     }
-                Button("Create") {
+                Button(L10n("common.create")) {
                     let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !name.isEmpty else { return }
                     model.createFolder(name: name)
@@ -681,7 +713,7 @@ struct SettingsDetailView: View {
             let folders = model.vault?.folders ?? []
             let items = model.vault?.items ?? []
             if folders.isEmpty {
-                Text("No folders in vault.")
+                Text(L10n("settings.folders.empty"))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(folders) { folder in
@@ -696,18 +728,18 @@ struct SettingsDetailView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                         ClavigerIconButton(
-                            title: "Rename Folder",
+                            title: L10n("settings.folders.rename_title"),
                             systemName: "pencil",
-                            helpText: "Rename Folder"
+                            helpText: L10n("settings.folders.rename_title")
                         ) {
                             renameFolderText = folder.name
                             renamingFolder = folder
                         }
                         .disabled(model.pending)
                         ClavigerIconButton(
-                            title: "Delete Folder",
+                            title: L10n("settings.folders.delete_title"),
                             systemName: "trash",
-                            helpText: "Delete Folder"
+                            helpText: L10n("settings.folders.delete_title")
                         ) {
                             deletingFolder = folder
                         }
@@ -718,47 +750,47 @@ struct SettingsDetailView: View {
             }
         }
 
-        Section("Import & Export") {
-            Button("Import from 1Password, Bitwarden, or CSV…", systemImage: "square.and.arrow.down.on.square") {
+        Section(L10n("settings.import_export.section")) {
+            Button(L10n("settings.import.button_mac"), systemImage: "square.and.arrow.down.on.square") {
                 model.activity()
                 model.importWizardOpen = true
             }
             .disabled(model.pending)
             .accessibilityIdentifier("SettingsImportVaultButton")
-            Text("Preview and import 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV with automatic duplicate detection.")
+            Text(L10n("settings.import.caption"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             Divider()
 
-            Button("Export Encrypted Vault (.claviger)…", systemImage: "lock.doc") {
+            Button(L10n("settings.export.encrypted_button"), systemImage: "lock.doc") {
                 exportPasswordProof = ""
                 confirmExport = true
             }
             .disabled(model.pending)
             .accessibilityIdentifier("SettingsExportEncryptedVaultButton")
-            Text("Creates an authenticated AES-256-GCM encrypted backup with 0600 permissions preserving all secrets, URIs, TOTP, passkeys, SSH keys, folders, and archived/trashed items.")
+            Text(L10n("settings.export.encrypted_caption"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Button("Export Decrypted JSON…", systemImage: "doc.plaintext") {
+            Button(L10n("settings.export.decrypted_button"), systemImage: "doc.plaintext") {
                 exportPasswordProof = ""
                 confirmDecryptedExport = true
             }
             .disabled(model.pending)
             .accessibilityIdentifier("SettingsExportDecryptedJSONButton")
-            Text("Requires master password confirmation. Writes a plaintext JSON export (0600 permissions) for migration or archival.")
+            Text(L10n("settings.export.decrypted_caption"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             Divider()
 
-            Button("Export Emergency Kit PDF…", systemImage: "doc.richtext") {
+            Button(L10n("settings.export.emergency_button"), systemImage: "doc.richtext") {
                 exportEmergencyKitPDF()
             }
             .disabled(model.pending)
             .accessibilityIdentifier("SettingsExportEmergencyKitButton")
-            Text("Generates a printable single-page recovery sheet (0600 permissions) with vault metadata, optional .clavigerkey QR/hex backup, and a handwritten master password box.")
+            Text(L10n("settings.export.emergency_caption"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -773,32 +805,32 @@ struct SettingsDetailView: View {
     @ViewBuilder
     private var developerPane: some View {
         #if CLAVIGER_APP_STORE
-        Section("Mac App Store Sandbox") {
-            Text("SSH key storage, Ed25519/ECDSA key generation, and OpenSSH key import are fully supported inside your vault.")
+        Section(L10n("settings.dev.mas_section")) {
+            Text(L10n("settings.dev.mas_supported"))
                 .font(.callout)
-            Text("External UNIX socket bridges (SSH_AUTH_SOCK, claviger-cli --biometric, and browser Native Messaging) are unavailable in the sandboxed Mac App Store edition. Use macOS System AutoFill & Passkeys for browser fill, or install the direct Developer ID edition from GitHub Releases for local CLI and SSH agent sockets.")
+            Text(L10n("settings.dev.mas_note"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         #else
-        Section("SSH Agent (SSH_AUTH_SOCK)") {
-            LabeledContent("Socket Path") {
+        Section(L10n("settings.dev.ssh_section")) {
+            LabeledContent(L10n("settings.dev.socket_path")) {
                 Text(SSHKeySupport.defaultAgentSocketPath)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
             }
-            LabeledContent("Status") {
+            LabeledContent(L10n("common.status")) {
                 HStack(spacing: ClavigerMetrics.Spacing.xs) {
                     Circle()
                         .fill(sshAgentActive ? Color.green : Color.secondary)
                         .frame(width: ClavigerMetrics.Spacing.sm, height: ClavigerMetrics.Spacing.sm)
-                    Text(sshAgentActive ? "Active" : "Not Running")
+                    Text(sshAgentActive ? L10n("settings.dev.active") : L10n("settings.dev.not_running"))
                         .foregroundStyle(sshAgentActive ? .primary : .secondary)
                 }
             }
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
                 Button(
-                    copiedSSHSnippet ? "Copied SSH_AUTH_SOCK" : "Copy Shell Export",
+                    copiedSSHSnippet ? L10n("settings.dev.copied_ssh") : L10n("settings.dev.copy_ssh"),
                     systemImage: copiedSSHSnippet ? "checkmark" : "doc.on.doc"
                 ) {
                     NSPasteboard.general.clearContents()
@@ -812,7 +844,7 @@ struct SettingsDetailView: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("CopySSHAuthSockButton")
 
-                Button("Refresh Status", systemImage: "arrow.clockwise") {
+                Button(L10n("settings.dev.refresh_status"), systemImage: "arrow.clockwise") {
                     sshAgentActive = SSHKeySupport.isAgentSocketActive()
                 }
                 .buttonStyle(.bordered)
@@ -823,13 +855,13 @@ struct SettingsDetailView: View {
                 .textSelection(.enabled)
         }
 
-        Section("Touch ID Biometric CLI Agent") {
-            LabeledContent("Socket Path") {
+        Section(L10n("settings.dev.cli_section")) {
+            LabeledContent(L10n("settings.dev.socket_path")) {
                 Text(BiometricCLIBridge.shared.socketPath)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
             }
-            Toggle("Enable Biometric CLI Socket (0600, UID-verified)", isOn: Binding(
+            Toggle(L10n("settings.dev.cli_toggle"), isOn: Binding(
                 get: { biometricCLIRunning },
                 set: { enabled in
                     if enabled {
@@ -842,7 +874,7 @@ struct SettingsDetailView: View {
             ))
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
                 Button(
-                    copiedCLISnippet ? "Copied CLI Command" : "Copy claviger-cli --biometric",
+                    copiedCLISnippet ? L10n("settings.dev.copied_cli") : L10n("settings.dev.copy_cli"),
                     systemImage: copiedCLISnippet ? "checkmark" : "terminal"
                 ) {
                     NSPasteboard.general.clearContents()
@@ -855,14 +887,14 @@ struct SettingsDetailView: View {
                 }
                 .buttonStyle(.bordered)
 
-                Button("Revoke Active Grants", systemImage: "hand.raised") {
+                Button(L10n("settings.dev.revoke_grants"), systemImage: "hand.raised") {
                     BiometricCLIBridge.shared.revokeAllGrants()
-                    exportMessage = "Revoked all active CLI biometric grants."
+                    exportMessage = L10n("settings.dev.revoked_msg")
                 }
                 .buttonStyle(.bordered)
                 .disabled(!biometricCLIRunning)
             }
-            Text("Allows `claviger-cli --biometric` to query this unlocked desktop vault after Touch ID approval with short-lived session grants.")
+            Text(L10n("settings.dev.cli_caption"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -873,21 +905,21 @@ struct SettingsDetailView: View {
         let savePanel = NSSavePanel()
         savePanel.allowedContentTypes = [.pdf]
         savePanel.nameFieldStringValue = "Claviger-Emergency-Kit.pdf"
-        savePanel.prompt = "Save Emergency Kit"
+        savePanel.prompt = L10n("settings.export.emergency_save_prompt")
         guard savePanel.runModal() == .OK, let destination = savePanel.url else { return }
 
         var chosenKeyfile: URL?
         if model.isLocalVault {
             let alert = NSAlert()
-            alert.messageText = "Include .clavigerkey Keyfile Backup?"
-            alert.informativeText = "Optionally embed a .clavigerkey hex backup and QR code in the printed Emergency Kit PDF."
-            alert.addButton(withTitle: "Skip Keyfile")
-            alert.addButton(withTitle: "Attach .clavigerkey…")
+            alert.messageText = L10n("settings.export.emergency_keyfile_title")
+            alert.informativeText = L10n("settings.export.emergency_keyfile_msg")
+            alert.addButton(withTitle: L10n("settings.export.emergency_skip_keyfile"))
+            alert.addButton(withTitle: L10n("settings.export.emergency_attach_keyfile"))
             if alert.runModal() == .alertSecondButtonReturn {
                 let openPanel = NSOpenPanel()
                 openPanel.canChooseDirectories = false
                 openPanel.allowsMultipleSelection = false
-                openPanel.prompt = "Attach Keyfile"
+                openPanel.prompt = L10n("settings.export.emergency_attach_prompt")
                 if openPanel.runModal() == .OK {
                     chosenKeyfile = openPanel.url
                 }
@@ -896,7 +928,7 @@ struct SettingsDetailView: View {
 
         do {
             try model.exportEmergencyKitPDF(to: destination, keyfileURL: chosenKeyfile)
-            exportMessage = "Saved Emergency Kit PDF (0600) to \(destination.lastPathComponent)."
+            exportMessage = L10n("settings.export.emergency_saved_fmt", destination.lastPathComponent)
         } catch {
             exportMessage = error.localizedDescription
         }
@@ -904,8 +936,8 @@ struct SettingsDetailView: View {
 
     @ViewBuilder
     private var aboutPane: some View {
-        Section("Version & Build") {
-            LabeledContent("Version") {
+        Section(L10n("settings.about.version_build")) {
+            LabeledContent(L10n("settings.about.version")) {
                 Text(ClavigerBuildInfo.version)
                     .monospacedDigit()
                     .textSelection(.enabled)
@@ -913,7 +945,7 @@ struct SettingsDetailView: View {
             .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
             .accessibilityIdentifier("SettingsAboutVersionRow")
 
-            LabeledContent("Build") {
+            LabeledContent(L10n("settings.about.build")) {
                 Text(ClavigerBuildInfo.buildNumber)
                     .monospacedDigit()
                     .textSelection(.enabled)
@@ -922,7 +954,7 @@ struct SettingsDetailView: View {
             .accessibilityIdentifier("SettingsAboutBuildRow")
 
             if !ClavigerBuildInfo.gitSHA.isEmpty {
-                LabeledContent("Commit") {
+                LabeledContent(L10n("settings.about.commit")) {
                     Text(ClavigerBuildInfo.gitSHA)
                         .font(.body.monospaced())
                         .textSelection(.enabled)
@@ -932,7 +964,7 @@ struct SettingsDetailView: View {
             }
 
             Button(
-                copiedVersion ? "Copied Version Info" : "Copy Version Info",
+                copiedVersion ? L10n("settings.about.copied_version") : L10n("settings.about.copy_version"),
                 systemImage: copiedVersion ? "checkmark" : "doc.on.doc"
             ) {
                 NSPasteboard.general.clearContents()
@@ -946,8 +978,8 @@ struct SettingsDetailView: View {
             .accessibilityIdentifier("SettingsCopyVersionButton")
         }
 
-        Section("Author & Source") {
-            LabeledContent("Author") {
+        Section(L10n("settings.about.author_source")) {
+            LabeledContent(L10n("settings.about.author")) {
                 Link("\(ClavigerBuildInfo.authorHandle) (\(ClavigerBuildInfo.authorURLString))", destination: ClavigerBuildInfo.authorURL)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -968,19 +1000,19 @@ struct SettingsDetailView: View {
             .accessibilityIdentifier("SettingsAboutGitHubRow")
         }
 
-        Section("Engine & Capabilities") {
-            LabeledContent("UI Shell", value: "Native SwiftUI / AppKit")
+        Section(L10n("settings.about.engine_caps")) {
+            LabeledContent(L10n("settings.about.ui_shell"), value: L10n("settings.about.ui_shell_value"))
                 .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
-            LabeledContent("Crypto Engine", value: "Rust Native SDK (pinned)")
+            LabeledContent(L10n("settings.about.crypto_engine"), value: L10n("settings.about.crypto_engine_value"))
                 .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
-            LabeledContent("Server Compatibility", value: "Vaultwarden / Bitwarden (standard + cas9/cas10)")
+            LabeledContent(L10n("settings.about.server_compat"), value: L10n("settings.about.server_compat_value"))
                 .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
         }
     }
 
     private func exportVault(masterPasswordProof: String) {
         guard model.vault != nil, !masterPasswordProof.isEmpty else {
-            exportMessage = "Master password is required to export your vault."
+            exportMessage = L10n("settings.export.master_required")
             return
         }
         let panel = NSSavePanel()
@@ -988,20 +1020,20 @@ struct SettingsDetailView: View {
         panel.allowsOtherFileTypes = true
         panel.nameFieldStringValue = "claviger-vault-backup.claviger"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        exportMessage = "Encrypting vault backup…"
+        exportMessage = L10n("settings.export.encrypting")
         Task {
             do {
                 let report = try await model.exportEncryptedVault(to: url, masterPasswordProof: masterPasswordProof)
-                exportMessage = "Exported \(report.activeCount) active, \(report.inactiveCount) archived/trashed items, and \(report.folderCount) folders to \(url.lastPathComponent) (encrypted, 0600)."
+                exportMessage = L10n("settings.export.done_encrypted_fmt", report.activeCount, report.inactiveCount, report.folderCount, url.lastPathComponent)
             } catch {
-                exportMessage = "Export failed: \(error.localizedDescription)"
+                exportMessage = L10n("settings.export.failed_fmt", error.localizedDescription)
             }
         }
     }
 
     private func exportDecryptedJSON(masterPasswordProof: String) {
         guard model.vault != nil, !masterPasswordProof.isEmpty else {
-            exportMessage = "Master password is required to export your vault."
+            exportMessage = L10n("settings.export.master_required")
             return
         }
         let panel = NSSavePanel()
@@ -1009,13 +1041,13 @@ struct SettingsDetailView: View {
         panel.allowsOtherFileTypes = true
         panel.nameFieldStringValue = "claviger-vault-export.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        exportMessage = "Exporting decrypted vault JSON…"
+        exportMessage = L10n("settings.export.exporting_json")
         Task {
             do {
                 let report = try await model.exportDecryptedVaultJSON(to: url, masterPasswordProof: masterPasswordProof)
-                exportMessage = "Exported \(report.activeCount) active, \(report.inactiveCount) archived/trashed items, and \(report.folderCount) folders to \(url.lastPathComponent) (unencrypted JSON, 0600)."
+                exportMessage = L10n("settings.export.done_decrypted_fmt", report.activeCount, report.inactiveCount, report.folderCount, url.lastPathComponent)
             } catch {
-                exportMessage = "Export failed: \(error.localizedDescription)"
+                exportMessage = L10n("settings.export.failed_fmt", error.localizedDescription)
             }
         }
     }
@@ -1027,7 +1059,7 @@ private struct ShortcutRecorderButton: View {
     @State private var monitor: Any?
 
     var body: some View {
-        Button(recording ? "Press shortcut…" : shortcut.displayString) {
+        Button(recording ? L10n("settings.quick_access.press_shortcut") : shortcut.displayString) {
             if recording { stopRecording() } else { startRecording() }
         }
         .font(.body.monospaced())
