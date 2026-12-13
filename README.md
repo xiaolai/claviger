@@ -80,6 +80,7 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
 - **Extension-agnostic local vault I/O:** Local vault open, import, and export verify file contents and cryptographic headers rather than trusting filename extensions.
 - **Fail-closed writes & encrypted offline cache:** Online writes require explicit build-time opt-in (`CLAVIGER_WRITE_BUILD` / `CLAVIGER_DESKTOP_WRITES=1`) and atomic revision checks. Offline snapshots are stored encrypted without sign-in tokens, with unlock keys in the OS credential store (Keychain / Keystore / Secret Service).
 - **Origin-bound browser & AutoFill:** Extensions pin to an explicit HTTPS Vaultwarden origin, and AutoFill / native messaging enforce caller and origin boundaries.
+- **Signed releases & verifiable checksums:** Every release ships with `SHA256SUMS.txt` signed by Claviger's Ed25519 Minisign release key (`keys/claviger-release.pub`), release-signed Android APK/AAB (`keys/claviger-android-release.cer`), Authenticode-signed Windows `Claviger.exe` (`keys/claviger-windows-codesign.cer`), and Apple-notarized macOS DMGs. See [SECURITY.md — Release Artifact Verification](SECURITY.md#release-artifact-verification) for fingerprints and 1-line verification commands.
 
 Report vulnerabilities privately per [SECURITY.md](SECURITY.md).
 

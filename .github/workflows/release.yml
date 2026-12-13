@@ -83,18 +83,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install MinGW-w64 toolchain and Rust Windows GNU target
+      - name: Install MinGW-w64 toolchain, osslsigncode, and Rust Windows GNU target
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 zip
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 zip osslsigncode
           rustup target add x86_64-pc-windows-gnu
-      - name: Build and package Windows Win32 zip (22 locales)
+      - name: Build, sign, and package Windows Win32 zip (22 locales)
         env:
           CLAVIGER_DESKTOP_WRITES: "1"
           VERSION: ${{ needs.verify-gates.outputs.version }}
+          CLAVIGER_WIN_CERT_B64: ${{ secrets.CLAVIGER_WIN_CERT_B64 }}
+          CLAVIGER_WIN_CERT_PASSWORD: ${{ secrets.CLAVIGER_WIN_CERT_PASSWORD }}
         run: |
           mkdir -p release-artifacts "$RUNNER_TEMP/win-pkg/i18n"
           scripts/build-windows-app.sh "$RUNNER_TEMP/win-pkg/Claviger.exe"
+          if [ -n "$CLAVIGER_WIN_CERT_B64" ] && [ -n "$CLAVIGER_WIN_CERT_PASSWORD" ]; then
+            pfx="$RUNNER_TEMP/claviger-windows-authenticode.pfx"
+            printf '%s' "$CLAVIGER_WIN_CERT_B64" | base64 -d > "$pfx"
+            chmod 600 "$pfx"
+            mv "$RUNNER_TEMP/win-pkg/Claviger.exe" "$RUNNER_TEMP/win-pkg/Claviger.exe.unsigned"
+            printf '%s\n' "$CLAVIGER_WIN_CERT_PASSWORD" | osslsigncode sign \
+              -pkcs12 "$pfx" \
+              -readpass - \
+              -n "Claviger" \
+              -i "https://claviger.pro" \
+              -h sha256 \
+              -ts http://timestamp.digicert.com \
+              -in "$RUNNER_TEMP/win-pkg/Claviger.exe.unsigned" \
+              -out "$RUNNER_TEMP/win-pkg/Claviger.exe"
+            rm -f "$pfx" "$RUNNER_TEMP/win-pkg/Claviger.exe.unsigned"
+            osslsigncode verify -CAfile keys/claviger-windows-codesign.cer "$RUNNER_TEMP/win-pkg/Claviger.exe"
+          fi
           cp apps/desktop/locales/*.json "$RUNNER_TEMP/win-pkg/i18n/"
           cp LICENSE "$RUNNER_TEMP/win-pkg/LICENSE"
           (cd "$RUNNER_TEMP/win-pkg" && zip -q -r -X "$GITHUB_WORKSPACE/release-artifacts/Claviger-${VERSION}-windows-x86_64.zip" .)
@@ -152,16 +171,37 @@ jobs:
           java-version: "21"
       - name: Install Rust Android arm64 target
         run: rustup target add aarch64-linux-android
-      - name: Build Android Release APK and AAB
+      - name: Build and sign Android Release APK and AAB
         env:
           VERSION: ${{ needs.verify-gates.outputs.version }}
+          CLAVIGER_ANDROID_KEYSTORE_B64: ${{ secrets.CLAVIGER_ANDROID_KEYSTORE_B64 }}
+          CLAVIGER_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.CLAVIGER_ANDROID_KEYSTORE_PASSWORD }}
+          CLAVIGER_ANDROID_KEY_ALIAS: ${{ secrets.CLAVIGER_ANDROID_KEY_ALIAS }}
+          CLAVIGER_ANDROID_KEY_PASSWORD: ${{ secrets.CLAVIGER_ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p release-artifacts
+          ks_path=""
+          if [ -n "$CLAVIGER_ANDROID_KEYSTORE_B64" ] && [ -n "$CLAVIGER_ANDROID_KEYSTORE_PASSWORD" ]; then
+            ks_path="$RUNNER_TEMP/claviger-android-release.p12"
+            printf '%s' "$CLAVIGER_ANDROID_KEYSTORE_B64" | base64 -d > "$ks_path"
+            chmod 600 "$ks_path"
+            export CLAVIGER_ANDROID_KEYSTORE="$ks_path"
+          fi
           (cd apps/android && ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon)
-          apk="$(find apps/android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          rm -f "$ks_path"
+          if [ -f apps/android/app/build/outputs/apk/release/app-release.apk ]; then
+            apk="apps/android/app/build/outputs/apk/release/app-release.apk"
+          else
+            apk="$(find apps/android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          fi
           aab="$(find apps/android/app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
           cp "$apk" "release-artifacts/Claviger-${VERSION}-android.apk"
           cp "$aab" "release-artifacts/Claviger-${VERSION}-android.aab"
+          if [ -n "$ks_path" ]; then
+            apksigner_bin="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
+            "$apksigner_bin" verify --verbose --print-certs "release-artifacts/Claviger-${VERSION}-android.apk"
+            jarsigner -verify -certs "release-artifacts/Claviger-${VERSION}-android.aab"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: artifacts-android
@@ -204,12 +244,16 @@ jobs:
           path: release-artifacts/*
 
   publish:
-    name: Generate SHA256SUMS.txt and publish GitHub Release
+    name: Generate SHA256SUMS.txt, sign manifest, and publish GitHub Release
     needs: [verify-gates, macos, windows, linux, android, web-mv3-harmony]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: all-artifacts
@@ -219,6 +263,45 @@ jobs:
           cd all-artifacts
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Sign SHA256SUMS.txt with Minisign (Ed25519)
+        env:
+          TAG: ${{ needs.verify-gates.outputs.tag }}
+          CLAVIGER_MINISIGN_KEY_B64: ${{ secrets.CLAVIGER_MINISIGN_KEY_B64 }}
+          CLAVIGER_MINISIGN_PASSWORD: ${{ secrets.CLAVIGER_MINISIGN_PASSWORD }}
+        run: |
+          cp keys/claviger-release.pub all-artifacts/claviger-release.pub
+          if [ -n "$CLAVIGER_MINISIGN_KEY_B64" ] && [ -n "$CLAVIGER_MINISIGN_PASSWORD" ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends minisign
+            ms_key="$RUNNER_TEMP/claviger-release.key"
+            printf '%s' "$CLAVIGER_MINISIGN_KEY_B64" | base64 -d > "$ms_key"
+            chmod 600 "$ms_key"
+            printf '%s\n' "$CLAVIGER_MINISIGN_PASSWORD" | minisign -S \
+              -s "$ms_key" \
+              -m all-artifacts/SHA256SUMS.txt \
+              -x all-artifacts/SHA256SUMS.txt.minisig \
+              -c "Claviger ${TAG} release manifest signature" \
+              -t "claviger ${TAG} SHA256SUMS.txt"
+            rm -f "$ms_key"
+            minisign -V \
+              -m all-artifacts/SHA256SUMS.txt \
+              -x all-artifacts/SHA256SUMS.txt.minisig \
+              -p keys/claviger-release.pub
+          fi
+      - name: Install Cosign for Sigstore keyless attestation
+        uses: sigstore/cosign-installer@v3
+      - name: Sign SHA256SUMS.txt with Sigstore Cosign (keyless OIDC)
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          cosign sign-blob --yes \
+            --bundle all-artifacts/SHA256SUMS.txt.sigstore.json \
+            all-artifacts/SHA256SUMS.txt
+          cosign verify-blob \
+            --bundle all-artifacts/SHA256SUMS.txt.sigstore.json \
+            --certificate-identity-regexp "^https://github\\.com/${REPO}/\\.github/workflows/release\\.yml@" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            all-artifacts/SHA256SUMS.txt
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
