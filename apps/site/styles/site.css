@@ -222,7 +222,9 @@ a:hover {
 }
 
 .control-btn:focus-visible {
-  box-shadow: var(--tb-shadow-field-focus);
+  outline: 0;
+  border-color: var(--border-field);
+  box-shadow: 0 0 0 var(--tb-focus-bloom-w) var(--focus-bloom-neutral), var(--tb-shadow-field-focus);
 }
 
 .control-btn:active {
@@ -235,11 +237,24 @@ a:hover {
   flex-shrink: 0;
 }
 
+.lang-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+}
+
 .lang-select {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  height: var(--tb-control-h-md);
   min-height: var(--tb-control-h-md);
-  max-width: 10.5rem;
-  padding-block: var(--space-1-5);
-  padding-inline: var(--space-2-5);
+  max-width: 11.5rem;
+  padding-block: 0;
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-8);
   border: var(--site-border-w) solid var(--border-field);
   border-radius: var(--radius-control);
   background: var(--field-bg);
@@ -250,7 +265,7 @@ a:hover {
   line-height: 1;
   cursor: pointer;
   box-shadow: var(--tb-shadow-field);
-  transition: box-shadow var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+  transition: box-shadow var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 
 .lang-select:hover {
@@ -258,8 +273,39 @@ a:hover {
   box-shadow: var(--tb-shadow-field-hover);
 }
 
-.lang-select:focus-visible {
+.lang-select:focus {
+  outline: 0;
+  border-color: var(--border-field);
   box-shadow: var(--tb-shadow-field-focus);
+}
+
+.lang-select:focus-visible {
+  outline: 0;
+  border-color: var(--border-field);
+  box-shadow: 0 0 0 var(--tb-focus-bloom-w) var(--focus-bloom-neutral), var(--tb-shadow-field-focus);
+}
+
+html[data-tb-input-modality="pointer"] .lang-select:focus,
+html[data-tb-input-modality="pointer"] .lang-select:focus-visible {
+  outline: 0;
+  border-color: var(--border-field);
+  box-shadow: var(--tb-shadow-field-focus);
+}
+
+.lang-select-chevron {
+  position: absolute;
+  inset-inline-end: var(--space-2-5);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  width: var(--space-3-5);
+  height: var(--space-3-5);
+  pointer-events: none;
+  color: var(--muted-foreground);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.lang-select-wrap:hover .lang-select-chevron {
+  color: var(--foreground);
 }
 
 /* ---------------- Buttons ---------------- */
@@ -1417,10 +1463,24 @@ main {
 
 @media (pointer: coarse) {
   .control-btn,
+  .lang-select,
   .nav-link,
   .query-chip,
   .copy-mini-btn {
     min-height: var(--touch-target-min);
+  }
+
+  .lang-select {
+    height: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .control-btn:focus-visible,
+  .lang-select:focus-visible {
+    outline: var(--tb-focus-w) solid Highlight;
+    outline-offset: var(--site-focus-offset);
+    box-shadow: none;
   }
 }
 

@@ -1,15 +1,15 @@
-import { initSiteI18n, onSiteLocaleChange, siteT } from "./i18n.js?v=20261213-3";
+import { initSiteI18n, onSiteLocaleChange, siteT } from "./i18n.js?v=20261213-5";
 
 const APP_STORE_URL = "https://apps.apple.com/app/id6845828909";
 const RELEASES_URL = "https://github.com/xiaolai/claviger/releases/latest";
 const BADGE_IOS = {
-  src: "/assets/badge-app-store.svg?v=20261213-3",
+  src: "/assets/badge-app-store.svg?v=20261213-5",
   altKey: "home.ctaIos",
   altFallback: "Download on the App Store",
   width: "120",
 };
 const BADGE_MAC = {
-  src: "/assets/badge-mac-app-store.svg?v=20261213-3",
+  src: "/assets/badge-mac-app-store.svg?v=20261213-5",
   altKey: "home.ctaMac",
   altFallback: "Download on the Mac App Store",
   width: "156",
@@ -377,12 +377,42 @@ function wireControls() {
   });
 }
 
+function trackInputModality() {
+  const htmlEl = document.documentElement;
+  if (!htmlEl) return;
+
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      if (htmlEl.dataset.tbInputModality !== "pointer") {
+        htmlEl.dataset.tbInputModality = "pointer";
+      }
+    },
+    { capture: true, passive: true }
+  );
+
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key;
+      if (key === "Tab" || key === "Escape" || key.startsWith("Arrow") || key === "Enter") {
+        if (htmlEl.dataset.tbInputModality !== "keyboard") {
+          htmlEl.dataset.tbInputModality = "keyboard";
+        }
+      }
+    },
+    { capture: true }
+  );
+}
+
 onSiteLocaleChange(() => {
   updateThemeControls();
   updateDownloadCTA();
   renderOmniSearch();
 });
 
+trackInputModality();
 wireControls();
 updateThemeControls();
 updateDownloadCTA();

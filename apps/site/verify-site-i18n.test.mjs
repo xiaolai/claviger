@@ -77,6 +77,10 @@ test("all 5 claviger.pro HTML pages preserve strict CSP, cache-busting, Language
     assert.ok(!/\son(?:click|load|error|change)=/i.test(html), `${rel} must have zero inline event handlers`);
     assert.ok(html.includes("data-lang-select"), `${rel} must expose Language Switcher`);
     assert.ok(
+      html.includes('class="lang-select-wrap"') && html.includes('class="lang-select-chevron"'),
+      `${rel} must wrap Language Switcher with custom SVG chevron`
+    );
+    assert.ok(
       html.includes(`?v=${SITE_ASSET_VERSION}`),
       `${rel} must carry cache-busting ?v=${SITE_ASSET_VERSION}`
     );

@@ -1,4 +1,4 @@
-export const SITE_ASSET_VERSION = "20261213-4";
+export const SITE_ASSET_VERSION = "20261213-5";
 export const SITE_LOCALE_STORAGE_KEY = "claviger.site.locale";
 
 export const SITE_SUPPORTED_LOCALES = Object.freeze([
