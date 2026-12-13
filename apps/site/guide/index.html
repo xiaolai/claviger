@@ -11,17 +11,18 @@
     <meta
       name="description"
       content="A practical password strategy: one Diceware passphrase, unique random passwords, a 3-tier account model, passkeys over SMS, a paper emergency kit, and a 15-minute migration."
+      data-i18n-content="guide.metaDesc"
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href="https://claviger.pro/guide" />
     <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
     <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
-    <script src="/js/theme-init.js?v=20261213-6"></script>
-    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-6" />
-    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-6" />
-    <link rel="stylesheet" href="/styles/site.css?v=20261213-6" />
-    <script type="module" src="/js/site.js?v=20261213-6"></script>
+    <script src="/js/theme-init.js?v=20261213-7"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-7" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-7" />
+    <link rel="stylesheet" href="/styles/site.css?v=20261213-7" />
+    <script type="module" src="/js/site.js?v=20261213-7"></script>
   </head>
   <body>
     <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
@@ -33,6 +34,7 @@
             class="brand-mark"
             src="/assets/brand/claviger-mark.svg"
             alt="Claviger icon"
+            data-i18n-alt="brand.iconAlt"
             width="28"
             height="28"
           />
@@ -67,12 +69,13 @@
             data-theme-toggle
             aria-pressed="false"
             aria-label="Switch to Sumi dark theme"
+            data-i18n-aria="theme.toDark"
           >
             <svg class="control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">
               <circle cx="12" cy="12" r="4"></circle>
               <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
             </svg>
-            <span data-theme-label>Light</span>
+            <span data-theme-label data-i18n="theme.light">Light</span>
           </button>
         </div>
       </div>
@@ -80,7 +83,7 @@
 
     <main id="main">
       <div class="container read-shell">
-        <aside class="toc-aside" aria-label="On this page">
+        <aside class="toc-aside" aria-label="On this page" data-i18n-aria="toc.onThisPageAria">
           <p class="toc-title" data-i18n="toc.onThisPage">On this page</p>
           <ul class="toc-list">
             <li><a href="#memory" data-i18n="guide.toc1">1. Memory fails</a></li>
@@ -108,576 +111,576 @@
             </p>
           </div>
 
-          <p>
+          <p data-i18n="guide.intro">
             This is a strategy, not a product tour. Claviger is one way to carry it out. Any manager that generates random passwords, binds them to the real domain, and lets you keep an encrypted copy you control can follow the same plan.
           </p>
 
           <section id="memory" class="prose-section">
-            <h2>1. Why human memory and clever patterns fail</h2>
-            <p>
+            <h2 data-i18n="guide.s1h2">1. Why human memory and clever patterns fail</h2>
+            <p data-i18n="guide.s1p1">
               You do not have a memory problem. You have an attacker who does not guess. They replay passwords that already leaked.
             </p>
-            <h3>Credential stuffing</h3>
-            <p>
+            <h3 data-i18n="guide.s1h3a">Credential stuffing</h3>
+            <p data-i18n="guide.s1p2">
               When a site is breached, the dump is an email address plus a password, or a hash that later gets cracked. Automated tools try that pair against mail, banks, Apple, Google, Amazon, and GitHub. If your forum password is also your mail password, the forum breach is a mail breach. A unique password stops the pivot. That site is still lost. Nothing else has to be.
             </p>
-            <p>
+            <p data-i18n-rich="guide.s1p3">
               A close variant does not save you. <code class="inline-code">LinkedIn2012!</code> and <code class="inline-code">LinkedIn2013!</code> are the same secret to a ruleset. The tool capitalizes, appends the year, and adds the exclamation mark without anyone studying your personality.
             </p>
-            <h3>Breach lists are permanent</h3>
-            <p>
+            <h3 data-i18n="guide.s1h3b">Breach lists are permanent</h3>
+            <p data-i18n="guide.s1p4">
               Have I Been Pwned and the private combo lists built from old dumps mean a password that appeared once is public forever. Collection #1 (2019) was only the famous bundle. Smaller dumps land every week. "I changed one character" still matches a rule. Check the password against a breach list. Do not check your feeling about it.
             </p>
-            <h3>Rainbow tables, then the thing that replaced them</h3>
-            <p>
+            <h3 data-i18n="guide.s1h3c">Rainbow tables, then the thing that replaced them</h3>
+            <p data-i18n-rich="guide.s1p5">
               A rainbow table is a precomputed map from a fast, unsalted hash (old MD5 or SHA-1) back to a password. A unique salt per user makes those tables miss, because the hash is no longer a function of the password alone. Sites that still use a fast hash, or no salt, remain cheap to crack. Everyone else gets attacked with wordlists plus rules: RockYou and its successors, real leaked passwords, and mutation rules that try <code class="inline-code">Password1</code>, <code class="inline-code">Password1!</code>, leet spellings, and keyboard walks. That is ordinary hashcat and John the Ripper work. You do not need to run it to understand the result. The guess list is not "anything you might have chosen." It is "anything a person usually chooses," tried at machine speed.
             </p>
-            <h3>Patterns that feel private and are not</h3>
+            <h3 data-i18n="guide.s1h3d">Patterns that feel private and are not</h3>
             <ul>
-              <li>Site name plus a year plus a symbol: <code class="inline-code">Amazon1984!</code></li>
-              <li>One base password plus the site name</li>
-              <li>A sentence reduced to initials, reused everywhere</li>
-              <li>Keyboard walks: <code class="inline-code">1qaz2wsx</code>, <code class="inline-code">qwerty123</code></li>
-              <li>Seasonal rotation: <code class="inline-code">Summer2024!</code>, then <code class="inline-code">Fall2024!</code></li>
-              <li><code class="inline-code">P@ssw0rd!</code>, which satisfies a composition policy and almost none of the entropy</li>
+              <li data-i18n-rich="guide.s1li1">Site name plus a year plus a symbol: <code class="inline-code">Amazon1984!</code></li>
+              <li data-i18n="guide.s1li2">One base password plus the site name</li>
+              <li data-i18n="guide.s1li3">A sentence reduced to initials, reused everywhere</li>
+              <li data-i18n-rich="guide.s1li4">Keyboard walks: <code class="inline-code">1qaz2wsx</code>, <code class="inline-code">qwerty123</code></li>
+              <li data-i18n-rich="guide.s1li5">Seasonal rotation: <code class="inline-code">Summer2024!</code>, then <code class="inline-code">Fall2024!</code></li>
+              <li data-i18n-rich="guide.s1li6"><code class="inline-code">P@ssw0rd!</code>, which satisfies a composition policy and almost none of the entropy</li>
             </ul>
-            <p>
+            <p data-i18n="guide.s1p6">
               A ruleset produces these from a short dictionary. The attacker does not need to know you.
             </p>
-            <h3>The rule</h3>
-            <p>
+            <h3 data-i18n="guide.s1h3e">The rule</h3>
+            <p data-i18n="guide.s1p7">
               Every account gets its own random password from the manager. Sixteen characters or more when the site allows it. A five-word random passphrase only when a person must type it (a device login, a shared kiosk). You do not memorize account passwords. You do not "improve" a generated one. You do not keep a clever system in your head as the backup plan. That system is the thing a breach list already models.
             </p>
-            <p>
+            <p data-i18n-rich="guide.s1p8">
               The comic passphrase <code class="inline-code">correct horse battery staple</code> is in those lists now because the comic is famous. Do not use it. Do not use any phrase you read, including phrases in this guide.
             </p>
-            <p>
+            <p data-i18n="guide.s1p9">
               Human memory is for one secret: the vault passphrase. Everything else is a record.
             </p>
           </section>
 
           <section id="passphrase" class="prose-section">
-            <h2>2. The one-passphrase architecture</h2>
-            <p>
+            <h2 data-i18n="guide.s2h2">2. The one-passphrase architecture</h2>
+            <p data-i18n="guide.s2p1">
               You memorize one high-entropy passphrase. It unlocks the vault. The vault holds the unique passwords.
             </p>
-            <h3>Roll it. Do not compose it.</h3>
-            <p>
+            <h3 data-i18n="guide.s2h3a">Roll it. Do not compose it.</h3>
+            <p data-i18n="guide.s2p2">
               Taste is low entropy. Dice are not. Use the EFF long wordlist, 7,776 words, five dice per word, or the original Diceware list of the same size. Roll physical dice. Do not let a website roll for you. Do not swap a word because it "sounds like you." If you reject rolls for style, you shrink the list, and an attacker who models your taste is closer than the math says.
             </p>
-            <p>
+            <p data-i18n="guide.s2p3">
               Each word from a 7,776-word list is log2(7776), about 12.9 bits. Each extra bit doubles the number of guesses. Four words is not "almost" six words. It is about 2^26 times smaller, tens of millions of times.
             </p>
             <div class="table-scroll">
               <table class="guide-table">
-                <caption>Diceware entropy for a 7,776-word list. Bits are log2(7776) times the word count, rounded to one decimal.</caption>
+                <caption data-i18n="guide.s2tblCap">Diceware entropy for a 7,776-word list. Bits are log2(7776) times the word count, rounded to one decimal.</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Words</th>
-                    <th scope="col">Bits, about</th>
-                    <th scope="col">What to do with it</th>
+                    <th scope="col" data-i18n="guide.s2th1">Words</th>
+                    <th scope="col" data-i18n="guide.s2th2">Bits, about</th>
+                    <th scope="col" data-i18n="guide.s2th3">What to do with it</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td>4</td>
                     <td>51.7</td>
-                    <td>Too small for a stolen vault file. A fast hash falls to a serious attacker.</td>
+                    <td data-i18n="guide.s2td1">Too small for a stolen vault file. A fast hash falls to a serious attacker.</td>
                   </tr>
                   <tr>
                     <td>5</td>
                     <td>64.6</td>
-                    <td>The floor, and only with a memory-hard key derivation function. Prefer six.</td>
+                    <td data-i18n="guide.s2td2">The floor, and only with a memory-hard key derivation function. Prefer six.</td>
                   </tr>
                   <tr>
                     <td>6</td>
                     <td>77.5</td>
-                    <td>Use this for the vault.</td>
+                    <td data-i18n="guide.s2td3">Use this for the vault.</td>
                   </tr>
                   <tr>
                     <td>7</td>
                     <td>90.5</td>
-                    <td>Use this if the same phrase also protects something with a fast hash.</td>
+                    <td data-i18n="guide.s2td4">Use this if the same phrase also protects something with a fast hash.</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <h3>Complexity theater</h3>
-            <p>
+            <h3 data-i18n="guide.s2h3b">Complexity theater</h3>
+            <p data-i18n-rich="guide.s2p4">
               <code class="inline-code">P@ssw0rd!</code> has a symbol, a digit, and mixed case. A bad policy will accept it. Entropy is the size of the set you actually chose from, not the size of the set the form allows. A dictionary word plus the substitutions everyone uses is still a dictionary word, plus a few bits. Six random words look plain and are much harder.
             </p>
-            <p>
+            <p data-i18n="guide.s2p5">
               NIST SP 800-63B-4 (August 2025) says the same thing in requirements language. A password used as the only factor must be at least 15 characters. Passwords used only as part of multi-factor authentication must be at least 8. Verifiers should allow at least 64 characters, should accept spaces, must not impose composition rules (uppercase, digit, symbol), and must not require routine rotation. They must reject passwords on a blocklist of common, expected, or breached values, and they must force a change when there is evidence of compromise. Length, a blocklist, and a password manager beat "must include a symbol."
             </p>
-            <h3>What the passphrase protects</h3>
-            <p>
+            <h3 data-i18n="guide.s2h3c">What the passphrase protects</h3>
+            <p data-i18n="guide.s2p6">
               The vault does not store it. A stolen file gives the attacker a random salt (so two people with the same passphrase do not produce the same key, and a precomputed table misses), the key-derivation parameters, ciphertext, and an authentication tag. They still have to guess the passphrase. That guess is offline. Nobody locks them out after ten tries. This is why the master passphrase is a different problem from a website password. The website can rate-limit. The file cannot.
             </p>
-            <h3>Argon2id</h3>
-            <p>
+            <h3 data-i18n="guide.s2h3d">Argon2id</h3>
+            <p data-i18n="guide.s2p7">
               It won the Password Hashing Competition. Argon2id mixes Argon2i's resistance to side channels with Argon2d's resistance to time-memory tricks used by GPUs. It is memory-hard: every guess allocates a large block of RAM. A GPU's many cores then fight over memory instead of each racing ahead. The knobs are iterations (time), memory (mebibytes), and parallelism.
             </p>
-            <p>
+            <p data-i18n-rich="guide.s2p8">
               A new Claviger <code class="inline-code">.claviger</code> vault uses that default when you do not pass your own parameters: Argon2id, 3 iterations, 64 MiB of memory, parallelism 4. The same numbers are the Apple vault default and the native core default. The file is then an AES-256-GCM envelope. Leave the defaults unless you already know which client will refuse a higher memory setting. Six random words matter more than a fourth iteration.
             </p>
-            <h3>AES-256-GCM</h3>
-            <p>
+            <h3 data-i18n="guide.s2h3e">AES-256-GCM</h3>
+            <p data-i18n="guide.s2p9">
               This is authenticated encryption. AES-256 is the confidentiality layer. A 256-bit key is not the weak part. Your passphrase is. GCM adds a tag, so a flipped bit, a truncated file, or a header swapped from another vault fails to open. You do not decrypt into garbage that looks a little like your accounts. Associated data binds the header (format, version, KDF parameters, salt) to the ciphertext.
             </p>
-            <h3>Keyfile, if you use one</h3>
-            <p>
+            <h3 data-i18n="guide.s2h3f">Keyfile, if you use one</h3>
+            <p data-i18n-rich="guide.s2p10">
               A <code class="inline-code">.clavigerkey</code> is mixed into the salt. It helps when the vault file leaks and the keyfile does not: a sync folder someone else can read, a backup you left on a desk. It does nothing when both files sit in the same Downloads folder. If you enable it, the paper kit has to say where the second copy of the keyfile lives.
             </p>
-            <h3>What this does not stop</h3>
-            <p>
+            <h3 data-i18n="guide.s2h3g">What this does not stop</h3>
+            <p data-i18n="guide.s2p11">
               A strong passphrase does not stop a phishing page you type it into. It does not stop malware on a machine where the vault is already unlocked. It does not stop you from approving a sign-in prompt you did not mean to approve. Its job is narrower, and enough: a stolen vault file stays unreadable.
             </p>
-            <h3>How to memorize it without a circular backup</h3>
-            <p>
+            <h3 data-i18n="guide.s2h3h">How to memorize it without a circular backup</h3>
+            <p data-i18n="guide.s2p12">
               Write the six words on paper. Read them aloud twice a day for three days. On day four, unlock from memory. Keep the paper in the emergency kit below. Do not store the passphrase in the vault it opens. Do not store it in a notes app that syncs to the same account the vault depends on.
             </p>
           </section>
 
           <section id="tiers" class="prose-section">
-            <h2>3. The 3-tier account model</h2>
-            <p>
+            <h2 data-i18n="guide.s3h2">3. The 3-tier account model</h2>
+            <p data-i18n="guide.s3p1">
               Not every account deserves the same ceremony. Spend real attention where a takeover ruins the others. Generate and forget the rest.
             </p>
             <div class="tier-grid">
               <article class="tier-card">
-                <span class="tier-badge tier-badge-0">Tier 0</span>
-                <h3>Crown jewels</h3>
-                <p>
+                <span class="tier-badge tier-badge-0" data-i18n="guide.s3t0Badge">Tier 0</span>
+                <h3 data-i18n="guide.s3t0Title">Crown jewels</h3>
+                <p data-i18n="guide.s3t0Desc">
                   Primary email, Apple ID, Google Account, Microsoft account, registrar and DNS, bank, brokerage, tax authority, the carrier account, and the password manager itself. These reset other accounts, move money, or take your name.
                 </p>
               </article>
               <article class="tier-card">
-                <span class="tier-badge tier-badge-1">Tier 1</span>
-                <h3>Daily services</h3>
-                <p>
+                <span class="tier-badge tier-badge-1" data-i18n="guide.s3t1Badge">Tier 1</span>
+                <h3 data-i18n="guide.s3t1Title">Daily services</h3>
+                <p data-i18n="guide.s3t1Desc">
                   Work single sign-on, GitHub, Amazon, medical portals, utilities, and social accounts under your real name. Unique passwords, TOTP or a passkey, saved with the real https URL.
                 </p>
               </article>
               <article class="tier-card">
-                <span class="tier-badge tier-badge-2">Tier 2</span>
-                <h3>Disposable</h3>
-                <p>
+                <span class="tier-badge tier-badge-2" data-i18n="guide.s3t2Badge">Tier 2</span>
+                <h3 data-i18n="guide.s3t2Title">Disposable</h3>
+                <p data-i18n="guide.s3t2Desc">
                   Newsletters, forums, trials, shops you will not return to. Still a unique random password, plus an email alias. No SMS, no real phone number, same vault, different folder.
                 </p>
               </article>
             </div>
-            <h3>Tier 0 rules</h3>
+            <h3 data-i18n="guide.s3h3a">Tier 0 rules</h3>
             <ul>
-              <li>Unique random password, 20 characters or more, or the longest the site will take.</li>
-              <li>Phishing-resistant second factor: a passkey or a hardware security key. TOTP if that is the best they offer. SMS only when the site gives you no other switch, and then you replace it.</li>
-              <li>Recovery codes printed into the paper kit the day you turn the second factor on.</li>
-              <li>No password in a chat thread. A joint bank login is still Tier 0. Give each person their own vault entry, or use the sealed-envelope procedure in the recovery section.</li>
-              <li>Once a year, read the recovery email, recovery phone, and active sessions. Attackers add a quiet second recovery address and wait.</li>
+              <li data-i18n="guide.s3t0li1">Unique random password, 20 characters or more, or the longest the site will take.</li>
+              <li data-i18n="guide.s3t0li2">Phishing-resistant second factor: a passkey or a hardware security key. TOTP if that is the best they offer. SMS only when the site gives you no other switch, and then you replace it.</li>
+              <li data-i18n="guide.s3t0li3">Recovery codes printed into the paper kit the day you turn the second factor on.</li>
+              <li data-i18n="guide.s3t0li4">No password in a chat thread. A joint bank login is still Tier 0. Give each person their own vault entry, or use the sealed-envelope procedure in the recovery section.</li>
+              <li data-i18n="guide.s3t0li5">Once a year, read the recovery email, recovery phone, and active sessions. Attackers add a quiet second recovery address and wait.</li>
             </ul>
-            <p>
+            <p data-i18n="guide.s3p2">
               Primary email is first among these. If it falls, the attacker resets the bank, the Apple ID, and the vault's recovery address. Apple, Google, and Microsoft own the phones and the drive where a vault file syncs. The registrar owns DNS, which owns your sites and your mail routing. For an offline file, the crown jewels are the passphrase and the backup locations. The phone number is an authentication factor whether you wanted that or not.
             </p>
-            <h3>Tier 1</h3>
-            <p>
+            <h3 data-i18n="guide.s3h3b">Tier 1</h3>
+            <p data-i18n-rich="guide.s3p3">
               Unique random password, generated, filled by the manager. TOTP or a passkey. SMS only as a bridge you mean to remove. Save the item with the real <code class="inline-code">https://</code> URL, not a bookmark you retype.
             </p>
-            <h3>Tier 2</h3>
+            <h3 data-i18n="guide.s3h3c">Tier 2</h3>
             <ul>
-              <li>Unique random password anyway. Generation is free. Reuse is how a forum breach becomes a Tier 1 problem.</li>
-              <li>An email alias (SimpleLogin, Firefox Relay, iCloud Hide My Email, or a catch-all on a domain you control) so a spam list does not reveal your primary address.</li>
-              <li>No SMS. No real phone number. No recovery path that depends on anything except the vault.</li>
-              <li>Keep them in the same vault. A second "junk" vault is a second passphrase you will forget. Use a folder or a tag.</li>
+              <li data-i18n="guide.s3t2li1">Unique random password anyway. Generation is free. Reuse is how a forum breach becomes a Tier 1 problem.</li>
+              <li data-i18n="guide.s3t2li2">An email alias (SimpleLogin, Firefox Relay, iCloud Hide My Email, or a catch-all on a domain you control) so a spam list does not reveal your primary address.</li>
+              <li data-i18n="guide.s3t2li3">No SMS. No real phone number. No recovery path that depends on anything except the vault.</li>
+              <li data-i18n="guide.s3t2li4">Keep them in the same vault. A second "junk" vault is a second passphrase you will forget. Use a folder or a tag.</li>
             </ul>
-            <h3>Promotion and demotion</h3>
-            <p>
+            <h3 data-i18n="guide.s3h3d">Promotion and demotion</h3>
+            <p data-i18n="guide.s3p4">
               The moment a Tier 2 account can spend money, reset a Tier 0 account, or publish as you, it becomes Tier 1. Change the password when you promote it. Do not add 2FA on top of a password that may already be in a dump and call that an upgrade.
             </p>
-            <p>
+            <p data-i18n="guide.s3p5">
               Demotion is rare. Do not downgrade a bank because you rarely log in. Dormant crown jewels are how people discover a recovery address they no longer control.
             </p>
           </section>
 
           <section id="factors" class="prose-section">
-            <h2>4. 2FA and passkeys, demystified</h2>
-            <p>
+            <h2 data-i18n="guide.s4h2">4. 2FA and passkeys, demystified</h2>
+            <p data-i18n="guide.s4p1">
               A second factor has to prove something the password does not. If both factors are "a code I can read to a stranger," you have one factor with extra steps.
             </p>
-            <h3>SMS fails in ways you cannot see</h3>
+            <h3 data-i18n="guide.s4h3a">SMS fails in ways you cannot see</h3>
             <ul>
-              <li>
+              <li data-i18n-rich="guide.s4sms1">
                 <strong>SIM swap.</strong> Someone convinces the carrier, or a store employee, to move your number onto their SIM. Your phone goes dark. Theirs receives the bank's text. This is a common path into email, crypto, and public social accounts that have money attached.
               </li>
-              <li>
+              <li data-i18n-rich="guide.s4sms2">
                 <strong>Port-out.</strong> Same result, different carrier. An account number plus a weak carrier PIN is often enough.
               </li>
-              <li>
+              <li data-i18n-rich="guide.s4sms3">
                 <strong>SS7.</strong> The old signaling network between carriers has been abused to intercept SMS in transit. You may not see a failed delivery. This is a smaller set of attackers than SIM-swap crews. It is still the wrong factor for a mailbox that resets your bank.
               </li>
-              <li>
+              <li data-i18n="guide.s4sms4">
                 The text also lands on the lock screen, in message backups, and in the cloud account that stores those messages. If that Apple or Google account is weaker than the bank, the bank is weaker than you think.
               </li>
             </ul>
-            <p>
+            <p data-i18n="guide.s4p2">
               Set a carrier PIN and a port freeze where the carrier offers one. That raises the price of a swap. It does not make SMS a good factor. Treat SMS as "better than nothing this week," and replace it.
             </p>
-            <h3>TOTP</h3>
-            <p>
+            <h3 data-i18n="guide.s4h3b">TOTP</h3>
+            <p data-i18n="guide.s4p3">
               The site and your authenticator share a seed. Both compute a short code from the time (RFC 6238, usually 30 seconds). TOTP stops replay of old breach passwords. It does not stop a live phishing proxy. The fake site asks for the code, you type it, they submit it before it expires. Toolkits that do this are widespread. The defense is not a longer code. The defense is refusing to type codes into sites you reached from a message.
             </p>
-            <h3>Where the seed lives</h3>
+            <h3 data-i18n="guide.s4h3c">Where the seed lives</h3>
             <div class="table-scroll">
               <table class="guide-table">
-                <caption>TOTP seed in the password vault, or in a separate authenticator. Both still lose to a live phishing page if you type the code.</caption>
+                <caption data-i18n="guide.s4tblCap">TOTP seed in the password vault, or in a separate authenticator. Both still lose to a live phishing page if you type the code.</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Question</th>
-                    <th scope="col">Seed in the password vault</th>
-                    <th scope="col">Separate authenticator app</th>
+                    <th scope="col" data-i18n="guide.s4th1">Question</th>
+                    <th scope="col" data-i18n="guide.s4th2">Seed in the password vault</th>
+                    <th scope="col" data-i18n="guide.s4th3">Separate authenticator app</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row">Daily use</th>
-                    <td>One unlock can fill the password and the code.</td>
-                    <td>Two apps, two searches.</td>
+                    <th scope="row" data-i18n="guide.s4r1h">Daily use</th>
+                    <td data-i18n="guide.s4r1a">One unlock can fill the password and the code.</td>
+                    <td data-i18n="guide.s4r1b">Two apps, two searches.</td>
                   </tr>
                   <tr>
-                    <th scope="row">Phishing</th>
-                    <td>Still phishable if you type the code into a lookalike.</td>
-                    <td>Still phishable.</td>
+                    <th scope="row" data-i18n="guide.s4r2h">Phishing</th>
+                    <td data-i18n="guide.s4r2a">Still phishable if you type the code into a lookalike.</td>
+                    <td data-i18n="guide.s4r2b">Still phishable.</td>
                   </tr>
                   <tr>
-                    <th scope="row">Stolen unlocked session</th>
-                    <td>Password and TOTP arrive together. One factor in practice.</td>
-                    <td>The attacker needs both apps. A real split, until both are open on the same machine.</td>
+                    <th scope="row" data-i18n="guide.s4r3h">Stolen unlocked session</th>
+                    <td data-i18n="guide.s4r3a">Password and TOTP arrive together. One factor in practice.</td>
+                    <td data-i18n="guide.s4r3b">The attacker needs both apps. A real split, until both are open on the same machine.</td>
                   </tr>
                   <tr>
-                    <th scope="row">New phone</th>
-                    <td>Restoring the vault restores the codes.</td>
-                    <td>A phone with no authenticator backup locks you out of every TOTP site.</td>
+                    <th scope="row" data-i18n="guide.s4r4h">New phone</th>
+                    <td data-i18n="guide.s4r4a">Restoring the vault restores the codes.</td>
+                    <td data-i18n="guide.s4r4b">A phone with no authenticator backup locks you out of every TOTP site.</td>
                   </tr>
                   <tr>
-                    <th scope="row">Vendor breach</th>
-                    <td>The seed is inside your vault file, under your passphrase.</td>
-                    <td>A cloud authenticator can be its own honey pot. LastPass's 2022 incident copied authenticator seeds along with vault backups. See section 7.</td>
+                    <th scope="row" data-i18n="guide.s4r5h">Vendor breach</th>
+                    <td data-i18n="guide.s4r5a">The seed is inside your vault file, under your passphrase.</td>
+                    <td data-i18n="guide.s4r5b">A cloud authenticator can be its own honey pot. LastPass's 2022 incident copied authenticator seeds along with vault backups. See section 7.</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p>
+            <p data-i18n="guide.s4p4">
               Opinion, plainly: store TOTP in the vault for Tier 1 and Tier 2. The availability win is real, and those accounts are not worth a second app you might lose. For Tier 0, prefer a passkey or a hardware key. If the site offers only TOTP, store the seed in the vault and print the recovery codes. A separate authenticator is worth the split only when you have tested an encrypted backup of it. Splitting without a backup is how a broken phone becomes a week of support chats.
             </p>
-            <p>
+            <p data-i18n="guide.s4p5">
               Do not photograph the enrollment QR into a camera roll. Camera rolls sync.
             </p>
-            <h3>Passkeys (FIDO2 / WebAuthn)</h3>
-            <p>
+            <h3 data-i18n="guide.s4h3d">Passkeys (FIDO2 / WebAuthn)</h3>
+            <p data-i18n="guide.s4p6">
               A passkey is a key pair. The site stores the public key. Your device or vault stores the private key and signs a challenge only after you unlock (biometrics or a device PIN). The property that matters is origin binding.
             </p>
-            <p>
+            <p data-i18n-rich="guide.s4p7">
               The browser tells the authenticator the real origin, <code class="inline-code">https://github.com</code>, not the words on the page. The signature covers that origin. <code class="inline-code">https://github.com.evil.example</code> cannot ask your GitHub passkey to sign. A lookalike letter (Cyrillic a, U+0430, in place of Latin a) is a different name, and the authenticator will not treat it as GitHub. There is no six-digit code to read to a caller. There is no SMS to intercept.
             </p>
-            <p>
+            <p data-i18n="guide.s4p8">
               That stops the proxy kits that beat TOTP. It does not stop malware that drives a browser already sitting on the real site, if you approve the prompt without looking. It does not help a site that never offered a passkey and still accepts a password.
             </p>
-            <h3>Practical passkey rules</h3>
+            <h3 data-i18n="guide.s4h3e">Practical passkey rules</h3>
             <ul>
-              <li>Create a passkey on every Tier 0 account that allows one. Then remove SMS as a sign-in method if a test sign-in still works without it.</li>
-              <li>Keep two passkeys on Tier 0 when the site allows more than one: this phone and a hardware key, or two hardware keys. One passkey on one phone is a lockout with a wash-cycle timer.</li>
-              <li>Synced passkeys (iCloud Keychain, Google Password Manager) survive a lost phone and inherit that cloud account. This is why Apple and Google are Tier 0. A hardware key does not sync. Buy the second key before you need it.</li>
-              <li>Leave a random password on the account until a second device has signed in with the passkey and the recovery codes are in the paper kit. Then keep that password long and random, unused, so a phishing page that only asks for a password gets a secret you can throw away. Disable password login if the site lets you.</li>
-              <li>"Sign in with Google" or "Sign in with Apple" is fine for Tier 2. For Tier 0, and for Tier 1 you need during an outage, also keep a direct passkey on the service. A locked Google account should not be a total outage.</li>
+              <li data-i18n="guide.s4pk1">Create a passkey on every Tier 0 account that allows one. Then remove SMS as a sign-in method if a test sign-in still works without it.</li>
+              <li data-i18n="guide.s4pk2">Keep two passkeys on Tier 0 when the site allows more than one: this phone and a hardware key, or two hardware keys. One passkey on one phone is a lockout with a wash-cycle timer.</li>
+              <li data-i18n="guide.s4pk3">Synced passkeys (iCloud Keychain, Google Password Manager) survive a lost phone and inherit that cloud account. This is why Apple and Google are Tier 0. A hardware key does not sync. Buy the second key before you need it.</li>
+              <li data-i18n="guide.s4pk4">Leave a random password on the account until a second device has signed in with the passkey and the recovery codes are in the paper kit. Then keep that password long and random, unused, so a phishing page that only asks for a password gets a secret you can throw away. Disable password login if the site lets you.</li>
+              <li data-i18n="guide.s4pk5">"Sign in with Google" or "Sign in with Apple" is fine for Tier 2. For Tier 0, and for Tier 1 you need during an outage, also keep a direct passkey on the service. A locked Google account should not be a total outage.</li>
             </ul>
           </section>
 
           <section id="recovery" class="prose-section">
-            <h2>5. Zero-lockout recovery and the paper emergency kit</h2>
-            <p>
+            <h2 data-i18n="guide.s5h2">5. Zero-lockout recovery and the paper emergency kit</h2>
+            <p data-i18n="guide.s5p1">
               The usual failure of a good password manager is not a clever attacker. It is a dead phone, a house fire, and a passphrase you almost remember. Plan for the day you are tired.
             </p>
-            <h3>Recovery codes</h3>
-            <p>
+            <h3 data-i18n="guide.s5h3a">Recovery codes</h3>
+            <p data-i18n="guide.s5p2">
               When you enable 2FA or passkeys, the site shows single-use backup codes. They skip the second factor. Treat them as passwords.
             </p>
             <ul>
-              <li>Save them the same day. "Later" is how lockouts happen.</li>
-              <li>Put a copy in the vault item's notes, and a copy on paper for every Tier 0 account.</li>
-              <li>Do not keep the only copy inside the vault. The day you need a code may be the day the vault will not open.</li>
-              <li>Each code works once. After you use one, generate a new set and update both copies.</li>
+              <li data-i18n="guide.s5rc1">Save them the same day. "Later" is how lockouts happen.</li>
+              <li data-i18n="guide.s5rc2">Put a copy in the vault item's notes, and a copy on paper for every Tier 0 account.</li>
+              <li data-i18n="guide.s5rc3">Do not keep the only copy inside the vault. The day you need a code may be the day the vault will not open.</li>
+              <li data-i18n="guide.s5rc4">Each code works once. After you use one, generate a new set and update both copies.</li>
             </ul>
-            <h3>3-2-1 for the encrypted vault</h3>
+            <h3 data-i18n="guide.s5h3b">3-2-1 for the encrypted vault</h3>
             <ul>
-              <li><strong>3 copies</strong> of the ciphertext.</li>
-              <li><strong>2 kinds of storage.</strong> Laptop disk and a USB drive, or disk and a sync folder plus the paper sheet.</li>
-              <li><strong>1 copy somewhere else.</strong> Another building, a trusted person's house, a safe deposit box, a drive that does not live in the laptop bag.</li>
+              <li data-i18n-rich="guide.s5b1"><strong>3 copies</strong> of the ciphertext.</li>
+              <li data-i18n-rich="guide.s5b2"><strong>2 kinds of storage.</strong> Laptop disk and a USB drive, or disk and a sync folder plus the paper sheet.</li>
+              <li data-i18n-rich="guide.s5b3"><strong>1 copy somewhere else.</strong> Another building, a trusted person's house, a safe deposit box, a drive that does not live in the laptop bag.</li>
             </ul>
-            <p>
+            <p data-i18n="guide.s5p3">
               The file is encrypted. A lost copy is not a breach if the passphrase and the keyfile are not in it. Losing every copy is a lockout. A sync folder (iCloud Drive, Syncthing, a NAS) counts only after a second device has opened that copy. A sync that quietly paused is not a backup.
             </p>
-            <p>
+            <p data-i18n="guide.s5p4">
               Test once: copy the file to another device, unlock with the passphrase from memory, read one Tier 0 item. Put the test copy where you will find it again.
             </p>
-            <h3>Family access without a live hole</h3>
-            <p>
+            <h3 data-i18n="guide.s5h3c">Family access without a live hole</h3>
+            <p data-i18n="guide.s5p5">
               Do not tape the passphrase to the monitor. Do not put it in a shared note. Do not leave the vault unlocked because someone else in the house might need it.
             </p>
             <ul>
-              <li>The vault file may sit in a household folder. Without the passphrase it is an opaque file.</li>
-              <li>Write the passphrase and the keyfile location on paper. Seal it. Put it where an executor can get it and a burglar will not: a safe, a lawyer, a sealed envelope that is not next to a note labeled "passwords."</li>
-              <li>Some hosted managers offer emergency access with a waiting period. Seven days is a reasonable start. You can deny the request if you are alive and did not ask. Use the wait. Zero wait is a second user with live access, which is a hole.</li>
-              <li>A local <code class="inline-code">.claviger</code> file has no server to approve a request. The sealed paper plus the off-site copy is the mechanism. Tell one person that the envelope exists and where it is. Do not recite the passphrase "so someone knows." Spoken copies change and leak.</li>
-              <li>When you change the passphrase, replace the envelope. An envelope with the old words is a lockout with extra steps.</li>
+              <li data-i18n="guide.s5fam1">The vault file may sit in a household folder. Without the passphrase it is an opaque file.</li>
+              <li data-i18n="guide.s5fam2">Write the passphrase and the keyfile location on paper. Seal it. Put it where an executor can get it and a burglar will not: a safe, a lawyer, a sealed envelope that is not next to a note labeled "passwords."</li>
+              <li data-i18n="guide.s5fam3">Some hosted managers offer emergency access with a waiting period. Seven days is a reasonable start. You can deny the request if you are alive and did not ask. Use the wait. Zero wait is a second user with live access, which is a hole.</li>
+              <li data-i18n-rich="guide.s5fam4">A local <code class="inline-code">.claviger</code> file has no server to approve a request. The sealed paper plus the off-site copy is the mechanism. Tell one person that the envelope exists and where it is. Do not recite the passphrase "so someone knows." Spoken copies change and leak.</li>
+              <li data-i18n="guide.s5fam5">When you change the passphrase, replace the envelope. An envelope with the old words is a lockout with extra steps.</li>
             </ul>
-            <p>
+            <p data-i18n="guide.s5p6">
               Do not put a full plaintext password list in the kit. Do not photograph the kit into Photos. Do not email the codes to yourself.
             </p>
 
-            <section id="kit" class="kit-box" aria-label="Printable emergency kit">
-              <h3>Emergency kit checklist</h3>
-              <p>
+            <section id="kit" class="kit-box" aria-label="Printable emergency kit" data-i18n-aria="guide.kitAria">
+              <h3 data-i18n="guide.kitTitle">Emergency kit checklist</h3>
+              <p data-i18n="guide.kitIntro">
                 Print this section. Write the blanks by hand. Store the paper. Do not type this sheet into a computer.
               </p>
-              <h3>Identity</h3>
+              <h3 data-i18n="guide.kitSec1">Identity</h3>
               <div class="kit-fields">
-                <p class="kit-field"><span>Owner</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Date prepared</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Vault file name (.claviger, or the account email if the vault is hosted)</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Six-word passphrase, handwritten</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Keyfile in use? Yes or no. If yes, two locations of the keyfile copy</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Location of vault copy 1</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Location of vault copy 2</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Location of vault copy 3 (off-site)</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitF1">Owner</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitF2">Date prepared</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitF3">Vault file name (.claviger, or the account email if the vault is hosted)</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitF4">Six-word passphrase, handwritten</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitF5">Keyfile in use? Yes or no. If yes, two locations of the keyfile copy</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitF6">Location of vault copy 1</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitF7">Location of vault copy 2</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitF8">Location of vault copy 3 (off-site)</span><span class="kit-line"></span></p>
               </div>
-              <h3>Tier 0 recovery codes. Check the box and write the date.</h3>
+              <h3 data-i18n="guide.kitSec2">Tier 0 recovery codes. Check the box and write the date.</h3>
               <ul class="checklist">
-                <li>Primary email</li>
-                <li>Apple ID, Google Account, or Microsoft account (each one you rely on)</li>
-                <li>Domain registrar and DNS</li>
-                <li>Bank and brokerage</li>
-                <li>Carrier PIN or port freeze</li>
-                <li>Hardware key serial numbers, and where the spare key is</li>
+                <li data-i18n="guide.kitC1">Primary email</li>
+                <li data-i18n="guide.kitC2">Apple ID, Google Account, or Microsoft account (each one you rely on)</li>
+                <li data-i18n="guide.kitC3">Domain registrar and DNS</li>
+                <li data-i18n="guide.kitC4">Bank and brokerage</li>
+                <li data-i18n="guide.kitC5">Carrier PIN or port freeze</li>
+                <li data-i18n="guide.kitC6">Hardware key serial numbers, and where the spare key is</li>
               </ul>
-              <h3>People</h3>
+              <h3 data-i18n="guide.kitSec3">People</h3>
               <div class="kit-fields">
-                <p class="kit-field"><span>Who knows this envelope exists</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Where the sealed envelope is</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Waiting period, if emergency access is turned on</span><span class="kit-line"></span></p>
-                <p class="kit-field"><span>Date a restore last succeeded</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitP1">Who knows this envelope exists</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitP2">Where the sealed envelope is</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitP3">Waiting period, if emergency access is turned on</span><span class="kit-line"></span></p>
+                <p class="kit-field"><span data-i18n="guide.kitP4">Date a restore last succeeded</span><span class="kit-line"></span></p>
               </div>
-              <h3>If you find this sheet</h3>
+              <h3 data-i18n="guide.kitSec4">If you find this sheet</h3>
               <ol class="kit-steps">
-                <li>It unlocks the vault. It is not a list of bank passwords.</li>
-                <li>Open the vault file from the location above with the handwritten passphrase.</li>
-                <li>Use a recovery code only for the account named on it, then generate a new set and write it down.</li>
-                <li>If you are not the owner, do not browse the vault. Hand the sheet to the person named above, or wait out the agreed period.</li>
+                <li data-i18n="guide.kitS1">It unlocks the vault. It is not a list of bank passwords.</li>
+                <li data-i18n="guide.kitS2">Open the vault file from the location above with the handwritten passphrase.</li>
+                <li data-i18n="guide.kitS3">Use a recovery code only for the account named on it, then generate a new set and write it down.</li>
+                <li data-i18n="guide.kitS4">If you are not the owner, do not browse the vault. Hand the sheet to the person named above, or wait out the agreed period.</li>
               </ol>
             </section>
           </section>
 
           <section id="autofill" class="prose-section">
-            <h2>6. AutoFill as a phishing defense</h2>
-            <p>
+            <h2 data-i18n="guide.s6h2">6. AutoFill as a phishing defense</h2>
+            <p data-i18n-rich="guide.s6p1">
               People are bad at URLs. Attackers register <code class="inline-code">paypa1.com</code> (a digit one), <code class="inline-code">paypal.com.secure-login.example</code>, <code class="inline-code">arnazon.com</code>, and international lookalikes where a Cyrillic letter replaces a Latin one. The address bar sometimes shows the trick. Most people never look. A manager that matches on the label you see will fill the attacker's form.
             </p>
-            <p>
+            <p data-i18n="guide.s6p2">
               Domain-bound AutoFill trusts the origin the browser or the OS reports, not the heading on the page.
             </p>
             <ul>
-              <li>The vault item stores a URI, such as <code class="inline-code">https://www.paypal.com</code>.</li>
-              <li>The credential provider or the extension asks the platform for this page's host.</li>
-              <li><code class="inline-code">paypa1.com</code> is a different registrable domain (eTLD+1). No fill.</li>
-              <li><code class="inline-code">paypal.com.evil.example</code> does not end in the registrable domain <code class="inline-code">paypal.com</code>. No fill.</li>
-              <li>A homograph that is a different Unicode string does not match the name you saved. No fill.</li>
-              <li><code class="inline-code">http://www.paypal.com</code> must not receive a password saved for <code class="inline-code">https://www.paypal.com</code>. The scheme is part of the match. A downgrade is a reason to stop.</li>
+              <li data-i18n-rich="guide.s6li1">The vault item stores a URI, such as <code class="inline-code">https://www.paypal.com</code>.</li>
+              <li data-i18n="guide.s6li2">The credential provider or the extension asks the platform for this page's host.</li>
+              <li data-i18n-rich="guide.s6li3"><code class="inline-code">paypa1.com</code> is a different registrable domain (eTLD+1). No fill.</li>
+              <li data-i18n-rich="guide.s6li4"><code class="inline-code">paypal.com.evil.example</code> does not end in the registrable domain <code class="inline-code">paypal.com</code>. No fill.</li>
+              <li data-i18n="guide.s6li5">A homograph that is a different Unicode string does not match the name you saved. No fill.</li>
+              <li data-i18n-rich="guide.s6li6"><code class="inline-code">http://www.paypal.com</code> must not receive a password saved for <code class="inline-code">https://www.paypal.com</code>. The scheme is part of the match. A downgrade is a reason to stop.</li>
             </ul>
-            <p>
+            <p data-i18n-rich="guide.s6p3">
               Claviger's shared policy crate does this check. Default matching is the registrable domain, scheme included, so <code class="inline-code">https://www.paypal.com</code> can fill <code class="inline-code">https://login.paypal.com</code> and cannot fill a lookalike. Stricter modes exist for an exact host, or an exact host plus path, when you want a Tier 0 item to refuse every other subdomain. Same-site subdomains are the remaining judgment call: <code class="inline-code">login.paypal.com</code> is normal, and a taken-over subdomain of a site you use is rare but real. Prefer the exact host for crown jewels when the item lets you set it.
             </p>
-            <h3>Where the check comes from</h3>
+            <h3 data-i18n="guide.s6h3a">Where the check comes from</h3>
             <ul>
-              <li>OS credential providers (Apple AutoFill, Android Credential Manager, and the Windows equivalents) receive the app or the domain from the OS. The page's own JavaScript does not get to claim "I am PayPal."</li>
-              <li>An MV3 extension sees the tab URL from the browser. It should fill only when that origin matches a saved URI. A menu that offers your bank password on every password field, including the attacker's, is a bug. Silence on a non-match is the feature.</li>
+              <li data-i18n="guide.s6src1">OS credential providers (Apple AutoFill, Android Credential Manager, and the Windows equivalents) receive the app or the domain from the OS. The page's own JavaScript does not get to claim "I am PayPal."</li>
+              <li data-i18n="guide.s6src2">An MV3 extension sees the tab URL from the browser. It should fill only when that origin matches a saved URI. A menu that offers your bank password on every password field, including the attacker's, is a bug. Silence on a non-match is the feature.</li>
             </ul>
-            <h3>When AutoFill offers nothing, stop</h3>
-            <p>
+            <h3 data-i18n="guide.s6h3b">When AutoFill offers nothing, stop</h3>
+            <p data-i18n="guide.s6p4">
               Check the URL before you search the vault and paste by hand. Hand-paste is the bypass. Phishing pages are often built so the manager does not recognize the fields, then they show a plain form and wait. The moment you paste, you opted out of the defense.
             </p>
-            <p>Habits that keep the defense:</p>
+            <p data-i18n="guide.s6p5">Habits that keep the defense:</p>
             <ul>
-              <li>Save the real URL when you create the item. A blank URL can only be copied by hand, which is the weak path.</li>
-              <li>Do not add the lookalike domain "just this once" so the fill works there. That arms the lookalike forever.</li>
-              <li>After you migrate, turn off the browser's own password saving. Browser-saved passwords are a second vault, with the browser's matching rules, roaming with the browser account. Two vaults means one of them is forgotten and both of them can fill.</li>
-              <li>An extension that may read all sites must still decide per page. Permission to see a URL is not permission to fill every URL.</li>
+              <li data-i18n="guide.s6hab1">Save the real URL when you create the item. A blank URL can only be copied by hand, which is the weak path.</li>
+              <li data-i18n="guide.s6hab2">Do not add the lookalike domain "just this once" so the fill works there. That arms the lookalike forever.</li>
+              <li data-i18n="guide.s6hab3">After you migrate, turn off the browser's own password saving. Browser-saved passwords are a second vault, with the browser's matching rules, roaming with the browser account. Two vaults means one of them is forgotten and both of them can fill.</li>
+              <li data-i18n="guide.s6hab4">An extension that may read all sites must still decide per page. Permission to see a URL is not permission to fill every URL.</li>
             </ul>
           </section>
 
           <section id="vaults" class="prose-section">
-            <h2>7. Cloud vaults and offline-first vaults</h2>
-            <p>
+            <h2 data-i18n="guide.s7h2">7. Cloud vaults and offline-first vaults</h2>
+            <p data-i18n="guide.s7p1">
               Both designs can use serious cryptography. They differ in where the encrypted blob lives, who can lock you out of it, and how many strangers share your target.
             </p>
             <div class="table-scroll">
               <table class="guide-table guide-table-wide">
-                <caption>Pick a threat model on purpose. Convenience, a shared honey pot, and lockout are the three costs.</caption>
+                <caption data-i18n="guide.s7tblCap">Pick a threat model on purpose. Convenience, a shared honey pot, and lockout are the three costs.</caption>
                 <thead>
                   <tr>
                     <th scope="col"></th>
-                    <th scope="col">Hosted manager</th>
-                    <th scope="col">Browser sync</th>
-                    <th scope="col">Offline-first file</th>
-                    <th scope="col">Your Vaultwarden</th>
+                    <th scope="col" data-i18n="guide.s7th1">Hosted manager</th>
+                    <th scope="col" data-i18n="guide.s7th2">Browser sync</th>
+                    <th scope="col" data-i18n="guide.s7th3">Offline-first file</th>
+                    <th scope="col" data-i18n="guide.s7th4">Your Vaultwarden</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row">Setup</th>
-                    <td>Sign in on a new phone. The vault appears.</td>
-                    <td>Already on the phone. Passkeys included.</td>
-                    <td>You keep the file and the paper kit.</td>
-                    <td>You patch a server and keep clients pointed at it.</td>
+                    <th scope="row" data-i18n="guide.s7r1h">Setup</th>
+                    <td data-i18n="guide.s7r1c1">Sign in on a new phone. The vault appears.</td>
+                    <td data-i18n="guide.s7r1c2">Already on the phone. Passkeys included.</td>
+                    <td data-i18n="guide.s7r1c3">You keep the file and the paper kit.</td>
+                    <td data-i18n="guide.s7r1c4">You patch a server and keep clients pointed at it.</td>
                   </tr>
                   <tr>
-                    <th scope="row">Shared target</th>
-                    <td>Every customer's ciphertext is on the vendor's servers.</td>
-                    <td>The platform account is the root of trust.</td>
-                    <td>No vendor database. An attacker has to take your file.</td>
-                    <td>Your server, not a password company's customer pile.</td>
+                    <th scope="row" data-i18n="guide.s7r2h">Shared target</th>
+                    <td data-i18n="guide.s7r2c1">Every customer's ciphertext is on the vendor's servers.</td>
+                    <td data-i18n="guide.s7r2c2">The platform account is the root of trust.</td>
+                    <td data-i18n="guide.s7r2c3">No vendor database. An attacker has to take your file.</td>
+                    <td data-i18n="guide.s7r2c4">Your server, not a password company's customer pile.</td>
                   </tr>
                   <tr>
-                    <th scope="row">Metadata</th>
-                    <td>Often email, item counts, and sometimes URLs, even when secrets hold.</td>
-                    <td>The platform sees account activity.</td>
-                    <td>The sync host sees a blob, a filename, and edit times.</td>
-                    <td>The server sees account email and whatever fields it stores outside the ciphertext.</td>
+                    <th scope="row" data-i18n="guide.s7r3h">Metadata</th>
+                    <td data-i18n="guide.s7r3c1">Often email, item counts, and sometimes URLs, even when secrets hold.</td>
+                    <td data-i18n="guide.s7r3c2">The platform sees account activity.</td>
+                    <td data-i18n="guide.s7r3c3">The sync host sees a blob, a filename, and edit times.</td>
+                    <td data-i18n="guide.s7r3c4">The server sees account email and whatever fields it stores outside the ciphertext.</td>
                   </tr>
                   <tr>
-                    <th scope="row">Lockout</th>
-                    <td>Support may reset you. A ban or a billing failure may also cut you off.</td>
-                    <td>Lose the Apple or Google account and you lose the sync.</td>
-                    <td>Nobody can email a reset. The paper kit is the reset.</td>
-                    <td>You can lock yourself out of the server. Client encryption still needs the passphrase.</td>
+                    <th scope="row" data-i18n="guide.s7r4h">Lockout</th>
+                    <td data-i18n="guide.s7r4c1">Support may reset you. A ban or a billing failure may also cut you off.</td>
+                    <td data-i18n="guide.s7r4c2">Lose the Apple or Google account and you lose the sync.</td>
+                    <td data-i18n="guide.s7r4c3">Nobody can email a reset. The paper kit is the reset.</td>
+                    <td data-i18n="guide.s7r4c4">You can lock yourself out of the server. Client encryption still needs the passphrase.</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <h3>A hosted commercial manager</h3>
-            <p>
+            <h3 data-i18n="guide.s7h3a">A hosted commercial manager</h3>
+            <p data-i18n="guide.s7p2">
               Setup is short. The vendor's servers hold every customer's ciphertext. That server is a honey pot. LastPass, 2022: attackers copied backups of customer vaults from cloud storage. Password fields were encrypted with a key derived from each person's master password, which LastPass did not have. Website URLs were not encrypted. Account metadata (names, emails, phone numbers, billing addresses, source IP addresses) was copied too. In a later update LastPass said the copied MFA database included authenticator seeds, and that the key for that database was among the secrets taken in the same incident. Encryption held for people whose master password was actually strong and whose KDF was not a short PBKDF2. Everyone else inherited an offline cracking problem and a map of which banks to phish. You also inherit the vendor's disclosure timing.
             </p>
-            <p>
+            <p data-i18n="guide.s7p3">
               If support can reset your account, an attacker who gets through support can reset it. If nobody can reset it, you need the paper kit. Pick one, and notice that you picked it. A banned account, a billing failure, or a policy decision can remove the only copy. Keep your own encrypted export anyway.
             </p>
-            <h3>Browser password sync</h3>
-            <p>
+            <h3 data-i18n="guide.s7h3b">Browser password sync</h3>
+            <p data-i18n="guide.s7p4">
               iCloud Keychain, Google Password Manager, and the others are already on the phone, and they are where many passkeys live. Reasonable for Tier 2. A bad place to keep a whole life if that single Apple or Google account is the root of trust and you have not hardened it. You usually cannot set the KDF yourself, and you usually cannot drop one encrypted file in a safe without also trusting the platform account.
             </p>
-            <h3>Offline-first, with sync you choose</h3>
-            <p>
+            <h3 data-i18n="guide.s7h3c">Offline-first, with sync you choose</h3>
+            <p data-i18n-rich="guide.s7p5">
               The app encrypts a file before any network sees it. Claviger's local file is a <code class="inline-code">.claviger</code> envelope: random salt, Argon2id at the default above, AES-256-GCM, optional <code class="inline-code">.clavigerkey</code>. There is no Claviger account to stuff, ban, or phish. The passphrase does not leave the device.
             </p>
-            <p>
+            <p data-i18n="guide.s7p6">
               Sync is a file copy: iCloud Drive, Syncthing, a USB stick, a NAS. The sync provider sees an opaque blob, the filename, and the times you edit it. They do not get an index of bank URLs from the file format. Use a dull filename so the name itself is not the index.
             </p>
-            <p>
+            <p data-i18n="guide.s7p7">
               There is no central pile of every user's vault. An attacker who wants yours has to take your file. That is a smaller target than a vendor database. It is still a real target if the account that holds the sync folder is weak. The Apple ID on that folder is Tier 0 for that reason. Lockout is local. Nobody emails you a reset. The paper kit and the second copy are the reset. That is the trade, on purpose.
             </p>
-            <p>
+            <p data-i18n="guide.s7p8">
               Malware on an unlocked machine still wins. Offline-first removes the shared server from the blast radius. It does not make a compromised laptop safe.
             </p>
-            <h3>A server you run (Vaultwarden)</h3>
-            <p>
+            <h3 data-i18n="guide.s7h3d">A server you run (Vaultwarden)</h3>
+            <p data-i18n-rich="guide.s7p9">
               Middle path. Clients still encrypt before upload. You get multi-device sync without putting the vault in a password-manager company's customer database. Claviger talks to stock Vaultwarden for this, including passkeys, and it also opens a local <code class="inline-code">.claviger</code> file when you do not want a server.
             </p>
-            <p>
+            <p data-i18n-rich="guide.s7p10">
               You accept the chores: updates, TLS, and backups of the server. A bug, or a stolen disk, reveals ciphertext and metadata (account email, and sometimes URL fields, depending on the server and its settings). The master password still has to be guessed. Do this if you already keep a small service patched and backed up. An unpatched VPS with a weak admin password is worse than a file on your disk. For a step-by-step zero-public-port setup behind Tailscale (or self-hosted Headscale), see the <a href="/vaultwarden">Vaultwarden + Tailscale Self-Hosting Guide</a>.
             </p>
-            <h3>Choose on purpose</h3>
+            <h3 data-i18n="guide.s7h3e">Choose on purpose</h3>
             <ul>
-              <li>One person, a few devices, willing to keep a paper kit: a local encrypted file, plus a sync folder or a USB copy you have actually opened.</li>
-              <li>A family that needs shared items and timed emergency access, and that will not run a server: a hosted manager with a unique long passphrase, the slowest KDF they offer, a passkey on that account, and an encrypted export in the 3-2-1 kit. Read their breach history first.</li>
-              <li>You already run services and test backups: Vaultwarden on a host you patch, clients that encrypt locally, server backups that are encrypted and restored on a schedule.</li>
-              <li>Skip the non-choice: the same passwords in Chrome, in a manager, and in a spreadsheet. That is three vaults and no strategy.</li>
+              <li data-i18n="guide.s7ch1">One person, a few devices, willing to keep a paper kit: a local encrypted file, plus a sync folder or a USB copy you have actually opened.</li>
+              <li data-i18n="guide.s7ch2">A family that needs shared items and timed emergency access, and that will not run a server: a hosted manager with a unique long passphrase, the slowest KDF they offer, a passkey on that account, and an encrypted export in the 3-2-1 kit. Read their breach history first.</li>
+              <li data-i18n="guide.s7ch3">You already run services and test backups: Vaultwarden on a host you patch, clients that encrypt locally, server backups that are encrypted and restored on a schedule.</li>
+              <li data-i18n="guide.s7ch4">Skip the non-choice: the same passwords in Chrome, in a manager, and in a spreadsheet. That is three vaults and no strategy.</li>
             </ul>
           </section>
 
           <section id="migrate" class="prose-section">
-            <h2>8. Fifteen-minute migration</h2>
-            <p>
+            <h2 data-i18n="guide.s8h2">8. Fifteen-minute migration</h2>
+            <p data-i18n="guide.s8p1">
               Do this today. Do not wait for a free afternoon. Fifteen minutes moves the crown jewels. The long tail can wait for the next short block.
             </p>
-            <p>
+            <p data-i18n="guide.s8p2">
               The timer is a commitment, not a speedrun. If a site's 2FA enrollment runs long, finish the password change, save the recovery codes, and move on. Never leave a changed password that the vault does not hold.
             </p>
             <ol class="step-list">
               <li class="step-card">
-                <p class="step-kicker">Minutes 0 to 2</p>
-                <h3>Create the vault</h3>
-                <p>
+                <p class="step-kicker" data-i18n="guide.s8k1">Minutes 0 to 2</p>
+                <h3 data-i18n="guide.s8st1h">Create the vault</h3>
+                <p data-i18n-rich="guide.s8st1p">
                   Install the manager. On a Mac that is Claviger, use the notarized disk image or <code class="inline-code">brew install --cask xiaolai/tap/claviger</code>. Any manager that generates random passwords and binds them to domains is enough to start. Create the vault with a six-word Diceware passphrase you just rolled, not a password you have used. Write the six words on paper before you confirm, so a typo does not lock an empty vault. Lock it and unlock it once from memory. Turn on the OS credential provider. Leave the browser's built-in saver on for a few more minutes, only so you can see what it already stored.
                 </p>
               </li>
               <li class="step-card">
-                <p class="step-kicker">Minutes 2 to 5</p>
-                <h3>Write the Tier 0 list on the same paper</h3>
-                <p>
+                <p class="step-kicker" data-i18n="guide.s8k2">Minutes 2 to 5</p>
+                <h3 data-i18n="guide.s8st2h">Write the Tier 0 list on the same paper</h3>
+                <p data-i18n="guide.s8st2p">
                   Primary email. The Apple, Google, or Microsoft account that owns this phone and your backups. The other of those, if a second one can reset the first. Bank. Registrar, or whatever account can reset your email. Carrier, if you can sign in and set a port freeze. If you only finish these, the session worked.
                 </p>
               </li>
               <li class="step-card">
-                <p class="step-kicker">Minutes 5 to 12</p>
-                <h3>Replace each Tier 0 password. Email first.</h3>
-                <p>
+                <p class="step-kicker" data-i18n="guide.s8k3">Minutes 5 to 12</p>
+                <h3 data-i18n="guide.s8st3h">Replace each Tier 0 password. Email first.</h3>
+                <p data-i18n-rich="guide.s8st3p1">
                   Email goes first because it receives the other resets. Open the real site from a bookmark you trust or by typing the address you already know. Do not use a search ad. Sign in with the old password. Generate a new random password in the manager, 20 characters or more. Save the item with the correct <code class="inline-code">https://</code> URL before you submit. A failed save must not leave you holding a password nobody stored. Submit the change. Confirm sign-in in a private window with AutoFill, not with muscle memory. Turn on the best second factor the site offers: passkey, then hardware key, then TOTP. Put recovery codes in the item notes and on the paper. If a stronger factor works, remove SMS.
                 </p>
-                <p>
+                <p data-i18n="guide.s8st3p2">
                   If the site rejects the generated password for length, use the longest random string it allows and note the limit on the item. If you run out of minutes after email, the device account, and the bank, stop. Schedule the rest for tonight. Do not skip email to "get through the list."
                 </p>
               </li>
               <li class="step-card">
-                <p class="step-kicker">Minutes 12 to 14</p>
-                <h3>Close the old doors</h3>
-                <p>
+                <p class="step-kicker" data-i18n="guide.s8k4">Minutes 12 to 14</p>
+                <h3 data-i18n="guide.s8st4h">Close the old doors</h3>
+                <p data-i18n="guide.s8st4p">
                   Turn off password saving in every browser you use. Leave the manager's AutoFill on. In the primary mailbox, look for forwarding rules and unfamiliar filters. Attackers hide a forward. Set the carrier PIN or port freeze if you reached that account. Sign out sessions you do not recognize on the Apple or Google account. Write down anything odd and return tonight. Do not spend the whole window in the session list.
                 </p>
               </li>
               <li class="step-card">
-                <p class="step-kicker">Minutes 14 to 15</p>
-                <h3>One backup, then stop</h3>
-                <p>
+                <p class="step-kicker" data-i18n="guide.s8k5">Minutes 14 to 15</p>
+                <h3 data-i18n="guide.s8st5h">One backup, then stop</h3>
+                <p data-i18n="guide.s8st5p">
                   Copy the encrypted vault to a second place (USB, another disk, or a sync folder a second device has opened). Put the paper passphrase and the Tier 0 codes in the envelope. Stop. Tier 1 is the next 15-minute block: GitHub, Amazon, work single sign-on, medical. Tier 2 happens at the next login. Generate, save, move on. Do not invent a temporary pattern "for now."
                 </p>
               </li>
             </ol>
-            <h3>This week, not in the 15 minutes</h3>
+            <h3 data-i18n="guide.s8h3a">This week, not in the 15 minutes</h3>
             <ul>
-              <li>Finish Tier 1.</li>
-              <li>Run the old, retired passwords through a breach check. A retired password that is still live on a forgotten site is not retired. Have I Been Pwned does this for account emails. Claviger's Watchtower stays on the device unless you explicitly run the online check, which sends only the first five characters of a SHA-1 hash to the range API, not the password.</li>
-              <li>Delete plaintext exports from the migration. Empty the trash. An import file left in Downloads is how a careful migration still leaks.</li>
-              <li>Put a ten-minute restore test on the calendar for seven days from now.</li>
+              <li data-i18n="guide.s8wk1">Finish Tier 1.</li>
+              <li data-i18n="guide.s8wk2">Run the old, retired passwords through a breach check. A retired password that is still live on a forgotten site is not retired. Have I Been Pwned does this for account emails. Claviger's Watchtower stays on the device unless you explicitly run the online check, which sends only the first five characters of a SHA-1 hash to the range API, not the password.</li>
+              <li data-i18n="guide.s8wk3">Delete plaintext exports from the migration. Empty the trash. An import file left in Downloads is how a careful migration still leaks.</li>
+              <li data-i18n="guide.s8wk4">Put a ten-minute restore test on the calendar for seven days from now.</li>
             </ul>
-            <h3>If one password is on everything</h3>
-            <p>
+            <h3 data-i18n="guide.s8h3b">If one password is on everything</h3>
+            <p data-i18n="guide.s8p3">
               Change email, then the bank, then the password manager, in that order, today. The other copies of that password are mop-up. The accounts that can reset other accounts are the emergency.
             </p>
           </section>
 
           <section id="sources" class="prose-section">
-            <h2>Sources</h2>
+            <h2 data-i18n="guide.srcH2">Sources</h2>
             <ul>
               <li>
-                NIST, SP 800-63B-4, password authenticators and verifiers (August 2025):
+                <span data-i18n="guide.src1">NIST, SP 800-63B-4, password authenticators and verifiers (August 2025):</span>
                 <a href="https://pages.nist.gov/800-63-4/sp800-63b/authenticators/" rel="noopener noreferrer">pages.nist.gov/800-63-4</a>
               </li>
               <li>
-                EFF long wordlist for dice-generated passphrases:
+                <span data-i18n="guide.src2">EFF long wordlist for dice-generated passphrases:</span>
                 <a href="https://www.eff.org/dice" rel="noopener noreferrer">eff.org/dice</a>
               </li>
               <li>
-                LastPass, security incident update (1 March 2023):
+                <span data-i18n="guide.src3">LastPass, security incident update (1 March 2023):</span>
                 <a href="https://blog.lastpass.com/posts/security-incident-update-recommended-actions" rel="noopener noreferrer">blog.lastpass.com</a>
               </li>
               <li>
-                Have I Been Pwned:
+                <span data-i18n="guide.src4">Have I Been Pwned:</span>
                 <a href="https://haveibeenpwned.com" rel="noopener noreferrer">haveibeenpwned.com</a>
               </li>
             </ul>

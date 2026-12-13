@@ -1,15 +1,15 @@
-import { initSiteI18n, onSiteLocaleChange, siteT } from "./i18n.js?v=20261213-6";
+import { initSiteI18n, onSiteLocaleChange, siteT } from "./i18n.js?v=20261213-7";
 
 const APP_STORE_URL = "https://apps.apple.com/app/id6845828909";
 const RELEASES_URL = "https://github.com/xiaolai/claviger/releases/latest";
 const BADGE_IOS = {
-  src: "/assets/badge-app-store.svg?v=20261213-6",
+  src: "/assets/badge-app-store.svg?v=20261213-7",
   altKey: "home.ctaIos",
   altFallback: "Download on the App Store",
   width: "120",
 };
 const BADGE_MAC = {
-  src: "/assets/badge-mac-app-store.svg?v=20261213-6",
+  src: "/assets/badge-mac-app-store.svg?v=20261213-7",
   altKey: "home.ctaMac",
   altFallback: "Download on the Mac App Store",
   width: "156",
@@ -103,6 +103,7 @@ const DEMO_ITEMS = [
   },
   {
     name: "AWS Production",
+    nameKey: "home.omniItemAwsName",
     sub: "admin@claviger.dev · console.aws.amazon.com",
     type: "login",
     totp: true,
@@ -119,7 +120,9 @@ const DEMO_ITEMS = [
   },
   {
     name: "Production Deploy Key (Ed25519)",
+    nameKey: "home.omniItemSshName",
     sub: "SSH Key · claviger-ssh-agent",
+    subKey: "home.omniItemSshSub",
     type: "ssh",
     totp: false,
     passkey: false,
@@ -127,7 +130,9 @@ const DEMO_ITEMS = [
   },
   {
     name: "Vault Recovery Checklist",
+    nameKey: "home.omniItemNoteName",
     sub: "Secure Note · Emergency Kit PDF",
+    subKey: "home.omniItemNoteSub",
     type: "note",
     totp: false,
     passkey: false,
@@ -223,12 +228,30 @@ function damerauLevenshtein(a, b) {
   return dp[m][n];
 }
 
+function localizedDemoName(item) {
+  return item.nameKey ? siteT(item.nameKey, null, item.name) : item.name;
+}
+
+function localizedDemoSub(item) {
+  return item.subKey ? siteT(item.subKey, null, item.sub) : item.sub;
+}
+
 function matchDemoItem(item, rawQuery) {
   const q = rawQuery.trim().toLowerCase();
-  if (!q) return { matched: true, reason: item.type === "login" ? "vault" : item.type };
+  if (!q) {
+    const emptyReason =
+      item.type === "login"
+        ? siteT("home.omniReasonVault", null, "vault")
+        : item.type === "ssh"
+          ? siteT("home.omniReasonSsh", null, "SSH")
+          : siteT("home.omniReasonNote", null, "note");
+    return { matched: true, reason: emptyReason };
+  }
 
   const tokens = q.split(/\s+/).filter(Boolean);
   const reasons = [];
+  const locNameLow = localizedDemoName(item).toLowerCase();
+  const locSubLow = localizedDemoSub(item).toLowerCase();
 
   for (const tok of tokens) {
     if (tok.startsWith("type:")) {
@@ -250,24 +273,24 @@ function matchDemoItem(item, rawQuery) {
 
     const nameLow = item.name.toLowerCase();
     const subLow = item.sub.toLowerCase();
-    if (nameLow.includes(tok) || subLow.includes(tok)) {
-      reasons.push("direct");
+    if (nameLow.includes(tok) || subLow.includes(tok) || locNameLow.includes(tok) || locSubLow.includes(tok)) {
+      reasons.push(siteT("home.omniReasonDirect", null, "direct"));
       continue;
     }
     if (item.aliases.some((a) => a.startsWith(tok) || a.includes(tok))) {
-      reasons.push("alias");
+      reasons.push(siteT("home.omniReasonAlias", null, "alias"));
       continue;
     }
     const words = nameLow.split(/[\s().-]+/).filter((w) => w.length >= 3);
     const fuzzy = tok.length >= 3 && words.some((w) => damerauLevenshtein(tok, w) <= 1);
     if (fuzzy) {
-      reasons.push("typo ≤1");
+      reasons.push(siteT("home.omniReasonTypo", null, "typo ≤1"));
       continue;
     }
     return { matched: false, reason: "" };
   }
 
-  return { matched: true, reason: reasons.join(" · ") || "match" };
+  return { matched: true, reason: reasons.join(" · ") || siteT("home.omniReasonMatch", null, "match") };
 }
 
 function renderOmniSearch() {
@@ -312,18 +335,17 @@ function renderOmniSearch() {
 
     const title = document.createElement("span");
     title.className = "result-title";
-    title.textContent = item.name;
+    title.textContent = localizedDemoName(item);
 
     const sub = document.createElement("span");
     sub.className = "result-sub";
-    sub.dir = "ltr";
-    sub.textContent = item.sub;
+    if (!item.subKey) sub.dir = "ltr";
+    sub.textContent = localizedDemoSub(item);
 
     main.append(title, sub);
 
     const badge = document.createElement("span");
     badge.className = "result-reason";
-    badge.dir = "ltr";
     badge.textContent = reason;
 
     li.append(main, badge);

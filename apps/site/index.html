@@ -11,25 +11,31 @@
     <meta
       name="description"
       content="Open-source password, passkey, TOTP, and SSH key manager powered by Rust. Standalone AES-256-GCM .claviger files or self-hosted Vaultwarden across 8 platforms."
+      data-i18n-content="home.metaDesc"
     />
     <meta name="color-scheme" content="light dark" />
     <meta name="apple-itunes-app" content="app-id=6845828909" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Claviger — Local-First, Zero-Knowledge Password &amp; Passkey Manager" />
+    <meta
+      property="og:title"
+      content="Claviger — Local-First, Zero-Knowledge Password &amp; Passkey Manager"
+      data-i18n-content="home.title"
+    />
     <meta
       property="og:description"
       content="Open-source password, passkey, TOTP, and SSH key manager powered by Rust across 8 native platforms."
+      data-i18n-content="home.ogDesc"
     />
     <meta property="og:url" content="https://claviger.pro/" />
     <link rel="canonical" href="https://claviger.pro/" />
     <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
     <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
-    <script src="/js/theme-init.js?v=20261213-6"></script>
-    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-6" />
-    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-6" />
-    <link rel="stylesheet" href="/styles/site.css?v=20261213-6" />
-    <script type="module" src="/js/site.js?v=20261213-6"></script>
+    <script src="/js/theme-init.js?v=20261213-7"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-7" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-7" />
+    <link rel="stylesheet" href="/styles/site.css?v=20261213-7" />
+    <script type="module" src="/js/site.js?v=20261213-7"></script>
   </head>
   <body>
     <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
@@ -41,6 +47,7 @@
             class="brand-mark"
             src="/assets/brand/claviger-mark.svg"
             alt="Claviger icon"
+            data-i18n-alt="brand.iconAlt"
             width="28"
             height="28"
           />
@@ -75,12 +82,13 @@
             data-theme-toggle
             aria-pressed="false"
             aria-label="Switch to Sumi dark theme"
+            data-i18n-aria="theme.toDark"
           >
             <svg class="control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">
               <circle cx="12" cy="12" r="4"></circle>
               <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
             </svg>
-            <span data-theme-label>Light</span>
+            <span data-theme-label data-i18n="theme.light">Light</span>
           </button>
         </div>
       </div>
@@ -114,8 +122,9 @@
                 >
                   <img
                     id="primaryBadgeImg"
-                    src="/assets/badge-app-store.svg?v=20261213-6"
+                    src="/assets/badge-app-store.svg?v=20261213-7"
                     alt="Download on the App Store"
+                    data-i18n-alt="home.ctaIos"
                     width="120"
                     height="40"
                   />
@@ -126,10 +135,11 @@
                   class="btn btn-tonal btn-badge-match"
                   href="https://github.com/xiaolai/claviger/releases/latest"
                   rel="noopener noreferrer"
+                  data-i18n="home.githubReleases"
                 >GitHub Releases</a>
               </div>
 
-              <p id="primaryDownloadNote" class="hero-note">
+              <p id="primaryDownloadNote" class="hero-note" data-i18n="home.noteDefault">
                 Live on the Apple App Store for macOS 14+ &amp; iOS 17+ · Signed DMG, APK &amp; Cosign bundles on GitHub Releases
               </p>
 
@@ -139,7 +149,8 @@
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="brewSnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
             </div>
 
@@ -149,6 +160,7 @@
                   class="shot-img shot-light"
                   src="/assets/screenshots/macos-light.png"
                   alt="Claviger 1.0.2 running on macOS in light appearance showing an anonymized local vault with GitHub, Stripe, Cloudflare, Bank of China, and offline brand icons"
+                  data-i18n-alt="home.shotAltLight"
                   width="1120"
                   height="720"
                 />
@@ -156,6 +168,7 @@
                   class="shot-img shot-dark"
                   src="/assets/screenshots/macos-dark.png"
                   alt="Claviger 1.0.2 running on macOS in dark appearance showing an anonymized local vault with GitHub, Stripe, Cloudflare, Bank of China, and offline brand icons"
+                  data-i18n-alt="home.shotAltDark"
                   width="1120"
                   height="720"
                 />
@@ -213,8 +226,9 @@
                   rel="noopener noreferrer"
                 >
                   <img
-                    src="/assets/badge-mac-app-store.svg?v=20261213-6"
+                    src="/assets/badge-mac-app-store.svg?v=20261213-7"
                     alt="Download on the Mac App Store"
+                    data-i18n-alt="home.ctaMac"
                     width="156"
                     height="40"
                   />
@@ -223,9 +237,10 @@
                   class="btn btn-secondary btn-badge-match"
                   href="https://github.com/xiaolai/claviger/releases/latest"
                   rel="noopener noreferrer"
-                 data-i18n="home.cardMacDmg">Notarized .dmg</a>
+                  data-i18n="home.cardMacDmg"
+                >Notarized .dmg</a>
               </div>
-              <p class="download-card-foot">
+              <p class="download-card-foot" data-i18n-rich="home.cardMacFoot">
                 Homebrew: <code class="inline-code">brew install --cask xiaolai/tap/claviger</code>
               </p>
             </article>
@@ -245,8 +260,9 @@
                   rel="noopener noreferrer"
                 >
                   <img
-                    src="/assets/badge-app-store.svg?v=20261213-6"
+                    src="/assets/badge-app-store.svg?v=20261213-7"
                     alt="Download on the App Store"
+                    data-i18n-alt="home.ctaIos"
                     width="120"
                     height="40"
                   />
@@ -263,7 +279,7 @@
                 <h3 data-i18n="home.cardOtherTitle">Android &amp; Desktop</h3>
                 <span class="download-pill" data-i18n="home.pillSigned">Signed Releases</span>
               </div>
-              <p class="download-card-desc" data-i18n="home.cardOtherDesc">
+              <p class="download-card-desc" data-i18n-rich="home.cardOtherDesc">
                 Jetpack Compose Android APK, Win32 &amp; GTK4 desktop clients, Chrome/Brave/Edge MV3 extension, HarmonyOS NEXT, and <code class="inline-code">claviger-cli</code>.
               </p>
               <div class="download-card-actions">
@@ -271,7 +287,8 @@
                   class="btn btn-secondary btn-badge-match"
                   href="https://github.com/xiaolai/claviger/releases/latest"
                   rel="noopener noreferrer"
-                 data-i18n="home.githubReleases">GitHub Releases</a>
+                  data-i18n="home.githubReleases"
+                >GitHub Releases</a>
                 <a class="btn btn-tonal btn-badge-match" href="#verify" data-i18n="home.cardOtherVerify">Verify Checksums</a>
               </div>
               <p class="download-card-foot" data-i18n="home.cardOtherFoot">
@@ -295,12 +312,12 @@
                     <span class="platform-name">macOS</span>
                     <span class="platform-req">macOS 14+</span>
                   </td>
-                  <td>
+                  <td data-i18n="home.tblMacStack">
                     SwiftUI/AppKit + AutoFill &amp; Passkey extension, Quick Access (⌘\ over Secure Event Input), Touch ID, SSH Agent, Emergency Kit PDF.
                   </td>
                   <td class="platform-dist">
                     <a class="dist-primary" href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a> ·
-                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">Notarized .dmg &amp; Homebrew Cask</a>
+                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer" data-i18n="home.tblMacDistSecondary">Notarized .dmg &amp; Homebrew Cask</a>
                   </td>
                 </tr>
                 <tr>
@@ -308,24 +325,24 @@
                     <span class="platform-name">iOS &amp; iPadOS</span>
                     <span class="platform-req">iOS 17+</span>
                   </td>
-                  <td>
+                  <td data-i18n="home.tblIosStack">
                     Native SwiftUI, Face ID, AuthenticationServices AutoFill &amp; QuickType Passkeys, local camera QR TOTP scanner.
                   </td>
                   <td class="platform-dist">
                     <a class="dist-primary" href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a> ·
-                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">GitHub Releases</a>
+                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer" data-i18n="home.githubReleases">GitHub Releases</a>
                   </td>
                 </tr>
                 <tr>
                   <td>
                     <span class="platform-name">Android</span>
-                    <span class="platform-req">Android 9+ · Passkeys 14+</span>
+                    <span class="platform-req" data-i18n="home.tblAndroidReq">Android 9+ · Passkeys 14+</span>
                   </td>
-                  <td>
+                  <td data-i18n="home.tblAndroidStack">
                     Jetpack Compose Material 3 Adaptive, Credential Manager across 26 browsers &amp; native apps, Rust JNI (arm64-v8a, 16 KB page aligned).
                   </td>
                   <td class="platform-dist">
-                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">Signed .apk on GitHub Releases</a>
+                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer" data-i18n="home.tblAndroidDist">Signed .apk on GitHub Releases</a>
                   </td>
                 </tr>
                 <tr>
@@ -333,19 +350,19 @@
                     <span class="platform-name">HarmonyOS NEXT</span>
                     <span class="platform-req">API 12+</span>
                   </td>
-                  <td>
+                  <td data-i18n="home.tblOhosStack">
                     ArkTS / ArkUI adaptive Phone, Tablet &amp; 2-in-1 PC, ClavigerAutoFillExtensionAbility, Scan Kit TOTP, Rust N-API (core/ohos-napi).
                   </td>
                   <td class="platform-dist">
-                    <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">Release bundle &amp; source</a>
+                    <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer" data-i18n="home.tblOhosDist">Release bundle &amp; source</a>
                   </td>
                 </tr>
                 <tr>
                   <td>
-                    <span class="platform-name">Browser Extension</span>
+                    <span class="platform-name" data-i18n="home.tblExtName">Browser Extension</span>
                     <span class="platform-req">Chrome · Brave · Edge · Arc</span>
                   </td>
-                  <td>
+                  <td data-i18n="home.tblExtStack">
                     MV3 extension bridged via pro.claviger.native_host, MAIN-world WebAuthn passkeys (⌘⇧L / ⌘\), plus legacy Firefox &amp; Safari builds.
                   </td>
                   <td class="platform-dist">
@@ -354,38 +371,38 @@
                 </tr>
                 <tr>
                   <td>
-                    <span class="platform-name">Windows &amp; Linux</span>
+                    <span class="platform-name" data-i18n="home.tblDeskName">Windows &amp; Linux</span>
                     <span class="platform-req">Win32 C17 · GTK4</span>
                   </td>
-                  <td>
+                  <td data-i18n="home.tblDeskStack">
                     Lightweight native C17 apps linked against shared Rust core (native Windows Credential/BCrypt &amp; Linux libsecret), Quick Access &amp; Watchtower.
                   </td>
                   <td class="platform-dist">
-                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">Claviger.exe · Linux binary</a>
+                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer" data-i18n="home.tblDeskDist">Claviger.exe · Linux binary</a>
                   </td>
                 </tr>
                 <tr>
                   <td>
-                    <span class="platform-name">Self-Hosted Web Vault</span>
+                    <span class="platform-name" data-i18n="home.tblWebName">Self-Hosted Web Vault</span>
                     <span class="platform-req">Rust WASM</span>
                   </td>
-                  <td>
+                  <td data-i18n="home.tblWebStack">
                     Client-side Rust WASM crypto behind Nginx HTTPS gateway; read-only by default with local Watchtower and password generator.
                   </td>
                   <td class="platform-dist">
-                    <a href="https://github.com/xiaolai/claviger/tree/main/apps/web" rel="noopener noreferrer">apps/web/ static bundle</a>
+                    <a href="https://github.com/xiaolai/claviger/tree/main/apps/web" rel="noopener noreferrer" data-i18n="home.tblWebDist">apps/web/ static bundle</a>
                   </td>
                 </tr>
                 <tr>
                   <td>
-                    <span class="platform-name">Portable CLI</span>
+                    <span class="platform-name" data-i18n="home.tblCliName">Portable CLI</span>
                     <span class="platform-req">claviger-cli</span>
                   </td>
-                  <td>
+                  <td data-i18n="home.tblCliStack">
                     list, search, get, read claviger://..., run --env-file, totp, health, import, ssh-keygen, ssh-agent, and --biometric Touch ID socket.
                   </td>
                   <td class="platform-dist">
-                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">macOS · Linux · Windows binaries</a>
+                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer" data-i18n="home.tblCliDist">macOS · Linux · Windows binaries</a>
                   </td>
                 </tr>
               </tbody>
@@ -424,13 +441,13 @@
                 data-i18n-placeholder="home.omniPlaceholder"
               />
 
-              <div class="chip-row" role="group" aria-label="Sample search queries">
+              <div class="chip-row" role="group" aria-label="Sample search queries" data-i18n-aria="home.omniChipsAria">
                 <button class="query-chip" type="button" data-demo-query="gihub" aria-pressed="false">gihub</button>
                 <button class="query-chip" type="button" data-demo-query="clodflare" aria-pressed="false">clodflare</button>
                 <button class="query-chip" type="button" data-demo-query="has:passkey" aria-pressed="false">has:passkey</button>
                 <button class="query-chip" type="button" data-demo-query="type:login has:totp" aria-pressed="false">type:login has:totp</button>
                 <button class="query-chip" type="button" data-demo-query="type:ssh" aria-pressed="false">type:ssh</button>
-                <button class="query-chip" type="button" data-demo-query="" aria-pressed="true">all</button>
+                <button class="query-chip" type="button" data-demo-query="" aria-pressed="true" data-i18n="home.omniChipAll">all</button>
               </div>
 
               <p id="omniSearchStatus" class="search-status" aria-live="polite" role="status"></p>
@@ -498,25 +515,25 @@
           <div class="import-grid">
             <article class="import-card">
               <h3>1Password</h3>
-              <span class="import-format">.1pux archive</span>
+              <span class="import-format" data-i18n="home.imp1Fmt">.1pux archive</span>
               <p data-i18n="home.imp1Desc">Preserves logins, TOTP secrets, URLs, notes, tags, and custom fields cleanly offline.</p>
             </article>
 
             <article class="import-card">
               <h3>Bitwarden / Vaultwarden</h3>
-              <span class="import-format">JSON &amp; CSV</span>
+              <span class="import-format" data-i18n="home.imp2Fmt">JSON &amp; CSV</span>
               <p data-i18n="home.imp2Desc">Full import of folders, logins, passkeys, secure notes, cards, identities, and SSH keys.</p>
             </article>
 
             <article class="import-card">
               <h3>Apple Passwords</h3>
-              <span class="import-format">Safari / Passwords CSV</span>
+              <span class="import-format" data-i18n="home.imp3Fmt">Safari / Passwords CSV</span>
               <p data-i18n="home.imp3Desc">Direct CSV import from macOS and iOS Passwords with automatic URI normalization and TOTP parsing.</p>
             </article>
 
             <article class="import-card">
               <h3>Chrome, Edge &amp; Brave</h3>
-              <span class="import-format">Browser CSV</span>
+              <span class="import-format" data-i18n="home.imp4Fmt">Browser CSV</span>
               <p data-i18n="home.imp4Desc">Imports standard Chromium password CSV exports with dry-run summary and duplicate skipping.</p>
             </article>
           </div>
@@ -527,7 +544,7 @@
         <div class="container">
           <div class="section-head">
             <h2 data-i18n="home.securityTitle">Security &amp; zero-knowledge architecture</h2>
-            <p>
+            <p data-i18n-rich="home.securityDesc">
               Secrets stay decrypted only in short-lived device memory and are zeroized on lock. Choose purely local encrypted files or your own Vaultwarden HTTPS server — including a <a href="/vaultwarden">zero-public-port Tailscale-only (or Headscale) setup</a>.
             </p>
           </div>
@@ -539,36 +556,36 @@
               role="img"
               aria-labelledby="archDiagramTitle"
             >
-              <title id="archDiagramTitle">Claviger Zero-Knowledge Data Flow</title>
+              <title id="archDiagramTitle" data-i18n="home.archTitle">Claviger Zero-Knowledge Data Flow</title>
 
               <rect class="arch-box" x="12" y="55" width="188" height="80" rx="10" />
-              <text class="arch-title" x="106" y="88" text-anchor="middle">Device Memory</text>
-              <text class="arch-sub" x="106" y="112" text-anchor="middle">zeroize · lock on sleep</text>
+              <text class="arch-title" x="106" y="88" text-anchor="middle" data-i18n="home.archBox1Title">Device Memory</text>
+              <text class="arch-sub" x="106" y="112" text-anchor="middle" data-i18n="home.archBox1Sub">zeroize · lock on sleep</text>
 
               <path class="arch-line" d="M200 95 H248" />
               <path class="arch-line" d="M240 89 L248 95 L240 101" />
 
               <rect class="arch-box-accent" x="248" y="45" width="224" height="100" rx="10" />
-              <text class="arch-title" x="360" y="88" text-anchor="middle">Shared Rust Core</text>
-              <text class="arch-sub" x="360" y="112" text-anchor="middle">native-sdk · search · policy</text>
+              <text class="arch-title" x="360" y="88" text-anchor="middle" data-i18n="home.archBox2Title">Shared Rust Core</text>
+              <text class="arch-sub" x="360" y="112" text-anchor="middle" data-i18n="home.archBox2Sub">native-sdk · search · policy</text>
 
               <path class="arch-line" d="M472 95 H520" />
               <path class="arch-line" d="M512 89 L520 95 L512 101" />
 
               <rect class="arch-box" x="520" y="55" width="204" height="80" rx="10" />
-              <text class="arch-title" x="622" y="88" text-anchor="middle">OS Keystore</text>
-              <text class="arch-sub" x="622" y="112" text-anchor="middle">Secure Enclave · Keystore</text>
+              <text class="arch-title" x="622" y="88" text-anchor="middle" data-i18n="home.archBox3Title">OS Keystore</text>
+              <text class="arch-sub" x="622" y="112" text-anchor="middle" data-i18n="home.archBox3Sub">Secure Enclave · Keystore</text>
 
               <path class="arch-line" d="M724 78 L768 48" />
               <path class="arch-line" d="M724 112 L768 142" />
 
               <rect class="arch-box-accent" x="768" y="12" width="200" height="72" rx="10" />
-              <text class="arch-title" x="868" y="42" text-anchor="middle">Local .claviger v1</text>
-              <text class="arch-sub" x="868" y="64" text-anchor="middle">Argon2id + AES-256-GCM</text>
+              <text class="arch-title" x="868" y="42" text-anchor="middle" data-i18n="home.archBox4Title">Local .claviger v1</text>
+              <text class="arch-sub" x="868" y="64" text-anchor="middle" data-i18n="home.archBox4Sub">Argon2id + AES-256-GCM</text>
 
               <rect class="arch-box" x="768" y="106" width="200" height="72" rx="10" />
-              <text class="arch-title" x="868" y="136" text-anchor="middle">Self-Hosted Vaultwarden</text>
-              <text class="arch-sub" x="868" y="158" text-anchor="middle">Direct HTTPS · E2EE</text>
+              <text class="arch-title" x="868" y="136" text-anchor="middle" data-i18n="home.archBox5Title">Self-Hosted Vaultwarden</text>
+              <text class="arch-sub" x="868" y="158" text-anchor="middle" data-i18n="home.archBox5Sub">Direct HTTPS · E2EE</text>
             </svg>
           </div>
         </div>
@@ -590,7 +607,8 @@
                 class="copy-mini-btn"
                 type="button"
                 data-copy-target="verifyCmd"
-               data-i18n="action.copy">Copy</button>
+                data-i18n="action.copy"
+              >Copy</button>
             </div>
             <pre class="code-pre" dir="ltr"><code id="verifyCmd">shasum -a 256 -c Claviger-1.0.2.dmg.sha256
 cosign verify-blob --key claviger-release.pub --bundle SHA256SUMS.sigstore.json SHA256SUMS</code></pre>

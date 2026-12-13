@@ -1797,6 +1797,18 @@ main {
   }
 }
 
+/* Zero-FOUC hold while non-English static locale module loads (auto-reveals after 220ms failsafe) */
+html[data-i18n-pending="1"] body {
+  opacity: 0;
+  animation: siteI18nReveal 1ms linear 220ms forwards;
+}
+
+@keyframes siteI18nReveal {
+  to {
+    opacity: 1;
+  }
+}
+
 /* Strict LTR pinning for code, CLI snippets, URLs, and version numbers in RTL locales */
 .brew-bar,
 .code-pre,
@@ -1804,12 +1816,23 @@ main {
 .version-pill,
 .arch-svg,
 .query-chip,
-.result-sub,
-.result-reason,
 pre,
 code {
   direction: ltr;
   unicode-bidi: isolate;
+}
+
+.arch-svg text {
+  unicode-bidi: plaintext;
+}
+
+/* Preserve cursive Arabic ligature shaping in UI badges & diagram labels (monospace splits Arabic glyphs) */
+:lang(ar) .omnisearch-badge,
+:lang(ar) .result-reason,
+:lang(ar) .arch-sub,
+:lang(ar) .platform-req,
+:lang(ar) .query-chip[data-i18n] {
+  font-family: var(--tb-font-sans);
 }
 
 [dir="rtl"] .code-pre,
@@ -1818,20 +1841,8 @@ code {
 }
 
 [dir="rtl"] .platform-table th,
-[dir="rtl"] .guide-table th {
+[dir="rtl"] .platform-table td,
+[dir="rtl"] .guide-table th,
+[dir="rtl"] .guide-table td {
   text-align: start;
-}
-
-/* Keep untranslated English technical prose & platform specs strictly LTR inside RTL pages so punctuation never flips */
-[dir="rtl"] .platform-table tbody td,
-[dir="rtl"] .prose-section {
-  direction: ltr;
-  text-align: left;
-  unicode-bidi: isolate;
-}
-
-[dir="rtl"] .prose-section > [data-i18n] {
-  direction: rtl;
-  text-align: right;
-  unicode-bidi: isolate;
 }

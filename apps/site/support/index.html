@@ -11,17 +11,18 @@
     <meta
       name="description"
       content="Setup instructions for macOS, iOS, Android, Browser MV3 extension, vault import, backup recovery, and checksum verification for Claviger v1.0.2."
+      data-i18n-content="support.metaDesc"
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href="https://claviger.pro/support" />
     <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
     <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
-    <script src="/js/theme-init.js?v=20261213-6"></script>
-    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-6" />
-    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-6" />
-    <link rel="stylesheet" href="/styles/site.css?v=20261213-6" />
-    <script type="module" src="/js/site.js?v=20261213-6"></script>
+    <script src="/js/theme-init.js?v=20261213-7"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-7" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-7" />
+    <link rel="stylesheet" href="/styles/site.css?v=20261213-7" />
+    <script type="module" src="/js/site.js?v=20261213-7"></script>
   </head>
   <body>
     <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
@@ -33,6 +34,7 @@
             class="brand-mark"
             src="/assets/brand/claviger-mark.svg"
             alt="Claviger icon"
+            data-i18n-alt="brand.iconAlt"
             width="28"
             height="28"
           />
@@ -67,12 +69,13 @@
             data-theme-toggle
             aria-pressed="false"
             aria-label="Switch to Sumi dark theme"
+            data-i18n-aria="theme.toDark"
           >
             <svg class="control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">
               <circle cx="12" cy="12" r="4"></circle>
               <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
             </svg>
-            <span data-theme-label>Light</span>
+            <span data-theme-label data-i18n="theme.light">Light</span>
           </button>
         </div>
       </div>
@@ -80,7 +83,7 @@
 
     <main id="main">
       <div class="container read-shell">
-        <aside class="toc-aside" aria-label="Support topics">
+        <aside class="toc-aside" aria-label="Support topics" data-i18n-aria="toc.supportAria">
           <p class="toc-title" data-i18n="support.tocTitle">Support topics</p>
           <ul class="toc-list">
             <li><a href="#channels" data-i18n="support.toc1">Support Channels</a></li>
@@ -106,20 +109,20 @@
             <h2 data-i18n="support.sec1">Support &amp; Security Channels</h2>
             <div class="channel-grid">
               <a class="channel-card" href="https://github.com/xiaolai/claviger/issues" rel="noopener noreferrer">
-                <strong>GitHub Issues</strong>
-                <span>Bug reports, platform troubleshooting, and feature requests.</span>
+                <strong data-i18n="support.ch1Title">GitHub Issues</strong>
+                <span data-i18n="support.ch1Desc">Bug reports, platform troubleshooting, and feature requests.</span>
               </a>
               <a class="channel-card" href="https://github.com/xiaolai/claviger/security/advisories/new" rel="noopener noreferrer">
-                <strong>Private Security Advisories</strong>
-                <span>Responsible vulnerability disclosure per SECURITY.md.</span>
+                <strong data-i18n="support.ch2Title">Private Security Advisories</strong>
+                <span data-i18n="support.ch2Desc">Responsible vulnerability disclosure per SECURITY.md.</span>
               </a>
               <a class="channel-card" href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">
-                <strong>GitHub Releases</strong>
-                <span>Signed v1.0.2 binaries, SHA256SUMS, and changelogs.</span>
+                <strong data-i18n="support.ch3Title">GitHub Releases</strong>
+                <span data-i18n="support.ch3Desc">Signed v1.0.2 binaries, SHA256SUMS, and changelogs.</span>
               </a>
               <a class="channel-card" href="https://lixiaolai.com" rel="noopener noreferrer">
-                <strong>Maintainer (@xiaolai)</strong>
-                <span>Project author homepage and updates at lixiaolai.com.</span>
+                <strong data-i18n="support.ch4Title">Maintainer (@xiaolai)</strong>
+                <span data-i18n="support.ch4Desc">Project author homepage and updates at lixiaolai.com.</span>
               </a>
             </div>
           </section>
@@ -128,36 +131,36 @@
             <h2 data-i18n="support.sec2">Platform Setup &amp; AutoFill FAQ</h2>
             <div class="faq-list">
               <details class="faq-item" open>
-                <summary>macOS: How do I enable AutoFill, Passkeys, and Quick Access (⌘\)?</summary>
+                <summary data-i18n="support.faq1Q">macOS: How do I enable AutoFill, Passkeys, and Quick Access (⌘\)?</summary>
                 <div class="faq-body">
-                  <p>
+                  <p data-i18n-rich="support.faq1A">
                     Install Claviger from the <a href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">Apple App Store</a> (or via notarized DMG / Homebrew Cask). Open System Settings -&gt; General -&gt; AutoFill &amp; Passwords and enable Claviger (ClavigerPasswordProvider.appex). Press ⌘\ anywhere to summon Quick Access — its Carbon global hotkey works even inside Secure Event Input password fields. Grant optional Accessibility access only if you want direct keystroke typing.
                   </p>
                 </div>
               </details>
 
               <details class="faq-item">
-                <summary>iOS &amp; iPadOS: How do I set up AutoFill, Passkeys, and Face ID?</summary>
+                <summary data-i18n="support.faq2Q">iOS &amp; iPadOS: How do I set up AutoFill, Passkeys, and Face ID?</summary>
                 <div class="faq-body">
-                  <p>
+                  <p data-i18n-rich="support.faq2A">
                     Install Claviger from the <a href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">Apple App Store</a>. Open Settings -&gt; General -&gt; AutoFill &amp; Passwords, enable AutoFill Passwords and Passkeys, and select Claviger. Inside Claviger, enable Face ID unlock and use the built-in camera scanner to add otpauth:// TOTP codes locally.
                   </p>
                 </div>
               </details>
 
               <details class="faq-item">
-                <summary>Android 14+: How do I enable Credential Manager for Passkeys and Autofill?</summary>
+                <summary data-i18n="support.faq3Q">Android 14+: How do I enable Credential Manager for Passkeys and Autofill?</summary>
                 <div class="faq-body">
-                  <p>
+                  <p data-i18n="support.faq3A">
                     Open Settings -&gt; Passwords, passkeys &amp; accounts (or Additional providers) and choose Claviger (pro.claviger.android). Claviger supports Credential Manager passkeys and autofill across 26 Android browsers plus native apps.
                   </p>
                 </div>
               </details>
 
               <details class="faq-item">
-                <summary>Browser MV3 Extension: How do I pair Chrome, Brave, Edge, or Arc?</summary>
+                <summary data-i18n="support.faq4Q">Browser MV3 Extension: How do I pair Chrome, Brave, Edge, or Arc?</summary>
                 <div class="faq-body">
-                  <p>
+                  <p data-i18n="support.faq4A">
                     Download claviger-mv3-1.0.2.zip from GitHub Releases, load it in your browser extensions page, and install the native messaging host manifest (pro.claviger.native_host) from the desktop app settings. Use ⌘⇧L / Ctrl+Shift+L to autofill or ⌘\ / Ctrl+\ for Quick Access.
                   </p>
                 </div>
@@ -169,18 +172,18 @@
             <h2 data-i18n="support.sec3">Vault Import, Sync &amp; Recovery</h2>
             <div class="faq-list">
               <details class="faq-item">
-                <summary>Which password managers can I import from?</summary>
+                <summary data-i18n="support.faq5Q">Which password managers can I import from?</summary>
                 <div class="faq-body">
-                  <p>
+                  <p data-i18n="support.faq5A">
                     claviger-import runs 100% locally with a dry-run preview and duplicate detection for 1Password (.1pux), Bitwarden / Vaultwarden (JSON &amp; CSV), Apple Passwords / Safari (CSV), and Chrome / Edge / Brave (CSV). You can import inside the app wizard or via claviger-cli import.
                   </p>
                 </div>
               </details>
 
               <details class="faq-item">
-                <summary>How do I sync, back up, and recover a local .claviger vault?</summary>
+                <summary data-i18n="support.faq6Q">How do I sync, back up, and recover a local .claviger vault?</summary>
                 <div class="faq-body">
-                  <p>
+                  <p data-i18n="support.faq6A">
                     Place your .claviger file inside iCloud Drive, Syncthing, or a NAS folder — Claviger uses atomic writes and deterministic 3-way merge to avoid sync conflicts. If you enable a .clavigerkey keyfile, store a separate backup and print the Cryptographic Emergency Kit PDF. Because Claviger is zero-knowledge, a forgotten master password cannot be reset or recovered by anyone.
                   </p>
                 </div>
@@ -190,17 +193,18 @@
 
           <section id="verify-releases" class="prose-section">
             <h2 data-i18n="support.sec4">Verifying Signed Releases</h2>
-            <p>
+            <p data-i18n="support.verifyIntro">
               Before installing a release archive, verify its SHA-256 digest and optional Sigstore Cosign signature against the official release assets:
             </p>
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Verify release checksums &amp; signature (v1.0.2)</span>
+                <span class="code-block-title" data-i18n="home.verifyCodeTitle">Verify release checksums &amp; signature (v1.0.2)</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="supportVerifyCmd"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="supportVerifyCmd">shasum -a 256 -c Claviger-1.0.2.dmg.sha256
 cosign verify-blob --key claviger-release.pub --bundle SHA256SUMS.sigstore.json SHA256SUMS</code></pre>

@@ -11,17 +11,18 @@
     <meta
       name="description"
       content="Run a private Vaultwarden password server bound to loopback, reachable only over Tailscale HTTPS with zero open public ports, or replace Tailscale's control plane with Headscale."
+      data-i18n-content="vw.metaDesc"
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href="https://claviger.pro/vaultwarden" />
     <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
     <link rel="icon" href="/assets/brand/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
-    <script src="/js/theme-init.js?v=20261213-6"></script>
-    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-6" />
-    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-6" />
-    <link rel="stylesheet" href="/styles/site.css?v=20261213-6" />
-    <script type="module" src="/js/site.js?v=20261213-6"></script>
+    <script src="/js/theme-init.js?v=20261213-7"></script>
+    <link rel="stylesheet" href="/styles/tabula-tokens.css?v=20261213-7" />
+    <link rel="stylesheet" href="/styles/claviger-theme.css?v=20261213-7" />
+    <link rel="stylesheet" href="/styles/site.css?v=20261213-7" />
+    <script type="module" src="/js/site.js?v=20261213-7"></script>
   </head>
   <body>
     <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
@@ -33,6 +34,7 @@
             class="brand-mark"
             src="/assets/brand/claviger-mark.svg"
             alt="Claviger icon"
+            data-i18n-alt="brand.iconAlt"
             width="28"
             height="28"
           />
@@ -67,12 +69,13 @@
             data-theme-toggle
             aria-pressed="false"
             aria-label="Switch to Sumi dark theme"
+            data-i18n-aria="theme.toDark"
           >
             <svg class="control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">
               <circle cx="12" cy="12" r="4"></circle>
               <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
             </svg>
-            <span data-theme-label>Light</span>
+            <span data-theme-label data-i18n="theme.light">Light</span>
           </button>
         </div>
       </div>
@@ -80,7 +83,7 @@
 
     <main id="main">
       <div class="container read-shell">
-        <aside class="toc-aside" aria-label="On this page">
+        <aside class="toc-aside" aria-label="On this page" data-i18n-aria="toc.onThisPageAria">
           <p class="toc-title" data-i18n="toc.onThisPage">On this page</p>
           <ul class="toc-list">
             <li><a href="#why" data-i18n="vw.toc1">1. Why Tailscale-only</a></li>
@@ -100,50 +103,50 @@
           </p>
 
           <div class="prose-callout">
-            <p data-i18n="vw.callout">
+            <p data-i18n-rich="vw.callout">
               Bind Vaultwarden strictly to <code class="inline-code">127.0.0.1:8080</code>. Publish it privately inside your Tailnet with <code class="inline-code">tailscale serve</code> so you get valid HTTPS with zero public ports open to the internet. If you want zero reliance on Tailscale Inc.'s coordination servers, swap the control plane for your own self-hosted Headscale.
             </p>
           </div>
 
           <section id="why" class="prose-section">
-            <h2>1. Why Vaultwarden + Tailscale-only?</h2>
-            <p>
+            <h2 data-i18n="vw.s1h2">1. Why Vaultwarden + Tailscale-only?</h2>
+            <p data-i18n="vw.s1p1">
               A public password server invites automated vulnerability scanners, brute-force traffic, and credential stuffing from the first hour it goes online. Keeping Vaultwarden behind a private WireGuard mesh removes your server from the public internet entirely while keeping native multi-device sync across iOS, iPadOS, macOS, Android, Desktop, and Browser.
             </p>
             <ul>
-              <li><strong>Zero public ports:</strong> Ports <code class="inline-code">80</code>, <code class="inline-code">443</code>, and <code class="inline-code">8080</code> stay closed on the public interface. Nobody outside your Tailnet can even reach a TLS handshake.</li>
-              <li><strong>No shared vendor honey pot:</strong> Your encrypted vault lives on hardware you control (a home mini PC, Raspberry Pi, NAS, or small VPS) instead of a centralized cloud password provider.</li>
-              <li><strong>Stock Bitwarden protocol:</strong> Claviger speaks standard Vaultwarden HTTPS APIs (including FIDO2 passkeys) with zero server patches and keeps an encrypted offline cache on each device.</li>
+              <li data-i18n-rich="vw.s1li1"><strong>Zero public ports:</strong> Ports <code class="inline-code">80</code>, <code class="inline-code">443</code>, and <code class="inline-code">8080</code> stay closed on the public interface. Nobody outside your Tailnet can even reach a TLS handshake.</li>
+              <li data-i18n-rich="vw.s1li2"><strong>No shared vendor honey pot:</strong> Your encrypted vault lives on hardware you control (a home mini PC, Raspberry Pi, NAS, or small VPS) instead of a centralized cloud password provider.</li>
+              <li data-i18n-rich="vw.s1li3"><strong>Stock Bitwarden protocol:</strong> Claviger speaks standard Vaultwarden HTTPS APIs (including FIDO2 passkeys) with zero server patches and keeps an encrypted offline cache on each device.</li>
             </ul>
 
             <div class="table-scroll">
               <table class="guide-table">
                 <thead>
                   <tr>
-                    <th scope="col">Model</th>
-                    <th scope="col">Public ports open</th>
-                    <th scope="col">TLS certificates</th>
-                    <th scope="col">External dependency</th>
+                    <th scope="col" data-i18n="vw.s1th1">Model</th>
+                    <th scope="col" data-i18n="vw.s1th2">Public ports open</th>
+                    <th scope="col" data-i18n="vw.s1th3">TLS certificates</th>
+                    <th scope="col" data-i18n="vw.s1th4">External dependency</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row">Public HTTPS Vaultwarden</th>
-                    <td>443 (and 80 for ACME)</td>
-                    <td>Reverse proxy (Caddy / Nginx)</td>
-                    <td>Public DNS + exposed attack surface</td>
+                    <th scope="row" data-i18n="vw.s1r1h">Public HTTPS Vaultwarden</th>
+                    <td data-i18n="vw.s1r1c1">443 (and 80 for ACME)</td>
+                    <td data-i18n="vw.s1r1c2">Reverse proxy (Caddy / Nginx)</td>
+                    <td data-i18n="vw.s1r1c3">Public DNS + exposed attack surface</td>
                   </tr>
                   <tr>
-                    <th scope="row">Vaultwarden + Tailscale Serve</th>
-                    <td>None (0 public ports)</td>
-                    <td>Automatic via Tailscale MagicDNS</td>
-                    <td>Tailscale coordination plane (data stays E2E WireGuard)</td>
+                    <th scope="row" data-i18n="vw.s1r2h">Vaultwarden + Tailscale Serve</th>
+                    <td data-i18n="vw.s1r2c1">None (0 public ports)</td>
+                    <td data-i18n="vw.s1r2c2">Automatic via Tailscale MagicDNS</td>
+                    <td data-i18n="vw.s1r2c3">Tailscale coordination plane (data stays E2E WireGuard)</td>
                   </tr>
                   <tr>
-                    <th scope="row">Vaultwarden + Self-Hosted Headscale</th>
-                    <td>Only your Headscale control plane</td>
-                    <td>Caddy (internal CA or ACME DNS-01)</td>
-                    <td>None (100% sovereign infrastructure)</td>
+                    <th scope="row" data-i18n="vw.s1r3h">Vaultwarden + Self-Hosted Headscale</th>
+                    <td data-i18n="vw.s1r3c1">Only your Headscale control plane</td>
+                    <td data-i18n="vw.s1r3c2">Caddy (internal CA or ACME DNS-01)</td>
+                    <td data-i18n="vw.s1r3c3">None (100% sovereign infrastructure)</td>
                   </tr>
                 </tbody>
               </table>
@@ -151,19 +154,20 @@
           </section>
 
           <section id="step-1-vaultwarden" class="prose-section">
-            <h2>2. Step 1: Run Vaultwarden bound strictly to loopback</h2>
-            <p>
+            <h2 data-i18n="vw.s2h2">2. Step 1: Run Vaultwarden bound strictly to loopback</h2>
+            <p data-i18n-rich="vw.s2p1">
               Run Vaultwarden on any Linux host or home server with Docker Compose. Bind the container port explicitly to <code class="inline-code">127.0.0.1:8080</code> so Docker never publishes port 8080 on your LAN or public IP. Replace <code class="inline-code">&lt;machine&gt;</code> and <code class="inline-code">&lt;tailnet&gt;</code> with the hostname and tailnet suffix shown in your Tailscale admin panel.
             </p>
 
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">docker-compose.yml (loopback-only Vaultwarden)</span>
+                <span class="code-block-title" data-i18n="vw.s2code1">docker-compose.yml (loopback-only Vaultwarden)</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="vwComposeSnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="vwComposeSnippet">services:
   vaultwarden:
@@ -183,18 +187,19 @@
       - "127.0.0.1:8080:80"</code></pre>
             </div>
 
-            <p>
+            <p data-i18n="vw.s2p2">
               Start the container and verify it answers on loopback only:
             </p>
 
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Start Vaultwarden &amp; verify loopback binding</span>
+                <span class="code-block-title" data-i18n="vw.s2code2">Start Vaultwarden &amp; verify loopback binding</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="vwStartSnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="vwStartSnippet">mkdir -p ~/vaultwarden &amp;&amp; cd ~/vaultwarden
 docker compose up -d
@@ -202,46 +207,48 @@ curl -sI http://127.0.0.1:8080/alive
 ss -tlnp | grep 8080</code></pre>
             </div>
 
-            <p>
+            <p data-i18n-rich="vw.s2p3">
               Confirm <code class="inline-code">curl</code> returns <code class="inline-code">HTTP/1.1 200 OK</code> and <code class="inline-code">ss</code> shows <code class="inline-code">127.0.0.1:8080</code> (never <code class="inline-code">0.0.0.0:8080</code> or <code class="inline-code">*:8080</code>).
             </p>
           </section>
 
           <section id="step-2-tailscale" class="prose-section">
-            <h2>3. Step 2: Expose strictly over Tailscale with automatic HTTPS</h2>
-            <p>
+            <h2 data-i18n="vw.s3h2">3. Step 2: Expose strictly over Tailscale with automatic HTTPS</h2>
+            <p data-i18n-rich="vw.s3p1">
               Install Tailscale on the same host and join your Tailnet. In the Tailscale admin console under <strong>DNS</strong>, enable both <strong>MagicDNS</strong> and <strong>HTTPS Certificates</strong>. Then run <code class="inline-code">tailscale serve</code> to terminate TLS automatically and proxy traffic to your loopback Vaultwarden container.
             </p>
 
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Publish loopback Vaultwarden inside your Tailnet only</span>
+                <span class="code-block-title" data-i18n="vw.s3code1">Publish loopback Vaultwarden inside your Tailnet only</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="tsServeSnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="tsServeSnippet">sudo tailscale up
 sudo tailscale serve --bg http://127.0.0.1:8080
 tailscale serve status</code></pre>
             </div>
 
-            <p>
+            <p data-i18n-rich="vw.s3p2">
               <code class="inline-code">tailscale serve</code> keeps the HTTPS endpoint strictly private inside your Tailnet. Never run <code class="inline-code">tailscale funnel</code> for a password manager, because Funnel opens the service to the public internet.
             </p>
-            <p>
+            <p data-i18n="vw.s3p3">
               Next, lock down the host firewall so incoming connections are accepted only through the Tailscale interface:
             </p>
 
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Lock down host firewall (Ubuntu / Debian UFW)</span>
+                <span class="code-block-title" data-i18n="vw.s3code2">Lock down host firewall (Ubuntu / Debian UFW)</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="ufwSnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="ufwSnippet">sudo ufw default deny incoming
 sudo ufw default allow outgoing
@@ -250,46 +257,48 @@ sudo ufw enable
 sudo ufw status verbose</code></pre>
             </div>
 
-            <p>
+            <p data-i18n="vw.s3p4">
               Verify you still have SSH access over Tailscale before closing your current terminal session. With this rule set in place, the host responds only to authenticated devices on your Tailnet.
             </p>
           </section>
 
           <section id="step-3-lockdown-backups" class="prose-section">
-            <h2>4. Step 3: Create your account, lock signups &amp; automate backups</h2>
-            <p>
+            <h2 data-i18n="vw.s4h2">4. Step 3: Create your account, lock signups &amp; automate backups</h2>
+            <p data-i18n-rich="vw.s4p1">
               From a laptop or phone connected to your Tailnet, open <code class="inline-code">https://&lt;machine&gt;.&lt;tailnet&gt;.ts.net</code> and create your account using a unique six-word Diceware master passphrase. See the <a href="/guide#passphrase">Security Guide</a> for how to generate and store your paper recovery sheet.
             </p>
-            <p>
+            <p data-i18n-rich="vw.s4p2">
               Immediately disable new signups in <code class="inline-code">docker-compose.yml</code> so nobody else can register on your instance even if they ever reach your Tailnet:
             </p>
 
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Disable signups after initial account creation</span>
+                <span class="code-block-title" data-i18n="vw.s4code1">Disable signups after initial account creation</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="lockSignupsSnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="lockSignupsSnippet">sed -i 's/SIGNUPS_ALLOWED: "true"/SIGNUPS_ALLOWED: "false"/' ~/vaultwarden/docker-compose.yml
 cd ~/vaultwarden &amp;&amp; docker compose up -d</code></pre>
             </div>
 
-            <h3>Daily SQLite backups (never raw-copy an active database)</h3>
-            <p>
+            <h3 data-i18n="vw.s4h3a">Daily SQLite backups (never raw-copy an active database)</h3>
+            <p data-i18n-rich="vw.s4p3">
               SQLite runs in WAL mode inside Vaultwarden. Use SQLite's online <code class="inline-code">.backup</code> command rather than copying <code class="inline-code">db.sqlite3</code> while the server is writing, then bundle your RSA keys and attachments and encrypt the archive before sending it off-host:
             </p>
 
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">backup-vaultwarden.sh (daily cron + encrypted archive)</span>
+                <span class="code-block-title" data-i18n="vw.s4code2">backup-vaultwarden.sh (daily cron + encrypted archive)</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="backupSnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="backupSnippet">#!/usr/bin/env bash
 set -euo pipefail
@@ -307,35 +316,35 @@ tar -C "$STAGE" -czf - . | age -r "$AGE_RECIPIENT" &gt; "$HOME/vaultwarden-backu
 find "$HOME/vaultwarden-backups" -name 'vw-*.tar.gz.age' -mtime +30 -delete</code></pre>
             </div>
 
-            <p>
+            <p data-i18n-rich="vw.s4p4">
               Sync <code class="inline-code">~/vaultwarden-backups</code> to a second machine, NAS, or encrypted cloud bucket, and test restoring one backup into a fresh temporary container so you know the procedure works before you ever need it.
             </p>
           </section>
 
           <section id="step-4-claviger" class="prose-section">
-            <h2>5. Step 4: Connect Claviger across all your devices</h2>
-            <p>
+            <h2 data-i18n="vw.s5h2">5. Step 4: Connect Claviger across all your devices</h2>
+            <p data-i18n-rich="vw.s5p1">
               Install Tailscale on each device you use (iOS, iPadOS, macOS, Android, Windows, or Linux) and sign in to the same Tailnet. Then install Claviger from the <a href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">Apple App Store</a> or <a href="/#downloads">GitHub Releases</a>.
             </p>
             <ol class="step-list">
               <li class="step-card">
-                <p class="step-kicker">Step 1</p>
-                <h3>Point Claviger at your Tailnet URL</h3>
-                <p>
+                <p class="step-kicker" data-i18n="vw.s5k1">Step 1</p>
+                <h3 data-i18n="vw.s5st1h">Point Claviger at your Tailnet URL</h3>
+                <p data-i18n-rich="vw.s5st1p">
                   Open Claviger, choose <strong>Self-Hosted Vaultwarden</strong>, and enter <code class="inline-code">https://&lt;machine&gt;.&lt;tailnet&gt;.ts.net</code> as the server URL. Because Tailscale provisions a real Let's Encrypt certificate for your MagicDNS hostname, iOS, macOS, Android, and desktop clients trust it automatically with zero custom CA installs.
                 </p>
               </li>
               <li class="step-card">
-                <p class="step-kicker">Step 2</p>
-                <h3>Sign in and enable biometrics + AutoFill</h3>
-                <p>
+                <p class="step-kicker" data-i18n="vw.s5k2">Step 2</p>
+                <h3 data-i18n="vw.s5st2h">Sign in and enable biometrics + AutoFill</h3>
+                <p data-i18n-rich="vw.s5st2p">
                   Sign in with your email and master passphrase. All encryption, Argon2id key derivation, TOTP generation, and passkey signing run strictly on your device. Enable Face ID / Touch ID and turn on system AutoFill and Passkeys per the <a href="/support#setup-faq">Setup FAQ</a>.
                 </p>
               </li>
               <li class="step-card">
-                <p class="step-kicker">Step 3</p>
-                <h3>Work offline without worry</h3>
-                <p>
+                <p class="step-kicker" data-i18n="vw.s5k3">Step 3</p>
+                <h3 data-i18n="vw.s5st3h">Work offline without worry</h3>
+                <p data-i18n-rich="vw.s5st3p">
                   When Tailscale is turned off or you are on an airplane, Claviger keeps your encrypted offline snapshot readable on device so AutoFill, passwords, and TOTP keep working. Whenever Tailscale reconnects, Claviger syncs cleanly. You can also keep a standalone local <code class="inline-code">.claviger</code> vault mounted side by side for items you never want on any server.
                 </p>
               </li>
@@ -343,39 +352,41 @@ find "$HOME/vaultwarden-backups" -name 'vw-*.tar.gz.age' -mtime +30 -delete</cod
           </section>
 
           <section id="step-5-headscale" class="prose-section">
-            <h2>6. Step 5: Full sovereignty with self-hosted Headscale</h2>
-            <p>
+            <h2 data-i18n="vw.s6h2">6. Step 5: Full sovereignty with self-hosted Headscale</h2>
+            <p data-i18n="vw.s6p1">
               Standard Tailscale encrypts your Vaultwarden traffic peer-to-peer with WireGuard, so Tailscale Inc. never sees inside the tunnel. However, Tailscale Inc. still operates the coordination control plane (node discovery, WireGuard public-key exchange, and MagicDNS).
             </p>
-            <p>
+            <p data-i18n-rich="vw.s6p2">
               If you do not want to depend on Tailscale Inc. at all, you can replace the control plane with <strong>Headscale</strong>, an open-source, self-hosted implementation of the Tailscale control server. You keep using the exact same official Tailscale apps on iOS, macOS, Android, Windows, and Linux, simply pointed at your own coordination server:
             </p>
 
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Join your self-hosted Headscale control plane</span>
+                <span class="code-block-title" data-i18n="vw.s6code1">Join your self-hosted Headscale control plane</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="headscaleJoinSnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="headscaleJoinSnippet">sudo tailscale up --login-server https://headscale.&lt;your-domain&gt;</code></pre>
             </div>
 
-            <h3>HTTPS certificates on a Headscale mesh</h3>
-            <p>
+            <h3 data-i18n="vw.s6h3a">HTTPS certificates on a Headscale mesh</h3>
+            <p data-i18n-rich="vw.s6p3">
               Headscale does not use Tailscale Inc.'s managed <code class="inline-code">ts.net</code> certificates. Instead, place a lightweight reverse proxy such as <strong>Caddy</strong> on your Vaultwarden host bound to your mesh IP (or private hostname) and issue automatic Let's Encrypt TLS certificates via <strong>ACME DNS-01</strong> (no public port 80 or 443 required):
             </p>
 
             <div class="verify-panel">
               <div class="code-block-head">
-                <span class="code-block-title">Caddyfile (private DNS-01 HTTPS on a Headscale mesh)</span>
+                <span class="code-block-title" data-i18n="vw.s6code2">Caddyfile (private DNS-01 HTTPS on a Headscale mesh)</span>
                 <button
                   class="copy-mini-btn"
                   type="button"
                   data-copy-target="caddySnippet"
-                 data-i18n="action.copy">Copy</button>
+                  data-i18n="action.copy"
+                >Copy</button>
               </div>
               <pre class="code-pre" dir="ltr"><code id="caddySnippet">vault.&lt;your-domain&gt; {
   tls {
@@ -386,28 +397,28 @@ find "$HOME/vaultwarden-backups" -name 'vw-*.tar.gz.age' -mtime +30 -delete</cod
 }</code></pre>
             </div>
 
-            <p>
+            <p data-i18n-rich="vw.s6p4">
               Point the DNS record for <code class="inline-code">vault.&lt;your-domain&gt;</code> strictly at your server's private mesh IP (or resolve it via Headscale's built-in <code class="inline-code">extra_records</code> DNS), keep public ports closed on the Vaultwarden host, and you have a 100% sovereign personal password stack: your vault, your Vaultwarden server, and your own WireGuard mesh control plane.
             </p>
           </section>
 
           <section id="sources" class="prose-section">
-            <h2>References</h2>
+            <h2 data-i18n="vw.refH2">References</h2>
             <ul>
               <li>
-                Vaultwarden (open-source Bitwarden-compatible server):
+                <span data-i18n="vw.ref1">Vaultwarden (open-source Bitwarden-compatible server):</span>
                 <a href="https://github.com/dani-garcia/vaultwarden" rel="noopener noreferrer">github.com/dani-garcia/vaultwarden</a>
               </li>
               <li>
-                Tailscale Serve (private Tailnet HTTPS reverse proxy):
+                <span data-i18n="vw.ref2">Tailscale Serve (private Tailnet HTTPS reverse proxy):</span>
                 <a href="https://tailscale.com/kb/1312/serve" rel="noopener noreferrer">tailscale.com/kb/1312/serve</a>
               </li>
               <li>
-                Headscale (open-source self-hosted Tailscale control server):
+                <span data-i18n="vw.ref3">Headscale (open-source self-hosted Tailscale control server):</span>
                 <a href="https://github.com/juanfont/headscale" rel="noopener noreferrer">github.com/juanfont/headscale</a>
               </li>
               <li>
-                Claviger Personal Password Management Security Strategy:
+                <span data-i18n="vw.ref4">Claviger Personal Password Management Security Strategy:</span>
                 <a href="/guide">claviger.pro/guide</a>
               </li>
             </ul>

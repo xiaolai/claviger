@@ -1,5 +1,13 @@
-export const SITE_ASSET_VERSION = "20261213-6";
+export const SITE_ASSET_VERSION = "20261213-7";
 export const SITE_LOCALE_STORAGE_KEY = "claviger.site.locale";
+
+export const SITE_LINKS = Object.freeze({
+  vaultwarden: "/vaultwarden",
+  appStore: "https://apps.apple.com/app/id6845828909",
+  guidePassphrase: "/guide#passphrase",
+  downloads: "/#downloads",
+  supportFaq: "/support#setup-faq",
+});
 
 export const SITE_SUPPORTED_LOCALES = Object.freeze([
   "en",
@@ -114,6 +122,17 @@ export function detectInitialSiteLocale() {
   return "en";
 }
 
+function hasExplicitQueryLang() {
+  try {
+    if (typeof window !== "undefined") {
+      return Boolean(new URLSearchParams(window.location.search).get("lang"));
+    }
+  } catch {
+    // Ignore URL errors
+  }
+  return false;
+}
+
 async function loadLocaleCatalog(code) {
   const norm = normalizeSiteLocale(code);
   if (catalogCache.has(norm)) return catalogCache.get(norm);
@@ -148,28 +167,101 @@ export function siteT(key, params = null, fallback = "") {
   return text;
 }
 
+/**
+ * Safely converts lightweight inline formatting tokens into DOM nodes without innerHTML:
+ *   [[linkId|Label]] -> <a href="...">Label</a> (strictly resolved via SITE_LINKS)
+ *   **Bold**         -> <strong>Bold</strong>
+ *   `code`           -> <code class="inline-code">code</code>
+ */
+export function renderSiteRichText(text, doc = typeof document !== "undefined" ? document : null) {
+  if (!doc) return null;
+  const frag = doc.createDocumentFragment();
+  const tokenRx = /\[\[([a-zA-Z0-9_-]+)\|([^\]]+)\]\]|\*\*([^*]+)\*\*|`([^`]+)`/g;
+  let lastIdx = 0;
+  let match;
+  while ((match = tokenRx.exec(text)) !== null) {
+    if (match.index > lastIdx) {
+      frag.append(doc.createTextNode(text.slice(lastIdx, match.index)));
+    }
+    if (match[1] !== undefined) {
+      const href = SITE_LINKS[match[1]];
+      if (href) {
+        const a = doc.createElement("a");
+        a.setAttribute("href", href);
+        if (href.startsWith("https://")) {
+          a.setAttribute("rel", "noopener noreferrer");
+        }
+        a.textContent = match[2];
+        frag.append(a);
+      } else {
+        frag.append(doc.createTextNode(match[2]));
+      }
+    } else if (match[3] !== undefined) {
+      const strong = doc.createElement("strong");
+      strong.textContent = match[3];
+      frag.append(strong);
+    } else if (match[4] !== undefined) {
+      const code = doc.createElement("code");
+      code.className = "inline-code";
+      code.textContent = match[4];
+      frag.append(code);
+    }
+    lastIdx = tokenRx.lastIndex;
+  }
+  if (lastIdx < text.length) {
+    frag.append(doc.createTextNode(text.slice(lastIdx)));
+  }
+  return frag;
+}
+
 export function applySiteTranslations(root = typeof document !== "undefined" ? document : null) {
   if (!root) return;
-  if (typeof document !== "undefined" && document.documentElement) {
-    document.documentElement.lang = activeLocale;
-    document.documentElement.dir = isSiteRtlLocale(activeLocale) ? "rtl" : "ltr";
+  const doc = root.nodeType === 9 ? root : root.ownerDocument || document;
+  if (doc && doc.documentElement) {
+    doc.documentElement.lang = activeLocale;
+    doc.documentElement.dir = isSiteRtlLocale(activeLocale) ? "rtl" : "ltr";
   }
 
-  const titleEl = root.querySelector("title[data-i18n]");
-  if (titleEl) {
+  const titleEl = root.querySelector("head title[data-i18n]") || root.querySelector("title[data-i18n]");
+  if (titleEl && titleEl.closest && titleEl.closest("head")) {
     const key = titleEl.getAttribute("data-i18n");
     if (key) {
       const val = siteT(key, null, titleEl.textContent || "");
-      if (val) document.title = val;
+      if (val && doc) doc.title = val;
     }
   }
 
   root.querySelectorAll("[data-i18n]").forEach((el) => {
-    if (el.tagName === "TITLE") return;
+    if (el.tagName === "TITLE" && el.closest && el.closest("head")) return;
     const key = el.getAttribute("data-i18n");
     if (!key) return;
     const val = siteT(key, null, el.textContent || "");
     if (val) el.textContent = val;
+  });
+
+  root.querySelectorAll("[data-i18n-rich]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-rich");
+    if (!key) return;
+    const val = siteT(key, null, "");
+    if (!val) return;
+    const frag = renderSiteRichText(val, doc);
+    if (frag) {
+      el.replaceChildren(frag);
+    }
+  });
+
+  root.querySelectorAll("[data-i18n-content]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-content");
+    if (!key) return;
+    const val = siteT(key, null, el.getAttribute("content") || "");
+    if (val) el.setAttribute("content", val);
+  });
+
+  root.querySelectorAll("[data-i18n-alt]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-alt");
+    if (!key) return;
+    const val = siteT(key, null, el.getAttribute("alt") || "");
+    if (val) el.setAttribute("alt", val);
   });
 
   root.querySelectorAll("[data-i18n-aria]").forEach((el) => {
@@ -230,9 +322,14 @@ export async function setSiteLocale(code, persist = true) {
     try {
       if (typeof window !== "undefined") {
         window.localStorage.setItem(SITE_LOCALE_STORAGE_KEY, target);
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("lang")) {
+          url.searchParams.set("lang", target);
+          window.history.replaceState(null, "", url.toString());
+        }
       }
     } catch {
-      // Ignore storage access errors
+      // Ignore storage/history access errors
     }
   }
   await loadLocaleCatalog("en");
@@ -255,19 +352,32 @@ export async function setSiteLocale(code, persist = true) {
 
 export async function initSiteI18n() {
   const initial = detectInitialSiteLocale();
+  const explicitQuery = hasExplicitQueryLang();
   populateSiteLanguageSelects();
-  if (initial === "en") {
-    activeLocale = "en";
-    if (typeof document !== "undefined" && document.documentElement) {
-      document.documentElement.lang = "en";
-      document.documentElement.dir = "ltr";
+  try {
+    if (initial === "en") {
+      if (explicitQuery) {
+        try {
+          window.localStorage.setItem(SITE_LOCALE_STORAGE_KEY, "en");
+        } catch {
+          // Ignore storage access errors
+        }
+      }
+      activeLocale = "en";
+      if (typeof document !== "undefined" && document.documentElement) {
+        document.documentElement.lang = "en";
+        document.documentElement.dir = "ltr";
+      }
+      await loadLocaleCatalog("en");
+      populateSiteLanguageSelects();
+      return activeLocale;
     }
-    // Load English catalog in background for dynamic strings & instant switching back
-    await loadLocaleCatalog("en");
+    await setSiteLocale(initial, explicitQuery);
     populateSiteLanguageSelects();
     return activeLocale;
+  } finally {
+    if (typeof document !== "undefined" && document.documentElement) {
+      delete document.documentElement.dataset.i18nPending;
+    }
   }
-  await setSiteLocale(initial, false);
-  populateSiteLanguageSelects();
-  return activeLocale;
 }
