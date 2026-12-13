@@ -36,7 +36,7 @@ const autoLockSelect = document.querySelector("#auto-lock-timeout");
 const headerLanguageSelect = document.querySelector("#header-language-select");
 const securityLanguageSelect = document.querySelector("#security-language-select");
 const appVersionLabel = document.querySelector("#app-version");
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.0.3";
 const APP_METADATA = Object.freeze({
   version: APP_VERSION,
   author: "@xiaolai",

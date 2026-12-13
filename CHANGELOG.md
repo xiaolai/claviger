@@ -2,6 +2,17 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.3] - 2026-12-13
+
+### Highlights
+- **Cross-Platform Vault Import Parity (All 6 Platforms, 22 Locales + RTL):**
+  - Promoted shared `claviger-import` encryption batching (`encrypt_imported_*` + `import-encrypt-batch`, zero new crates) across **Android**, **Web Vault (WASM)**, **Windows Win32**, **Linux GTK4**, **HarmonyOS NEXT**, and **Apple macOS/iOS Empty Vault CTAs**.
+  - Supports 1Password (`.1pux`), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV with zero-knowledge local parsing, 64 MiB bounded reads, secret-free preview before commit, `Skip Duplicates` / `Keep Both`, full passkey (`fido2Credentials`) field encryption, RAM zeroization, and atomic `0600` local vault persistence.
+- **Android Empty Trash (`#7`):**
+  - Added **Empty Trash** on the Android Trash screen with a count-aware confirmation dialog warning that deletion cannot be undone, atomic offline local `.claviger` persistence, fail-closed live server verification, and full 22-locale i18n. Thanks to `@linhui0813-byte` for reporting `#7`!
+- **`claviger.pro` 100% 22-Locale i18n Coverage:**
+  - Completed 100% localized translations across all 5 `claviger.pro` pages and all 22 locales (including Arabic & Hebrew RTL).
+
 ## [1.0.2] - 2026-12-13
 
 ### Highlights

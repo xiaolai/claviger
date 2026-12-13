@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 mode=desktop
 flags=()
-version=1.0.2
+version=1.0.3
 if [[ -f "$root/contracts/app-metadata.json" ]] && command -v python3 >/dev/null 2>&1; then
   contract_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$root/contracts/app-metadata.json" 2>/dev/null || true)
   if [[ -n "$contract_version" ]]; then version=$contract_version; fi
