@@ -185,7 +185,7 @@ verify_appex_autofill_doctor() {
             printf '%s\n' 'FAIL [autofill-doctor]: ClavigerPasswordProvider.appex is missing from Claviger.app/Contents/PlugIns/.' >&2
             return 1
         fi
-        if [ -z "${1_fixture_mode:-}" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
+        if [ "${CLAVIGER_FIXTURE_BUILD:-0}" != "1" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
             printf '%s\n' 'WARN [autofill-doctor]: ClavigerPasswordProvider.appex not embedded.' >&2
         fi
         return 0

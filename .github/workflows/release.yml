@@ -55,6 +55,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Install xcodegen for Credential Provider extension
+        run: brew install xcodegen
       - name: Build macOS DMG and CLI tarball
         env:
           VERSION: ${{ needs.verify-gates.outputs.version }}
@@ -93,7 +95,7 @@ jobs:
         run: |
           mkdir -p release-artifacts "$RUNNER_TEMP/win-pkg/i18n"
           scripts/build-windows-app.sh "$RUNNER_TEMP/win-pkg/Claviger.exe"
-          cp apps/desktop/i18n/*.json "$RUNNER_TEMP/win-pkg/i18n/"
+          cp apps/desktop/locales/*.json "$RUNNER_TEMP/win-pkg/i18n/"
           cp LICENSE "$RUNNER_TEMP/win-pkg/LICENSE"
           (cd "$RUNNER_TEMP/win-pkg" && zip -q -r -X "$GITHUB_WORKSPACE/release-artifacts/Claviger-${VERSION}-windows-x86_64.zip" .)
       - uses: actions/upload-artifact@v4
@@ -123,7 +125,7 @@ jobs:
           archive=$(scripts/build-native-sdk.sh desktop)
           scripts/build-linux-app.sh "$archive" "$RUNNER_TEMP/linux-pkg/claviger"
           xvfb-run -a "$RUNNER_TEMP/linux-pkg/claviger" --smoke
-          cp apps/desktop/i18n/*.json "$RUNNER_TEMP/linux-pkg/i18n/"
+          cp apps/desktop/locales/*.json "$RUNNER_TEMP/linux-pkg/i18n/"
           cp LICENSE "$RUNNER_TEMP/linux-pkg/LICENSE"
           tar -C "$RUNNER_TEMP/linux-pkg" -czf "release-artifacts/claviger-${VERSION}-linux-x86_64.tar.gz" .
           cli_bin=$(scripts/build-native-sdk.sh portable)

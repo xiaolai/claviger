@@ -5503,7 +5503,7 @@ private struct MobileEditSheet: View {
                             ForEach($uris) { $entry in
                                 VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xs) {
                                     HStack {
-                                        TextField(verbatim: "https://example.com", text: $entry.uri)
+                                        TextField("", text: $entry.uri, prompt: Text(verbatim: "https://example.com"))
                                             .keyboardType(.URL)
                                             .textInputAutocapitalization(.never)
                                             .autocorrectionDisabled()
