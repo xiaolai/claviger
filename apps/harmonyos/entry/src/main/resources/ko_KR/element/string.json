@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "저장 위치 선택"
+    },
+    {
+      "name": "import_title",
+      "value": "금고 데이터 가져오기"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 및 Apple 암호 CSV를 지원합니다."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "가져오기 미리 보기"
+    },
+    {
+      "name": "import_format_source",
+      "value": "원본 형식"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "형식 자동 감지"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "내보내기 파일 선택…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "총 항목"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "생성된 폴더"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "중복"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "건너뜀"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "일치하는 항목이 있을 때"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "중복 건너뛰기"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "모두 유지"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "로컬 전용 영지식 구문 분석"
+    },
+    {
+      "name": "import_importing",
+      "value": "가져오는 중…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "가져오기 완료"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "항목 %d개, 폴더 %d개를 가져왔습니다(%d개 건너뜀)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "가져오기 실패: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "가져오기 형식을 인식할 수 없습니다. 1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "항목 없음"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "새 항목"
     }
   ]
 }

@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Die Master-Passwörter stimmen nicht überein.",
   "ERR_PASSWORD_REQUIRED": "Geben Sie ein Master-Passwort ein.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Lokale Safe-Datei konnte nicht erstellt werden. Prüfen Sie den Zielpfad.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Wählen Sie einen .claviger-Dateipfad."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Wählen Sie einen .claviger-Dateipfad.",
+  "IMPORT_VAULT": "Tresordaten importieren",
+  "IMPORT_TITLE": "Tresordaten importieren",
+  "IMPORT_SUBTITLE_SUPPORTED": "Unterstützt 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV und Apple-Passwörter CSV.",
+  "IMPORT_PREVIEW_TITLE": "Importvorschau",
+  "IMPORT_SKIP_DUPLICATES": "Duplikate überspringen",
+  "IMPORT_KEEP_BOTH": "Beide behalten",
+  "IMPORT_PRIVACY_TITLE": "Rein lokale Zero-Knowledge-Verarbeitung",
+  "IMPORT_IN_PROGRESS": "Wird importiert…",
+  "IMPORT_COMPLETE": "Import abgeschlossen",
+  "IMPORT_DONE_FMT": "%d Objekte, %d Ordner importiert (%d übersprungen).",
+  "IMPORT_FAILED": "Import fehlgeschlagen: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Importformat nicht erkannt. Wähle 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV.",
+  "EMPTY_VAULT_NO_ITEMS": "Keine Objekte"
 }

@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Speicherort wählen"
+    },
+    {
+      "name": "import_title",
+      "value": "Tresordaten importieren"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Unterstützt 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV und Apple-Passwörter CSV."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Importvorschau"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Quellformat"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Format automatisch erkennen"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Exportdatei auswählen…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Objekte gesamt"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Erstellte Ordner"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Duplikate"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Übersprungen"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Bei vorhandenen Treffern"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Duplikate überspringen"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Beide behalten"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Rein lokale Zero-Knowledge-Verarbeitung"
+    },
+    {
+      "name": "import_importing",
+      "value": "Wird importiert…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Import abgeschlossen"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "%d Objekte, %d Ordner importiert (%d übersprungen)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Import fehlgeschlagen: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Importformat nicht erkannt. Wähle 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Keine Objekte"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Neues Objekt"
     }
   ]
 }

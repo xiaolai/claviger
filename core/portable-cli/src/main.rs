@@ -747,6 +747,7 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
                         keyfile.as_deref(),
                         &raw,
                         *format,
+                        true,
                     )?;
                     serde_json::to_string_pretty(&summary).map_err(|_| Failure::Schema)?
                 }

@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Ana parolalar eşleşmiyor.",
   "ERR_PASSWORD_REQUIRED": "Bir ana parola girin.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Yerel kasa dosyası oluşturulamadı. Hedef yolu kontrol edin.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Bir .claviger dosya yolu seçin."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Bir .claviger dosya yolu seçin.",
+  "IMPORT_VAULT": "Kasa verilerini içe aktar",
+  "IMPORT_TITLE": "Kasa verilerini içe aktar",
+  "IMPORT_SUBTITLE_SUPPORTED": "Desteklenen biçimler: 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV.",
+  "IMPORT_PREVIEW_TITLE": "İçe aktarma önizlemesi",
+  "IMPORT_SKIP_DUPLICATES": "Yinelenen öğeleri atla",
+  "IMPORT_KEEP_BOTH": "İkisini de tut",
+  "IMPORT_PRIVACY_TITLE": "Sıfır bilgi ilkesiyle yerel dosya işleme",
+  "IMPORT_IN_PROGRESS": "İçe aktarılıyor…",
+  "IMPORT_COMPLETE": "İçe aktarma tamamlandı",
+  "IMPORT_DONE_FMT": "%d öğe ve %d klasör içe aktarıldı (%d atlandı).",
+  "IMPORT_FAILED": "İçe aktarma başarısız oldu: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin.",
+  "EMPTY_VAULT_NO_ITEMS": "Öğe yok"
 }

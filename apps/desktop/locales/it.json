@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Le password principali non coincidono.",
   "ERR_PASSWORD_REQUIRED": "Inserisci una password principale.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Impossibile creare il file cassaforte locale. Verifica il percorso.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Scegli un percorso per il file .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Scegli un percorso per il file .claviger.",
+  "IMPORT_VAULT": "Importa dati nella cassaforte",
+  "IMPORT_TITLE": "Importa dati nella cassaforte",
+  "IMPORT_SUBTITLE_SUPPORTED": "Formati supportati: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV).",
+  "IMPORT_PREVIEW_TITLE": "Anteprima dell’importazione",
+  "IMPORT_SKIP_DUPLICATES": "Ignora duplicati",
+  "IMPORT_KEEP_BOTH": "Conserva entrambi",
+  "IMPORT_PRIVACY_TITLE": "Analisi locale a conoscenza zero",
+  "IMPORT_IN_PROGRESS": "Importazione in corso…",
+  "IMPORT_COMPLETE": "Importazione completata",
+  "IMPORT_DONE_FMT": "Importazione completata: %d elementi e %d cartelle (%d ignorati).",
+  "IMPORT_FAILED": "Importazione non riuscita: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV).",
+  "EMPTY_VAULT_NO_ITEMS": "Nessun elemento"
 }

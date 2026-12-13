@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "เลือกตำแหน่งบันทึก"
+    },
+    {
+      "name": "import_title",
+      "value": "นำเข้าข้อมูลตู้นิรภัย"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "รองรับไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple"
+    },
+    {
+      "name": "import_preview_title",
+      "value": "ตัวอย่างการนำเข้า"
+    },
+    {
+      "name": "import_format_source",
+      "value": "รูปแบบต้นทาง"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "ตรวจหารูปแบบอัตโนมัติ"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "เลือกไฟล์ที่ส่งออก…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "รายการทั้งหมด"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "โฟลเดอร์ที่สร้าง"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "รายการซ้ำ"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "ข้ามแล้ว"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "เมื่อพบรายการที่ตรงกัน"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "ข้ามรายการซ้ำ"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "เก็บทั้งสองรายการ"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "อ่านไฟล์ในเครื่องเท่านั้น ผู้ให้บริการเข้าถึงข้อมูลไม่ได้"
+    },
+    {
+      "name": "import_importing",
+      "value": "กำลังนำเข้า…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "นำเข้าเสร็จแล้ว"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "นำเข้า %d รายการและ %d โฟลเดอร์แล้ว (ข้าม %d รายการ)"
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "นำเข้าไม่สำเร็จ: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple"
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "ไม่มีรายการ"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "รายการใหม่"
     }
   ]
 }

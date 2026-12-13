@@ -105,4 +105,30 @@
         <item quantity="one">ग़लत PIN (%1$d प्रयास शेष)</item>
         <item quantity="other">ग़लत PIN (%1$d प्रयास शेष)</item>
     </plurals>
+    <string name="import_title">वॉल्ट का डेटा इंपोर्ट करें</string>
+    <string name="import_subtitle_supported">1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।</string>
+    <string name="import_preview_title">इंपोर्ट का प्रीव्यू</string>
+    <string name="import_format_source">स्रोत का फ़ॉर्मैट</string>
+    <string name="import_format_auto">फ़ॉर्मैट अपने आप पहचानें</string>
+    <string name="import_choose_file">एक्सपोर्ट फ़ाइल चुनें…</string>
+    <string name="import_stat_total">कुल आइटम</string>
+    <string name="import_stat_folders">बनाए गए फ़ोल्डर</string>
+    <string name="import_stat_duplicates">डुप्लिकेट</string>
+    <string name="import_stat_skipped">छोड़े गए</string>
+    <string name="import_when_matching">जब वही आइटम पहले से मौजूद हों</string>
+    <string name="import_strategy_skip">डुप्लिकेट छोड़ें</string>
+    <string name="import_strategy_keep_both">दोनों रखें</string>
+    <string name="import_privacy_title">ज़ीरो-नॉलेज प्रोसेसिंग, सिर्फ़ इस Mac पर</string>
+    <string name="import_importing">इंपोर्ट किया जा रहा है…</string>
+    <string name="import_complete_title">इंपोर्ट पूरा हुआ</string>
+    <string name="import_warnings_count_fmt">चेतावनियाँ (%1$d)</string>
+    <string name="import_button_count_fmt">इंपोर्ट करें (%1$d)</string>
+    <string name="import_done_fmt">%1$d आइटम और %2$d फ़ोल्डर इंपोर्ट किए गए (%3$d छोड़े गए)।</string>
+    <string name="import_failed_fmt">इंपोर्ट नहीं हो सका: %1$s</string>
+    <string name="import_error_empty">चुनी गई फ़ाइल खाली है।</string>
+    <string name="import_error_encrypted_unsupported">एन्क्रिप्ट की गई Bitwarden JSON फ़ाइलें यहाँ इंपोर्ट नहीं की जा सकतीं। बिना एन्क्रिप्शन वाली JSON फ़ाइल एक्सपोर्ट करें या .claviger वॉल्ट फ़ाइल खोलें।</string>
+    <string name="import_error_no_items">चुनी गई फ़ाइल में इंपोर्ट करने लायक कोई वॉल्ट आइटम नहीं मिला।</string>
+    <string name="import_error_unsupported">इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।</string>
+    <string name="vault_empty_no_items">कोई आइटम नहीं है</string>
+    <string name="vault_new_item">नया आइटम</string>
 </resources>

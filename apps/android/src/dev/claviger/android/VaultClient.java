@@ -586,6 +586,23 @@ final class VaultClient {
         return StandardVaultWriteSupport.verifyStandardFolderReceipt(receipt);
     }
 
+    UUID createCipherEncrypted(Session session, JSONObject standardCipherBody, BooleanSupplier current) throws Exception {
+        if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
+            throw new IllegalStateException("Open the vault online before importing items.");
+        }
+        URI server = origin(session.snapshot.getString("server"));
+        if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);
+        if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+        JSONObject receipt;
+        try {
+            receipt = call(server, Route.STANDARD_CIPHER_CREATE, standardCipherBody.toString(), null, session.access);
+        } catch (HttpFailure failure) {
+            if (failure.status == 401) throw new SecurityException("Sign in again before importing items.");
+            throw new IllegalStateException("Unable to import item to server.");
+        }
+        return StandardVaultWriteSupport.verifyStandardCreateReceipt(receipt);
+    }
+
     boolean updateFolder(Session session, UUID id, String name, BooleanSupplier current) throws Exception {
         if (!VaultWriteMode.ENABLED || session.access == null || !current.getAsBoolean()) {
             throw new IllegalStateException("Open the vault online before renaming a folder.");

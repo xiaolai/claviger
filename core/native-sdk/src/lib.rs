@@ -45,7 +45,7 @@ pub unsafe extern "C" fn claviger_sdk_invoke(
     output_length: *mut usize,
     unlocked: *const SymmetricCryptoKey,
 ) -> *mut u8 {
-    if input.is_null() || output_length.is_null() || input_length > 64 * 1024 * 1024 {
+    if input.is_null() || output_length.is_null() || input_length > 92 * 1024 * 1024 {
         return std::ptr::null_mut();
     }
     let make_response = || {
@@ -102,6 +102,10 @@ pub unsafe extern "C" fn claviger_sdk_invoke(
                 Some("create-local-vault") => create_local_vault(&value),
                 Some("derive-local-keys") => derive_local_keys(&value),
                 Some("rewrap-local-key") => rewrap_local_key(&value),
+                #[cfg(not(target_arch = "wasm32"))]
+                Some("import-encrypt-batch") => {
+                    import_ffi::invoke_import_encrypt_batch(&value, unlocked.ok_or("password")?)
+                }
                 _ => invoke(value),
             }) {
             Ok(result) => json!({"result": result}),

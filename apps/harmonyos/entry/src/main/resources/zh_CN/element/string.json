@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "选择保存位置"
+    },
+    {
+      "name": "import_title",
+      "value": "导入密码库数据"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "支持 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。"
+    },
+    {
+      "name": "import_preview_title",
+      "value": "导入预览"
+    },
+    {
+      "name": "import_format_source",
+      "value": "来源格式"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "自动检测格式"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "选择导出文件…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "项目总数"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "新建文件夹"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "重复项"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "已跳过"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "存在匹配项目时"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "跳过重复项"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "同时保留"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "纯本地零知识解析"
+    },
+    {
+      "name": "import_importing",
+      "value": "正在导入…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "导入完成"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "已导入 %d 个项目、%d 个文件夹（跳过 %d 个）。"
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "导入失败：%s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "无法识别导入格式。请选择 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。"
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "暂无项目"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "新建项目"
     }
   ]
 }

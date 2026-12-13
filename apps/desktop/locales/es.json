@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Las contraseñas maestras no coinciden.",
   "ERR_PASSWORD_REQUIRED": "Introduce una contraseña maestra.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "No se pudo crear el archivo de bóveda local. Comprueba la ruta.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Elige una ruta de archivo .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Elige una ruta de archivo .claviger.",
+  "IMPORT_VAULT": "Importar datos de bóveda",
+  "IMPORT_TITLE": "Importar datos de bóveda",
+  "IMPORT_SUBTITLE_SUPPORTED": "Compatible con 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV.",
+  "IMPORT_PREVIEW_TITLE": "Vista previa de importación",
+  "IMPORT_SKIP_DUPLICATES": "Omitir duplicados",
+  "IMPORT_KEEP_BOTH": "Conservar ambos",
+  "IMPORT_PRIVACY_TITLE": "Análisis local de conocimiento cero",
+  "IMPORT_IN_PROGRESS": "Importando…",
+  "IMPORT_COMPLETE": "Importación completada",
+  "IMPORT_DONE_FMT": "Se importaron %d elementos y %d carpetas (%d omitidos).",
+  "IMPORT_FAILED": "Error al importar: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "No se pudo reconocer el formato. Elige 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV.",
+  "EMPTY_VAULT_NO_ITEMS": "Sin elementos"
 }

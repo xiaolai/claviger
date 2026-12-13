@@ -1513,6 +1513,70 @@ enum FixtureLocalSoak {
         NSApp.terminate(nil)
     }
 
+    static func captureEmptyVaultImportProof(model: VaultModel, outputDir: String) async {
+        let outDirURL = URL(fileURLWithPath: outputDir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outDirURL, withIntermediateDirectories: true)
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-empty-imp-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let vaultURL = tempDir.appendingPathComponent("empty-proof.claviger")
+        let phrase = "empty-proof-" + UUID().uuidString
+
+        model.createLocalVault(at: vaultURL, password: phrase)
+        for _ in 0..<200 {
+            if model.phase == .open && !model.pending { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard model.phase == .open else {
+            ClavigerAppDelegate.explicitQuitFromMenuBar = true
+            NSApp.terminate(nil)
+            return
+        }
+
+        func captureWindow(_ window: NSWindow, to path: String) {
+            window.makeKeyAndOrderFront(nil)
+            window.displayIfNeeded()
+            let winID = window.windowNumber
+            var ok = false
+            if winID > 0 {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                proc.arguments = ["-x", "-o", "-l", String(winID), path]
+                try? proc.run()
+                proc.waitUntilExit()
+                if proc.terminationStatus == 0,
+                   let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                   let size = attrs[.size] as? Int, size > 2048 {
+                    ok = true
+                }
+            }
+            if !ok, let contentView = window.contentView {
+                let bounds = contentView.bounds
+                if let rep = contentView.bitmapImageRepForCachingDisplay(in: bounds) {
+                    contentView.cacheDisplay(in: bounds, to: rep)
+                    if let png = rep.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: path))
+                    }
+                }
+            }
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        if let mainWindow = NSApp.windows.first(where: { ClavigerAppDelegate.isMainVaultWindow($0) }) {
+            try? await Task.sleep(for: .milliseconds(600))
+            captureWindow(mainWindow, to: outDirURL.appendingPathComponent("macos-empty-vault-cta.png").path)
+
+            model.importWizardOpen = true
+            try? await Task.sleep(for: .milliseconds(600))
+            let targetWin = mainWindow.attachedSheet ?? mainWindow
+            captureWindow(targetWin, to: outDirURL.appendingPathComponent("macos-import-wizard-sheet.png").path)
+            model.importWizardOpen = false
+        }
+
+        try? FileManager.default.removeItem(at: tempDir)
+        ClavigerAppDelegate.explicitQuitFromMenuBar = true
+        NSApp.terminate(nil)
+    }
+
     private static func writeResult(_ url: URL?, payload: [String: Any]) {
         guard let url, let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else {
             return

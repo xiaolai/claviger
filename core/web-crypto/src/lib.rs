@@ -1,9 +1,13 @@
 use claviger_native_sdk::{
+    claviger_import::{
+        preview_import, ImportFormat, ImportOptions, MAX_INPUT_BYTES,
+    },
     claviger_policy::{
         build_standard_cipher_put_payload, detail_layout, origin_match, quick_actions,
         DetailItemInput, QuickActionContext, QuickActionItemInput, StandardCipherPutOptions,
     },
     claviger_search::{LifecycleState, RawVaultItem, SearchIndex, SearchRequest},
+    import_ffi::{extract_duplicate_keys_from_decrypted_items, prepare_import_batch},
     search_ffi::raw_vault_item_from_decrypted_json,
     VaultKey, create_local_vault_material, derive_local_vault_keys as native_derive_local_vault_keys,
     generate_passphrase, generate_password, hash_for_server, password_health, totp_at,
@@ -282,6 +286,73 @@ impl OpenVault {
         let result = self.key.encrypt_create(&input);
         clear_plaintext(&mut input);
         result.map(|value| value.to_string()).map_err(|_| invalid())
+    }
+
+    /// Zero-network dry-run import preview deduplicated against this unlocked vault's items.
+    pub fn import_preview(&self, data: &[u8], format: &str) -> Result<String, JsError> {
+        if data.is_empty() {
+            return Err(JsError::new("empty_input"));
+        }
+        if data.len() > MAX_INPUT_BYTES {
+            return Err(JsError::new("input_too_large"));
+        }
+        let fmt = ImportFormat::parse_str(format)
+            .ok_or_else(|| JsError::new("unsupported_format"))?;
+        let existing_keys = self
+            .items
+            .as_array()
+            .map(|items| extract_duplicate_keys_from_decrypted_items(items))
+            .unwrap_or_default();
+        let preview = preview_import(
+            data,
+            &ImportOptions {
+                format: fmt,
+                existing_keys,
+            },
+        )
+        .map_err(|err| JsError::new(err.code()))?;
+        serde_json::to_string(&preview).map_err(|_| invalid())
+    }
+
+    /// Atomic Parse + Dedup + Folder-Map + Encrypt batch inside WASM memory.
+    /// Plaintext imported secrets never cross the WASM boundary into JS heap.
+    pub fn prepare_import(
+        &self,
+        data: &[u8],
+        format: &str,
+        skip_duplicates: bool,
+    ) -> Result<String, JsError> {
+        if data.is_empty() {
+            return Err(JsError::new("empty_input"));
+        }
+        if data.len() > MAX_INPUT_BYTES {
+            return Err(JsError::new("input_too_large"));
+        }
+        let fmt = ImportFormat::parse_str(format)
+            .ok_or_else(|| JsError::new("unsupported_format"))?;
+        let existing_keys = self
+            .items
+            .as_array()
+            .map(|items| extract_duplicate_keys_from_decrypted_items(items))
+            .unwrap_or_default();
+        let mut existing_folders: Vec<(String, String)> = Vec::new();
+        if let Some(folders) = self.folders.as_array() {
+            for f in folders {
+                if let (Some(id), Some(name)) = (f["id"].as_str(), f["name"].as_str()) {
+                    existing_folders.push((id.to_owned(), name.to_owned()));
+                }
+            }
+        }
+        let batch = prepare_import_batch(
+            data,
+            fmt,
+            skip_duplicates,
+            existing_keys,
+            &existing_folders,
+            &self.key,
+        )
+        .map_err(JsError::new)?;
+        serde_json::to_string(&batch).map_err(|_| invalid())
     }
 
     fn set_projection(

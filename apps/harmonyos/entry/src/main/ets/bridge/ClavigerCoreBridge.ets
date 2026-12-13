@@ -21,6 +21,47 @@ export interface NativeSearchResponse {
   hits: NativeSearchHit[];
 }
 
+export interface ImportPreviewCounts {
+  total: number;
+  login: number;
+  note: number;
+  card: number;
+  identity: number;
+  sshKey: number;
+}
+
+export interface ImportPreviewWarning {
+  line?: number;
+  code: string;
+  message: string;
+}
+
+export interface ImportPreviewSampleItem {
+  name: string;
+  kind: string;
+  subtitle: string;
+  isDuplicate: boolean;
+}
+
+export interface ImportPreviewResult {
+  format: string;
+  folderCount: number;
+  counts: ImportPreviewCounts;
+  duplicateCount: number;
+  skippedCount: number;
+  warnings: ImportPreviewWarning[];
+  sampleItems?: ImportPreviewSampleItem[];
+}
+
+export interface ImportCommitSummary {
+  format: string;
+  importedCount: number;
+  duplicatesSkipped: number;
+  foldersAdded: number;
+  skippedCount: number;
+  warnings: ImportPreviewWarning[];
+}
+
 export interface ClavigerNativeModule {
   createLocalVault?(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
   unlockLocalVault(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
@@ -37,6 +78,8 @@ export interface ClavigerNativeModule {
   recordSearchUse?(itemId: string, query: string, nowEpochSecs: number): boolean;
   policyDetailLayout?(itemJson: string): string;
   policyOriginMatch?(savedUrisJson: string, targetUrl: string, matchMode: number): string;
+  importPreview?(dataBase64: string, format?: string): string;
+  importCommit?(dataBase64: string, format?: string, skipDuplicates?: boolean): string;
 }
 
 const DEMO_CIPHERS: CipherItem[] = [
@@ -454,6 +497,42 @@ class ClavigerCoreBridgeImpl {
     }
     return null;
   }
+
+  public importPreview(dataBase64: string, format: string = 'auto'): ImportPreviewResult {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (!dataBase64 || dataBase64.trim().length === 0) {
+      throw new Error('Selected import file is empty.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.importPreview === 'function') {
+      const raw = this.nativeModule.importPreview(dataBase64, format);
+      return JSON.parse(raw) as ImportPreviewResult;
+    }
+    throw new Error(
+      'Native vault core (libclaviger_ohos_napi.so) importPreview is not loaded.'
+    );
+  }
+
+  public importCommit(
+    dataBase64: string,
+    format: string = 'auto',
+    skipDuplicates: boolean = true
+  ): ImportCommitSummary {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (!dataBase64 || dataBase64.trim().length === 0) {
+      throw new Error('Selected import file is empty.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.importCommit === 'function') {
+      const raw = this.nativeModule.importCommit(dataBase64, format, skipDuplicates);
+      return JSON.parse(raw) as ImportCommitSummary;
+    }
+    throw new Error(
+      'Native vault core (libclaviger_ohos_napi.so) importCommit is not loaded.'
+    );
+  }
 }
 
 export const clavigerCore = new ClavigerCoreBridgeImpl();
@@ -504,4 +583,16 @@ export function verifyMasterPassword(candidate: string): boolean {
 
 export function searchCiphers(query: string, limit: number = 100): string[] | null {
   return clavigerCore.searchCiphers(query, limit);
+}
+
+export function importPreview(dataBase64: string, format: string = 'auto'): ImportPreviewResult {
+  return clavigerCore.importPreview(dataBase64, format);
+}
+
+export function importCommit(
+  dataBase64: string,
+  format: string = 'auto',
+  skipDuplicates: boolean = true
+): ImportCommitSummary {
+  return clavigerCore.importCommit(dataBase64, format, skipDuplicates);
 }

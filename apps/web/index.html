@@ -137,6 +137,7 @@
           <button id="vault-health" type="button" data-i18n="vault.health">Vault Health</button>
           <button id="open-generator" type="button" data-i18n="vault.generator">Generator</button>
           <button id="new-item" type="button" hidden data-i18n="vault.newItem">New item</button>
+          <button id="import-vault" type="button" hidden data-i18n="vault.import">Import Vault Data</button>
           <button id="manage-lifecycle" type="button" hidden data-i18n="vault.archiveTrash">Archive &amp; Trash</button>
         </div>
         <section id="attachment-recovery" hidden aria-label="Attachment recovery">
@@ -339,6 +340,71 @@
       <div class="actions">
         <button type="button" id="create-close" data-i18n="common.cancel">Cancel</button>
         <button type="submit" id="create-save" data-i18n="creator.saveItem">Save item</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="import-dialog" aria-labelledby="import-dialog-title">
+    <form id="import-form" autocomplete="off">
+      <h2 id="import-dialog-title" data-i18n="import.title">Import Vault Data</h2>
+      <p class="local-vault-note" data-i18n="import.subtitleSupported">Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.</p>
+      <label>
+        <span data-i18n="import.formatSource">Source Format</span>
+        <select id="import-format">
+          <option value="auto" data-i18n="import.formatAuto">Auto-Detect Format</option>
+          <option value="1pux" dir="ltr">1Password (.1pux)</option>
+          <option value="bitwarden-json" dir="ltr">Bitwarden JSON (.json)</option>
+          <option value="bitwarden-csv" dir="ltr">Bitwarden CSV (.csv)</option>
+          <option value="chrome-csv" dir="ltr">Chrome / Edge / Brave CSV (.csv)</option>
+          <option value="apple-csv" dir="ltr">Apple Passwords CSV (.csv)</option>
+        </select>
+      </label>
+      <label class="import-file-picker">
+        <span data-i18n="import.chooseFile">Choose Export File…</span>
+        <input id="import-file" type="file" accept=".1pux,.json,.csv,*/*">
+      </label>
+      <p id="import-file-name" class="import-file-name" dir="ltr" hidden></p>
+      <section id="import-preview" class="import-preview" hidden aria-label="Import preview">
+        <div class="import-preview-header">
+          <h3 data-i18n="import.previewTitle">Import Preview</h3>
+          <span id="import-detected-format" class="import-format-badge" dir="ltr"></span>
+        </div>
+        <div class="import-stats-grid">
+          <div class="import-stat">
+            <span class="import-stat-label" data-i18n="import.statTotal">Total Items</span>
+            <strong id="import-stat-total">0</strong>
+          </div>
+          <div class="import-stat">
+            <span class="import-stat-label" data-i18n="import.statFolders">Folders Created</span>
+            <strong id="import-stat-folders">0</strong>
+          </div>
+          <div class="import-stat">
+            <span class="import-stat-label" data-i18n="import.statDuplicates">Duplicates</span>
+            <strong id="import-stat-duplicates">0</strong>
+          </div>
+          <div class="import-stat">
+            <span class="import-stat-label" data-i18n="import.statSkipped">Skipped</span>
+            <strong id="import-stat-skipped">0</strong>
+          </div>
+        </div>
+        <div id="import-type-breakdown" class="import-type-breakdown"></div>
+        <label class="import-strategy-row">
+          <span data-i18n="import.whenMatching">When matching items exist</span>
+          <select id="import-duplicate-strategy">
+            <option value="skip" data-i18n="import.strategySkip">Skip Duplicates</option>
+            <option value="keep" data-i18n="import.strategyKeepBoth">Keep Both</option>
+          </select>
+        </label>
+        <ul id="import-sample-list" class="import-sample-list" aria-label="Preview items"></ul>
+        <details id="import-warnings-panel" class="import-warnings-panel" hidden>
+          <summary id="import-warnings-summary"></summary>
+          <ul id="import-warnings-list" class="import-warnings-list"></ul>
+        </details>
+      </section>
+      <p class="import-privacy-note" data-i18n="import.privacyTitle">Local-only zero-knowledge parsing</p>
+      <p id="import-status" role="status"></p>
+      <div class="actions">
+        <button type="button" id="import-close" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" id="import-confirm" class="primary-btn" disabled data-i18n="import.title">Import Vault Data</button>
       </div>
     </form>
   </dialog>

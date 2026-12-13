@@ -216,6 +216,7 @@ enum ClavigerMetrics {
         static let importWizardIdealHeight: CGFloat = 560
         static let importPreviewListHeight: CGFloat = 220
         static let authFormMaxWidth: CGFloat = 420
+        static let emptyVaultActionMaxWidth: CGFloat = 210
     }
 
     enum Popover {

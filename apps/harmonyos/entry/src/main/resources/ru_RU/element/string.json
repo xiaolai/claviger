@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Выбрать место сохранения"
+    },
+    {
+      "name": "import_title",
+      "value": "Импорт данных хранилища"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Поддерживаются файлы экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge и Brave (CSV), а также из приложения «Пароли» Apple (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Предпросмотр импорта"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Исходный формат"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Определять формат автоматически"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Выбрать файл экспорта…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Всего записей"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Создано папок"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Дубликаты"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Пропущено"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "При совпадении записей"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Пропустить дубликаты"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Сохранить обе записи"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Локальная обработка с нулевым разглашением"
+    },
+    {
+      "name": "import_importing",
+      "value": "Импорт…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Импорт завершён"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "Импорт завершён. Записей: %d, папок: %d, пропущено: %d."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Не удалось импортировать данные: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Не удалось распознать формат файла. Выберите файл экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge или Brave (CSV) либо из приложения «Пароли» Apple (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Нет записей"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Новая запись"
     }
   ]
 }

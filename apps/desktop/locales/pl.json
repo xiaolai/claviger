@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Hasła główne nie są zgodne.",
   "ERR_PASSWORD_REQUIRED": "Wpisz hasło główne.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Nie udało się utworzyć pliku lokalnego sejfu. Sprawdź ścieżkę.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Wybierz ścieżkę pliku .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Wybierz ścieżkę pliku .claviger.",
+  "IMPORT_VAULT": "Importuj dane do sejfu",
+  "IMPORT_TITLE": "Importuj dane do sejfu",
+  "IMPORT_SUBTITLE_SUPPORTED": "Obsługiwane formaty: 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV).",
+  "IMPORT_PREVIEW_TITLE": "Podgląd importu",
+  "IMPORT_SKIP_DUPLICATES": "Pomiń duplikaty",
+  "IMPORT_KEEP_BOTH": "Zachowaj obie wersje",
+  "IMPORT_PRIVACY_TITLE": "Lokalne przetwarzanie bez ujawniania danych",
+  "IMPORT_IN_PROGRESS": "Importowanie…",
+  "IMPORT_COMPLETE": "Import zakończony",
+  "IMPORT_DONE_FMT": "Zaimportowano: %d (rzeczy), %d (foldery). Pominięto: %d.",
+  "IMPORT_FAILED": "Import nie powiódł się: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV).",
+  "EMPTY_VAULT_NO_ITEMS": "Brak elementów"
 }

@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "As senhas mestras não coincidem.",
   "ERR_PASSWORD_REQUIRED": "Digite uma senha mestra.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Não foi possível criar o arquivo do cofre local. Verifique o caminho.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Escolha um caminho de arquivo .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Escolha um caminho de arquivo .claviger.",
+  "IMPORT_VAULT": "Importar dados para o cofre",
+  "IMPORT_TITLE": "Importar dados para o cofre",
+  "IMPORT_SUBTITLE_SUPPORTED": "Formatos compatíveis: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge e Brave (CSV) e Senhas da Apple (CSV).",
+  "IMPORT_PREVIEW_TITLE": "Prévia da importação",
+  "IMPORT_SKIP_DUPLICATES": "Ignorar duplicados",
+  "IMPORT_KEEP_BOTH": "Manter ambos",
+  "IMPORT_PRIVACY_TITLE": "Processamento local com conhecimento zero",
+  "IMPORT_IN_PROGRESS": "Importando…",
+  "IMPORT_COMPLETE": "Importação concluída",
+  "IMPORT_DONE_FMT": "Itens importados: %d. Pastas importadas: %d (%d ignorados no total).",
+  "IMPORT_FAILED": "Falha na importação: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV).",
+  "EMPTY_VAULT_NO_ITEMS": "Nenhum item"
 }

@@ -109,4 +109,30 @@
         <item quantity="many">Nieprawidłowy PIN (pozostało %1$d prób)</item>
         <item quantity="other">Nieprawidłowy PIN (pozostało %1$d prób)</item>
     </plurals>
+    <string name="import_title">Importuj dane do sejfu</string>
+    <string name="import_subtitle_supported">Obsługiwane formaty: 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV).</string>
+    <string name="import_preview_title">Podgląd importu</string>
+    <string name="import_format_source">Format źródłowy</string>
+    <string name="import_format_auto">Wykryj format automatycznie</string>
+    <string name="import_choose_file">Wybierz plik eksportu…</string>
+    <string name="import_stat_total">Łączna liczba rzeczy</string>
+    <string name="import_stat_folders">Utworzone foldery</string>
+    <string name="import_stat_duplicates">Duplikaty</string>
+    <string name="import_stat_skipped">Pominięto</string>
+    <string name="import_when_matching">Gdy w sejfie są już takie same rzeczy</string>
+    <string name="import_strategy_skip">Pomiń duplikaty</string>
+    <string name="import_strategy_keep_both">Zachowaj obie wersje</string>
+    <string name="import_privacy_title">Lokalne przetwarzanie bez ujawniania danych</string>
+    <string name="import_importing">Importowanie…</string>
+    <string name="import_complete_title">Import zakończony</string>
+    <string name="import_warnings_count_fmt">Ostrzeżenia (%1$d)</string>
+    <string name="import_button_count_fmt">Importuj (%1$d)</string>
+    <string name="import_done_fmt">Zaimportowano: %1$d (rzeczy), %2$d (foldery). Pominięto: %3$d.</string>
+    <string name="import_failed_fmt">Import nie powiódł się: %1$s</string>
+    <string name="import_error_empty">Wybrany plik jest pusty.</string>
+    <string name="import_error_encrypted_unsupported">Import zaszyfrowanych plików JSON z Bitwarden jest niedostępny. Wyeksportuj niezaszyfrowany plik JSON lub otwórz plik sejfu .claviger.</string>
+    <string name="import_error_no_items">Wybrany plik nie zawiera żadnych rzeczy, które można zaimportować do sejfu.</string>
+    <string name="import_error_unsupported">Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV).</string>
+    <string name="vault_empty_no_items">Brak elementów</string>
+    <string name="vault_new_item">Nowa rzecz</string>
 </resources>

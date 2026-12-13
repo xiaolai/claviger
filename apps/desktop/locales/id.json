@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Kata sandi utama tidak cocok.",
   "ERR_PASSWORD_REQUIRED": "Masukkan kata sandi utama.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Tidak dapat membuat file brankas lokal. Periksa jalur tujuan.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Pilih jalur file .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Pilih jalur file .claviger.",
+  "IMPORT_VAULT": "Impor Data Brankas",
+  "IMPORT_TITLE": "Impor Data Brankas",
+  "IMPORT_SUBTITLE_SUPPORTED": "Mendukung 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV).",
+  "IMPORT_PREVIEW_TITLE": "Pratinjau Impor",
+  "IMPORT_SKIP_DUPLICATES": "Lewati Duplikat",
+  "IMPORT_KEEP_BOTH": "Simpan Keduanya",
+  "IMPORT_PRIVACY_TITLE": "Pemrosesan lokal dengan prinsip zero-knowledge",
+  "IMPORT_IN_PROGRESS": "Mengimpor…",
+  "IMPORT_COMPLETE": "Impor Selesai",
+  "IMPORT_DONE_FMT": "%d item dan %d folder diimpor (%d dilewati).",
+  "IMPORT_FAILED": "Impor gagal: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).",
+  "EMPTY_VAULT_NO_ITEMS": "Tidak Ada Item"
 }

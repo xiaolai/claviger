@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Wybierz lokalizację zapisu"
+    },
+    {
+      "name": "import_title",
+      "value": "Importuj dane do sejfu"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Obsługiwane formaty: 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Podgląd importu"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Format źródłowy"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Wykryj format automatycznie"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Wybierz plik eksportu…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Łączna liczba rzeczy"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Utworzone foldery"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Duplikaty"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Pominięto"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Gdy w sejfie są już takie same rzeczy"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Pomiń duplikaty"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Zachowaj obie wersje"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Lokalne przetwarzanie bez ujawniania danych"
+    },
+    {
+      "name": "import_importing",
+      "value": "Importowanie…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Import zakończony"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "Zaimportowano: %d (rzeczy), %d (foldery). Pominięto: %d."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Import nie powiódł się: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Brak elementów"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Nowa rzecz"
     }
   ]
 }

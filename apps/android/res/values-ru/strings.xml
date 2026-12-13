@@ -109,4 +109,30 @@
         <item quantity="many">Неверный PIN (осталось %1$d попыток)</item>
         <item quantity="other">Неверный PIN (осталось %1$d попыток)</item>
     </plurals>
+    <string name="import_title">Импорт данных хранилища</string>
+    <string name="import_subtitle_supported">Поддерживаются файлы экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge и Brave (CSV), а также из приложения «Пароли» Apple (CSV).</string>
+    <string name="import_preview_title">Предпросмотр импорта</string>
+    <string name="import_format_source">Исходный формат</string>
+    <string name="import_format_auto">Определять формат автоматически</string>
+    <string name="import_choose_file">Выбрать файл экспорта…</string>
+    <string name="import_stat_total">Всего записей</string>
+    <string name="import_stat_folders">Создано папок</string>
+    <string name="import_stat_duplicates">Дубликаты</string>
+    <string name="import_stat_skipped">Пропущено</string>
+    <string name="import_when_matching">При совпадении записей</string>
+    <string name="import_strategy_skip">Пропустить дубликаты</string>
+    <string name="import_strategy_keep_both">Сохранить обе записи</string>
+    <string name="import_privacy_title">Локальная обработка с нулевым разглашением</string>
+    <string name="import_importing">Импорт…</string>
+    <string name="import_complete_title">Импорт завершён</string>
+    <string name="import_warnings_count_fmt">Предупреждения (%1$d)</string>
+    <string name="import_button_count_fmt">Импортировать (%1$d)</string>
+    <string name="import_done_fmt">Импорт завершён. Записей: %1$d, папок: %2$d, пропущено: %3$d.</string>
+    <string name="import_failed_fmt">Не удалось импортировать данные: %1$s</string>
+    <string name="import_error_empty">Выбранный файл пуст.</string>
+    <string name="import_error_encrypted_unsupported">Зашифрованные файлы экспорта Bitwarden в формате JSON не поддерживаются. Экспортируйте данные в незашифрованный JSON или откройте файл хранилища .claviger.</string>
+    <string name="import_error_no_items">В выбранном файле нет записей, которые можно импортировать.</string>
+    <string name="import_error_unsupported">Не удалось распознать формат файла. Выберите файл экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge или Brave (CSV) либо из приложения «Пароли» Apple (CSV).</string>
+    <string name="vault_empty_no_items">Нет записей</string>
+    <string name="vault_new_item">Новая запись</string>
 </resources>

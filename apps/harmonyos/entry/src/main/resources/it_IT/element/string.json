@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Scegli posizione di salvataggio"
+    },
+    {
+      "name": "import_title",
+      "value": "Importa dati nella cassaforte"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Formati supportati: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Anteprima dell’importazione"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Formato di origine"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Rileva automaticamente il formato"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Scegli file esportato…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Totale elementi"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Cartelle create"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Duplicati"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Ignorati"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Se esistono elementi corrispondenti"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Ignora duplicati"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Conserva entrambi"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Analisi locale a conoscenza zero"
+    },
+    {
+      "name": "import_importing",
+      "value": "Importazione in corso…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Importazione completata"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "Importazione completata: %d elementi e %d cartelle (%d ignorati)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Importazione non riuscita: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Nessun elemento"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Nuovo elemento"
     }
   ]
 }

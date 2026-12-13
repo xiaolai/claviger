@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Huvudlösenorden matchar inte.",
   "ERR_PASSWORD_REQUIRED": "Ange ett huvudlösenord.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Kunde inte skapa den lokala valvfilen. Kontrollera sökvägen.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Välj en sökväg för .claviger-filen."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Välj en sökväg för .claviger-filen.",
+  "IMPORT_VAULT": "Importera valvdata",
+  "IMPORT_TITLE": "Importera valvdata",
+  "IMPORT_SUBTITLE_SUPPORTED": "Stöder 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV).",
+  "IMPORT_PREVIEW_TITLE": "Förhandsvisning av import",
+  "IMPORT_SKIP_DUPLICATES": "Hoppa över dubbletter",
+  "IMPORT_KEEP_BOTH": "Behåll båda",
+  "IMPORT_PRIVACY_TITLE": "Lokal bearbetning utan insyn",
+  "IMPORT_IN_PROGRESS": "Importerar …",
+  "IMPORT_COMPLETE": "Importen är klar",
+  "IMPORT_DONE_FMT": "Importerade %d objekt och %d mappar (%d hoppades över).",
+  "IMPORT_FAILED": "Importen misslyckades: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).",
+  "EMPTY_VAULT_NO_ITEMS": "Inga objekt"
 }

@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Майстер-паролі не збігаються.",
   "ERR_PASSWORD_REQUIRED": "Введіть майстер-пароль.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Не вдалося створити файл локального сховища. Перевірте шлях.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Виберіть шлях до файлу .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Виберіть шлях до файлу .claviger.",
+  "IMPORT_VAULT": "Імпорт даних сховища",
+  "IMPORT_TITLE": "Імпорт даних сховища",
+  "IMPORT_SUBTITLE_SUPPORTED": "Підтримуються файли експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV).",
+  "IMPORT_PREVIEW_TITLE": "Попередній перегляд імпорту",
+  "IMPORT_SKIP_DUPLICATES": "Пропустити дублікати",
+  "IMPORT_KEEP_BOTH": "Зберегти обидва",
+  "IMPORT_PRIVACY_TITLE": "Локальна обробка з нульовим розголошенням",
+  "IMPORT_IN_PROGRESS": "Імпортування…",
+  "IMPORT_COMPLETE": "Імпорт завершено",
+  "IMPORT_DONE_FMT": "Імпортовано записів: %d, папок: %d. Пропущено: %d.",
+  "IMPORT_FAILED": "Не вдалося імпортувати: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).",
+  "EMPTY_VAULT_NO_ITEMS": "Немає записів"
 }

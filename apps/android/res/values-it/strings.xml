@@ -105,4 +105,30 @@
         <item quantity="one">PIN errato (%1$d tentativo rimasto)</item>
         <item quantity="other">PIN errato (%1$d tentativi rimasti)</item>
     </plurals>
+    <string name="import_title">Importa dati nella cassaforte</string>
+    <string name="import_subtitle_supported">Formati supportati: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV).</string>
+    <string name="import_preview_title">Anteprima dell’importazione</string>
+    <string name="import_format_source">Formato di origine</string>
+    <string name="import_format_auto">Rileva automaticamente il formato</string>
+    <string name="import_choose_file">Scegli file esportato…</string>
+    <string name="import_stat_total">Totale elementi</string>
+    <string name="import_stat_folders">Cartelle create</string>
+    <string name="import_stat_duplicates">Duplicati</string>
+    <string name="import_stat_skipped">Ignorati</string>
+    <string name="import_when_matching">Se esistono elementi corrispondenti</string>
+    <string name="import_strategy_skip">Ignora duplicati</string>
+    <string name="import_strategy_keep_both">Conserva entrambi</string>
+    <string name="import_privacy_title">Analisi locale a conoscenza zero</string>
+    <string name="import_importing">Importazione in corso…</string>
+    <string name="import_complete_title">Importazione completata</string>
+    <string name="import_warnings_count_fmt">Avvisi (%1$d)</string>
+    <string name="import_button_count_fmt">Importa (%1$d)</string>
+    <string name="import_done_fmt">Importazione completata: %1$d elementi e %2$d cartelle (%3$d ignorati).</string>
+    <string name="import_failed_fmt">Importazione non riuscita: %1$s</string>
+    <string name="import_error_empty">Il file selezionato è vuoto.</string>
+    <string name="import_error_encrypted_unsupported">Questo strumento non supporta i file JSON cifrati di Bitwarden. Esporta un file JSON non cifrato oppure apri una cassaforte .claviger.</string>
+    <string name="import_error_no_items">Il file selezionato non contiene elementi da importare nella cassaforte.</string>
+    <string name="import_error_unsupported">Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV).</string>
+    <string name="vault_empty_no_items">Nessun elemento</string>
+    <string name="vault_new_item">Nuovo elemento</string>
 </resources>

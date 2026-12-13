@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "選擇儲存位置"
+    },
+    {
+      "name": "import_title",
+      "value": "匯入密碼庫資料"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "支援 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。"
+    },
+    {
+      "name": "import_preview_title",
+      "value": "匯入預覽"
+    },
+    {
+      "name": "import_format_source",
+      "value": "來源格式"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "自動偵測格式"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "選擇匯出檔案…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "項目總數"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "新增資料夾"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "重複項"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "已略過"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "存在相符項目時"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "略過重複項"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "兩者皆保留"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "純本機零知識解析"
+    },
+    {
+      "name": "import_importing",
+      "value": "正在匯入…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "匯入完成"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "已匯入 %d 個項目、%d 個資料夾（略過 %d 個）。"
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "匯入失敗：%s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。"
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "沒有項目"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "新增項目"
     }
   ]
 }

@@ -449,6 +449,41 @@ data class OmniSearchScopeBuckets(
     val trashCount: Int = 0,
 )
 
+data class VaultImportSampleRow(
+    val name: String,
+    val kind: String,
+    val subtitle: String,
+    val isDuplicate: Boolean,
+)
+
+data class VaultImportWarningRow(
+    val line: Int?,
+    val code: String,
+    val message: String,
+)
+
+data class VaultImportDialogState(
+    val fileName: String = "",
+    val selectedFormat: String = "auto",
+    val detectedFormat: String = "",
+    val totalCount: Int = 0,
+    val loginCount: Int = 0,
+    val noteCount: Int = 0,
+    val cardCount: Int = 0,
+    val identityCount: Int = 0,
+    val sshKeyCount: Int = 0,
+    val folderCount: Int = 0,
+    val duplicateCount: Int = 0,
+    val skippedCount: Int = 0,
+    val skipDuplicates: Boolean = true,
+    val warnings: List<VaultImportWarningRow> = emptyList(),
+    val sampleItems: List<VaultImportSampleRow> = emptyList(),
+    val isPreviewReady: Boolean = false,
+    val isCommitting: Boolean = false,
+    val progressMessage: String? = null,
+    val errorMessage: String? = null,
+)
+
 data class VaultUiState(
     val unlocked: Boolean = false,
     val keyfileReadOnly: Boolean = false,
@@ -505,6 +540,7 @@ data class VaultUiState(
     val repromptError: String? = null,
     val isVerifyingReprompt: Boolean = false,
     val vaultRevision: Long = 0L,
+    val importDialogState: VaultImportDialogState? = null,
     val searchHitsById: Map<String, OmniSearchHitMeta> = emptyMap(),
     val searchBuckets: OmniSearchScopeBuckets = OmniSearchScopeBuckets(),
     val searchDidYouMean: String? = null,
@@ -604,6 +640,7 @@ class VaultViewModel(
     // The document picker may recreate the Activity. Retain only the encrypted file, never the password.
     private var pendingLocalVaultCreation: ByteArray? = null
     private var pendingLocalVaultExport: ByteArray? = null
+    private var pendingVaultImportBytes: ByteArray? = null
     private var sessionEpoch: Long = 0L
     @Volatile
     private var syncedLocalVaultRevision: Long = -1L
@@ -1419,6 +1456,83 @@ class VaultViewModel(
     private fun clearPendingLocalVaultPayloads() {
         clearPendingLocalVaultCreation()
         clearPendingLocalVaultExport()
+        clearPendingVaultImport()
+    }
+
+    internal fun stagePendingVaultImportBytes(bytes: ByteArray, fileName: String, format: String = "auto") {
+        pendingVaultImportBytes?.fill(0)
+        pendingVaultImportBytes = bytes
+        _uiState.update {
+            it.copy(
+                importDialogState = VaultImportDialogState(
+                    fileName = fileName,
+                    selectedFormat = format,
+                ),
+            )
+        }
+    }
+
+    internal fun copyPendingVaultImportBytes(): ByteArray? =
+        pendingVaultImportBytes?.copyOf()
+
+    fun updateVaultImportFormat(format: String) {
+        _uiState.update { state ->
+            val current = state.importDialogState ?: return@update state
+            state.copy(
+                importDialogState = current.copy(
+                    selectedFormat = format,
+                    errorMessage = null,
+                ),
+            )
+        }
+    }
+
+    fun updateVaultImportSkipDuplicates(skipDuplicates: Boolean) {
+        _uiState.update { state ->
+            val current = state.importDialogState ?: return@update state
+            state.copy(importDialogState = current.copy(skipDuplicates = skipDuplicates))
+        }
+    }
+
+    internal fun setVaultImportPreview(preview: VaultImportDialogState) {
+        _uiState.update { state ->
+            state.copy(importDialogState = preview)
+        }
+    }
+
+    internal fun setVaultImportProgress(committing: Boolean, message: String? = null) {
+        _uiState.update { state ->
+            val current = state.importDialogState ?: return@update state
+            state.copy(
+                importDialogState = current.copy(
+                    isCommitting = committing,
+                    progressMessage = message,
+                    errorMessage = if (committing) null else current.errorMessage,
+                ),
+            )
+        }
+    }
+
+    internal fun setVaultImportError(message: String) {
+        _uiState.update { state ->
+            val current = state.importDialogState ?: VaultImportDialogState()
+            state.copy(
+                importDialogState = current.copy(
+                    isCommitting = false,
+                    isPreviewReady = false,
+                    progressMessage = null,
+                    errorMessage = message,
+                ),
+            )
+        }
+    }
+
+    fun clearPendingVaultImport() {
+        pendingVaultImportBytes?.fill(0)
+        pendingVaultImportBytes = null
+        _uiState.update { state ->
+            if (state.importDialogState == null) state else state.copy(importDialogState = null)
+        }
     }
 
     internal fun pendingLocalVault(): PendingLocalVault? = pendingLocalVault
@@ -1853,6 +1967,8 @@ class VaultViewModel(
         activeUnlockKey?.fill(0)
         activeUnlockKey = null
         activeUnlockMethod = UnlockMethod.MasterPassword
+        pendingVaultImportBytes?.fill(0)
+        pendingVaultImportBytes = null
         if (clearClipboard) {
             clipboardClearCallback?.invoke()
         }

@@ -105,4 +105,30 @@
         <item quantity="one">Sai mã PIN (còn %1$d lần thử)</item>
         <item quantity="other">Sai mã PIN (còn %1$d lần thử)</item>
     </plurals>
+    <string name="import_title">Nhập dữ liệu vào kho</string>
+    <string name="import_subtitle_supported">Hỗ trợ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV).</string>
+    <string name="import_preview_title">Xem trước dữ liệu nhập</string>
+    <string name="import_format_source">Định dạng nguồn</string>
+    <string name="import_format_auto">Tự động nhận dạng định dạng</string>
+    <string name="import_choose_file">Chọn tệp đã xuất…</string>
+    <string name="import_stat_total">Tổng số mục</string>
+    <string name="import_stat_folders">Thư mục đã tạo</string>
+    <string name="import_stat_duplicates">Mục trùng lặp</string>
+    <string name="import_stat_skipped">Đã bỏ qua</string>
+    <string name="import_when_matching">Khi đã có mục trùng khớp</string>
+    <string name="import_strategy_skip">Bỏ qua mục trùng lặp</string>
+    <string name="import_strategy_keep_both">Giữ cả hai</string>
+    <string name="import_privacy_title">Phân tích cục bộ, không tiết lộ dữ liệu</string>
+    <string name="import_importing">Đang nhập…</string>
+    <string name="import_complete_title">Đã nhập xong</string>
+    <string name="import_warnings_count_fmt">Cảnh báo (%1$d)</string>
+    <string name="import_button_count_fmt">Nhập (%1$d)</string>
+    <string name="import_done_fmt">Đã nhập %1$d mục và %2$d thư mục (bỏ qua %3$d).</string>
+    <string name="import_failed_fmt">Không thể nhập: %1$s</string>
+    <string name="import_error_empty">Tệp đã chọn không có nội dung.</string>
+    <string name="import_error_encrypted_unsupported">Tính năng nhập này không hỗ trợ tệp JSON mã hóa của Bitwarden. Hãy xuất tệp JSON không mã hóa hoặc mở tệp kho .claviger.</string>
+    <string name="import_error_no_items">Không tìm thấy mục nào có thể nhập vào kho trong tệp đã chọn.</string>
+    <string name="import_error_unsupported">Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).</string>
+    <string name="vault_empty_no_items">Không có mục nào</string>
+    <string name="vault_new_item">Mục mới</string>
 </resources>

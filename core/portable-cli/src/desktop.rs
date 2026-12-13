@@ -260,7 +260,6 @@ pub struct CreateField {
     value: *const c_char,
 }
 
-#[cfg(any(feature = "create", feature = "attachment-write"))]
 fn text_result(
     result_status: *mut c_int,
     operation: impl FnOnce() -> Result<String, Failure>,
@@ -358,6 +357,82 @@ pub unsafe extern "C" fn claviger_desktop_open(
     result_status: *mut c_int,
 ) -> *mut ConnectedVault {
     unsafe { open(server, email, password, otp, None, result_status) }
+}
+
+/// Returns `1` when the unlocked vault supports local import (`claviger_desktop_import_*`), else `0`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_can_import(vault: *const ConnectedVault) -> c_int {
+    ffi_guard(0, || {
+        c_int::from(unsafe { vault.as_ref() }.is_some_and(ConnectedVault::desktop_can_import))
+    })
+}
+
+/// Performs a bounded (64 MiB), zero-network dry-run import preview of `file_path` against the
+/// unlocked `vault` (deduping against existing items). Free the returned UTF-8 JSON with `claviger_desktop_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_import_preview(
+    vault: *const ConnectedVault,
+    file_path: *const c_char,
+    format: *const c_char,
+    result_status: *mut c_int,
+) -> *mut c_char {
+    use claviger_native_sdk::claviger_import::ImportFormat;
+    text_result(result_status, || {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let path_str = unsafe { argument(file_path)? }.trim();
+        if path_str.is_empty() {
+            return Err(Failure::Input);
+        }
+        let fmt = if format.is_null() {
+            ImportFormat::Auto
+        } else {
+            let fmt_str = unsafe { limited_argument(format, 64)? };
+            ImportFormat::parse_str(fmt_str).ok_or(Failure::Input)?
+        };
+        vault.desktop_import_preview(Path::new(path_str), fmt)
+    })
+}
+
+/// Imports `file_path` into an unlocked local `.claviger` vault atomically (`0600`), returning a
+/// refreshed `ConnectedVault` handle. On success, if `summary_json_out` is non-null, writes a
+/// heap-allocated UTF-8 summary JSON string (free with `claviger_desktop_free`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_import_commit(
+    vault: *const ConnectedVault,
+    file_path: *const c_char,
+    format: *const c_char,
+    skip_duplicates: c_int,
+    summary_json_out: *mut *mut c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    use claviger_native_sdk::claviger_import::ImportFormat;
+    if !summary_json_out.is_null() {
+        unsafe { *summary_json_out = ptr::null_mut() };
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let path_str = unsafe { argument(file_path)? }.trim();
+        if path_str.is_empty() {
+            return Err(Failure::Input);
+        }
+        let fmt = if format.is_null() {
+            ImportFormat::Auto
+        } else {
+            let fmt_str = unsafe { limited_argument(format, 64)? };
+            ImportFormat::parse_str(fmt_str).ok_or(Failure::Input)?
+        };
+        vault.desktop_import_commit(Path::new(path_str), fmt, skip_duplicates != 0)
+    }));
+    match result {
+        Ok(Ok((updated, summary_json))) => {
+            if !summary_json_out.is_null() {
+                unsafe { *summary_json_out = text(summary_json) };
+            }
+            publish(Ok(Ok(updated)), result_status)
+        }
+        Ok(Err(err)) => publish(Ok(Err(err)), result_status),
+        Err(panic_payload) => publish(Err(panic_payload), result_status),
+    }
 }
 
 /// Creates a new local `.claviger` (`CLAVIGER_VAULT` v1, Argon2id + AES-256-GCM) file
@@ -1246,6 +1321,103 @@ mod tests {
             claviger_desktop_free_cache(ptr::null_mut(), 0);
             claviger_desktop_health_free(ptr::null_mut());
             claviger_desktop_attachment_free(ptr::null_mut());
+            assert_eq!(claviger_desktop_can_import(ptr::null()), 0);
+            let mut st: c_int = -1;
+            assert!(claviger_desktop_import_preview(ptr::null(), ptr::null(), ptr::null(), &mut st).is_null());
+            assert_eq!(st, 1);
+            let mut sum_out: *mut c_char = ptr::null_mut();
+            assert!(claviger_desktop_import_commit(ptr::null(), ptr::null(), ptr::null(), 1, &mut sum_out, &mut st).is_null());
+            assert_eq!(st, 1);
+            assert!(sum_out.is_null());
         }
+    }
+
+    #[test]
+    fn desktop_import_preview_commit_dedup_and_invalid_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("claviger-desktop-imp-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("DesktopImport.claviger");
+        let csv_path = dir.join("chrome.csv");
+        let enc_json_path = dir.join("encrypted_bw.json");
+
+        std::fs::write(
+            &csv_path,
+            b"name,url,username,password,note\nGitHub,https://github.com/login,octocat,SynthPass!123,dev\nGitLab,https://gitlab.com,dev2,SynthPass!456,ci\n",
+        )
+        .unwrap();
+        std::fs::write(&enc_json_path, br#"{"encrypted":true,"items":[]}"#).unwrap();
+
+        let v_c = CString::new(vault_path.to_str().unwrap()).unwrap();
+        let pw_c = CString::new("DesktopMaster!2026").unwrap();
+        let csv_c = CString::new(csv_path.to_str().unwrap()).unwrap();
+        let enc_c = CString::new(enc_json_path.to_str().unwrap()).unwrap();
+        let auto_c = CString::new("auto").unwrap();
+
+        unsafe {
+            let mut st: c_int = -1;
+            let vault = claviger_desktop_create_local_vault(v_c.as_ptr(), pw_c.as_ptr(), ptr::null(), &mut st);
+            assert_eq!(st, 0);
+            assert!(!vault.is_null());
+            assert_eq!(claviger_desktop_can_import(vault), 1);
+
+            // Preview valid Chrome CSV
+            let prev_ptr = claviger_desktop_import_preview(vault, csv_c.as_ptr(), auto_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            assert!(!prev_ptr.is_null());
+            let prev: serde_json::Value = serde_json::from_str(CStr::from_ptr(prev_ptr).to_str().unwrap()).unwrap();
+            claviger_desktop_free(prev_ptr);
+            assert_eq!(prev["format"], "chrome-csv");
+            assert_eq!(prev["counts"]["login"], 2);
+            assert_eq!(prev["duplicateCount"], 0);
+
+            // Reject encrypted Bitwarden JSON
+            let bad_ptr = claviger_desktop_import_preview(vault, enc_c.as_ptr(), ptr::null(), &mut st);
+            assert!(bad_ptr.is_null());
+            assert_eq!(st, 1);
+
+            // Commit first import (skip_duplicates = 1)
+            let mut sum_ptr: *mut c_char = ptr::null_mut();
+            let v2 = claviger_desktop_import_commit(vault, csv_c.as_ptr(), auto_c.as_ptr(), 1, &mut sum_ptr, &mut st);
+            assert_eq!(st, 0);
+            assert!(!v2.is_null());
+            assert!(!sum_ptr.is_null());
+            let sum: serde_json::Value = serde_json::from_str(CStr::from_ptr(sum_ptr).to_str().unwrap()).unwrap();
+            claviger_desktop_free(sum_ptr);
+            assert_eq!(sum["importedCount"], 2);
+            assert_eq!(sum["duplicatesSkipped"], 0);
+            assert_eq!(claviger_desktop_count(v2), 2);
+            claviger_desktop_close(vault);
+
+            // Second preview detects 2 duplicates
+            let prev2_ptr = claviger_desktop_import_preview(v2, csv_c.as_ptr(), ptr::null(), &mut st);
+            assert_eq!(st, 0);
+            let prev2: serde_json::Value = serde_json::from_str(CStr::from_ptr(prev2_ptr).to_str().unwrap()).unwrap();
+            claviger_desktop_free(prev2_ptr);
+            assert_eq!(prev2["duplicateCount"], 2);
+
+            // Second commit with skip_duplicates = 1 adds 0 items
+            let mut sum2_ptr: *mut c_char = ptr::null_mut();
+            let v3 = claviger_desktop_import_commit(v2, csv_c.as_ptr(), ptr::null(), 1, &mut sum2_ptr, &mut st);
+            assert_eq!(st, 0);
+            let sum2: serde_json::Value = serde_json::from_str(CStr::from_ptr(sum2_ptr).to_str().unwrap()).unwrap();
+            claviger_desktop_free(sum2_ptr);
+            assert_eq!(sum2["importedCount"], 0);
+            assert_eq!(sum2["duplicatesSkipped"], 2);
+            assert_eq!(claviger_desktop_count(v3), 2);
+            claviger_desktop_close(v2);
+
+            // Third commit with skip_duplicates = 0 ("Keep Both") adds 2 more items
+            let mut sum3_ptr: *mut c_char = ptr::null_mut();
+            let v4 = claviger_desktop_import_commit(v3, csv_c.as_ptr(), ptr::null(), 0, &mut sum3_ptr, &mut st);
+            assert_eq!(st, 0);
+            let sum3: serde_json::Value = serde_json::from_str(CStr::from_ptr(sum3_ptr).to_str().unwrap()).unwrap();
+            claviger_desktop_free(sum3_ptr);
+            assert_eq!(sum3["importedCount"], 2);
+            assert_eq!(claviger_desktop_count(v4), 4);
+            claviger_desktop_close(v3);
+            claviger_desktop_close(v4);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

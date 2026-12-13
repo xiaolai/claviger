@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "마스터 비밀번호가 일치하지 않습니다.",
   "ERR_PASSWORD_REQUIRED": "마스터 비밀번호를 입력하세요.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "로컬 금고 파일을 만들 수 없습니다. 저장 경로를 확인하세요.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": ".claviger 파일 경로를 선택하세요."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": ".claviger 파일 경로를 선택하세요.",
+  "IMPORT_VAULT": "금고 데이터 가져오기",
+  "IMPORT_TITLE": "금고 데이터 가져오기",
+  "IMPORT_SUBTITLE_SUPPORTED": "1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 및 Apple 암호 CSV를 지원합니다.",
+  "IMPORT_PREVIEW_TITLE": "가져오기 미리 보기",
+  "IMPORT_SKIP_DUPLICATES": "중복 건너뛰기",
+  "IMPORT_KEEP_BOTH": "모두 유지",
+  "IMPORT_PRIVACY_TITLE": "로컬 전용 영지식 구문 분석",
+  "IMPORT_IN_PROGRESS": "가져오는 중…",
+  "IMPORT_COMPLETE": "가져오기 완료",
+  "IMPORT_DONE_FMT": "항목 %d개, 폴더 %d개를 가져왔습니다(%d개 건너뜀).",
+  "IMPORT_FAILED": "가져오기 실패: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "가져오기 형식을 인식할 수 없습니다. 1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요.",
+  "EMPTY_VAULT_NO_ITEMS": "항목 없음"
 }

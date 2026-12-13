@@ -437,22 +437,62 @@ export struct VaultListPage {
   @Builder
   CipherListBody() {
     if (this.filteredCiphers().length === 0) {
-      Column({ space: ClavigerSpacing.sm }) {
-        SymbolGlyph($r('sys.symbol.magnifyingglass'))
-          .fontSize(ClavigerIconSize.hero)
-          .fontColor([getClavigerColors(this.darkMode).textTertiary])
-        Text(this.searchQuery.trim().length > 0 ? 'No matching items' : 'No items in this category')
-          .fontSize(ClavigerTypography.body)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(getClavigerColors(this.darkMode).textSecondary)
-        Text('Try a different search or tap + to add a new item.')
-          .fontSize(ClavigerTypography.rowSubtitle)
-          .fontColor(getClavigerColors(this.darkMode).textTertiary)
+      if (this.ciphers.length === 0 && this.searchQuery.trim().length === 0) {
+        Column({ space: ClavigerSpacing.md }) {
+          SymbolGlyph($r('sys.symbol.lock'))
+            .fontSize(ClavigerIconSize.hero)
+            .fontColor([getClavigerColors(this.darkMode).textTertiary])
+          Text($r('app.string.vault_empty_no_items'))
+            .fontSize(ClavigerTypography.sectionTitle)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(getClavigerColors(this.darkMode).textPrimary)
+          Text($r('app.string.import_subtitle_supported'))
+            .fontSize(ClavigerTypography.rowSubtitle)
+            .fontColor(getClavigerColors(this.darkMode).textSecondary)
+            .textAlign(TextAlign.Center)
+            .padding({ left: ClavigerSpacing.lg, right: ClavigerSpacing.lg })
+          Row({ space: ClavigerSpacing.sm }) {
+            Button($r('app.string.import_title'))
+              .height(ClavigerLayout.compactTouchTarget)
+              .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+              .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+              .borderRadius(ClavigerRadius.control)
+              .onClick(() => {
+                this.showSettings = true;
+              })
+
+            Button($r('app.string.vault_new_item'))
+              .height(ClavigerLayout.compactTouchTarget)
+              .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              .borderRadius(ClavigerRadius.control)
+              .onClick(() => {
+                this.openNewCipher();
+              })
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      } else {
+        Column({ space: ClavigerSpacing.sm }) {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(ClavigerIconSize.hero)
+            .fontColor([getClavigerColors(this.darkMode).textTertiary])
+          Text(this.searchQuery.trim().length > 0 ? 'No matching items' : 'No items in this category')
+            .fontSize(ClavigerTypography.body)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(getClavigerColors(this.darkMode).textSecondary)
+          Text('Try a different search or tap + to add a new item.')
+            .fontSize(ClavigerTypography.rowSubtitle)
+            .fontColor(getClavigerColors(this.darkMode).textTertiary)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
       }
-      .width('100%')
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
     } else {
       List({ space: ClavigerSpacing.xs }) {
         ForEach(this.filteredCiphers(), (item: CipherItem) => {
@@ -843,7 +883,10 @@ export struct VaultListPage {
               onBack: () => {
                 this.showSettings = false;
               },
-              onLockVault: this.onLocked
+              onLockVault: this.onLocked,
+              onImported: () => {
+                this.refreshCiphers();
+              }
             })
           } else if (this.editingCipher !== null) {
             CipherEditPage({

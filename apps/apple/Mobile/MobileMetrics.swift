@@ -60,6 +60,7 @@ enum MobileMetrics {
         static let keypadButtonSize: CGFloat = 56
         static let brandMarkHero: CGFloat = 64
         static let authMaxWidth: CGFloat = 480
+        static let emptyVaultActionMaxWidth: CGFloat = 240
         static let notesMinLines: Int = 3
         static let notesMaxLines: Int = 8
         static let brandCornerRatio: CGFloat = 0.2237

@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "सहेजने का स्थान चुनें"
+    },
+    {
+      "name": "import_title",
+      "value": "वॉल्ट का डेटा इंपोर्ट करें"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।"
+    },
+    {
+      "name": "import_preview_title",
+      "value": "इंपोर्ट का प्रीव्यू"
+    },
+    {
+      "name": "import_format_source",
+      "value": "स्रोत का फ़ॉर्मैट"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "फ़ॉर्मैट अपने आप पहचानें"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "एक्सपोर्ट फ़ाइल चुनें…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "कुल आइटम"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "बनाए गए फ़ोल्डर"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "डुप्लिकेट"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "छोड़े गए"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "जब वही आइटम पहले से मौजूद हों"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "डुप्लिकेट छोड़ें"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "दोनों रखें"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "ज़ीरो-नॉलेज प्रोसेसिंग, सिर्फ़ इस Mac पर"
+    },
+    {
+      "name": "import_importing",
+      "value": "इंपोर्ट किया जा रहा है…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "इंपोर्ट पूरा हुआ"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "%d आइटम और %d फ़ोल्डर इंपोर्ट किए गए (%d छोड़े गए)।"
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "इंपोर्ट नहीं हो सका: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।"
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "कोई आइटम नहीं है"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "नया आइटम"
     }
   ]
 }

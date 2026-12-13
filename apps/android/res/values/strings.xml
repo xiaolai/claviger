@@ -105,4 +105,30 @@
         <item quantity="one">Incorrect PIN (%1$d attempt left)</item>
         <item quantity="other">Incorrect PIN (%1$d attempts left)</item>
     </plurals>
+    <string name="import_title">Import Vault Data</string>
+    <string name="import_subtitle_supported">Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.</string>
+    <string name="import_preview_title">Import Preview</string>
+    <string name="import_format_source">Source Format</string>
+    <string name="import_format_auto">Auto-Detect Format</string>
+    <string name="import_choose_file">Choose Export File…</string>
+    <string name="import_stat_total">Total Items</string>
+    <string name="import_stat_folders">Folders Created</string>
+    <string name="import_stat_duplicates">Duplicates</string>
+    <string name="import_stat_skipped">Skipped</string>
+    <string name="import_when_matching">When matching items exist</string>
+    <string name="import_strategy_skip">Skip Duplicates</string>
+    <string name="import_strategy_keep_both">Keep Both</string>
+    <string name="import_privacy_title">Local-only zero-knowledge parsing</string>
+    <string name="import_importing">Importing…</string>
+    <string name="import_complete_title">Import Complete</string>
+    <string name="import_warnings_count_fmt">Warnings (%1$d)</string>
+    <string name="import_button_count_fmt">Import (%1$d)</string>
+    <string name="import_done_fmt">Imported %1$d items, %2$d folders (%3$d skipped).</string>
+    <string name="import_failed_fmt">Import failed: %1$s</string>
+    <string name="import_error_empty">The selected file is empty.</string>
+    <string name="import_error_encrypted_unsupported">Encrypted Bitwarden JSON exports are not supported here. Export an unencrypted JSON or open a .claviger vault file instead.</string>
+    <string name="import_error_no_items">No importable vault items were found in the selected file.</string>
+    <string name="import_error_unsupported">Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.</string>
+    <string name="vault_empty_no_items">No Items</string>
+    <string name="vault_new_item">New Item</string>
 </resources>

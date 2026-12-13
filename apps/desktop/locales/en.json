@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Master passwords do not match.",
   "ERR_PASSWORD_REQUIRED": "Enter a master password.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Could not create the local vault file. Check the destination path.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Choose a .claviger file path."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Choose a .claviger file path.",
+  "IMPORT_VAULT": "Import Vault Data",
+  "IMPORT_TITLE": "Import Vault Data",
+  "IMPORT_SUBTITLE_SUPPORTED": "Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.",
+  "IMPORT_PREVIEW_TITLE": "Import Preview",
+  "IMPORT_SKIP_DUPLICATES": "Skip Duplicates",
+  "IMPORT_KEEP_BOTH": "Keep Both",
+  "IMPORT_PRIVACY_TITLE": "Local-only zero-knowledge parsing",
+  "IMPORT_IN_PROGRESS": "Importing…",
+  "IMPORT_COMPLETE": "Import Complete",
+  "IMPORT_DONE_FMT": "Imported %d items, %d folders (%d skipped).",
+  "IMPORT_FAILED": "Import failed: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.",
+  "EMPTY_VAULT_NO_ITEMS": "No Items"
 }

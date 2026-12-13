@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "मास्टर पासवर्ड मेल नहीं खाते।",
   "ERR_PASSWORD_REQUIRED": "मास्टर पासवर्ड दर्ज करें।",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "लोकल वॉल्ट फ़ाइल नहीं बन सकी। गंतव्य पथ जांचें।",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "एक .claviger फ़ाइल पथ चुनें।"
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "एक .claviger फ़ाइल पथ चुनें।",
+  "IMPORT_VAULT": "वॉल्ट का डेटा इंपोर्ट करें",
+  "IMPORT_TITLE": "वॉल्ट का डेटा इंपोर्ट करें",
+  "IMPORT_SUBTITLE_SUPPORTED": "1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।",
+  "IMPORT_PREVIEW_TITLE": "इंपोर्ट का प्रीव्यू",
+  "IMPORT_SKIP_DUPLICATES": "डुप्लिकेट छोड़ें",
+  "IMPORT_KEEP_BOTH": "दोनों रखें",
+  "IMPORT_PRIVACY_TITLE": "ज़ीरो-नॉलेज प्रोसेसिंग, सिर्फ़ इस Mac पर",
+  "IMPORT_IN_PROGRESS": "इंपोर्ट किया जा रहा है…",
+  "IMPORT_COMPLETE": "इंपोर्ट पूरा हुआ",
+  "IMPORT_DONE_FMT": "%d आइटम और %d फ़ोल्डर इंपोर्ट किए गए (%d छोड़े गए)।",
+  "IMPORT_FAILED": "इंपोर्ट नहीं हो सका: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।",
+  "EMPTY_VAULT_NO_ITEMS": "कोई आइटम नहीं है"
 }

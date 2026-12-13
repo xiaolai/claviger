@@ -12,6 +12,12 @@ ClavigerDesktopVault *claviger_desktop_create_local_vault(
     const char *vault_path, const char *password, const char *keyfile_path, int *status);
 ClavigerDesktopVault *claviger_desktop_open_local_vault(
     const char *vault_path, const char *password, const char *keyfile_path, int *status);
+int claviger_desktop_can_import(const ClavigerDesktopVault *vault);
+char *claviger_desktop_import_preview(
+    const ClavigerDesktopVault *vault, const char *file_path, const char *format, int *status);
+ClavigerDesktopVault *claviger_desktop_import_commit(
+    const ClavigerDesktopVault *vault, const char *file_path, const char *format,
+    int skip_duplicates, char **summary_json_out, int *status);
 ClavigerDesktopVault *claviger_desktop_sync(const ClavigerDesktopVault *vault, int *status);
 void claviger_desktop_retain(ClavigerDesktopVault *vault);
 void claviger_desktop_close(ClavigerDesktopVault *vault);

@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Escolher local para salvar"
+    },
+    {
+      "name": "import_title",
+      "value": "Importar dados para o cofre"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Formatos compatíveis: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge e Brave (CSV) e Senhas da Apple (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Prévia da importação"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Formato de origem"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Detectar formato automaticamente"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Escolher arquivo exportado…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Total de itens"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Pastas criadas"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Duplicados"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Ignorados"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Quando já houver itens correspondentes"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Ignorar duplicados"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Manter ambos"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Processamento local com conhecimento zero"
+    },
+    {
+      "name": "import_importing",
+      "value": "Importando…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Importação concluída"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "Itens importados: %d. Pastas importadas: %d (%d ignorados no total)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Falha na importação: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Nenhum item"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Novo item"
     }
   ]
 }

@@ -16,9 +16,10 @@ pub mod zip_reader;
 
 pub use model::{
     normalize_uri_for_dedup, DuplicateKey, ImportCounts, ImportError, ImportFormat, ImportOptions,
-    ImportPreview, ImportResult, ImportWarning, ImportedCard, ImportedCipher, ImportedCustomField,
-    ImportedFolder, ImportedIdentity, ImportedLogin, ImportedSecureNote, ImportedSshKey,
-    ImportedUri, MAX_DECOMPRESSED_BYTES, MAX_IMPORT_ITEMS, MAX_INPUT_BYTES,
+    ImportPreview, ImportPreviewItem, ImportResult, ImportWarning, ImportedCard, ImportedCipher,
+    ImportedCustomField, ImportedFolder, ImportedIdentity, ImportedLogin, ImportedSecureNote,
+    ImportedSshKey, ImportedUri, MAX_DECOMPRESSED_BYTES, MAX_IMPORT_ITEMS, MAX_INPUT_BYTES,
+    MAX_PREVIEW_SAMPLE_ITEMS,
 };
 
 use crate::bitwarden::{parse_bitwarden_csv, parse_bitwarden_json};
@@ -114,6 +115,7 @@ pub fn parse_import(data: &[u8], options: &ImportOptions) -> Result<ImportResult
 
     let mut counts = ImportCounts::default();
     let mut duplicate_count = 0usize;
+    let mut sample_items = Vec::with_capacity(payload.ciphers.len().min(MAX_PREVIEW_SAMPLE_ITEMS));
 
     for cipher in &mut payload.ciphers {
         counts.record(cipher.item_type);
@@ -121,6 +123,14 @@ pub fn parse_import(data: &[u8], options: &ImportOptions) -> Result<ImportResult
         if !seen.insert(key) {
             cipher.is_duplicate = true;
             duplicate_count += 1;
+        }
+        if sample_items.len() < MAX_PREVIEW_SAMPLE_ITEMS {
+            sample_items.push(ImportPreviewItem {
+                name: cipher.name.clone(),
+                kind: cipher.kind.clone(),
+                subtitle: cipher.preview_subtitle(),
+                is_duplicate: cipher.is_duplicate,
+            });
         }
     }
 
@@ -131,6 +141,7 @@ pub fn parse_import(data: &[u8], options: &ImportOptions) -> Result<ImportResult
         duplicate_count,
         skipped_count: payload.skipped_count,
         warnings: payload.warnings,
+        sample_items,
     };
 
     Ok(ImportResult {

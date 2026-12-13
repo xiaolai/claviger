@@ -105,4 +105,30 @@
         <item quantity="one">Hatalı PIN (%1$d deneme kaldı)</item>
         <item quantity="other">Hatalı PIN (%1$d deneme kaldı)</item>
     </plurals>
+    <string name="import_title">Kasa verilerini içe aktar</string>
+    <string name="import_subtitle_supported">Desteklenen biçimler: 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV.</string>
+    <string name="import_preview_title">İçe aktarma önizlemesi</string>
+    <string name="import_format_source">Kaynak biçimi</string>
+    <string name="import_format_auto">Biçimi otomatik algıla</string>
+    <string name="import_choose_file">Dışa aktarma dosyasını seç…</string>
+    <string name="import_stat_total">Toplam öğe</string>
+    <string name="import_stat_folders">Oluşturulan klasörler</string>
+    <string name="import_stat_duplicates">Yinelenen öğeler</string>
+    <string name="import_stat_skipped">Atlananlar</string>
+    <string name="import_when_matching">Eşleşen öğeler varsa</string>
+    <string name="import_strategy_skip">Yinelenen öğeleri atla</string>
+    <string name="import_strategy_keep_both">İkisini de tut</string>
+    <string name="import_privacy_title">Sıfır bilgi ilkesiyle yerel dosya işleme</string>
+    <string name="import_importing">İçe aktarılıyor…</string>
+    <string name="import_complete_title">İçe aktarma tamamlandı</string>
+    <string name="import_warnings_count_fmt">Uyarılar (%1$d)</string>
+    <string name="import_button_count_fmt">İçe aktar (%1$d)</string>
+    <string name="import_done_fmt">%1$d öğe ve %2$d klasör içe aktarıldı (%3$d atlandı).</string>
+    <string name="import_failed_fmt">İçe aktarma başarısız oldu: %1$s</string>
+    <string name="import_error_empty">Seçilen dosya boş.</string>
+    <string name="import_error_encrypted_unsupported">Şifrelenmiş Bitwarden JSON dosyaları burada desteklenmiyor. Şifrelenmemiş bir JSON dosyası dışa aktarın veya bir .claviger kasa dosyası açın.</string>
+    <string name="import_error_no_items">Seçilen dosyada içe aktarılabilecek kasa öğesi bulunamadı.</string>
+    <string name="import_error_unsupported">İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin.</string>
+    <string name="vault_empty_no_items">Öğe yok</string>
+    <string name="vault_new_item">Yeni öğe</string>
 </resources>

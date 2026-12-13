@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "הסיסמאות הראשיות אינן תואמות.",
   "ERR_PASSWORD_REQUIRED": "הזן סיסמה ראשית.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "לא ניתן ליצור את קובץ הכספת המקומית. בדוק את הנתיב.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "בחר נתיב לקובץ .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "בחר נתיב לקובץ .claviger.",
+  "IMPORT_VAULT": "ייבוא נתונים לכספת",
+  "IMPORT_TITLE": "ייבוא נתונים לכספת",
+  "IMPORT_SUBTITLE_SUPPORTED": "ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV).",
+  "IMPORT_PREVIEW_TITLE": "תצוגה מקדימה של הייבוא",
+  "IMPORT_SKIP_DUPLICATES": "דילוג על כפילויות",
+  "IMPORT_KEEP_BOTH": "שמירת שני הפריטים",
+  "IMPORT_PRIVACY_TITLE": "עיבוד מקומי בלבד באפס ידע",
+  "IMPORT_IN_PROGRESS": "מתבצע ייבוא…",
+  "IMPORT_COMPLETE": "הייבוא הושלם",
+  "IMPORT_DONE_FMT": "פריטים שיובאו: %d, תיקיות שיובאו: %d (דולגו: %d).",
+  "IMPORT_FAILED": "הייבוא נכשל: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).",
+  "EMPTY_VAULT_NO_ITEMS": "אין פריטים"
 }

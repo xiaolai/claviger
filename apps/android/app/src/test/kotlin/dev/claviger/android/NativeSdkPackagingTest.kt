@@ -70,6 +70,9 @@ class NativeSdkPackagingTest {
             "Java_dev_claviger_android_NativeSdk_close",
             "Java_dev_claviger_android_NativeSdk_decryptAttachment",
             "Java_dev_claviger_android_NativeSdk_encryptAttachment",
+            "Java_dev_claviger_android_NativeSdk_importPreview",
+            "Java_dev_claviger_android_NativeSdk_importParse",
+            "Java_dev_claviger_android_NativeSdk_importRequest",
         )
         for (symbol in expectedExports) {
             assertTrue("Expected JNI symbol $symbol in android/native/bridge.c", bridge.contains(symbol))

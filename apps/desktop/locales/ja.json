@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "マスターパスワードが一致しません。",
   "ERR_PASSWORD_REQUIRED": "マスターパスワードを入力してください。",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "ローカル保管庫ファイルを作成できませんでした。保存先を確認してください。",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": ".claviger ファイルのパスを選択してください。"
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": ".claviger ファイルのパスを選択してください。",
+  "IMPORT_VAULT": "保管庫データをインポート",
+  "IMPORT_TITLE": "保管庫データをインポート",
+  "IMPORT_SUBTITLE_SUPPORTED": "1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。",
+  "IMPORT_PREVIEW_TITLE": "インポートプレビュー",
+  "IMPORT_SKIP_DUPLICATES": "重複をスキップ",
+  "IMPORT_KEEP_BOTH": "両方残す",
+  "IMPORT_PRIVACY_TITLE": "完全ローカルのゼロ知識解析",
+  "IMPORT_IN_PROGRESS": "インポート中…",
+  "IMPORT_COMPLETE": "インポート完了",
+  "IMPORT_DONE_FMT": "%d件の項目、%d個のフォルダをインポートしました（%d件スキップ）。",
+  "IMPORT_FAILED": "インポートに失敗しました: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。",
+  "EMPTY_VAULT_NO_ITEMS": "項目なし"
 }

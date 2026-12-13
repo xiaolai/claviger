@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "兩次輸入的主密碼不一致。",
   "ERR_PASSWORD_REQUIRED": "請輸入主密碼。",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "無法建立本機密碼庫檔案，請檢查目標路徑。",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "請選擇 .claviger 檔案路徑。"
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "請選擇 .claviger 檔案路徑。",
+  "IMPORT_VAULT": "匯入密碼庫資料",
+  "IMPORT_TITLE": "匯入密碼庫資料",
+  "IMPORT_SUBTITLE_SUPPORTED": "支援 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。",
+  "IMPORT_PREVIEW_TITLE": "匯入預覽",
+  "IMPORT_SKIP_DUPLICATES": "略過重複項",
+  "IMPORT_KEEP_BOTH": "兩者皆保留",
+  "IMPORT_PRIVACY_TITLE": "純本機零知識解析",
+  "IMPORT_IN_PROGRESS": "正在匯入…",
+  "IMPORT_COMPLETE": "匯入完成",
+  "IMPORT_DONE_FMT": "已匯入 %d 個項目、%d 個資料夾（略過 %d 個）。",
+  "IMPORT_FAILED": "匯入失敗：%s",
+  "IMPORT_ERROR_UNSUPPORTED": "無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。",
+  "EMPTY_VAULT_NO_ITEMS": "沒有項目"
 }

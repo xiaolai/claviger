@@ -30,9 +30,10 @@ enum { SIGN_IN = 101, LOCK, SEARCH, ITEMS, REVEAL, CODE, COPY_PASSWORD, COPY_COD
        VAULT_STATE, CHANGE_STATE, TRASH_ITEM, OPEN_EDIT, EDIT_KIND, SAVE_EDIT, CANCEL_EDIT, VAULT_FILTER, VAULT_TYPE,
        OPEN_CREATE, CREATE_KIND, OPEN_HEALTH, ADD_ATTACHMENT, REMOVE_ATTACHMENT, RETRY_ATTACHMENT, DISCARD_RECOVERY,
        SERVER_FIELD, EMAIL_FIELD, ABOUT_APP, CREATE_LOCAL_VAULT, OPEN_LOCAL_VAULT,
-       LOCAL_BROWSE_VAULT, LOCAL_BROWSE_KEYFILE,
+       LOCAL_BROWSE_VAULT, LOCAL_BROWSE_KEYFILE, OPEN_IMPORT, IMPORT_SKIP_DUP,
        QA_SEARCH, QA_LIST, QA_COPY_USER, QA_COPY_PASS, QA_COPY_TOTP, QA_PASTE,
-       WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED };
+       WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED,
+       WM_IMPORT_PREVIEW_READY, WM_IMPORT_COMMIT_READY };
 enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3, TIMER_CLIPBOARD_RESTORE = 4 };
 enum { HOTKEY_QUICK_ACCESS = 1 };
 extern int desktop_cache_exists(const char *server, const char *email);
@@ -55,6 +56,7 @@ typedef struct {
     HWND local_dialog;
     HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync, about;
     HWND health, health_dialog;
+    HWND import_btn, import_dialog, empty_import_cta;
     HWND attachment_label, attachment_names, attachment_save;
     HWND qa_window, qa_search, qa_list, qa_hint, qa_prev_foreground;
     wchar_t *clipboard_secret;
@@ -223,8 +225,11 @@ static void layout(App *app) {
     move(app->filter, 22, filter_top, sidebar, 180);
     move(app->types, 22, filter_top + 40, sidebar, 180);
     move(app->health, 22, filter_top + 80, sidebar, 30);
-    int list_top = filter_top + 118;
+    BOOL can_import = app->vault != NULL && claviger_desktop_can_import(app->vault);
+    int list_top = filter_top + (can_import ? 156 : 118);
+    move(app->import_btn, 22, filter_top + 118, sidebar, 30);
     move(app->list, 22, list_top, sidebar, height - list_top - 54);
+    move(app->empty_import_cta, 34, list_top + 16, sidebar - 24, 34);
     BOOL attachments = (GetWindowLongPtrW(app->attachment_save, GWL_STYLE) & WS_VISIBLE) != 0;
     int detail_height = height - (attachments ? 253 : 214) - action_space;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
@@ -360,6 +365,12 @@ static void visibility(App *app) {
     ShowWindow(app->sync, active && !app->offline ? SW_SHOW : SW_HIDE);
     ShowWindow(app->about, SW_SHOW);
     EnableWindow(app->sync, !app->pending);
+    BOOL can_import = active && claviger_desktop_can_import(app->vault);
+    ShowWindow(app->import_btn, can_import ? SW_SHOW : SW_HIDE);
+    EnableWindow(app->import_btn, can_import && !app->pending);
+    ShowWindow(app->empty_import_cta, can_import && claviger_desktop_count(app->vault) == 0 ? SW_SHOW : SW_HIDE);
+    EnableWindow(app->empty_import_cta, can_import && !app->pending);
+    layout(app);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     ShowWindow(app->states, active ? SW_SHOW : SW_HIDE);
     ShowWindow(app->create_button, claviger_desktop_can_create(app->vault) ? SW_SHOW : SW_HIDE);
@@ -382,6 +393,7 @@ static void lock(App *app) {
     hide_quick_access(app);
     if (app->health_dialog) EndDialog(app->health_dialog, 0);
     if (app->local_dialog) EndDialog(app->local_dialog, IDCANCEL);
+    if (app->import_dialog) EndDialog(app->import_dialog, IDCANCEL);
     app->pending = FALSE;
     app->downloading = FALSE;
     refresh_filters(app, NULL);
@@ -508,7 +520,12 @@ static void populate(App *app) {
     reset_edit(app);
 #endif
     SendMessageW(app->list, LB_RESETCONTENT, 0, 0);
-    if (!app->vault) return;
+    if (!app->vault) {
+        ShowWindow(app->empty_import_cta, SW_HIDE);
+        return;
+    }
+    BOOL show_empty_cta = claviger_desktop_can_import(app->vault) && claviger_desktop_count(app->vault) == 0;
+    ShowWindow(app->empty_import_cta, show_empty_cta ? SW_SHOW : SW_HIDE);
     wchar_t query[256];
     GetWindowTextW(app->search, query, 256);
     size_t count = claviger_desktop_count(app->vault);
@@ -1045,6 +1062,320 @@ static void begin_local_vault_dialog(App *app, BOOL create_mode) {
         EnableWindow(app->local_open, TRUE);
         SetWindowTextW(app->status, failure(0));
     }
+}
+
+static int json_extract_int_field(const char *json, const char *key) {
+    if (!json || !key) return 0;
+    char pattern[64];
+    int n = snprintf(pattern, sizeof(pattern), "\"%s\":", key);
+    if (n <= 0 || (size_t)n >= sizeof(pattern)) return 0;
+    const char *p = strstr(json, pattern);
+    if (!p) return 0;
+    p += (size_t)n;
+    while (*p == ' ' || *p == '\t') ++p;
+    return atoi(p);
+}
+
+static void json_extract_str_field(const char *json, const char *key, char *out, size_t out_cap) {
+    if (!out || out_cap == 0) return;
+    out[0] = '\0';
+    if (!json || !key) return;
+    char pattern[64];
+    int n = snprintf(pattern, sizeof(pattern), "\"%s\":\"", key);
+    if (n <= 0 || (size_t)n >= sizeof(pattern)) return;
+    const char *p = strstr(json, pattern);
+    if (!p) return;
+    p += (size_t)n;
+    size_t i = 0;
+    while (*p && *p != '"' && i + 1 < out_cap) {
+        if (*p == '\\' && p[1]) ++p;
+        out[i++] = *p++;
+    }
+    out[i] = '\0';
+}
+
+typedef struct {
+    HWND window;
+    unsigned generation;
+    int status;
+    int skip_duplicates;
+    char *file_path;
+    char *preview_json;
+    char *summary_json;
+    ClavigerDesktopVault *current;
+    ClavigerDesktopVault *updated;
+} ImportJob;
+
+static void free_import_job(ImportJob *job) {
+    if (!job) return;
+    shred(job->file_path);
+    if (job->preview_json) claviger_desktop_free(job->preview_json);
+    if (job->summary_json) claviger_desktop_free(job->summary_json);
+    if (job->current) claviger_desktop_close(job->current);
+    if (job->updated) claviger_desktop_close(job->updated);
+    free(job);
+}
+
+static DWORD WINAPI import_preview_worker(LPVOID input) {
+    ImportJob *job = (ImportJob *)input;
+    job->preview_json = claviger_desktop_import_preview(job->current, job->file_path, "auto", &job->status);
+    if (!PostMessageW(job->window, WM_IMPORT_PREVIEW_READY, 0, (LPARAM)job)) {
+        free_import_job(job);
+    }
+    return 0;
+}
+
+static DWORD WINAPI import_commit_worker(LPVOID input) {
+    ImportJob *job = (ImportJob *)input;
+    job->updated = claviger_desktop_import_commit(
+        job->current,
+        job->file_path,
+        "auto",
+        job->skip_duplicates,
+        &job->summary_json,
+        &job->status
+    );
+    if (!PostMessageW(job->window, WM_IMPORT_COMMIT_READY, 0, (LPARAM)job)) {
+        free_import_job(job);
+    }
+    return 0;
+}
+
+typedef struct {
+    App *app;
+    const wchar_t *summary_text;
+    HWND skip_checkbox;
+    BOOL skip_duplicates;
+} ImportPreviewDialogState;
+
+static INT_PTR CALLBACK import_preview_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    ImportPreviewDialogState *st = (ImportPreviewDialogState *)GetWindowLongPtrW(dialog, GWLP_USERDATA);
+    switch (message) {
+        case WM_INITDIALOG: {
+            st = (ImportPreviewDialogState *)lparam;
+            SetWindowLongPtrW(dialog, GWLP_USERDATA, (LONG_PTR)st);
+            st->app->import_dialog = dialog;
+            SetWindowTextW(dialog, claviger_tr_w(CLAVIGER_STR_IMPORT_PREVIEW_TITLE));
+
+            HWND summary = CreateWindowExW(0, L"STATIC", st->summary_text ? st->summary_text : L"",
+                WS_CHILD | WS_VISIBLE, 16, 16, 420, 124, dialog, NULL, NULL, NULL);
+            SendMessageW(summary, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+
+            st->skip_checkbox = CreateWindowExW(0, L"BUTTON", claviger_tr_w(CLAVIGER_STR_IMPORT_SKIP_DUPLICATES),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 16, 148, 420, 24,
+                dialog, (HMENU)(INT_PTR)IMPORT_SKIP_DUP, NULL, NULL);
+            SendMessageW(st->skip_checkbox, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+            SendMessageW(st->skip_checkbox, BM_SETCHECK, st->skip_duplicates ? BST_CHECKED : BST_UNCHECKED, 0);
+
+            HWND privacy = CreateWindowExW(0, L"STATIC", claviger_tr_w(CLAVIGER_STR_IMPORT_PRIVACY_TITLE),
+                WS_CHILD | WS_VISIBLE, 16, 180, 420, 24, dialog, NULL, NULL, NULL);
+            SendMessageW(privacy, WM_SETFONT, (WPARAM)st->app->label_font, TRUE);
+
+            HWND cancel_btn = CreateWindowExW(0, L"BUTTON", claviger_tr_w(CLAVIGER_STR_CANCEL),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 244, 214, 92, 32, dialog, (HMENU)(INT_PTR)IDCANCEL, NULL, NULL);
+            SendMessageW(cancel_btn, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+
+            HWND ok_btn = CreateWindowExW(0, L"BUTTON", claviger_tr_w(CLAVIGER_STR_IMPORT_VAULT),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 344, 214, 96, 32, dialog, (HMENU)(INT_PTR)IDOK, NULL, NULL);
+            SendMessageW(ok_btn, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+
+            SetWindowPos(dialog, NULL, 0, 0, 476, 296, SWP_NOMOVE | SWP_NOZORDER);
+            SetFocus(ok_btn);
+            return FALSE;
+        }
+        case WM_COMMAND:
+            if (!st) break;
+            if (LOWORD(wparam) == IDCANCEL) {
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            if (LOWORD(wparam) == IDOK) {
+                st->skip_duplicates = SendMessageW(st->skip_checkbox, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            break;
+        case WM_CLOSE:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void begin_import_vault(App *app) {
+    if (!app->vault || app->pending || app->import_dialog || !claviger_desktop_can_import(app->vault)) return;
+    wchar_t chosen[MAX_PATH];
+    ZeroMemory(chosen, sizeof(chosen));
+    OPENFILENAMEW ofn;
+    ZeroMemory(&ofn, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = app->window;
+    ofn.lpstrFile = chosen;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"Vault Exports (*.1pux;*.json;*.csv)\0*.1pux;*.json;*.csv\0All Files (*.*)\0*.*\0";
+    ofn.nFilterIndex = 1;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) return;
+
+    char *path_utf8 = utf8_of(chosen);
+    SecureZeroMemory(chosen, sizeof(chosen));
+    if (!path_utf8) return;
+
+    ImportJob *job = calloc(1, sizeof(*job));
+    if (!job) {
+        shred(path_utf8);
+        return;
+    }
+    claviger_desktop_retain(app->vault);
+    job->window = app->window;
+    job->generation = app->generation;
+    job->file_path = path_utf8;
+    job->current = app->vault;
+    app->pending = TRUE;
+    visibility(app);
+    SetWindowTextW(app->status, claviger_tr_w(CLAVIGER_STR_IMPORT_IN_PROGRESS));
+
+    HANDLE worker = CreateThread(NULL, 0, import_preview_worker, job, 0, NULL);
+    if (worker) {
+        CloseHandle(worker);
+    } else {
+        free_import_job(job);
+        app->pending = FALSE;
+        visibility(app);
+        SetWindowTextW(app->status, claviger_tr_w(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+    }
+}
+
+static void finish_import_preview(App *app, ImportJob *job) {
+    if (!job) return;
+    if (job->generation != app->generation || !app->vault) {
+        free_import_job(job);
+        return;
+    }
+    app->pending = FALSE;
+    visibility(app);
+    if (job->status != 0 || !job->preview_json) {
+        SetWindowTextW(app->status, claviger_tr_w(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+        free_import_job(job);
+        return;
+    }
+
+    char fmt_buf[64];
+    json_extract_str_field(job->preview_json, "format", fmt_buf, sizeof(fmt_buf));
+    int total = json_extract_int_field(job->preview_json, "total");
+    int logins = json_extract_int_field(job->preview_json, "login");
+    int notes = json_extract_int_field(job->preview_json, "note");
+    int cards = json_extract_int_field(job->preview_json, "card");
+    int identities = json_extract_int_field(job->preview_json, "identity");
+    int ssh_keys = json_extract_int_field(job->preview_json, "sshKey");
+    int folders = json_extract_int_field(job->preview_json, "folderCount");
+    int duplicates = json_extract_int_field(job->preview_json, "duplicateCount");
+    int skipped = json_extract_int_field(job->preview_json, "skippedCount");
+
+    char summary_utf8[512];
+    snprintf(
+        summary_utf8,
+        sizeof(summary_utf8),
+        "Format: %s\r\nTotal: %d (Logins: %d, Notes: %d, Cards: %d, Identities: %d, SSH: %d)\r\nFolders: %d  |  Duplicates: %d  |  Skipped: %d",
+        fmt_buf[0] ? fmt_buf : "auto",
+        total, logins, notes, cards, identities, ssh_keys,
+        folders, duplicates, skipped
+    );
+    wchar_t *summary_w = wide(summary_utf8);
+
+    struct {
+        DLGTEMPLATE tmpl;
+        WORD menu;
+        WORD cls;
+        WORD title;
+    } mem_tmpl;
+    ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+    mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    mem_tmpl.tmpl.cx = 240;
+    mem_tmpl.tmpl.cy = 150;
+
+    ImportPreviewDialogState st;
+    ZeroMemory(&st, sizeof(st));
+    st.app = app;
+    st.summary_text = summary_w ? summary_w : L"";
+    st.skip_duplicates = TRUE;
+    unsigned gen_before = app->generation;
+    INT_PTR res = DialogBoxIndirectParamW(
+        GetModuleHandleW(NULL),
+        &mem_tmpl.tmpl,
+        app->window,
+        import_preview_dialog_proc,
+        (LPARAM)&st
+    );
+    app->import_dialog = NULL;
+    free(summary_w);
+
+    if (res != IDOK || !app->vault || app->generation != gen_before || total <= 0) {
+        SetWindowTextW(app->status, L"");
+        free_import_job(job);
+        return;
+    }
+
+    ImportJob *commit_job = calloc(1, sizeof(*commit_job));
+    if (!commit_job) {
+        free_import_job(job);
+        return;
+    }
+    claviger_desktop_retain(app->vault);
+    commit_job->window = app->window;
+    commit_job->generation = app->generation;
+    commit_job->file_path = job->file_path;
+    job->file_path = NULL;
+    commit_job->skip_duplicates = st.skip_duplicates ? 1 : 0;
+    commit_job->current = app->vault;
+    free_import_job(job);
+
+    app->pending = TRUE;
+    visibility(app);
+    SetWindowTextW(app->status, claviger_tr_w(CLAVIGER_STR_IMPORT_IN_PROGRESS));
+    HANDLE worker = CreateThread(NULL, 0, import_commit_worker, commit_job, 0, NULL);
+    if (worker) {
+        CloseHandle(worker);
+    } else {
+        free_import_job(commit_job);
+        app->pending = FALSE;
+        visibility(app);
+        SetWindowTextW(app->status, claviger_tr_w(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+    }
+}
+
+static void finish_import_commit(App *app, ImportJob *job) {
+    if (!job) return;
+    if (job->generation != app->generation || !app->vault) {
+        free_import_job(job);
+        return;
+    }
+    app->pending = FALSE;
+    if (job->status == 0 && job->updated) {
+        refresh_filters(app, job->updated);
+        claviger_desktop_close(app->vault);
+        app->vault = job->updated;
+        job->updated = NULL;
+        populate(app);
+        details(app);
+        visibility(app);
+        if (job->summary_json) {
+            int imported = json_extract_int_field(job->summary_json, "importedCount");
+            int folders = json_extract_int_field(job->summary_json, "foldersAdded");
+            int skipped = json_extract_int_field(job->summary_json, "duplicatesSkipped");
+            char msg_utf8[256];
+            snprintf(msg_utf8, sizeof(msg_utf8), claviger_tr(CLAVIGER_STR_IMPORT_DONE_FMT), imported, folders, skipped);
+            wchar_t *msg_w = wide(msg_utf8);
+            SetWindowTextW(app->status, msg_w ? msg_w : claviger_tr_w(CLAVIGER_STR_IMPORT_COMPLETE));
+            free(msg_w);
+        } else {
+            SetWindowTextW(app->status, claviger_tr_w(CLAVIGER_STR_IMPORT_COMPLETE));
+        }
+    } else {
+        visibility(app);
+        SetWindowTextW(app->status, claviger_tr_w(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+    }
+    free_import_job(job);
 }
 
 typedef struct {
@@ -2606,6 +2937,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->lock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_LOCK), WS_TABSTOP, LOCK);
             app->about = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_ABOUT), WS_TABSTOP, ABOUT_APP);
             app->health = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_VAULT_HEALTH), WS_TABSTOP, OPEN_HEALTH);
+            app->import_btn = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_IMPORT_VAULT), WS_TABSTOP, OPEN_IMPORT);
+            app->empty_import_cta = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_IMPORT_VAULT), WS_TABSTOP, OPEN_IMPORT);
+            ShowWindow(app->import_btn, SW_HIDE);
+            ShowWindow(app->empty_import_cta, SW_HIDE);
             cue(app->server, L"https://vault.example.com");
             cue(app->email, L"you@example.com");
             cue(app->password, L"Enter master password");
@@ -2660,6 +2995,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                 case LOCK: lock(app); return 0;
                 case ABOUT_APP: show_about(app); return 0;
                 case OPEN_HEALTH: show_health(app); return 0;
+                case OPEN_IMPORT: begin_import_vault(app); return 0;
                 case SYNC: begin_sync(app); return 0;
                 case SEARCH: if (HIWORD(wparam) == EN_CHANGE) populate(app); return 0;
                 case VAULT_FILTER: if (HIWORD(wparam) == CBN_SELCHANGE) populate(app); return 0;
@@ -2706,6 +3042,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 #endif
         case WM_ATTACHMENT_READY: finish_attachment(app, (AttachmentJob *)lparam); return 0;
         case WM_VAULT_SYNCED: finish_sync(app, (SyncJob *)lparam); return 0;
+        case WM_IMPORT_PREVIEW_READY: finish_import_preview(app, (ImportJob *)lparam); return 0;
+        case WM_IMPORT_COMMIT_READY: finish_import_commit(app, (ImportJob *)lparam); return 0;
         case WM_VAULT_OPEN: {
             Login *job = (Login *)lparam;
             if (job->generation == app->generation) {

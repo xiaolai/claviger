@@ -105,4 +105,30 @@
         <item quantity="one">PIN ไม่ถูกต้อง (เหลืออีก %1$d ครั้ง)</item>
         <item quantity="other">PIN ไม่ถูกต้อง (เหลืออีก %1$d ครั้ง)</item>
     </plurals>
+    <string name="import_title">นำเข้าข้อมูลตู้นิรภัย</string>
+    <string name="import_subtitle_supported">รองรับไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple</string>
+    <string name="import_preview_title">ตัวอย่างการนำเข้า</string>
+    <string name="import_format_source">รูปแบบต้นทาง</string>
+    <string name="import_format_auto">ตรวจหารูปแบบอัตโนมัติ</string>
+    <string name="import_choose_file">เลือกไฟล์ที่ส่งออก…</string>
+    <string name="import_stat_total">รายการทั้งหมด</string>
+    <string name="import_stat_folders">โฟลเดอร์ที่สร้าง</string>
+    <string name="import_stat_duplicates">รายการซ้ำ</string>
+    <string name="import_stat_skipped">ข้ามแล้ว</string>
+    <string name="import_when_matching">เมื่อพบรายการที่ตรงกัน</string>
+    <string name="import_strategy_skip">ข้ามรายการซ้ำ</string>
+    <string name="import_strategy_keep_both">เก็บทั้งสองรายการ</string>
+    <string name="import_privacy_title">อ่านไฟล์ในเครื่องเท่านั้น ผู้ให้บริการเข้าถึงข้อมูลไม่ได้</string>
+    <string name="import_importing">กำลังนำเข้า…</string>
+    <string name="import_complete_title">นำเข้าเสร็จแล้ว</string>
+    <string name="import_warnings_count_fmt">คำเตือน (%1$d)</string>
+    <string name="import_button_count_fmt">นำเข้า (%1$d)</string>
+    <string name="import_done_fmt">นำเข้า %1$d รายการและ %2$d โฟลเดอร์แล้ว (ข้าม %3$d รายการ)</string>
+    <string name="import_failed_fmt">นำเข้าไม่สำเร็จ: %1$s</string>
+    <string name="import_error_empty">ไฟล์ที่เลือกไม่มีข้อมูล</string>
+    <string name="import_error_encrypted_unsupported">ไม่รองรับการนำเข้าไฟล์ JSON แบบเข้ารหัสจาก Bitwarden ให้ส่งออกเป็น JSON ที่ไม่ได้เข้ารหัส หรือเปิดไฟล์ตู้นิรภัย .claviger แทน</string>
+    <string name="import_error_no_items">ไม่พบรายการที่นำเข้าตู้นิรภัยได้ในไฟล์ที่เลือก</string>
+    <string name="import_error_unsupported">ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple</string>
+    <string name="vault_empty_no_items">ไม่มีรายการ</string>
+    <string name="vault_new_item">รายการใหม่</string>
 </resources>

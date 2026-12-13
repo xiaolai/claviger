@@ -838,6 +838,7 @@ pub struct ConnectedVault {
     projection: Value,
     key_settings: Value,
     local_verifier: Option<crate::local_vault::LocalVaultVerifier>,
+    local_context: Option<crate::local_vault::LocalVaultContext>,
     attachment_access: Option<AttachmentAccess>,
     #[cfg(feature = "attachment-write")]
     attachment_writer: Option<attachment_write::Access>,
@@ -891,6 +892,7 @@ impl ConnectedVault {
                 projection,
                 key_settings: parameters,
                 local_verifier: None,
+                local_context: None,
                 attachment_access: None,
                 #[cfg(feature = "attachment-write")]
                 attachment_writer: None,
@@ -965,12 +967,13 @@ impl ConnectedVault {
         password: &str,
         keyfile_path: Option<&Path>,
     ) -> Result<Self, Failure> {
-        let (projection, verifier) =
+        let (projection, verifier, context) =
             crate::local_vault::create_local_vault(vault_path, password, keyfile_path)?;
         Ok(Self {
             projection,
             key_settings: Value::Null,
             local_verifier: Some(verifier),
+            local_context: Some(context),
             attachment_access: None,
             #[cfg(feature = "attachment-write")]
             attachment_writer: None,
@@ -994,12 +997,13 @@ impl ConnectedVault {
         password: &str,
         keyfile_path: Option<&Path>,
     ) -> Result<Self, Failure> {
-        let (projection, verifier) =
+        let (projection, verifier, context) =
             crate::local_vault::open_local_vault(vault_path, password, keyfile_path)?;
         Ok(Self {
             projection,
             key_settings: Value::Null,
             local_verifier: Some(verifier),
+            local_context: Some(context),
             attachment_access: None,
             #[cfg(feature = "attachment-write")]
             attachment_writer: None,
@@ -1016,6 +1020,58 @@ impl ConnectedVault {
             #[cfg(feature = "desktop")]
             desktop_attachments: Vec::new(),
         })
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_can_import(&self) -> bool {
+        self.local_context.is_some()
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_import_preview(
+        &self,
+        file_path: &Path,
+        format: claviger_native_sdk::claviger_import::ImportFormat,
+    ) -> Result<String, Failure> {
+        let items = self.items()?;
+        let preview =
+            crate::local_vault::preview_import_file_against_items(file_path, format, items)?;
+        serde_json::to_string(&preview).map_err(|_| Failure::Schema)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_import_commit(
+        &self,
+        file_path: &Path,
+        format: claviger_native_sdk::claviger_import::ImportFormat,
+        skip_duplicates: bool,
+    ) -> Result<(Self, String), Failure> {
+        let ctx = self.local_context.as_ref().ok_or(Failure::Protected)?;
+        let (projection, verifier, next_ctx, summary) =
+            crate::local_vault::import_file_with_context(ctx, file_path, format, skip_duplicates)?;
+        let summary_json = serde_json::to_string(&summary).map_err(|_| Failure::Schema)?;
+        let updated = Self {
+            projection,
+            key_settings: Value::Null,
+            local_verifier: Some(verifier),
+            local_context: Some(next_ctx),
+            attachment_access: None,
+            #[cfg(feature = "attachment-write")]
+            attachment_writer: None,
+            #[cfg(feature = "lifecycle")]
+            lifecycle_access: None,
+            #[cfg(feature = "edit")]
+            edit_access: None,
+            #[cfg(feature = "create")]
+            create_access: None,
+            #[cfg(feature = "desktop")]
+            encrypted_records: None,
+            #[cfg(feature = "desktop")]
+            desktop_session: None,
+            #[cfg(feature = "desktop")]
+            desktop_attachments: Vec::new(),
+        };
+        Ok((updated, summary_json))
     }
 
     fn prove(parameters: &mut Value) -> Result<VaultKey, &'static str> {
@@ -1336,6 +1392,7 @@ impl ConnectedVault {
             projection,
             key_settings: self.key_settings.clone(),
             local_verifier: None,
+            local_context: None,
             attachment_access: None,
             #[cfg(feature = "attachment-write")]
             attachment_writer: None,

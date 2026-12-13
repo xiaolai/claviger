@@ -30,6 +30,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.UUID
@@ -62,6 +64,7 @@ class VaultActivity : FragmentActivity() {
         private const val PREF_GEN_SEPARATOR = "pref_gen_separator"
         private const val PREF_GEN_CAPITALIZE = "pref_gen_capitalize"
         private const val LOCAL_VAULT_MAX_BYTES = LocalVaultImport.MAX_LOCAL_VAULT_BYTES
+        private const val IMPORT_MAX_BYTES = 64 * 1024 * 1024
 
         private val CARD_FIELD_IDS = setOf(
             "cardholder", "cardholdername", "brand", "number", "expmonth", "expyear", "expiry", "code", "cvv",
@@ -183,6 +186,14 @@ class VaultActivity : FragmentActivity() {
             }
         } else {
             sealed?.fill(0)
+        }
+    }
+
+    private val importVaultDataLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            loadVaultImportFile(uri)
         }
     }
 
@@ -468,6 +479,14 @@ class VaultActivity : FragmentActivity() {
                     onRenameFolder = { id, newName -> renameVaultFolder(id, newName) },
                     onDeleteFolder = { id -> deleteVaultFolder(id) },
                     onExportLocalVault = ::prepareEncryptedLocalVaultExport,
+                    onImportVaultData = ::launchVaultDataImportPicker,
+                    onChangeImportFormat = { fmt ->
+                        viewModel.updateVaultImportFormat(fmt)
+                        runVaultImportPreview(fmt)
+                    },
+                    onToggleImportSkipDuplicates = viewModel::updateVaultImportSkipDuplicates,
+                    onDismissImportDialog = viewModel::clearPendingVaultImport,
+                    onConfirmImportVaultData = ::commitVaultDataImport,
                     onSelectVault = viewModel::selectVault,
                     selectedLanguageTag = AppLocaleManager.currentPreferredTag(this@VaultActivity),
                     onSelectLanguage = { tag ->
@@ -2097,6 +2116,323 @@ class VaultActivity : FragmentActivity() {
         }
         return LocalMutationOutcome(refreshed, committed.revision)
     }
+
+    private fun launchVaultDataImportPicker() {
+        val session = viewModel.activeClientSession() ?: return
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(getString(R.string.local_vault_keyfile_read_only))
+            return
+        }
+        val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
+        if (!isLocal && (!VaultWriteMode.ENABLED || session.access == null)) {
+            viewModel.setStatusMessage(getString(R.string.import_failed_fmt, "Vault is read-only"))
+            return
+        }
+        importVaultDataLauncher.launch(arrayOf("*/*"))
+    }
+
+    private fun resolveImportDisplayName(uri: Uri): String {
+        val queried = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst() && !cursor.isNull(idx)) cursor.getString(idx) else null
+            }
+        }.getOrNull()
+        return queried?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "export"
+    }
+
+    private fun buildExistingDuplicateKeysJson(): JSONArray {
+        val keys = JSONArray()
+        for (item in viewModel.uiState.value.items) {
+            if (item.lifecycleState != "active") continue
+            val itemType = when (item.kind) {
+                VaultCategory.Logins -> 1
+                VaultCategory.Notes -> 2
+                VaultCategory.Cards -> 3
+                VaultCategory.Identities -> 4
+                else -> continue
+            }
+            keys.put(
+                JSONObject()
+                    .put("itemType", itemType)
+                    .put("name", item.name)
+                    .put("username", item.username)
+                    .put("uri", item.uri),
+            )
+        }
+        return keys
+    }
+
+    private fun buildExistingFoldersJson(): JSONArray {
+        val arr = JSONArray()
+        for (folder in viewModel.uiState.value.folders) {
+            arr.put(JSONObject().put("id", folder.id).put("name", folder.name))
+        }
+        return arr
+    }
+
+    private fun loadVaultImportFile(uri: Uri) {
+        val epoch = viewModel.currentSessionEpoch()
+        val fileName = resolveImportDisplayName(uri)
+        lifecycleScope.launch {
+            try {
+                val rawBytes = withContext(Dispatchers.IO) {
+                    val stream = contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Unable to read selected file.")
+                    stream.use { LocalVaultImport.readBoundedBytes(it, IMPORT_MAX_BYTES) }
+                }
+                if (!viewModel.isSessionEpochCurrent(epoch)) {
+                    rawBytes.fill(0)
+                    return@launch
+                }
+                if (rawBytes.isEmpty()) {
+                    viewModel.setVaultImportError(getString(R.string.import_error_empty))
+                    return@launch
+                }
+                viewModel.stagePendingVaultImportBytes(rawBytes, fileName, "auto")
+                runVaultImportPreview("auto")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (viewModel.isSessionEpochCurrent(epoch)) {
+                    viewModel.setVaultImportError(
+                        getString(R.string.import_failed_fmt, e.message ?: "Read failed"),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun runVaultImportPreview(format: String) {
+        val epoch = viewModel.currentSessionEpoch()
+        val currentState = viewModel.uiState.value.importDialogState ?: return
+        val bytesCopy = viewModel.copyPendingVaultImportBytes() ?: return
+        val existingKeys = buildExistingDuplicateKeysJson()
+        lifecycleScope.launch {
+            try {
+                val previewJson = withContext(Dispatchers.IO) {
+                    try {
+                        val b64 = Base64.encodeToString(bytesCopy, Base64.NO_WRAP)
+                        val req = JSONObject()
+                            .put("format", format)
+                            .put("dryRun", true)
+                            .put("dataBase64", b64)
+                            .put("existingKeys", existingKeys)
+                        NativeSdk.importPreviewRequest(req)
+                    } finally {
+                        bytesCopy.fill(0)
+                    }
+                }
+                if (!viewModel.isSessionEpochCurrent(epoch)) return@launch
+                val counts = previewJson.optJSONObject("counts") ?: JSONObject()
+                val warningsArr = previewJson.optJSONArray("warnings") ?: JSONArray()
+                val warnings = buildList {
+                    for (i in 0 until warningsArr.length()) {
+                        val w = warningsArr.optJSONObject(i) ?: continue
+                        add(
+                            VaultImportWarningRow(
+                                line = if (w.has("line") && !w.isNull("line")) w.optInt("line") else null,
+                                code = w.optString("code", ""),
+                                message = w.optString("message", ""),
+                            ),
+                        )
+                    }
+                }
+                val sampleArr = previewJson.optJSONArray("sampleItems") ?: JSONArray()
+                val samples = buildList {
+                    for (i in 0 until sampleArr.length()) {
+                        val s = sampleArr.optJSONObject(i) ?: continue
+                        add(
+                            VaultImportSampleRow(
+                                name = s.optString("name", ""),
+                                kind = s.optString("kind", ""),
+                                subtitle = s.optString("subtitle", ""),
+                                isDuplicate = s.optBoolean("isDuplicate", false),
+                            ),
+                        )
+                    }
+                }
+                val total = counts.optInt("total", 0)
+                viewModel.setVaultImportPreview(
+                    currentState.copy(
+                        selectedFormat = format,
+                        detectedFormat = previewJson.optString("format", format),
+                        totalCount = total,
+                        loginCount = counts.optInt("login", 0),
+                        noteCount = counts.optInt("note", 0),
+                        cardCount = counts.optInt("card", 0),
+                        identityCount = counts.optInt("identity", 0),
+                        sshKeyCount = counts.optInt("sshKey", 0),
+                        folderCount = previewJson.optInt("folderCount", 0),
+                        duplicateCount = previewJson.optInt("duplicateCount", 0),
+                        skippedCount = previewJson.optInt("skippedCount", 0),
+                        warnings = warnings,
+                        sampleItems = samples,
+                        isPreviewReady = total > 0,
+                        errorMessage = if (total == 0) getString(R.string.import_error_no_items) else null,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (viewModel.isSessionEpochCurrent(epoch)) {
+                    val msg = e.message.orEmpty()
+                    val localized = when {
+                        msg.startsWith("empty_input") -> getString(R.string.import_error_empty)
+                        msg.startsWith("encrypted_export_unsupported") ->
+                            getString(R.string.import_error_encrypted_unsupported)
+                        msg.startsWith("unsupported_format") -> getString(R.string.import_error_unsupported)
+                        else -> getString(R.string.import_failed_fmt, msg.ifBlank { "Parse failed" })
+                    }
+                    viewModel.setVaultImportError(localized)
+                }
+            }
+        }
+    }
+
+    private fun commitVaultDataImport() {
+        val session = viewModel.activeClientSession() ?: return
+        val dialogState = viewModel.uiState.value.importDialogState ?: return
+        if (dialogState.isCommitting || viewModel.uiState.value.isMutating) return
+        val bytesCopy = viewModel.copyPendingVaultImportBytes() ?: return
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
+        val existingKeys = buildExistingDuplicateKeysJson()
+        val existingFolders = buildExistingFoldersJson()
+
+        viewModel.setMutating(true)
+        viewModel.setVaultImportProgress(true, getString(R.string.import_importing))
+        lifecycleScope.launch {
+            try {
+                val (refreshResult, importedCount, foldersAdded, skippedDuplicates) = withContext(Dispatchers.IO) {
+                    val batch = try {
+                        val b64 = Base64.encodeToString(bytesCopy, Base64.NO_WRAP)
+                        val req = JSONObject()
+                            .put("format", dialogState.selectedFormat)
+                            .put("skipDuplicates", dialogState.skipDuplicates)
+                            .put("dataBase64", b64)
+                            .put("existingKeys", existingKeys)
+                            .put("existingFolders", existingFolders)
+                        NativeSdk.prepareEncryptedImportBatch(req, session.key)
+                    } finally {
+                        bytesCopy.fill(0)
+                    }
+
+                    val foldersArr = batch.optJSONArray("foldersToCreate") ?: JSONArray()
+                    val ciphersArr = batch.optJSONArray("ciphersToCreate") ?: JSONArray()
+                    val duplicatesSkipped = batch.optInt("duplicatesSkipped", 0)
+                    val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
+
+                    if (isLocal) {
+                        LocalVaultImport.requireWritableSnapshot(session.snapshot)
+                        var createdFolders = 0
+                        var createdCiphers = 0
+                        val outcome = synchronized(vaultMutationLock) {
+                            commitLocalItemMutation(session, epoch) { latest ->
+                                var working = latest
+                                val folderMap = mutableMapOf<String, String>()
+                                for (i in 0 until foldersArr.length()) {
+                                    val f = foldersArr.getJSONObject(i)
+                                    val tempId = f.getString("tempId")
+                                    val encName = f.getString("name")
+                                    val fm = LocalVaultMutationSupport.createFolderInSnapshot(working, encName)
+                                    working = fm.updatedSnapshot
+                                    folderMap[tempId] = fm.targetId.toString()
+                                    createdFolders += 1
+                                }
+                                for (i in 0 until ciphersArr.length()) {
+                                    val cipher = JSONObject(ciphersArr.getJSONObject(i).toString())
+                                    val rawFolder = cipher.optString("folderId", "")
+                                    if (rawFolder.isNotEmpty() && folderMap.containsKey(rawFolder)) {
+                                        cipher.put("folderId", folderMap[rawFolder])
+                                    }
+                                    val cm = LocalVaultMutationSupport.createCipherInSnapshot(working, cipher)
+                                    working = cm.updatedSnapshot
+                                    createdCiphers += 1
+                                }
+                                LocalVaultImport.requireLocalExportableSize(working)
+                                working
+                            }
+                        } ?: return@withContext null
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@withContext null
+                        session.vault = outcome.vault
+                        val parsed = parseVaultProjection(outcome.vault)
+                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            ?: return@withContext null
+                        val refresh = MutationRefreshResult(parsed, contentVer, outcome.revision)
+                        Quadruple(refresh, createdCiphers, createdFolders, duplicatesSkipped)
+                    } else {
+                        val currentCheck = java.util.function.BooleanSupplier {
+                            viewModel.isSessionEpochCurrent(epoch)
+                        }
+                        val folderMap = mutableMapOf<String, String>()
+                        var createdFolders = 0
+                        for (i in 0 until foldersArr.length()) {
+                            if (!viewModel.isSessionEpochCurrent(epoch)) return@withContext null
+                            val f = foldersArr.getJSONObject(i)
+                            val realId = vaultClient.createFolderEncrypted(session, f.getString("name"), currentCheck)
+                            folderMap[f.getString("tempId")] = realId.toString()
+                            createdFolders += 1
+                        }
+                        var createdCiphers = 0
+                        val totalCiphers = ciphersArr.length()
+                        for (i in 0 until totalCiphers) {
+                            if (!viewModel.isSessionEpochCurrent(epoch)) return@withContext null
+                            withContext(Dispatchers.Main) {
+                                viewModel.setVaultImportProgress(
+                                    true,
+                                    "${getString(R.string.import_importing)} (${i + 1}/$totalCiphers)",
+                                )
+                            }
+                            val cipher = JSONObject(ciphersArr.getJSONObject(i).toString())
+                            val rawFolder = cipher.optString("folderId", "")
+                            if (rawFolder.isNotEmpty() && folderMap.containsKey(rawFolder)) {
+                                cipher.put("folderId", folderMap[rawFolder])
+                            }
+                            vaultClient.createCipherEncrypted(session, cipher, currentCheck)
+                            createdCiphers += 1
+                        }
+                        val refreshed = vaultClient.refresh(session)
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@withContext null
+                        session.vault = refreshed
+                        val parsed = parseVaultProjection(refreshed)
+                        val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                            ?: return@withContext null
+                        saveSnapshotIfCurrent(epoch, session.snapshot)
+                        val refresh = MutationRefreshResult(parsed, contentVer, null)
+                        Quadruple(refresh, createdCiphers, createdFolders, duplicatesSkipped)
+                    }
+                } ?: return@launch
+
+                viewModel.clearPendingVaultImport()
+                val doneMsg = getString(R.string.import_done_fmt, importedCount, foldersAdded, skippedDuplicates)
+                viewModel.replaceItems(
+                    newItems = refreshResult.projection.items,
+                    statusMessage = doneMsg,
+                    folders = refreshResult.projection.folders,
+                    collections = refreshResult.projection.collections,
+                    expectedEpoch = epoch,
+                    expectedContentVersion = refreshResult.contentVersion,
+                    syncedLocalVaultRevision = refreshResult.syncedLocalVaultRevision,
+                )
+                refreshLocalVaultFromStoreIfStale()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (viewModel.isSessionEpochCurrent(epoch)) {
+                    viewModel.setMutating(false)
+                    viewModel.setVaultImportError(
+                        getString(R.string.import_failed_fmt, e.message ?: "Import failed"),
+                    )
+                    refreshLocalVaultFromStoreIfStale()
+                }
+            } finally {
+                bytesCopy.fill(0)
+            }
+        }
+    }
+
+    private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     private fun prepareEncryptedLocalVaultExport() {
         if (viewModel.uiState.value.isMutating) return

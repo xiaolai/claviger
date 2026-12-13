@@ -1139,7 +1139,38 @@ struct VaultWindow: View {
                 .accessibilityIdentifier("vault-items")
                 .overlay {
                     if displayedItems.isEmpty {
-                        if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        if model.vault?.items.isEmpty == true && sidebar == .all && search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            ContentUnavailableView {
+                                Label(L10n("vault.empty.no_items"), systemImage: "lock.square.stack")
+                            } description: {
+                                Text(L10n("import.subtitle.supported"))
+                                    .multilineTextAlignment(.center)
+                            } actions: {
+                                VStack(spacing: ClavigerMetrics.Spacing.sm) {
+                                    Button {
+                                        model.importWizardOpen = true
+                                    } label: {
+                                        Label(L10n("import.title"), systemImage: "square.and.arrow.down")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .accessibilityIdentifier("EmptyVaultImportButton")
+
+                                    Button {
+                                        model.newItemOpen = true
+                                    } label: {
+                                        Label(L10n("item.action.new"), systemImage: "plus")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .disabled(model.pending || model.vault?.itemCreation != .available)
+                                    .accessibilityIdentifier("EmptyVaultNewItemButton")
+                                }
+                                .frame(maxWidth: ClavigerMetrics.Sheet.emptyVaultActionMaxWidth)
+                            }
+                            .padding(.horizontal, ClavigerMetrics.Spacing.lg)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             ContentUnavailableView(L10n("vault.empty.no_items"), systemImage: "lock.square.stack")
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {

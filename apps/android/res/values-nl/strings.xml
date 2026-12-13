@@ -105,4 +105,30 @@
         <item quantity="one">Onjuiste PIN (nog %1$d poging over)</item>
         <item quantity="other">Onjuiste PIN (nog %1$d pogingen over)</item>
     </plurals>
+    <string name="import_title">Importeer kluisgegevens</string>
+    <string name="import_subtitle_supported">Ondersteunt 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV).</string>
+    <string name="import_preview_title">Voorvertoning van import</string>
+    <string name="import_format_source">Bestandsstructuur van bron</string>
+    <string name="import_format_auto">Structuur automatisch herkennen</string>
+    <string name="import_choose_file">Kies exportbestand…</string>
+    <string name="import_stat_total">Totaal aantal items</string>
+    <string name="import_stat_folders">Aangemaakte mappen</string>
+    <string name="import_stat_duplicates">Duplicaten</string>
+    <string name="import_stat_skipped">Overgeslagen</string>
+    <string name="import_when_matching">Als overeenkomende items al bestaan</string>
+    <string name="import_strategy_skip">Sla duplicaten over</string>
+    <string name="import_strategy_keep_both">Behoud beide</string>
+    <string name="import_privacy_title">Lokale verwerking zonder inzage door de server</string>
+    <string name="import_importing">Importeren…</string>
+    <string name="import_complete_title">Importeren voltooid</string>
+    <string name="import_warnings_count_fmt">Waarschuwingen (%1$d)</string>
+    <string name="import_button_count_fmt">Importeer (%1$d)</string>
+    <string name="import_done_fmt">%1$d items en %2$d mappen geïmporteerd (%3$d overgeslagen).</string>
+    <string name="import_failed_fmt">Importeren mislukt: %1$s</string>
+    <string name="import_error_empty">Het geselecteerde bestand is leeg.</string>
+    <string name="import_error_encrypted_unsupported">Versleutelde JSON-exports van Bitwarden worden hier niet ondersteund. Exporteer een onversleuteld JSON-bestand of open een .claviger-kluisbestand.</string>
+    <string name="import_error_no_items">Het geselecteerde bestand bevat geen kluisitems die kunnen worden geïmporteerd.</string>
+    <string name="import_error_unsupported">Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV).</string>
+    <string name="vault_empty_no_items">Geen items</string>
+    <string name="vault_new_item">Nieuw item</string>
 </resources>

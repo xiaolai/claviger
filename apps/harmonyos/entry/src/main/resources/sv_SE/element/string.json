@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Välj sparplats"
+    },
+    {
+      "name": "import_title",
+      "value": "Importera valvdata"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Stöder 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Förhandsvisning av import"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Källformat"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Identifiera format automatiskt"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Välj exportfil …"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Totalt antal objekt"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Skapade mappar"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Dubbletter"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Överhoppade"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "När matchande objekt finns"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Hoppa över dubbletter"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Behåll båda"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Lokal bearbetning utan insyn"
+    },
+    {
+      "name": "import_importing",
+      "value": "Importerar …"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Importen är klar"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "Importerade %d objekt och %d mappar (%d hoppades över)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Importen misslyckades: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Inga objekt"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Nytt objekt"
     }
   ]
 }

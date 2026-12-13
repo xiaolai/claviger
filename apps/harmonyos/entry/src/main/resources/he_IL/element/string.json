@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "בחר מיקום שמירה"
+    },
+    {
+      "name": "import_title",
+      "value": "ייבוא נתונים לכספת"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "תצוגה מקדימה של הייבוא"
+    },
+    {
+      "name": "import_format_source",
+      "value": "פורמט המקור"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "זיהוי אוטומטי של הפורמט"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "בחירת קובץ ייצוא…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "סך כל הפריטים"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "תיקיות שנוצרו"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "כפילויות"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "דולגו"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "כאשר קיימים פריטים תואמים"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "דילוג על כפילויות"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "שמירת שני הפריטים"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "עיבוד מקומי בלבד באפס ידע"
+    },
+    {
+      "name": "import_importing",
+      "value": "מתבצע ייבוא…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "הייבוא הושלם"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "פריטים שיובאו: %d, תיקיות שיובאו: %d (דולגו: %d)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "הייבוא נכשל: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "אין פריטים"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "פריט חדש"
     }
   ]
 }

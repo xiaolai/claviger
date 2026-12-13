@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Choose save location"
+    },
+    {
+      "name": "import_title",
+      "value": "Import Vault Data"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Import Preview"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Source Format"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Auto-Detect Format"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Choose Export File…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Total Items"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Folders Created"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Duplicates"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Skipped"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "When matching items exist"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Skip Duplicates"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Keep Both"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Local-only zero-knowledge parsing"
+    },
+    {
+      "name": "import_importing",
+      "value": "Importing…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Import Complete"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "Imported %d items, %d folders (%d skipped)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Import failed: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "No Items"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "New Item"
     }
   ]
 }

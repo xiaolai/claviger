@@ -105,4 +105,30 @@
         <item quantity="one">Fel PIN (%1$d försök kvar)</item>
         <item quantity="other">Fel PIN (%1$d försök kvar)</item>
     </plurals>
+    <string name="import_title">Importera valvdata</string>
+    <string name="import_subtitle_supported">Stöder 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV).</string>
+    <string name="import_preview_title">Förhandsvisning av import</string>
+    <string name="import_format_source">Källformat</string>
+    <string name="import_format_auto">Identifiera format automatiskt</string>
+    <string name="import_choose_file">Välj exportfil …</string>
+    <string name="import_stat_total">Totalt antal objekt</string>
+    <string name="import_stat_folders">Skapade mappar</string>
+    <string name="import_stat_duplicates">Dubbletter</string>
+    <string name="import_stat_skipped">Överhoppade</string>
+    <string name="import_when_matching">När matchande objekt finns</string>
+    <string name="import_strategy_skip">Hoppa över dubbletter</string>
+    <string name="import_strategy_keep_both">Behåll båda</string>
+    <string name="import_privacy_title">Lokal bearbetning utan insyn</string>
+    <string name="import_importing">Importerar …</string>
+    <string name="import_complete_title">Importen är klar</string>
+    <string name="import_warnings_count_fmt">Varningar (%1$d)</string>
+    <string name="import_button_count_fmt">Importera (%1$d)</string>
+    <string name="import_done_fmt">Importerade %1$d objekt och %2$d mappar (%3$d hoppades över).</string>
+    <string name="import_failed_fmt">Importen misslyckades: %1$s</string>
+    <string name="import_error_empty">Den valda filen är tom.</string>
+    <string name="import_error_encrypted_unsupported">Krypterade JSON-exporter från Bitwarden stöds inte här. Exportera en okrypterad JSON-fil eller öppna en .claviger-valvfil.</string>
+    <string name="import_error_no_items">Den valda filen innehåller inga valvobjekt som kan importeras.</string>
+    <string name="import_error_unsupported">Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).</string>
+    <string name="vault_empty_no_items">Inga objekt</string>
+    <string name="vault_new_item">Nytt objekt</string>
 </resources>

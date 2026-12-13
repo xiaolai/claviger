@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Chọn vị trí lưu"
+    },
+    {
+      "name": "import_title",
+      "value": "Nhập dữ liệu vào kho"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Hỗ trợ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Xem trước dữ liệu nhập"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Định dạng nguồn"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Tự động nhận dạng định dạng"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Chọn tệp đã xuất…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Tổng số mục"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Thư mục đã tạo"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Mục trùng lặp"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Đã bỏ qua"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Khi đã có mục trùng khớp"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Bỏ qua mục trùng lặp"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Giữ cả hai"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Phân tích cục bộ, không tiết lộ dữ liệu"
+    },
+    {
+      "name": "import_importing",
+      "value": "Đang nhập…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Đã nhập xong"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "Đã nhập %d mục và %d thư mục (bỏ qua %d)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Không thể nhập: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Không có mục nào"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Mục mới"
     }
   ]
 }

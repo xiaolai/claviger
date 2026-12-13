@@ -286,6 +286,10 @@ struct ClavigerApp: App {
                        i18nCaptureIdx + 1 < CommandLine.arguments.count {
                         let outDir = CommandLine.arguments[i18nCaptureIdx + 1]
                         await FixtureLocalSoak.captureI18nProof(model: model, outputDir: outDir)
+                    } else if let emptyImpIdx = CommandLine.arguments.firstIndex(of: "--fixture-capture-empty-import"),
+                       emptyImpIdx + 1 < CommandLine.arguments.count {
+                        let outDir = CommandLine.arguments[emptyImpIdx + 1]
+                        await FixtureLocalSoak.captureEmptyVaultImportProof(model: model, outputDir: outDir)
                     } else if let qaCaptureIdx = CommandLine.arguments.firstIndex(of: "--fixture-capture-qa-locked"),
                        qaCaptureIdx + 1 < CommandLine.arguments.count {
                         let outPath = CommandLine.arguments[qaCaptureIdx + 1]

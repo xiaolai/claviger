@@ -105,4 +105,30 @@
         <item quantity="one">잘못된 PIN (%1$d회 남음)</item>
         <item quantity="other">잘못된 PIN (%1$d회 남음)</item>
     </plurals>
+    <string name="import_title">금고 데이터 가져오기</string>
+    <string name="import_subtitle_supported">1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 및 Apple 암호 CSV를 지원합니다.</string>
+    <string name="import_preview_title">가져오기 미리 보기</string>
+    <string name="import_format_source">원본 형식</string>
+    <string name="import_format_auto">형식 자동 감지</string>
+    <string name="import_choose_file">내보내기 파일 선택…</string>
+    <string name="import_stat_total">총 항목</string>
+    <string name="import_stat_folders">생성된 폴더</string>
+    <string name="import_stat_duplicates">중복</string>
+    <string name="import_stat_skipped">건너뜀</string>
+    <string name="import_when_matching">일치하는 항목이 있을 때</string>
+    <string name="import_strategy_skip">중복 건너뛰기</string>
+    <string name="import_strategy_keep_both">모두 유지</string>
+    <string name="import_privacy_title">로컬 전용 영지식 구문 분석</string>
+    <string name="import_importing">가져오는 중…</string>
+    <string name="import_complete_title">가져오기 완료</string>
+    <string name="import_warnings_count_fmt">경고 (%1$d)</string>
+    <string name="import_button_count_fmt">가져오기 (%1$d)</string>
+    <string name="import_done_fmt">항목 %1$d개, 폴더 %2$d개를 가져왔습니다(%3$d개 건너뜀).</string>
+    <string name="import_failed_fmt">가져오기 실패: %1$s</string>
+    <string name="import_error_empty">선택한 파일이 비어 있습니다.</string>
+    <string name="import_error_encrypted_unsupported">암호화된 Bitwarden JSON 내보내기는 여기에서 지원되지 않습니다. 대신 암호화되지 않은 JSON을 내보내거나 .claviger 금고 파일을 여세요.</string>
+    <string name="import_error_no_items">선택한 파일에서 가져올 수 있는 금고 항목을 찾을 수 없습니다.</string>
+    <string name="import_error_unsupported">가져오기 형식을 인식할 수 없습니다. 1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요.</string>
+    <string name="vault_empty_no_items">항목 없음</string>
+    <string name="vault_new_item">새 항목</string>
 </resources>

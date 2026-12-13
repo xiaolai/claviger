@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "كلمتا المرور الرئيسيتان غير متطابقتين.",
   "ERR_PASSWORD_REQUIRED": "أدخل كلمة مرور رئيسية.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "تعذّر إنشاء ملف الخزنة المحلية. تحقّق من المسار.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "اختر مسار ملف .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "اختر مسار ملف .claviger.",
+  "IMPORT_VAULT": "استيراد بيانات الخزنة",
+  "IMPORT_TITLE": "استيراد بيانات الخزنة",
+  "IMPORT_SUBTITLE_SUPPORTED": "يدعم ملفات 1Password ‏(.1pux)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple.",
+  "IMPORT_PREVIEW_TITLE": "معاينة الاستيراد",
+  "IMPORT_SKIP_DUPLICATES": "تخطّي العناصر المكررة",
+  "IMPORT_KEEP_BOTH": "الاحتفاظ بكلا العنصرين",
+  "IMPORT_PRIVACY_TITLE": "تحليل محلي ببنية عديمة المعرفة",
+  "IMPORT_IN_PROGRESS": "جارٍ الاستيراد…",
+  "IMPORT_COMPLETE": "اكتمل الاستيراد",
+  "IMPORT_DONE_FMT": "تم استيراد %d من العناصر و%d من المجلدات (تم تخطي %d).",
+  "IMPORT_FAILED": "تعذّر الاستيراد: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.",
+  "EMPTY_VAULT_NO_ITEMS": "لا توجد عناصر"
 }

@@ -105,4 +105,30 @@
         <item quantity="one">PIN 不正確（還剩 %1$d 次機會）</item>
         <item quantity="other">PIN 不正確（還剩 %1$d 次機會）</item>
     </plurals>
+    <string name="import_title">匯入密碼庫資料</string>
+    <string name="import_subtitle_supported">支援 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。</string>
+    <string name="import_preview_title">匯入預覽</string>
+    <string name="import_format_source">來源格式</string>
+    <string name="import_format_auto">自動偵測格式</string>
+    <string name="import_choose_file">選擇匯出檔案…</string>
+    <string name="import_stat_total">項目總數</string>
+    <string name="import_stat_folders">新增資料夾</string>
+    <string name="import_stat_duplicates">重複項</string>
+    <string name="import_stat_skipped">已略過</string>
+    <string name="import_when_matching">存在相符項目時</string>
+    <string name="import_strategy_skip">略過重複項</string>
+    <string name="import_strategy_keep_both">兩者皆保留</string>
+    <string name="import_privacy_title">純本機零知識解析</string>
+    <string name="import_importing">正在匯入…</string>
+    <string name="import_complete_title">匯入完成</string>
+    <string name="import_warnings_count_fmt">警告 (%1$d)</string>
+    <string name="import_button_count_fmt">匯入 (%1$d)</string>
+    <string name="import_done_fmt">已匯入 %1$d 個項目、%2$d 個資料夾（略過 %3$d 個）。</string>
+    <string name="import_failed_fmt">匯入失敗：%1$s</string>
+    <string name="import_error_empty">所選檔案為空。</string>
+    <string name="import_error_encrypted_unsupported">此處不支援加密的 Bitwarden JSON 匯出。請改為匯出未加密 JSON 或直接開啟 .claviger 密碼庫檔案。</string>
+    <string name="import_error_no_items">在所選檔案中未找到可匯入的密碼庫項目。</string>
+    <string name="import_error_unsupported">無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。</string>
+    <string name="vault_empty_no_items">沒有項目</string>
+    <string name="vault_new_item">新增項目</string>
 </resources>

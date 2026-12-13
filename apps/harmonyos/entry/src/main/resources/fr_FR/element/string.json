@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Choisir l’emplacement"
+    },
+    {
+      "name": "import_title",
+      "value": "Importer des données de coffre"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Prend en charge 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Aperçu de l’importation"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Format source"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Détection automatique"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Choisir un fichier d’exportation…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Total d’éléments"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Dossiers créés"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Doublons"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Ignorés"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Si des éléments identiques existent"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Ignorer les doublons"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Conserver les deux"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Analyse locale à connaissance nulle"
+    },
+    {
+      "name": "import_importing",
+      "value": "Importation…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Importation terminée"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "%d éléments, %d dossiers importés (%d ignorés)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Échec de l’importation : %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Aucun élément"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Nouvel élément"
     }
   ]
 }

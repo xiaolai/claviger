@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Mật khẩu chính không khớp.",
   "ERR_PASSWORD_REQUIRED": "Nhập mật khẩu chính.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Không thể tạo tệp kho cục bộ. Kiểm tra đường dẫn đích.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Chọn đường dẫn tệp .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Chọn đường dẫn tệp .claviger.",
+  "IMPORT_VAULT": "Nhập dữ liệu vào kho",
+  "IMPORT_TITLE": "Nhập dữ liệu vào kho",
+  "IMPORT_SUBTITLE_SUPPORTED": "Hỗ trợ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV).",
+  "IMPORT_PREVIEW_TITLE": "Xem trước dữ liệu nhập",
+  "IMPORT_SKIP_DUPLICATES": "Bỏ qua mục trùng lặp",
+  "IMPORT_KEEP_BOTH": "Giữ cả hai",
+  "IMPORT_PRIVACY_TITLE": "Phân tích cục bộ, không tiết lộ dữ liệu",
+  "IMPORT_IN_PROGRESS": "Đang nhập…",
+  "IMPORT_COMPLETE": "Đã nhập xong",
+  "IMPORT_DONE_FMT": "Đã nhập %d mục và %d thư mục (bỏ qua %d).",
+  "IMPORT_FAILED": "Không thể nhập: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).",
+  "EMPTY_VAULT_NO_ITEMS": "Không có mục nào"
 }

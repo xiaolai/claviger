@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Kaydetme konumunu seç"
+    },
+    {
+      "name": "import_title",
+      "value": "Kasa verilerini içe aktar"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Desteklenen biçimler: 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "İçe aktarma önizlemesi"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Kaynak biçimi"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Biçimi otomatik algıla"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Dışa aktarma dosyasını seç…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Toplam öğe"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Oluşturulan klasörler"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Yinelenen öğeler"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Atlananlar"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Eşleşen öğeler varsa"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Yinelenen öğeleri atla"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "İkisini de tut"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Sıfır bilgi ilkesiyle yerel dosya işleme"
+    },
+    {
+      "name": "import_importing",
+      "value": "İçe aktarılıyor…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "İçe aktarma tamamlandı"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "%d öğe ve %d klasör içe aktarıldı (%d atlandı)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "İçe aktarma başarısız oldu: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Öğe yok"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Yeni öğe"
     }
   ]
 }

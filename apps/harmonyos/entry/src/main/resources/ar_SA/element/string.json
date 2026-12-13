@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "اختيار موقع الحفظ"
+    },
+    {
+      "name": "import_title",
+      "value": "استيراد بيانات الخزنة"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "يدعم ملفات 1Password ‏(.1pux)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "معاينة الاستيراد"
+    },
+    {
+      "name": "import_format_source",
+      "value": "تنسيق الملف المصدر"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "اكتشاف التنسيق تلقائيًا"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "اختيار ملف تصدير…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "إجمالي العناصر"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "المجلدات المُنشأة"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "العناصر المكررة"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "العناصر المتخطّاة"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "عند وجود عناصر مطابقة"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "تخطّي العناصر المكررة"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "الاحتفاظ بكلا العنصرين"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "تحليل محلي ببنية عديمة المعرفة"
+    },
+    {
+      "name": "import_importing",
+      "value": "جارٍ الاستيراد…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "اكتمل الاستيراد"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "تم استيراد %d من العناصر و%d من المجلدات (تم تخطي %d)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "تعذّر الاستيراد: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "لا توجد عناصر"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "عنصر جديد"
     }
   ]
 }

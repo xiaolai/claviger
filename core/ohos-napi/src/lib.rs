@@ -17,6 +17,7 @@
 //! - `policy_detail_layout`, `policy_quick_actions`, `policy_origin_match`,
 //!   `build_standard_cipher_put_payload` (shared `claviger-policy`)
 
+pub use claviger_import;
 pub use claviger_policy;
 pub use claviger_search;
 
@@ -1398,6 +1399,346 @@ pub fn unlock_local_vault(
     ))
 }
 
+fn duplicate_keys_from_arkts(ciphers_json: &[String]) -> Vec<claviger_import::DuplicateKey> {
+    let mut keys = Vec::with_capacity(ciphers_json.len());
+    for raw in ciphers_json {
+        let Ok(item) = serde_json::from_str::<Value>(raw) else {
+            continue;
+        };
+        let item_type = item.get("type").and_then(Value::as_u64).unwrap_or(1) as u8;
+        let name = item.get("name").and_then(Value::as_str).unwrap_or("");
+        let username = item.get("username").and_then(Value::as_str).unwrap_or("");
+        let uri = item
+            .get("uris")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        keys.push(claviger_import::DuplicateKey::normalized(
+            item_type, name, username, uri,
+        ));
+    }
+    keys
+}
+
+fn imported_cipher_to_arkts(
+    cipher: &claviger_import::ImportedCipher,
+    id_override: Option<&str>,
+    folder_id: Option<&str>,
+) -> Value {
+    let mut uris: Vec<String> = Vec::new();
+    let mut uri_rules: Vec<Value> = Vec::new();
+    let mut username = String::new();
+    let mut password = String::new();
+    let mut totp_uri = String::new();
+    if let Some(ref l) = cipher.login {
+        if let Some(ref u) = l.username {
+            username = u.clone();
+        }
+        if let Some(ref p) = l.password {
+            password = p.clone();
+        }
+        if let Some(ref t) = l.totp {
+            totp_uri = t.clone();
+        }
+        for u in &l.uris {
+            if !u.uri.is_empty() {
+                uris.push(u.uri.clone());
+                uri_rules.push(json!({ "uri": u.uri, "match": u.match_rule }));
+            }
+        }
+    }
+    let fields: Vec<Value> = cipher
+        .fields
+        .iter()
+        .map(|f| {
+            json!({
+                "name": f.name,
+                "value": f.value,
+                "type": f.field_type,
+                "hidden": f.field_type == 1,
+                "linkedId": f.linked_id,
+            })
+        })
+        .collect();
+
+    let mut obj = serde_json::Map::new();
+    obj.insert("id".to_string(), json!(id_override.unwrap_or(&cipher.id)));
+    obj.insert("type".to_string(), json!(cipher.item_type));
+    obj.insert("name".to_string(), json!(cipher.name));
+    if let Some(fid) = folder_id {
+        obj.insert("folderId".to_string(), json!(fid));
+    }
+    obj.insert("favorite".to_string(), json!(cipher.favorite));
+    obj.insert("reprompt".to_string(), json!(cipher.reprompt != 0));
+    obj.insert("username".to_string(), json!(username));
+    obj.insert("password".to_string(), json!(password));
+    obj.insert("totpUri".to_string(), json!(totp_uri));
+    obj.insert("uris".to_string(), json!(uris));
+    obj.insert("uriRules".to_string(), json!(uri_rules));
+    obj.insert(
+        "notes".to_string(),
+        json!(cipher.notes.as_deref().unwrap_or("")),
+    );
+    obj.insert("fields".to_string(), Value::Array(fields));
+    obj.insert("updatedAt".to_string(), json!(""));
+
+    if let Some(ref c) = cipher.card {
+        if let Some(ref v) = c.cardholder_name {
+            obj.insert("cardHolderName".to_string(), json!(v));
+        }
+        if let Some(ref v) = c.number {
+            obj.insert("cardNumber".to_string(), json!(v));
+        }
+        if let Some(ref v) = c.exp_month {
+            obj.insert("cardExpMonth".to_string(), json!(v));
+        }
+        if let Some(ref v) = c.exp_year {
+            obj.insert("cardExpYear".to_string(), json!(v));
+        }
+        if let Some(ref v) = c.code {
+            obj.insert("cardCode".to_string(), json!(v));
+        }
+    }
+    if let Some(ref ident) = cipher.identity {
+        let full_name = [
+            ident.first_name.as_deref().unwrap_or("").trim(),
+            ident.middle_name.as_deref().unwrap_or("").trim(),
+            ident.last_name.as_deref().unwrap_or("").trim(),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+        if !full_name.is_empty() {
+            obj.insert("identityFullName".to_string(), json!(full_name));
+        }
+        if let Some(ref v) = ident.email {
+            obj.insert("identityEmail".to_string(), json!(v));
+        }
+        if let Some(ref v) = ident.phone {
+            obj.insert("identityPhone".to_string(), json!(v));
+        }
+        if let Some(ref v) = ident.company {
+            obj.insert("identityCompany".to_string(), json!(v));
+        }
+        let address = [
+            ident.address1.as_deref().unwrap_or("").trim(),
+            ident.address2.as_deref().unwrap_or("").trim(),
+            ident.city.as_deref().unwrap_or("").trim(),
+            ident.state.as_deref().unwrap_or("").trim(),
+            ident.postal_code.as_deref().unwrap_or("").trim(),
+            ident.country.as_deref().unwrap_or("").trim(),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+        if !address.is_empty() {
+            obj.insert("identityAddress".to_string(), json!(address));
+        }
+        if let Some(ref v) = ident.ssn {
+            obj.insert("identitySsn".to_string(), json!(v));
+        }
+        if let Some(ref v) = ident.passport_number {
+            obj.insert("identityPassportNumber".to_string(), json!(v));
+        }
+        if let Some(ref v) = ident.license_number {
+            obj.insert("identityLicenseNumber".to_string(), json!(v));
+        }
+    }
+    if let Some(ref ssh) = cipher.ssh_key {
+        let mut ssh_obj = serde_json::Map::new();
+        if let Some(ref v) = ssh.private_key {
+            ssh_obj.insert("privateKey".to_string(), json!(v));
+        }
+        if let Some(ref v) = ssh.public_key {
+            ssh_obj.insert("publicKey".to_string(), json!(v));
+        }
+        if let Some(ref v) = ssh.key_fingerprint {
+            ssh_obj.insert("keyFingerprint".to_string(), json!(v));
+        }
+        obj.insert("sshKey".to_string(), Value::Object(ssh_obj));
+    }
+
+    Value::Object(obj)
+}
+
+fn ohos_random_uuid_v4() -> Result<String, &'static str> {
+    let mut bytes = [0u8; 16];
+    getrandom::getrandom(&mut bytes).map_err(|_| "OS randomness unavailable")?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Ok(format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3],
+        bytes[4], bytes[5],
+        bytes[6], bytes[7],
+        bytes[8], bytes[9],
+        bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    ))
+}
+
+/// Zero-network dry-run import preview (deduped against currently unlocked session if present).
+pub fn import_preview(data: &[u8], format: &str) -> Result<String, &'static str> {
+    if data.is_empty() {
+        return Err("empty_input");
+    }
+    if data.len() > claviger_import::MAX_INPUT_BYTES {
+        return Err("input_too_large");
+    }
+    let fmt = claviger_import::ImportFormat::parse_str(format).ok_or("unsupported_format")?;
+    let existing_keys = if let Ok(guard) = SESSION.lock() {
+        guard
+            .as_ref()
+            .map(|s| duplicate_keys_from_arkts(&s.ciphers_json))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let preview = claviger_import::preview_import(
+        data,
+        &claviger_import::ImportOptions {
+            format: fmt,
+            existing_keys,
+        },
+    )
+    .map_err(|err| err.code())?;
+    serde_json::to_string(&preview).map_err(|_| "failed to serialize import preview")
+}
+
+/// Atomically imports parsed items into the unlocked local `.claviger` vault under `CrossProcessLockFile`.
+/// Fails closed if locked or if the vault uses a wrapped user key (`has_wrapped_user_key`).
+pub fn import_commit(
+    data: &[u8],
+    format: &str,
+    skip_duplicates: bool,
+) -> Result<String, &'static str> {
+    if data.is_empty() {
+        return Err("empty_input");
+    }
+    if data.len() > claviger_import::MAX_INPUT_BYTES {
+        return Err("input_too_large");
+    }
+    let fmt = claviger_import::ImportFormat::parse_str(format).ok_or("unsupported_format")?;
+
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    if session.has_wrapped_user_key {
+        return Err("writing to a wrapped user-key CLAVIGER_VAULT requires native-sdk user-key encryption");
+    }
+
+    let existing_keys = duplicate_keys_from_arkts(&session.ciphers_json);
+    let parsed = claviger_import::parse_import(
+        data,
+        &claviger_import::ImportOptions {
+            format: fmt,
+            existing_keys,
+        },
+    )
+    .map_err(|err| err.code())?;
+
+    let prev_folders = session.extra_root_fields.get("folders").cloned();
+    let mut folders_arr: Vec<Value> = prev_folders
+        .as_ref()
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut folder_name_to_id: HashMap<String, String> = HashMap::new();
+    for f in &folders_arr {
+        if let (Some(id), Some(name)) = (
+            f.get("id").and_then(Value::as_str),
+            f.get("name").and_then(Value::as_str),
+        ) {
+            folder_name_to_id.insert(name.trim().to_lowercase(), id.to_owned());
+        }
+    }
+
+    let mut import_folder_id_map: HashMap<String, String> = HashMap::new();
+    let mut folders_added = 0usize;
+    for folder in &parsed.folders {
+        let norm = folder.name.trim().to_lowercase();
+        if let Some(existing_id) = folder_name_to_id.get(&norm) {
+            import_folder_id_map.insert(folder.id.clone(), existing_id.clone());
+        } else {
+            folders_arr.push(json!({ "id": folder.id, "name": folder.name }));
+            folder_name_to_id.insert(norm, folder.id.clone());
+            import_folder_id_map.insert(folder.id.clone(), folder.id.clone());
+            folders_added += 1;
+        }
+    }
+
+    let mut next_ciphers = session.ciphers_json.clone();
+    let mut next_raw_ciphers = session.raw_ciphers_json.clone();
+    let mut imported_count = 0usize;
+    let mut duplicates_skipped = 0usize;
+    for cipher in &parsed.ciphers {
+        if cipher.is_duplicate && skip_duplicates {
+            duplicates_skipped += 1;
+            continue;
+        }
+        let mapped_folder = cipher
+            .folder_id
+            .as_deref()
+            .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str))
+            .or(cipher.folder_id.as_deref());
+        let dup_id = if cipher.is_duplicate {
+            Some(ohos_random_uuid_v4()?)
+        } else {
+            None
+        };
+        let arkts_val = imported_cipher_to_arkts(cipher, dup_id.as_deref(), mapped_folder);
+        let normalized_val = normalize_arkts_cipher(&arkts_val)?;
+        next_raw_ciphers.push(arkts_val.to_string());
+        next_ciphers.push(normalized_val.to_string());
+        imported_count += 1;
+    }
+
+    session
+        .extra_root_fields
+        .insert("folders".to_string(), Value::Array(folders_arr));
+    let persist_res = persist_session_atomically(session, &next_raw_ciphers);
+    if let Err(err) = persist_res {
+        // Roll back folders and wipe staged buffers on failure.
+        match prev_folders {
+            Some(v) => {
+                session.extra_root_fields.insert("folders".to_string(), v);
+            }
+            None => {
+                session.extra_root_fields.remove("folders");
+            }
+        }
+        for s in &mut next_ciphers {
+            s.zeroize();
+        }
+        for s in &mut next_raw_ciphers {
+            s.zeroize();
+        }
+        return Err(err);
+    }
+
+    for s in &mut session.ciphers_json {
+        s.zeroize();
+    }
+    for s in &mut session.raw_ciphers_json {
+        s.zeroize();
+    }
+    session.ciphers_json = next_ciphers;
+    session.raw_ciphers_json = next_raw_ciphers;
+    session.search_index = build_search_index_from_arkts(&session.ciphers_json);
+
+    let summary = json!({
+        "format": parsed.preview.format,
+        "importedCount": imported_count,
+        "duplicatesSkipped": duplicates_skipped,
+        "foldersAdded": folders_added,
+        "skippedCount": parsed.preview.skipped_count,
+        "warnings": parsed.preview.warnings,
+    });
+    drop(parsed);
+    Ok(summary.to_string())
+}
+
 pub fn lock_vault() {
     if let Ok(mut guard) = SESSION.lock() {
         // Dropping UnlockedSession zeroizes envelope_key and every cipher JSON string.
@@ -2762,5 +3103,90 @@ mod tests {
         let _ = fs::remove_file(&vault_file);
         let _ = fs::remove_file(&kf_vault);
         let _ = fs::remove_file(&kf_file);
+    }
+
+    #[test]
+    fn import_preview_and_commit_all_formats_dedup_and_wrapped_key_fail_closed() {
+        let _test_guard = TEST_SESSION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        lock_vault();
+
+        // 1. Create a local vault (Argon2id plaintext-in-envelope)
+        let vault_file = temp_path("ohos-import.claviger");
+        let _ = fs::remove_file(&vault_file);
+        create_local_vault_with_kdf(
+            vault_file.to_str().unwrap(),
+            "ImportPass!2026",
+            None,
+            0,
+            1000,
+            None,
+            None,
+        )
+        .unwrap();
+
+        // 2. Chrome CSV preview & commit
+        let chrome_csv = b"name,url,username,password,note\nGitHub,https://github.com,octocat,SynthPass!1,dev\n";
+        let prev: Value = serde_json::from_str(&import_preview(chrome_csv, "auto").unwrap()).unwrap();
+        assert_eq!(prev["format"], "chrome-csv");
+        assert_eq!(prev["counts"]["login"], 1);
+        assert_eq!(prev["duplicateCount"], 0);
+
+        let sum1: Value = serde_json::from_str(&import_commit(chrome_csv, "auto", true).unwrap()).unwrap();
+        assert_eq!(sum1["importedCount"], 1);
+        assert_eq!(sum1["duplicatesSkipped"], 0);
+
+        // 3. Re-preview detects duplicate; skip_duplicates=true skips it; skip_duplicates=false keeps both
+        let prev_dup: Value = serde_json::from_str(&import_preview(chrome_csv, "auto").unwrap()).unwrap();
+        assert_eq!(prev_dup["duplicateCount"], 1);
+        let sum_skip: Value = serde_json::from_str(&import_commit(chrome_csv, "auto", true).unwrap()).unwrap();
+        assert_eq!(sum_skip["importedCount"], 0);
+        assert_eq!(sum_skip["duplicatesSkipped"], 1);
+        let sum_keep: Value = serde_json::from_str(&import_commit(chrome_csv, "auto", false).unwrap()).unwrap();
+        assert_eq!(sum_keep["importedCount"], 1);
+
+        // 4. Bitwarden JSON (all 5 types + folders) & Apple CSV & Bitwarden CSV
+        let bw_json = serde_json::to_vec(&json!({
+            "encrypted": false,
+            "folders": [{"id": "f-ops", "name": "Ops"}],
+            "items": [
+                {"id": "bw-card", "type": 3, "folderId": "f-ops", "name": "Corp Card", "card": {"cardholderName": "Alex", "brand": "Visa", "number": "4111111111111111", "expMonth": "08", "expYear": "2029", "code": "123"}},
+                {"id": "bw-id", "type": 4, "name": "Alex ID", "identity": {"firstName": "Alex", "lastName": "Chen", "email": "alex@example.invalid"}},
+                {"id": "bw-note", "type": 2, "name": "Recovery", "notes": "secret-recovery", "secureNote": {"type": 0}},
+                {"id": "bw-ssh", "type": 5, "name": "Deploy Key", "sshKey": {"privateKey": "SYNTH_PRIV", "publicKey": "ssh-ed25519 AAAA", "keyFingerprint": "SHA256:fp1"}}
+            ]
+        }))
+        .unwrap();
+        let sum_bw: Value = serde_json::from_str(&import_commit(&bw_json, "auto", true).unwrap()).unwrap();
+        assert_eq!(sum_bw["importedCount"], 4);
+        assert_eq!(sum_bw["foldersAdded"], 1);
+
+        let apple_csv = b"Title,URL,Username,Password,Notes,OTPAuth\niCloud,https://icloud.com,carol,SynthApple!9,team,otpauth://totp/iCloud:carol?secret=JBSWY3DPEHPK3PXP\n";
+        let sum_apple: Value = serde_json::from_str(&import_commit(apple_csv, "auto", true).unwrap()).unwrap();
+        assert_eq!(sum_apple["format"], "apple-csv");
+        assert_eq!(sum_apple["importedCount"], 1);
+
+        let bw_csv = b"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\nOps,1,login,GitLab,ci,,0,https://gitlab.com,dev,SynthGL!7,\n";
+        let sum_bwcsv: Value = serde_json::from_str(&import_commit(bw_csv, "auto", true).unwrap()).unwrap();
+        assert_eq!(sum_bwcsv["format"], "bitwarden-csv");
+        assert_eq!(sum_bwcsv["importedCount"], 1);
+        assert_eq!(sum_bwcsv["foldersAdded"], 0); // "Ops" already exists!
+
+        // Re-open from disk and verify persistence + search index
+        lock_vault();
+        unlock_local_vault(vault_file.to_str().unwrap(), "ImportPass!2026", None).unwrap();
+        let listed: Value = serde_json::from_str(&list_ciphers()).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 8);
+
+        // 5. Wrapped-user-key vault fails closed on import_commit
+        if let Ok(mut guard) = SESSION.lock() {
+            if let Some(s) = guard.as_mut() {
+                s.has_wrapped_user_key = true;
+            }
+        }
+        assert!(import_commit(chrome_csv, "auto", true).is_err());
+
+        lock_vault();
+        let _ = fs::remove_file(&vault_file);
+        let _ = fs::remove_file(format!("{}.lock", vault_file.display()));
     }
 }

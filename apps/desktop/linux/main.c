@@ -17,6 +17,8 @@ typedef struct {
     GtkApplication *application;
     GtkWidget *window, *login, *content, *status, *lock, *sync;
     GtkWidget *health, *health_window;
+    GtkWidget *import_btn, *import_dialog, *empty_import_box;
+    GtkFileChooserNative *import_picker;
     GtkWidget *qa_window, *qa_search, *qa_rows, *qa_hint;
     ClavigerQuickAccessState qa;
     gboolean start_quick_access;
@@ -385,6 +387,14 @@ static void visibility(App *app) {
     gtk_widget_set_visible(app->health, active);
     gtk_widget_set_visible(app->sync, active && !app->offline);
     gtk_widget_set_sensitive(app->sync, !app->pending);
+    gboolean can_import = active && claviger_desktop_can_import(app->vault);
+    if (app->import_btn) {
+        gtk_widget_set_visible(app->import_btn, can_import);
+        gtk_widget_set_sensitive(app->import_btn, can_import && !app->pending);
+    }
+    if (app->empty_import_box) {
+        gtk_widget_set_visible(app->empty_import_box, can_import && claviger_desktop_count(app->vault) == 0);
+    }
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     gtk_widget_set_visible(app->create, claviger_desktop_can_create(app->vault));
 #endif
@@ -408,6 +418,12 @@ static void lock(App *app) {
     if (health_window) gtk_window_destroy(GTK_WINDOW(health_window));
     GtkWidget *local_dialog = g_steal_pointer(&app->local_dialog);
     if (local_dialog) gtk_window_destroy(GTK_WINDOW(local_dialog));
+    GtkWidget *import_dialog = g_steal_pointer(&app->import_dialog);
+    if (import_dialog) gtk_window_destroy(GTK_WINDOW(import_dialog));
+    if (app->import_picker) {
+        gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(app->import_picker));
+        g_clear_object(&app->import_picker);
+    }
     if (app->attachment_picker) {
         gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(app->attachment_picker));
         g_clear_object(&app->attachment_picker);
@@ -605,6 +621,12 @@ static void populate(App *app) {
         }
     }
     g_free(query);
+    if (app->empty_import_box) {
+        gboolean show_empty = app->vault != NULL
+            && claviger_desktop_can_import(app->vault)
+            && claviger_desktop_count(app->vault) == 0;
+        gtk_widget_set_visible(app->empty_import_box, show_empty);
+    }
     describe(app);
 }
 
@@ -1249,6 +1271,321 @@ static void begin_open_local_vault(GtkWidget *button, gpointer data) {
     show_local_vault_dialog((App *)data, FALSE);
 }
 
+static int gtk_json_extract_int(const char *json, const char *key) {
+    if (!json || !key) return 0;
+    char pattern[64];
+    int n = g_snprintf(pattern, sizeof(pattern), "\"%s\":", key);
+    if (n <= 0 || (size_t)n >= sizeof(pattern)) return 0;
+    const char *p = strstr(json, pattern);
+    if (!p) return 0;
+    p += (size_t)n;
+    while (*p == ' ' || *p == '\t') ++p;
+    return (int)g_ascii_strtoll(p, NULL, 10);
+}
+
+static void gtk_json_extract_str(const char *json, const char *key, char *out, size_t cap) {
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    if (!json || !key) return;
+    char pattern[64];
+    int n = g_snprintf(pattern, sizeof(pattern), "\"%s\":\"", key);
+    if (n <= 0 || (size_t)n >= sizeof(pattern)) return;
+    const char *p = strstr(json, pattern);
+    if (!p) return;
+    p += (size_t)n;
+    size_t i = 0;
+    while (*p && *p != '"' && i + 1 < cap) {
+        if (*p == '\\' && p[1]) ++p;
+        out[i++] = *p++;
+    }
+    out[i] = '\0';
+}
+
+typedef struct {
+    App *app;
+    guint generation;
+    int status;
+    int skip_duplicates;
+    char *file_path;
+    char *preview_json;
+    char *summary_json;
+    ClavigerDesktopVault *current;
+    ClavigerDesktopVault *updated;
+} GtkImportJob;
+
+static void free_gtk_import_job(GtkImportJob *job) {
+    if (!job) return;
+    shred(job->file_path);
+    if (job->preview_json) claviger_desktop_free(job->preview_json);
+    if (job->summary_json) claviger_desktop_free(job->summary_json);
+    if (job->current) claviger_desktop_close(job->current);
+    if (job->updated) claviger_desktop_close(job->updated);
+    g_free(job);
+}
+
+typedef struct {
+    App *app;
+    GtkWidget *window;
+    GtkWidget *skip_check;
+    char *file_path;
+    guint generation;
+} GtkImportDialog;
+
+static void on_import_dialog_destroy(GtkWidget *w, gpointer data) {
+    (void)w;
+    GtkImportDialog *dlg = data;
+    if (dlg->app->import_dialog == dlg->window) {
+        dlg->app->import_dialog = NULL;
+    }
+    shred(dlg->file_path);
+    g_free(dlg);
+}
+
+static gboolean finish_gtk_import_commit(gpointer data) {
+    GtkImportJob *job = data;
+    App *app = job->app;
+    if (job->generation != app->generation || !app->vault) {
+        free_gtk_import_job(job);
+        return G_SOURCE_REMOVE;
+    }
+    app->pending = FALSE;
+    if (job->status == 0 && job->updated) {
+        refresh_filters(app, job->updated);
+        claviger_desktop_close(app->vault);
+        app->vault = job->updated;
+        job->updated = NULL;
+        populate(app);
+        visibility(app);
+        if (job->summary_json) {
+            int imported = gtk_json_extract_int(job->summary_json, "importedCount");
+            int folders = gtk_json_extract_int(job->summary_json, "foldersAdded");
+            int skipped = gtk_json_extract_int(job->summary_json, "duplicatesSkipped");
+            char *msg = g_strdup_printf(claviger_tr(CLAVIGER_STR_IMPORT_DONE_FMT), imported, folders, skipped);
+            gtk_label_set_text(GTK_LABEL(app->status), msg);
+            g_free(msg);
+        } else {
+            gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_COMPLETE));
+        }
+    } else {
+        visibility(app);
+        gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+    }
+    free_gtk_import_job(job);
+    return G_SOURCE_REMOVE;
+}
+
+static gpointer gtk_import_commit_thread(gpointer data) {
+    GtkImportJob *job = data;
+    job->updated = claviger_desktop_import_commit(
+        job->current,
+        job->file_path,
+        "auto",
+        job->skip_duplicates,
+        &job->summary_json,
+        &job->status
+    );
+    g_idle_add(finish_gtk_import_commit, job);
+    return NULL;
+}
+
+static void on_import_dialog_cancel(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    GtkImportDialog *dlg = data;
+    gtk_window_destroy(GTK_WINDOW(dlg->window));
+}
+
+static void on_import_dialog_confirm(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    GtkImportDialog *dlg = data;
+    App *app = dlg->app;
+    if (!app->vault || app->pending || dlg->generation != app->generation) {
+        gtk_window_destroy(GTK_WINDOW(dlg->window));
+        return;
+    }
+    GtkImportJob *job = g_new0(GtkImportJob, 1);
+    claviger_desktop_retain(app->vault);
+    job->app = app;
+    job->generation = app->generation;
+    job->file_path = g_strdup(dlg->file_path);
+    job->skip_duplicates = gtk_check_button_get_active(GTK_CHECK_BUTTON(dlg->skip_check)) ? 1 : 0;
+    job->current = app->vault;
+    gtk_window_destroy(GTK_WINDOW(dlg->window));
+
+    app->pending = TRUE;
+    visibility(app);
+    gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_IN_PROGRESS));
+    GThread *thread = g_thread_new("claviger-import-commit", gtk_import_commit_thread, job);
+    if (thread) {
+        g_thread_unref(thread);
+    } else {
+        free_gtk_import_job(job);
+        app->pending = FALSE;
+        visibility(app);
+        gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+    }
+}
+
+static gboolean finish_gtk_import_preview(gpointer data) {
+    GtkImportJob *job = data;
+    App *app = job->app;
+    if (job->generation != app->generation || !app->vault) {
+        free_gtk_import_job(job);
+        return G_SOURCE_REMOVE;
+    }
+    app->pending = FALSE;
+    visibility(app);
+    if (job->status != 0 || !job->preview_json) {
+        gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+        free_gtk_import_job(job);
+        return G_SOURCE_REMOVE;
+    }
+
+    char fmt_buf[64];
+    gtk_json_extract_str(job->preview_json, "format", fmt_buf, sizeof(fmt_buf));
+    int total = gtk_json_extract_int(job->preview_json, "total");
+    int logins = gtk_json_extract_int(job->preview_json, "login");
+    int notes = gtk_json_extract_int(job->preview_json, "note");
+    int cards = gtk_json_extract_int(job->preview_json, "card");
+    int identities = gtk_json_extract_int(job->preview_json, "identity");
+    int ssh_keys = gtk_json_extract_int(job->preview_json, "sshKey");
+    int folders = gtk_json_extract_int(job->preview_json, "folderCount");
+    int duplicates = gtk_json_extract_int(job->preview_json, "duplicateCount");
+    int skipped = gtk_json_extract_int(job->preview_json, "skippedCount");
+
+    GtkImportDialog *dlg = g_new0(GtkImportDialog, 1);
+    dlg->app = app;
+    dlg->generation = app->generation;
+    dlg->file_path = g_strdup(job->file_path);
+
+    dlg->window = gtk_window_new();
+    app->import_dialog = dlg->window;
+    gtk_window_set_title(GTK_WINDOW(dlg->window), claviger_tr(CLAVIGER_STR_IMPORT_PREVIEW_TITLE));
+    gtk_window_set_transient_for(GTK_WINDOW(dlg->window), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(dlg->window), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(dlg->window), 440, -1);
+    g_signal_connect(dlg->window, "destroy", G_CALLBACK(on_import_dialog_destroy), dlg);
+
+    GtkWidget *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_top(body, 16);
+    gtk_widget_set_margin_bottom(body, 16);
+    gtk_widget_set_margin_start(body, 16);
+    gtk_widget_set_margin_end(body, 16);
+    gtk_window_set_child(GTK_WINDOW(dlg->window), body);
+
+    char *summary = g_strdup_printf(
+        "Format: %s\nTotal: %d (Logins: %d, Notes: %d, Cards: %d, Identities: %d, SSH: %d)\nFolders: %d  ·  Duplicates: %d  ·  Skipped: %d",
+        fmt_buf[0] ? fmt_buf : "auto",
+        total, logins, notes, cards, identities, ssh_keys,
+        folders, duplicates, skipped
+    );
+    GtkWidget *summary_lbl = gtk_label_new(summary);
+    g_free(summary);
+    gtk_label_set_wrap(GTK_LABEL(summary_lbl), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(summary_lbl), 0);
+    gtk_box_append(GTK_BOX(body), summary_lbl);
+
+    dlg->skip_check = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_IMPORT_SKIP_DUPLICATES));
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->skip_check), TRUE);
+    gtk_box_append(GTK_BOX(body), dlg->skip_check);
+
+    GtkWidget *privacy_lbl = gtk_label_new(claviger_tr(CLAVIGER_STR_IMPORT_PRIVACY_TITLE));
+    gtk_label_set_wrap(GTK_LABEL(privacy_lbl), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(privacy_lbl), 0);
+    gtk_widget_add_css_class(privacy_lbl, "dim-label");
+    gtk_box_append(GTK_BOX(body), privacy_lbl);
+
+    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(actions, GTK_ALIGN_END);
+    GtkWidget *cancel_btn = gtk_button_new_with_label(claviger_tr(CLAVIGER_STR_CANCEL));
+    g_signal_connect(cancel_btn, "clicked", G_CALLBACK(on_import_dialog_cancel), dlg);
+    gtk_box_append(GTK_BOX(actions), cancel_btn);
+
+    GtkWidget *ok_btn = gtk_button_new_with_label(claviger_tr(CLAVIGER_STR_IMPORT_VAULT));
+    gtk_widget_add_css_class(ok_btn, "suggested-action");
+    gtk_widget_set_sensitive(ok_btn, total > 0);
+    g_signal_connect(ok_btn, "clicked", G_CALLBACK(on_import_dialog_confirm), dlg);
+    gtk_box_append(GTK_BOX(actions), ok_btn);
+    gtk_box_append(GTK_BOX(body), actions);
+
+    gtk_label_set_text(GTK_LABEL(app->status), "");
+    free_gtk_import_job(job);
+    gtk_window_present(GTK_WINDOW(dlg->window));
+    return G_SOURCE_REMOVE;
+}
+
+static gpointer gtk_import_preview_thread(gpointer data) {
+    GtkImportJob *job = data;
+    job->preview_json = claviger_desktop_import_preview(job->current, job->file_path, "auto", &job->status);
+    g_idle_add(finish_gtk_import_preview, job);
+    return NULL;
+}
+
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+static void on_import_file_chosen(GtkNativeDialog *native, int response, gpointer data) {
+    App *app = data;
+    char *chosen_path = NULL;
+    if (response == GTK_RESPONSE_ACCEPT) {
+        GFile *file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(native));
+        if (file) {
+            chosen_path = g_file_get_path(file);
+            g_object_unref(file);
+        }
+    }
+    gtk_native_dialog_destroy(native);
+    g_clear_object(&app->import_picker);
+    if (!chosen_path || !app->vault || app->pending || !claviger_desktop_can_import(app->vault)) {
+        shred(chosen_path);
+        return;
+    }
+
+    GtkImportJob *job = g_new0(GtkImportJob, 1);
+    claviger_desktop_retain(app->vault);
+    job->app = app;
+    job->generation = app->generation;
+    job->file_path = chosen_path;
+    job->current = app->vault;
+    app->pending = TRUE;
+    visibility(app);
+    gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_IN_PROGRESS));
+    GThread *thread = g_thread_new("claviger-import-preview", gtk_import_preview_thread, job);
+    if (thread) {
+        g_thread_unref(thread);
+    } else {
+        free_gtk_import_job(job);
+        app->pending = FALSE;
+        visibility(app);
+        gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+    }
+}
+
+static void begin_import_vault(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    if (!app->vault || app->pending || app->import_dialog || app->import_picker) return;
+    if (!claviger_desktop_can_import(app->vault)) return;
+    app->import_picker = gtk_file_chooser_native_new(
+        claviger_tr(CLAVIGER_STR_IMPORT_TITLE),
+        GTK_WINDOW(app->window),
+        GTK_FILE_CHOOSER_ACTION_OPEN,
+        claviger_tr(CLAVIGER_STR_IMPORT_VAULT),
+        claviger_tr(CLAVIGER_STR_CANCEL)
+    );
+    gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(app->import_picker), TRUE);
+    GtkFileFilter *filter = gtk_file_filter_new();
+    gtk_file_filter_set_name(filter, "Vault Exports (*.1pux, *.json, *.csv)");
+    gtk_file_filter_add_pattern(filter, "*.1pux");
+    gtk_file_filter_add_pattern(filter, "*.json");
+    gtk_file_filter_add_pattern(filter, "*.csv");
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(app->import_picker), filter);
+    GtkFileFilter *all = gtk_file_filter_new();
+    gtk_file_filter_set_name(all, "All files");
+    gtk_file_filter_add_pattern(all, "*");
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(app->import_picker), all);
+    g_signal_connect(app->import_picker, "response", G_CALLBACK(on_import_file_chosen), app);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(app->import_picker));
+}
+G_GNUC_END_IGNORE_DEPRECATIONS
+
 static void forget_offline(GtkWidget *button, gpointer data) {
     (void)button;
     App *app = data;
@@ -1712,6 +2049,20 @@ static void show_health(GtkWidget *control, gpointer data) {
     g_free(summary);
     health_label(body, "Protected and shared logins are excluded.");
     if (app->offline) health_label(body, "Using the last synced vault.");
+    app->empty_import_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_top(app->empty_import_box, 8);
+    gtk_widget_set_margin_bottom(app->empty_import_box, 8);
+    GtkWidget *empty_title = gtk_label_new(claviger_tr(CLAVIGER_STR_EMPTY_VAULT_NO_ITEMS));
+    gtk_label_set_wrap(GTK_LABEL(empty_title), TRUE);
+    gtk_box_append(GTK_BOX(app->empty_import_box), empty_title);
+    GtkWidget *empty_sub = gtk_label_new(claviger_tr(CLAVIGER_STR_IMPORT_SUBTITLE_SUPPORTED));
+    gtk_label_set_wrap(GTK_LABEL(empty_sub), TRUE);
+    gtk_widget_add_css_class(empty_sub, "dim-label");
+    gtk_box_append(GTK_BOX(app->empty_import_box), empty_sub);
+    GtkWidget *empty_cta = button(app->empty_import_box, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
+    gtk_widget_add_css_class(empty_cta, "suggested-action");
+    gtk_widget_set_visible(app->empty_import_box, FALSE);
+    gtk_box_append(GTK_BOX(sidebar), app->empty_import_box);
     GtkWidget *scroll = gtk_scrolled_window_new();
     gtk_widget_set_vexpand(scroll, TRUE);
     gtk_box_append(GTK_BOX(body), scroll);
@@ -1989,7 +2340,21 @@ static void begin_create(GtkWidget *control, gpointer data) {
         }
         form->name = entry("Item title", FALSE);
         gtk_box_append(GTK_BOX(body), form->name);
-        GtkWidget *scroll = gtk_scrolled_window_new();
+        app->empty_import_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_top(app->empty_import_box, 8);
+    gtk_widget_set_margin_bottom(app->empty_import_box, 8);
+    GtkWidget *empty_title = gtk_label_new(claviger_tr(CLAVIGER_STR_EMPTY_VAULT_NO_ITEMS));
+    gtk_label_set_wrap(GTK_LABEL(empty_title), TRUE);
+    gtk_box_append(GTK_BOX(app->empty_import_box), empty_title);
+    GtkWidget *empty_sub = gtk_label_new(claviger_tr(CLAVIGER_STR_IMPORT_SUBTITLE_SUPPORTED));
+    gtk_label_set_wrap(GTK_LABEL(empty_sub), TRUE);
+    gtk_widget_add_css_class(empty_sub, "dim-label");
+    gtk_box_append(GTK_BOX(app->empty_import_box), empty_sub);
+    GtkWidget *empty_cta = button(app->empty_import_box, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
+    gtk_widget_add_css_class(empty_cta, "suggested-action");
+    gtk_widget_set_visible(app->empty_import_box, FALSE);
+    gtk_box_append(GTK_BOX(sidebar), app->empty_import_box);
+    GtkWidget *scroll = gtk_scrolled_window_new();
         gtk_widget_set_vexpand(scroll, TRUE);
         gtk_box_append(GTK_BOX(body), scroll);
         GtkWidget *details = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -2684,6 +3049,20 @@ static void show_quick_access(App *app) {
     g_signal_connect(app->qa_search, "changed", G_CALLBACK(qa_search_changed), app);
     gtk_box_append(GTK_BOX(box), app->qa_search);
 
+    app->empty_import_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_top(app->empty_import_box, 8);
+    gtk_widget_set_margin_bottom(app->empty_import_box, 8);
+    GtkWidget *empty_title = gtk_label_new(claviger_tr(CLAVIGER_STR_EMPTY_VAULT_NO_ITEMS));
+    gtk_label_set_wrap(GTK_LABEL(empty_title), TRUE);
+    gtk_box_append(GTK_BOX(app->empty_import_box), empty_title);
+    GtkWidget *empty_sub = gtk_label_new(claviger_tr(CLAVIGER_STR_IMPORT_SUBTITLE_SUPPORTED));
+    gtk_label_set_wrap(GTK_LABEL(empty_sub), TRUE);
+    gtk_widget_add_css_class(empty_sub, "dim-label");
+    gtk_box_append(GTK_BOX(app->empty_import_box), empty_sub);
+    GtkWidget *empty_cta = button(app->empty_import_box, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
+    gtk_widget_add_css_class(empty_cta, "suggested-action");
+    gtk_widget_set_visible(app->empty_import_box, FALSE);
+    gtk_box_append(GTK_BOX(sidebar), app->empty_import_box);
     GtkWidget *scroll = gtk_scrolled_window_new();
     gtk_widget_set_vexpand(scroll, TRUE);
     gtk_box_append(GTK_BOX(box), scroll);
@@ -2775,6 +3154,7 @@ static void activate(GtkApplication *application, gpointer data) {
 #endif
     app->sync = button(top, claviger_tr(CLAVIGER_STR_SYNC), G_CALLBACK(begin_sync), app);
     app->health = button(top, claviger_tr(CLAVIGER_STR_VAULT_HEALTH), G_CALLBACK(show_health), app);
+    app->import_btn = button(top, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
     button(top, claviger_tr(CLAVIGER_STR_QUICK_ACCESS_TITLE), G_CALLBACK(show_quick_access_clicked), app);
     app->lock = button(top, claviger_tr(CLAVIGER_STR_LOCK), G_CALLBACK(lock_clicked), app);
     button(top, claviger_tr(CLAVIGER_STR_ABOUT), G_CALLBACK(show_about), app);
@@ -2830,6 +3210,20 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(app->types), GTK_ACCESSIBLE_PROPERTY_LABEL, "Item type", -1);
     g_signal_connect(app->types, "notify::selected", G_CALLBACK(list_scope_changed), app);
     gtk_box_append(GTK_BOX(sidebar), app->types);
+    app->empty_import_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_top(app->empty_import_box, 8);
+    gtk_widget_set_margin_bottom(app->empty_import_box, 8);
+    GtkWidget *empty_title = gtk_label_new(claviger_tr(CLAVIGER_STR_EMPTY_VAULT_NO_ITEMS));
+    gtk_label_set_wrap(GTK_LABEL(empty_title), TRUE);
+    gtk_box_append(GTK_BOX(app->empty_import_box), empty_title);
+    GtkWidget *empty_sub = gtk_label_new(claviger_tr(CLAVIGER_STR_IMPORT_SUBTITLE_SUPPORTED));
+    gtk_label_set_wrap(GTK_LABEL(empty_sub), TRUE);
+    gtk_widget_add_css_class(empty_sub, "dim-label");
+    gtk_box_append(GTK_BOX(app->empty_import_box), empty_sub);
+    GtkWidget *empty_cta = button(app->empty_import_box, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
+    gtk_widget_add_css_class(empty_cta, "suggested-action");
+    gtk_widget_set_visible(app->empty_import_box, FALSE);
+    gtk_box_append(GTK_BOX(sidebar), app->empty_import_box);
     GtkWidget *scroll = gtk_scrolled_window_new();
     gtk_widget_set_vexpand(scroll, TRUE);
     gtk_box_append(GTK_BOX(sidebar), scroll);

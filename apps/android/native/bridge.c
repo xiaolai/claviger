@@ -206,3 +206,79 @@ JNIEXPORT void JNICALL Java_dev_claviger_android_NativeSdk_searchFreeAndZeroize(
     if (!handle) return;
     claviger_search_free_and_zeroize((ClavigerSearchIndex *)(intptr_t)handle);
 }
+
+static jbyteArray run_import_bytes_fn(
+    JNIEnv *env,
+    jbyteArray data,
+    jbyteArray format,
+    uint8_t *(*fn)(const uint8_t *, size_t, const uint8_t *, size_t, size_t *)
+) {
+    if (!data) return 0;
+    jsize data_len = (*env)->GetArrayLength(env, data);
+    if (data_len <= 0) return 0;
+    jbyte *data_bytes = (*env)->GetByteArrayElements(env, data, 0);
+    if (!data_bytes) return 0;
+
+    jsize fmt_len = format ? (*env)->GetArrayLength(env, format) : 0;
+    jbyte *fmt_bytes = (format && fmt_len > 0) ? (*env)->GetByteArrayElements(env, format, 0) : 0;
+    if (format && fmt_len > 0 && !fmt_bytes) {
+        (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
+        return 0;
+    }
+
+    size_t out_len = 0;
+    uint8_t *out = fn(
+        (const uint8_t *)data_bytes,
+        (size_t)data_len,
+        fmt_bytes ? (const uint8_t *)fmt_bytes : 0,
+        fmt_bytes ? (size_t)fmt_len : 0,
+        &out_len
+    );
+    if (fmt_bytes) (*env)->ReleaseByteArrayElements(env, format, fmt_bytes, JNI_ABORT);
+    (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
+    if (!out) return 0;
+
+    jbyteArray result = 0;
+    if (out_len <= INT32_MAX) {
+        result = (*env)->NewByteArray(env, (jsize)out_len);
+        if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize)out_len, (const jbyte *)out);
+    }
+    claviger_sdk_release(out, out_len);
+    return result;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_claviger_android_NativeSdk_importPreview(
+    JNIEnv *env, jclass type, jbyteArray data, jbyteArray format
+) {
+    (void)type;
+    return run_import_bytes_fn(env, data, format, claviger_import_preview_json);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_claviger_android_NativeSdk_importParse(
+    JNIEnv *env, jclass type, jbyteArray data, jbyteArray format
+) {
+    (void)type;
+    return run_import_bytes_fn(env, data, format, claviger_import_parse_json);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_claviger_android_NativeSdk_importRequest(
+    JNIEnv *env, jclass type, jbyteArray requestJson
+) {
+    (void)type;
+    if (!requestJson) return 0;
+    jsize len = (*env)->GetArrayLength(env, requestJson);
+    if (len <= 0) return 0;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, requestJson, 0);
+    if (!bytes) return 0;
+    size_t out_len = 0;
+    uint8_t *out = claviger_import_request_json((const uint8_t *)bytes, (size_t)len, &out_len);
+    (*env)->ReleaseByteArrayElements(env, requestJson, bytes, JNI_ABORT);
+    if (!out) return 0;
+    jbyteArray result = 0;
+    if (out_len <= INT32_MAX) {
+        result = (*env)->NewByteArray(env, (jsize)out_len);
+        if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize)out_len, (const jbyte *)out);
+    }
+    claviger_sdk_release(out, out_len);
+    return result;
+}

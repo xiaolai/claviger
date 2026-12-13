@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Pilih lokasi simpan"
+    },
+    {
+      "name": "import_title",
+      "value": "Impor Data Brankas"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Mendukung 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Pratinjau Impor"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Format sumber"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Deteksi Format Otomatis"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Pilih File Ekspor…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Jumlah item"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Folder yang dibuat"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Duplikat"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Dilewati"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Jika ada item yang sama"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Lewati Duplikat"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Simpan Keduanya"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Pemrosesan lokal dengan prinsip zero-knowledge"
+    },
+    {
+      "name": "import_importing",
+      "value": "Mengimpor…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Impor Selesai"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "%d item dan %d folder diimpor (%d dilewati)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Impor gagal: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Tidak Ada Item"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Item Baru"
     }
   ]
 }

@@ -113,4 +113,30 @@
         <item quantity="many">رمز PIN غير صحيح (متبقي %1$d محاولة)</item>
         <item quantity="other">رمز PIN غير صحيح (متبقي %1$d محاولة)</item>
     </plurals>
+    <string name="import_title">استيراد بيانات الخزنة</string>
+    <string name="import_subtitle_supported">يدعم ملفات 1Password ‏(.1pux)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple.</string>
+    <string name="import_preview_title">معاينة الاستيراد</string>
+    <string name="import_format_source">تنسيق الملف المصدر</string>
+    <string name="import_format_auto">اكتشاف التنسيق تلقائيًا</string>
+    <string name="import_choose_file">اختيار ملف تصدير…</string>
+    <string name="import_stat_total">إجمالي العناصر</string>
+    <string name="import_stat_folders">المجلدات المُنشأة</string>
+    <string name="import_stat_duplicates">العناصر المكررة</string>
+    <string name="import_stat_skipped">العناصر المتخطّاة</string>
+    <string name="import_when_matching">عند وجود عناصر مطابقة</string>
+    <string name="import_strategy_skip">تخطّي العناصر المكررة</string>
+    <string name="import_strategy_keep_both">الاحتفاظ بكلا العنصرين</string>
+    <string name="import_privacy_title">تحليل محلي ببنية عديمة المعرفة</string>
+    <string name="import_importing">جارٍ الاستيراد…</string>
+    <string name="import_complete_title">اكتمل الاستيراد</string>
+    <string name="import_warnings_count_fmt">التحذيرات (%1$d)</string>
+    <string name="import_button_count_fmt">استيراد (%1$d)</string>
+    <string name="import_done_fmt">تم استيراد %1$d من العناصر و%2$d من المجلدات (تم تخطي %3$d).</string>
+    <string name="import_failed_fmt">تعذّر الاستيراد: %1$s</string>
+    <string name="import_error_empty">الملف المحدد فارغ.</string>
+    <string name="import_error_encrypted_unsupported">لا يمكن استيراد ملفات JSON المشفّرة من Bitwarden هنا. صدّر ملف JSON غير مشفّر أو افتح ملف خزنة بتنسيق .claviger.</string>
+    <string name="import_error_no_items">لا يحتوي الملف المحدد على عناصر خزنة قابلة للاستيراد.</string>
+    <string name="import_error_unsupported">تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.</string>
+    <string name="vault_empty_no_items">لا توجد عناصر</string>
+    <string name="vault_new_item">عنصر جديد</string>
 </resources>

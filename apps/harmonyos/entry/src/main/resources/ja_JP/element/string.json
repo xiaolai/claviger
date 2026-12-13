@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "保存先を選択"
+    },
+    {
+      "name": "import_title",
+      "value": "保管庫データをインポート"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。"
+    },
+    {
+      "name": "import_preview_title",
+      "value": "インポートプレビュー"
+    },
+    {
+      "name": "import_format_source",
+      "value": "インポート元形式"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "形式を自動検出"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "エクスポートファイルを選択…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "合計項目"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "作成フォルダ"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "重複"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "スキップ済み"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "一致する項目がある場合"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "重複をスキップ"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "両方残す"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "完全ローカルのゼロ知識解析"
+    },
+    {
+      "name": "import_importing",
+      "value": "インポート中…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "インポート完了"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "%d件の項目、%d個のフォルダをインポートしました（%d件スキップ）。"
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "インポートに失敗しました: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。"
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "項目なし"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "新規項目"
     }
   ]
 }

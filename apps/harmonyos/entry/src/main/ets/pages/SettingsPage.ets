@@ -1,6 +1,15 @@
 import common from '@ohos.app.ability.common';
+import picker from '@ohos.file.picker';
+import fs from '@ohos.file.fs';
+import util from '@ohos.util';
 import { i18n } from '@kit.LocalizationKit';
-import { clavigerCore, syncVault } from '../bridge/ClavigerCoreBridge';
+import {
+  clavigerCore,
+  importCommit,
+  importPreview,
+  ImportPreviewResult,
+  syncVault
+} from '../bridge/ClavigerCoreBridge';
 import { copySecretWithFeedback, SymbolIconButton } from '../components/ClavigerComponents';
 import {
   APP_AUTHOR_DISPLAY,
@@ -37,6 +46,15 @@ import {
 } from '../theme/ClavigerTokens';
 
 const CLIPBOARD_CLEAR_STEPS: number[] = [15, 30, 60, 0];
+const MAX_IMPORT_BYTES: number = 64 * 1024 * 1024;
+const IMPORT_FORMAT_OPTIONS: string[] = [
+  'auto',
+  '1pux',
+  'bitwarden-json',
+  'bitwarden-csv',
+  'chrome-csv',
+  'apple-csv'
+];
 
 interface LanguageOption {
   code: string;
@@ -75,6 +93,7 @@ export struct SettingsPage {
   @Link darkMode: boolean;
   onBack?: () => void;
   onLockVault?: () => void;
+  onImported?: () => void;
 
   @StorageLink(STORAGE_KEY_BIOMETRIC_ENABLED) biometricHuksEnabled: boolean = false;
   @State pendingBiometricEnroll: boolean = false;
@@ -90,6 +109,13 @@ export struct SettingsPage {
   @StorageLink(STORAGE_KEY_PREFERRED_LOCALE) preferredLocale: string = 'default';
   @State session: VaultSession = clavigerCore.getSession();
   @State statusMessage: string = '';
+  @State importFormat: string = 'auto';
+  @State importSkipDuplicates: boolean = true;
+  @State importBusy: boolean = false;
+  @State importFileLabel: string = '';
+  @State importPreviewData: ImportPreviewResult | null = null;
+  @State importStatusMessage: string = '';
+  private stagedImportBase64: string = '';
 
   aboutToAppear(): void {
     try {
@@ -213,6 +239,105 @@ export struct SettingsPage {
   private handleSyncNow(): void {
     this.session = syncVault();
     this.statusMessage = `Synced at ${this.session.lastSyncedAt || 'now'}`;
+  }
+
+  private clearStagedImport(): void {
+    this.stagedImportBase64 = '';
+    this.importPreviewData = null;
+    this.importFileLabel = '';
+    this.importBusy = false;
+  }
+
+  private cycleImportFormat(): void {
+    const idx = IMPORT_FORMAT_OPTIONS.indexOf(this.importFormat);
+    this.importFormat = IMPORT_FORMAT_OPTIONS[(idx + 1) % IMPORT_FORMAT_OPTIONS.length];
+    if (this.stagedImportBase64.length > 0) {
+      this.runImportPreview();
+    }
+  }
+
+  private readFileBoundedBase64(uri: string): string {
+    const file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+    const stat = fs.statSync(file.fd);
+    if (stat.size <= 0) {
+      fs.closeSync(file);
+      throw new Error('Selected file is empty.');
+    }
+    if (stat.size > MAX_IMPORT_BYTES) {
+      fs.closeSync(file);
+      throw new Error('Selected file exceeds 64 MB import safety limit.');
+    }
+    const buf = new ArrayBuffer(stat.size);
+    const view = new Uint8Array(buf);
+    try {
+      const bytesRead = fs.readSync(file.fd, buf);
+      const slice = bytesRead === stat.size ? view : view.subarray(0, bytesRead);
+      const helper = new util.Base64Helper();
+      return helper.encodeToStringSync(slice);
+    } finally {
+      view.fill(0);
+      fs.closeSync(file);
+    }
+  }
+
+  private runImportPreview(): void {
+    if (this.stagedImportBase64.length === 0) {
+      return;
+    }
+    try {
+      this.importPreviewData = importPreview(this.stagedImportBase64, this.importFormat);
+      this.importStatusMessage = '';
+    } catch (err) {
+      this.importPreviewData = null;
+      const msg = err instanceof Error ? err.message : String(err);
+      this.importStatusMessage = msg;
+    }
+  }
+
+  private async handlePickImportFile(): Promise<void> {
+    this.importStatusMessage = '';
+    try {
+      const options = new picker.DocumentSelectOptions();
+      options.maxSelectNumber = 1;
+      options.fileSuffixFilters = ['.1pux', '.json', '.csv'];
+      const documentPicker = new picker.DocumentViewPicker();
+      const uris = await documentPicker.select(options);
+      if (!uris || uris.length === 0) {
+        return;
+      }
+      const uri = uris[0];
+      this.importFileLabel = uri.split('/').pop() || uri;
+      this.stagedImportBase64 = this.readFileBoundedBase64(uri);
+      this.runImportPreview();
+    } catch (err) {
+      this.clearStagedImport();
+      const msg = err instanceof Error ? err.message : String(err);
+      this.importStatusMessage = msg;
+    }
+  }
+
+  private handleConfirmImport(): void {
+    if (this.importBusy || this.stagedImportBase64.length === 0) {
+      return;
+    }
+    this.importBusy = true;
+    try {
+      const summary = importCommit(
+        this.stagedImportBase64,
+        this.importFormat,
+        this.importSkipDuplicates
+      );
+      this.clearStagedImport();
+      this.importStatusMessage =
+        `Imported ${summary.importedCount} items, ${summary.foldersAdded} folders (${summary.duplicatesSkipped} skipped).`;
+      if (this.onImported) {
+        this.onImported();
+      }
+    } catch (err) {
+      this.importBusy = false;
+      const msg = err instanceof Error ? err.message : String(err);
+      this.importStatusMessage = msg;
+    }
   }
 
   private cycleClipboardClearSeconds(): void {
@@ -473,6 +598,109 @@ export struct SettingsPage {
           .width('100%')
         }
         .width('100%')
+        .padding(ClavigerSpacing.md)
+        .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+        .borderRadius(ClavigerRadius.row)
+
+        Column({ space: ClavigerSpacing.sm }) {
+          Text($r('app.string.import_title'))
+            .fontSize(ClavigerTypography.rowTitle)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(getClavigerColors(this.darkMode).textPrimary)
+          Text($r('app.string.import_subtitle_supported'))
+            .fontSize(ClavigerTypography.rowSubtitle)
+            .fontColor(getClavigerColors(this.darkMode).textSecondary)
+          Text($r('app.string.import_privacy_title'))
+            .fontSize(ClavigerTypography.caption)
+            .fontColor(getClavigerColors(this.darkMode).textTertiary)
+
+          Row({ space: ClavigerSpacing.sm }) {
+            Button($r('app.string.import_choose_file'))
+              .height(ClavigerLayout.compactTouchTarget)
+              .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+              .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+              .borderRadius(ClavigerRadius.control)
+              .enabled(!this.importBusy && this.session.unlocked)
+              .onClick(() => {
+                this.handlePickImportFile();
+              })
+
+            Button(this.importFormat)
+              .height(ClavigerLayout.compactTouchTarget)
+              .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              .borderRadius(ClavigerRadius.control)
+              .onClick(() => {
+                this.cycleImportFormat();
+              })
+          }
+
+          if (this.importFileLabel.length > 0) {
+            Text(this.importFileLabel)
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).textSecondary)
+              .direction(Direction.Ltr)
+          }
+
+          if (this.importPreviewData !== null) {
+            Column({ space: ClavigerSpacing.xs }) {
+              Text($r('app.string.import_preview_title'))
+                .fontSize(ClavigerTypography.body)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              Text(
+                `${this.importPreviewData.format} · ${this.importPreviewData.counts.total} items · ${this.importPreviewData.folderCount} folders · ${this.importPreviewData.duplicateCount} duplicates`
+              )
+                .fontSize(ClavigerTypography.rowSubtitle)
+                .fontColor(getClavigerColors(this.darkMode).textSecondary)
+
+              Row() {
+                Text($r('app.string.import_strategy_skip'))
+                  .fontSize(ClavigerTypography.rowSubtitle)
+                  .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                  .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.importSkipDuplicates })
+                  .onChange((isOn: boolean) => {
+                    this.importSkipDuplicates = isOn;
+                  })
+              }
+              .width('100%')
+
+              Row({ space: ClavigerSpacing.sm }) {
+                Button($r('app.string.import_title'))
+                  .height(ClavigerLayout.compactTouchTarget)
+                  .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+                  .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+                  .borderRadius(ClavigerRadius.control)
+                  .enabled(!this.importBusy)
+                  .onClick(() => {
+                    this.handleConfirmImport();
+                  })
+
+                Button('Cancel')
+                  .height(ClavigerLayout.compactTouchTarget)
+                  .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+                  .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                  .borderRadius(ClavigerRadius.control)
+                  .onClick(() => {
+                    this.clearStagedImport();
+                  })
+              }
+            }
+            .width('100%')
+            .padding(ClavigerSpacing.sm)
+            .backgroundColor(getClavigerColors(this.darkMode).bgCanvas)
+            .borderRadius(ClavigerRadius.control)
+          }
+
+          if (this.importStatusMessage.length > 0) {
+            Text(this.importStatusMessage)
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).accentPrimary)
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .padding(ClavigerSpacing.md)
         .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
         .borderRadius(ClavigerRadius.row)

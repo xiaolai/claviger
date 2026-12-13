@@ -14,6 +14,7 @@ aes = "0.8"
 aes-gcm = "0.10"
 argon2 = "0.6.0-rc.8"
 base64 = "0.22"
+claviger-import = { path = "../claviger-import" }
 claviger-policy = { path = "../claviger-policy" }
 claviger-search = { path = "../claviger-search" }
 getrandom = "0.2"

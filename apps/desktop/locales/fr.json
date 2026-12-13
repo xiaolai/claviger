@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "Les mots de passe principaux ne correspondent pas.",
   "ERR_PASSWORD_REQUIRED": "Saisissez un mot de passe principal.",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "Impossible de créer le fichier de coffre local. Vérifiez le chemin.",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Choisissez un chemin de fichier .claviger."
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Choisissez un chemin de fichier .claviger.",
+  "IMPORT_VAULT": "Importer des données de coffre",
+  "IMPORT_TITLE": "Importer des données de coffre",
+  "IMPORT_SUBTITLE_SUPPORTED": "Prend en charge 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV.",
+  "IMPORT_PREVIEW_TITLE": "Aperçu de l’importation",
+  "IMPORT_SKIP_DUPLICATES": "Ignorer les doublons",
+  "IMPORT_KEEP_BOTH": "Conserver les deux",
+  "IMPORT_PRIVACY_TITLE": "Analyse locale à connaissance nulle",
+  "IMPORT_IN_PROGRESS": "Importation…",
+  "IMPORT_COMPLETE": "Importation terminée",
+  "IMPORT_DONE_FMT": "%d éléments, %d dossiers importés (%d ignorés).",
+  "IMPORT_FAILED": "Échec de l’importation : %s",
+  "IMPORT_ERROR_UNSUPPORTED": "Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.",
+  "EMPTY_VAULT_NO_ITEMS": "Aucun élément"
 }

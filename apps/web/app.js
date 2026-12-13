@@ -10,6 +10,7 @@ import { attachmentDigest, clearAttachmentRecovery, readAttachmentRecovery, reta
 import { renderBrandBadge } from "./brand-icons.js";
 import { initI18n, populateLanguageSelect, setLocale, t } from "./i18n.js";
 import {
+  MAX_LOCAL_VAULT_BYTES,
   createLocalVaultBundle,
   generateKeyfileBytes,
   normalizeVaultFileName,
@@ -125,6 +126,28 @@ const editSave = document.querySelector("#edit-save");
 const editClose = document.querySelector("#edit-close");
 const editStatus = document.querySelector("#edit-status");
 const newItem = document.querySelector("#new-item");
+const importVaultButton = document.querySelector("#import-vault");
+const importDialog = document.querySelector("#import-dialog");
+const importForm = document.querySelector("#import-form");
+const importFormatSelect = document.querySelector("#import-format");
+const importFileInput = document.querySelector("#import-file");
+const importFileName = document.querySelector("#import-file-name");
+const importPreviewPanel = document.querySelector("#import-preview");
+const importDetectedFormat = document.querySelector("#import-detected-format");
+const importStatTotal = document.querySelector("#import-stat-total");
+const importStatFolders = document.querySelector("#import-stat-folders");
+const importStatDuplicates = document.querySelector("#import-stat-duplicates");
+const importStatSkipped = document.querySelector("#import-stat-skipped");
+const importTypeBreakdown = document.querySelector("#import-type-breakdown");
+const importDuplicateStrategy = document.querySelector("#import-duplicate-strategy");
+const importSampleList = document.querySelector("#import-sample-list");
+const importWarningsPanel = document.querySelector("#import-warnings-panel");
+const importWarningsSummary = document.querySelector("#import-warnings-summary");
+const importWarningsList = document.querySelector("#import-warnings-list");
+const importStatus = document.querySelector("#import-status");
+const importClose = document.querySelector("#import-close");
+const importConfirm = document.querySelector("#import-confirm");
+const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
 const creator = document.querySelector("#creator");
 const createForm = document.querySelector("#create-form");
 const createKind = document.querySelector("#create-kind");
@@ -152,6 +175,9 @@ let attachmentRecovery;
 let editDraft;
 let createSession;
 let createPending;
+let pendingImportBytes = null;
+let pendingImportPreview = null;
+let importBusy = false;
 let summaries = [];
 let selected;
 let request;
@@ -501,6 +527,8 @@ function lock() {
   clearGeneratedValue();
   if (creator.open) creator.close();
   resetCreator();
+  closeImportDialog();
+  if (importVaultButton) importVaultButton.hidden = true;
   createSession = undefined;
   newItem.hidden = true;
   editSession = undefined;
@@ -1210,6 +1238,9 @@ login.addEventListener("submit", async (event) => {
       standardOnly: capabilities?.personalCreates !== true,
     };
     newItem.hidden = !createSession;
+    if (importVaultButton) {
+      importVaultButton.hidden = !(createSession && typeof openVault?.import_preview === "function");
+    }
     attachmentSession = {
       sourceOrigin: typeof capabilities?.attachmentOrigin === "string" ? capabilities.attachmentOrigin : location.origin,
     };
@@ -1377,6 +1408,9 @@ function activateLocalVaultSession(bundle, password, fileHandle = null) {
     local: true,
   };
   newItem.hidden = false;
+  if (importVaultButton) {
+    importVaultButton.hidden = !(typeof openVault?.import_preview === "function");
+  }
   if (lockedBanner) lockedBanner.hidden = true;
   login.hidden = true;
   vault.hidden = false;
@@ -2042,12 +2076,35 @@ function renderRows() {
     if (selected === item.id) control.setAttribute("aria-current", "true");
   }
   if (!rows.children.length) {
-    const empty = add(rows, "li", didYouMean ? `No matching items. Did you mean "${didYouMean}"?` : "No matching items.");
-    if (didYouMean) {
-      button(empty, `Search ${didYouMean}`, () => {
-        search.value = didYouMean;
-        renderRows();
-      });
+    const isTrulyEmpty = summaries.length === 0
+      && !rawQuery
+      && !folder
+      && !kind
+      && !favoritesFilter.checked;
+    if (isTrulyEmpty && openVault) {
+      const empty = add(rows, "li", "");
+      empty.className = "empty-vault-cta";
+      add(empty, "h3", t("vault.emptyNoItems"));
+      add(empty, "p", t("import.subtitleSupported"));
+      const ctaActions = add(empty, "div", "");
+      ctaActions.className = "empty-vault-cta-actions";
+      if (importVaultButton && !importVaultButton.hidden) {
+        const importBtn = button(ctaActions, t("import.title"), openImportDialog);
+        importBtn.className = "primary-btn";
+        importBtn.id = "empty-vault-import";
+      }
+      if (createSession) {
+        const newBtn = button(ctaActions, t("vault.newItem"), () => newItem.click());
+        newBtn.id = "empty-vault-new-item";
+      }
+    } else {
+      const empty = add(rows, "li", didYouMean ? `No matching items. Did you mean "${didYouMean}"?` : "No matching items.");
+      if (didYouMean) {
+        button(empty, `Search ${didYouMean}`, () => {
+          search.value = didYouMean;
+          renderRows();
+        });
+      }
     }
   }
   return current;
@@ -3557,3 +3614,333 @@ function promptForPassword(reason = "", onConfirm) {
 
 search.addEventListener("input", renderRows);
 for (const filter of [folderFilter, kindFilter, favoritesFilter]) filter.addEventListener("change", renderRows);
+
+function mapImportErrorCode(code) {
+  switch (String(code || "").trim()) {
+    case "empty_input": return t("import.errorEmpty");
+    case "encrypted_export_unsupported": return t("import.errorEncryptedUnsupported");
+    case "unsupported_format": return t("import.errorUnsupported");
+    default: return t("import.failed", { message: String(code || "unknown error") });
+  }
+}
+
+function clearPendingImport() {
+  if (pendingImportBytes instanceof Uint8Array) {
+    pendingImportBytes.fill(0);
+  }
+  pendingImportBytes = null;
+  pendingImportPreview = null;
+  importBusy = false;
+  if (importForm) importForm.reset();
+  if (importFileName) {
+    importFileName.textContent = "";
+    importFileName.hidden = true;
+  }
+  if (importPreviewPanel) importPreviewPanel.hidden = true;
+  if (importSampleList) importSampleList.replaceChildren();
+  if (importTypeBreakdown) importTypeBreakdown.replaceChildren();
+  if (importWarningsList) importWarningsList.replaceChildren();
+  if (importWarningsPanel) {
+    importWarningsPanel.open = false;
+    importWarningsPanel.hidden = true;
+  }
+  if (importStatus) importStatus.textContent = "";
+  if (importConfirm) {
+    importConfirm.disabled = true;
+    importConfirm.textContent = t("import.title");
+  }
+}
+
+function closeImportDialog() {
+  clearPendingImport();
+  if (importDialog?.open) importDialog.close();
+}
+
+function openImportDialog() {
+  if (!openVault || !importDialog || importDialog.open) return;
+  if (!localVaultState && !createSession) return;
+  if (typeof openVault.import_preview !== "function") return;
+  clearPendingImport();
+  importDialog.showModal();
+  importFormatSelect?.focus();
+}
+
+function updateImportConfirmLabel() {
+  if (!importConfirm || !pendingImportPreview) return;
+  const skip = importDuplicateStrategy?.value !== "keep";
+  const total = Number(pendingImportPreview.counts?.total || 0);
+  const dups = Number(pendingImportPreview.duplicateCount || 0);
+  const toImport = skip ? Math.max(0, total - dups) : total;
+  importConfirm.textContent = t("import.buttonCount", { count: toImport });
+  importConfirm.disabled = importBusy || toImport === 0;
+}
+
+function renderImportPreview(preview) {
+  pendingImportPreview = preview;
+  if (!importPreviewPanel) return;
+  importPreviewPanel.hidden = false;
+  if (importDetectedFormat) importDetectedFormat.textContent = preview.format || "";
+  if (importStatTotal) importStatTotal.textContent = String(preview.counts?.total ?? 0);
+  if (importStatFolders) importStatFolders.textContent = String(preview.folderCount ?? 0);
+  if (importStatDuplicates) importStatDuplicates.textContent = String(preview.duplicateCount ?? 0);
+  if (importStatSkipped) importStatSkipped.textContent = String(preview.skippedCount ?? 0);
+
+  if (importTypeBreakdown) {
+    importTypeBreakdown.replaceChildren();
+    const counts = preview.counts || {};
+    const pairs = [
+      [t("vault.typeLogin"), counts.login || 0],
+      [t("vault.typeNote"), counts.note || 0],
+      [t("vault.typeCard"), counts.card || 0],
+      [t("vault.typeIdentity"), counts.identity || 0],
+      ["SSH", counts.sshKey || 0],
+    ];
+    for (const [label, count] of pairs) {
+      if (count > 0) {
+        const chip = add(importTypeBreakdown, "span", `${label}: ${count}`);
+        chip.className = "import-type-chip";
+      }
+    }
+  }
+
+  if (importSampleList) {
+    importSampleList.replaceChildren();
+    const samples = Array.isArray(preview.sampleItems) ? preview.sampleItems : [];
+    for (const row of samples.slice(0, 50)) {
+      const li = add(importSampleList, "li", "");
+      li.className = "import-sample-row";
+      const meta = add(li, "div", "");
+      meta.className = "import-sample-meta";
+      const nameSpan = add(meta, "span", row.name || "Untitled");
+      nameSpan.className = "import-sample-name";
+      if (row.subtitle) {
+        const subSpan = add(meta, "span", row.subtitle);
+        subSpan.className = "import-sample-sub";
+      }
+      if (row.isDuplicate) {
+        const dup = add(li, "span", t("import.statDuplicates"));
+        dup.className = "import-dup-tag";
+      }
+    }
+    importSampleList.hidden = samples.length === 0;
+  }
+
+  const warnings = Array.isArray(preview.warnings) ? preview.warnings : [];
+  if (importWarningsPanel && importWarningsSummary && importWarningsList) {
+    importWarningsList.replaceChildren();
+    if (warnings.length > 0) {
+      importWarningsPanel.hidden = false;
+      importWarningsSummary.textContent = t("import.warningsCount", { count: warnings.length });
+      for (const w of warnings.slice(0, 100)) {
+        const prefix = w.line ? `#${w.line} · ` : "";
+        add(importWarningsList, "li", `${prefix}${w.message || w.code}`);
+      }
+    } else {
+      importWarningsPanel.hidden = true;
+    }
+  }
+
+  if ((preview.counts?.total ?? 0) === 0) {
+    if (importStatus) importStatus.textContent = t("import.errorNoItems");
+  } else if (importStatus) {
+    importStatus.textContent = "";
+  }
+  updateImportConfirmLabel();
+}
+
+function runImportPreviewOnBuffer() {
+  if (!openVault || !(pendingImportBytes instanceof Uint8Array) || pendingImportBytes.length === 0) {
+    return;
+  }
+  const format = importFormatSelect?.value || "auto";
+  try {
+    const rawPreview = openVault.import_preview(pendingImportBytes, format);
+    const preview = JSON.parse(rawPreview);
+    renderImportPreview(preview);
+  } catch (err) {
+    pendingImportPreview = null;
+    if (importPreviewPanel) importPreviewPanel.hidden = true;
+    if (importConfirm) importConfirm.disabled = true;
+    if (importStatus) importStatus.textContent = mapImportErrorCode(err?.message || err);
+  }
+}
+
+async function handleImportFileSelected(file) {
+  const generation = lockGeneration;
+  if (!file || !openVault) return;
+  if (pendingImportBytes instanceof Uint8Array) {
+    pendingImportBytes.fill(0);
+    pendingImportBytes = null;
+  }
+  pendingImportPreview = null;
+  if (importPreviewPanel) importPreviewPanel.hidden = true;
+  if (importConfirm) importConfirm.disabled = true;
+
+  if (file.size === 0) {
+    if (importStatus) importStatus.textContent = t("import.errorEmpty");
+    return;
+  }
+  if (file.size > MAX_IMPORT_BYTES) {
+    if (importStatus) importStatus.textContent = t("import.failed", { message: "64 MB limit exceeded" });
+    return;
+  }
+  if (importFileName) {
+    importFileName.textContent = file.name;
+    importFileName.hidden = false;
+  }
+  if (importStatus) importStatus.textContent = "";
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    if (generation !== lockGeneration || !openVault) {
+      buf.fill(0);
+      return;
+    }
+    pendingImportBytes = buf;
+    runImportPreviewOnBuffer();
+  } catch (err) {
+    if (generation === lockGeneration && importStatus) {
+      importStatus.textContent = t("import.failed", { message: err?.message || "read error" });
+    }
+  }
+}
+
+async function commitWebImport(event) {
+  event.preventDefault();
+  if (importBusy || !openVault || !(pendingImportBytes instanceof Uint8Array)) return;
+  const generation = lockGeneration;
+  const format = importFormatSelect?.value || "auto";
+  const skipDuplicates = importDuplicateStrategy?.value !== "keep";
+  importBusy = true;
+  if (importConfirm) importConfirm.disabled = true;
+  if (importStatus) importStatus.textContent = t("import.importing");
+
+  try {
+    const batch = JSON.parse(openVault.prepare_import(pendingImportBytes, format, skipDuplicates));
+    if (generation !== lockGeneration || !openVault) return;
+
+    const foldersToCreate = Array.isArray(batch.foldersToCreate) ? batch.foldersToCreate : [];
+    const ciphersToCreate = Array.isArray(batch.ciphersToCreate) ? batch.ciphersToCreate : [];
+    const duplicatesSkipped = Number(batch.duplicatesSkipped || 0);
+
+    if (localVaultState) {
+      const nowIso = new Date().toISOString();
+      const folderIdMap = new Map();
+      const createdFolders = [];
+      for (const f of foldersToCreate) {
+        const realId = crypto.randomUUID().toLowerCase();
+        folderIdMap.set(f.tempId, realId);
+        createdFolders.push({ id: realId, name: f.name });
+      }
+      const createdCiphers = ciphersToCreate.map((c) => ({
+        ...c,
+        id: crypto.randomUUID().toLowerCase(),
+        folderId: c.folderId && folderIdMap.has(c.folderId) ? folderIdMap.get(c.folderId) : (c.folderId ?? null),
+        organizationId: null,
+        edit: true,
+        viewPassword: true,
+        archivedDate: null,
+        deletedDate: null,
+        creationDate: nowIso,
+        revisionDate: nowIso,
+        permissions: { delete: true, restore: true },
+      }));
+
+      const nextPayload = {
+        ...localVaultState.payload,
+        folders: [...(localVaultState.payload.folders ?? []), ...createdFolders],
+        ciphers: [...(localVaultState.payload.ciphers ?? []), ...createdCiphers],
+      };
+      const serializedBytes = new TextEncoder().encode(JSON.stringify(nextPayload)).length;
+      if (serializedBytes > MAX_LOCAL_VAULT_BYTES) {
+        throw Error("Vault size exceeds 32 MB local vault limit.");
+      }
+
+      localVaultState.payload = nextPayload;
+      openVault.refresh(JSON.stringify({
+        ciphers: localVaultState.payload.ciphers,
+        folders: localVaultState.payload.folders,
+      }));
+      updateVaultProjection();
+      resetFilters();
+      renderRows();
+
+      if (localVaultState.fileHandle) {
+        const sealed = await sealLocalVaultEnvelope({
+          payload: localVaultState.payload,
+          envelopeKeyBytes: localVaultState.envelopeKeyBytes,
+          kdf: localVaultState.kdf,
+          rawSaltB64: localVaultState.rawSaltB64,
+          hasKeyfile: localVaultState.hasKeyfile,
+        });
+        if (generation !== lockGeneration) return;
+        await persistLocalVaultBytes(sealed, localVaultState.fileName, localVaultState.fileHandle);
+      }
+      syncStatus.textContent = t("import.doneSummary", {
+        imported: createdCiphers.length,
+        folders: createdFolders.length,
+        skipped: duplicatesSkipped,
+      });
+      closeImportDialog();
+      return;
+    }
+
+    if (!createSession || createSession.local) {
+      throw Error("Server vault is read-only.");
+    }
+    const session = createSession;
+    let imported = 0;
+    for (let i = 0; i < ciphersToCreate.length; i += 1) {
+      if (generation !== lockGeneration || createSession !== session || !openVault) return;
+      if (importStatus) {
+        importStatus.textContent = `${t("import.importing")} (${i + 1}/${ciphersToCreate.length})`;
+      }
+      const standardPayload = toStandardCipherCreatePayload(ciphersToCreate[i]);
+      const controller = new AbortController();
+      request = controller;
+      try {
+        await call("standard-create", controller.signal, {
+          ...session,
+          body: JSON.stringify(standardPayload),
+        });
+      } finally {
+        if (request === controller) request = undefined;
+      }
+      imported += 1;
+    }
+    if (generation !== lockGeneration || !openVault) return;
+    const snapshot = await read();
+    if (generation !== lockGeneration || !openVault) return;
+    openVault.refresh(JSON.stringify(snapshot));
+    updateVaultProjection();
+    resetFilters();
+    renderRows();
+    syncStatus.textContent = t("import.doneSummary", {
+      imported,
+      folders: 0,
+      skipped: duplicatesSkipped,
+    });
+    closeImportDialog();
+  } catch (err) {
+    if (generation === lockGeneration && importStatus) {
+      importStatus.textContent = mapImportErrorCode(err?.message || err);
+    }
+  } finally {
+    importBusy = false;
+    if (pendingImportBytes instanceof Uint8Array && !importDialog?.open) {
+      pendingImportBytes.fill(0);
+      pendingImportBytes = null;
+    }
+    updateImportConfirmLabel();
+  }
+}
+
+importVaultButton?.addEventListener("click", openImportDialog);
+importClose?.addEventListener("click", closeImportDialog);
+importDialog?.addEventListener("cancel", () => clearPendingImport());
+importFileInput?.addEventListener("change", () => {
+  const file = importFileInput.files?.[0];
+  if (file) void handleImportFileSelected(file);
+});
+importFormatSelect?.addEventListener("change", () => runImportPreviewOnBuffer());
+importDuplicateStrategy?.addEventListener("change", () => updateImportConfirmLabel());
+importForm?.addEventListener("submit", (event) => void commitWebImport(event));

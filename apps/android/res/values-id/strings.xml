@@ -105,4 +105,30 @@
         <item quantity="one">PIN salah (%1$d percobaan tersisa)</item>
         <item quantity="other">PIN salah (%1$d percobaan tersisa)</item>
     </plurals>
+    <string name="import_title">Impor Data Brankas</string>
+    <string name="import_subtitle_supported">Mendukung 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV).</string>
+    <string name="import_preview_title">Pratinjau Impor</string>
+    <string name="import_format_source">Format sumber</string>
+    <string name="import_format_auto">Deteksi Format Otomatis</string>
+    <string name="import_choose_file">Pilih File Ekspor…</string>
+    <string name="import_stat_total">Jumlah item</string>
+    <string name="import_stat_folders">Folder yang dibuat</string>
+    <string name="import_stat_duplicates">Duplikat</string>
+    <string name="import_stat_skipped">Dilewati</string>
+    <string name="import_when_matching">Jika ada item yang sama</string>
+    <string name="import_strategy_skip">Lewati Duplikat</string>
+    <string name="import_strategy_keep_both">Simpan Keduanya</string>
+    <string name="import_privacy_title">Pemrosesan lokal dengan prinsip zero-knowledge</string>
+    <string name="import_importing">Mengimpor…</string>
+    <string name="import_complete_title">Impor Selesai</string>
+    <string name="import_warnings_count_fmt">Peringatan (%1$d)</string>
+    <string name="import_button_count_fmt">Impor (%1$d)</string>
+    <string name="import_done_fmt">%1$d item dan %2$d folder diimpor (%3$d dilewati).</string>
+    <string name="import_failed_fmt">Impor gagal: %1$s</string>
+    <string name="import_error_empty">File yang dipilih kosong.</string>
+    <string name="import_error_encrypted_unsupported">File ekspor JSON Bitwarden yang dienkripsi tidak didukung di sini. Ekspor file JSON tanpa enkripsi atau buka file brankas .claviger.</string>
+    <string name="import_error_no_items">File yang dipilih tidak berisi item brankas yang dapat diimpor.</string>
+    <string name="import_error_unsupported">Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).</string>
+    <string name="vault_empty_no_items">Tidak Ada Item</string>
+    <string name="vault_new_item">Item Baru</string>
 </resources>

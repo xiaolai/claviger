@@ -229,6 +229,11 @@ fun AdaptiveVaultScreen(
     onRenameFolder: (folderId: String, newName: String) -> Unit = { _, _ -> },
     onDeleteFolder: (folderId: String) -> Unit = {},
     onExportLocalVault: () -> Unit = {},
+    onImportVaultData: () -> Unit = {},
+    onChangeImportFormat: (String) -> Unit = {},
+    onToggleImportSkipDuplicates: (Boolean) -> Unit = {},
+    onDismissImportDialog: () -> Unit = {},
+    onConfirmImportVaultData: () -> Unit = {},
     onSelectVault: (String?) -> Unit = {},
     selectedLanguageTag: String = AppLocaleManager.SYSTEM_TAG,
     onSelectLanguage: (String) -> Unit = {},
@@ -359,6 +364,16 @@ fun AdaptiveVaultScreen(
         )
     }
 
+    uiState.importDialogState?.let { importState ->
+        VaultImportPreviewDialog(
+            state = importState,
+            onSelectFormat = onChangeImportFormat,
+            onToggleSkipDuplicates = onToggleImportSkipDuplicates,
+            onDismiss = onDismissImportDialog,
+            onConfirm = onConfirmImportVaultData,
+        )
+    }
+
     var showManageFoldersDialog by remember { mutableStateOf(false) }
     if (showManageFoldersDialog && !uiState.keyfileReadOnly) {
         ManageFoldersDialog(
@@ -483,6 +498,7 @@ fun AdaptiveVaultScreen(
                         onOpenVaultHealth = { activeNav = VaultNavSection.Health },
                         onManageFolders = { showManageFoldersDialog = true },
                         onExportLocalVault = onExportLocalVault,
+                        onImportVaultData = onImportVaultData,
                         keyfileReadOnly = uiState.keyfileReadOnly,
                         folderCount = uiState.folders.size,
                         selectedLanguageTag = selectedLanguageTag,
@@ -616,6 +632,7 @@ fun AdaptiveVaultScreen(
                                             onRequestReprompt = onRequestReprompt,
                                             onSyncVault = onSyncVault,
                                             onOpenCreateItem = onOpenCreateItem,
+                                            onImportVaultData = onImportVaultData,
                                             onLock = onLock,
                                         )
                                     }
@@ -1660,6 +1677,7 @@ private fun VaultListPane(
     onRequestReprompt: (PendingRepromptRequest) -> Unit,
     onSyncVault: () -> Unit,
     onOpenCreateItem: () -> Unit,
+    onImportVaultData: () -> Unit = {},
     onLock: () -> Unit,
 ) {
     val colors = LocalClavigerColors.current
@@ -1856,7 +1874,7 @@ private fun VaultListPane(
                         } else if (hasFilter) {
                             "No items in ${uiState.activeCategory.label}"
                         } else {
-                            "No items yet"
+                            stringResource(R.string.vault_empty_no_items)
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1867,12 +1885,29 @@ private fun VaultListPane(
                         } else if (hasFilter) {
                             "Switch back to All items or clear active filters to view your vault."
                         } else {
-                            "Tap + to add your first login, card, identity, or secure note."
+                            stringResource(R.string.import_subtitle_supported)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    ) {
+                        if (!hasQuery && !hasFilter && uiState.items.isEmpty() && !uiState.keyfileReadOnly) {
+                            Button(
+                                onClick = onImportVaultData,
+                                modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Text(stringResource(R.string.import_title))
+                            }
+                            OutlinedButton(
+                                onClick = onOpenCreateItem,
+                                modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Text(stringResource(R.string.vault_new_item))
+                            }
+                        }
                         if (hasQuery) {
                             FilledTonalButton(
                                 onClick = { onQueryChange("") },
@@ -3765,6 +3800,7 @@ private fun SettingsPane(
     onOpenVaultHealth: () -> Unit = {},
     onManageFolders: () -> Unit = {},
     onExportLocalVault: () -> Unit = {},
+    onImportVaultData: () -> Unit = {},
     keyfileReadOnly: Boolean = false,
     folderCount: Int = 0,
     selectedLanguageTag: String = AppLocaleManager.SYSTEM_TAG,
@@ -4052,6 +4088,24 @@ private fun SettingsPane(
                     }
                     OutlinedButton(onClick = onManageFolders) {
                         Text(stringResource(R.string.common_manage))
+                    }
+                }
+                HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.import_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.import_subtitle_supported),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(onClick = onImportVaultData) {
+                        Text(stringResource(R.string.import_choose_file))
                     }
                 }
                 HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
@@ -5594,4 +5648,212 @@ private fun ClavigerBrandMark(
             ),
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VaultImportPreviewDialog(
+    state: VaultImportDialogState,
+    onSelectFormat: (String) -> Unit,
+    onToggleSkipDuplicates: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val formats = listOf(
+        "auto" to stringResource(R.string.import_format_auto),
+        "1pux" to "1Password (.1pux)",
+        "bitwarden-json" to "Bitwarden JSON",
+        "bitwarden-csv" to "Bitwarden CSV",
+        "chrome-csv" to "Chrome / Edge / Brave CSV",
+        "apple-csv" to "Apple Passwords CSV",
+    )
+    var warningsExpanded by remember { mutableStateOf(false) }
+    val toImport = if (state.skipDuplicates) {
+        (state.totalCount - state.duplicateCount).coerceAtLeast(0)
+    } else {
+        state.totalCount
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!state.isCommitting) onDismiss() },
+        title = { Text(stringResource(R.string.import_preview_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+            ) {
+                if (state.fileName.isNotBlank()) {
+                    Text(
+                        text = state.fileName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.import_format_source),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                ) {
+                    for ((code, label) in formats) {
+                        FilterChip(
+                            selected = state.selectedFormat == code,
+                            onClick = { if (!state.isCommitting) onSelectFormat(code) },
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
+
+                if (state.isPreviewReady) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(ClavigerTokens.Spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                        ) {
+                            if (state.detectedFormat.isNotBlank()) {
+                                Text(
+                                    text = state.detectedFormat,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Text(
+                                text = "${stringResource(R.string.import_stat_total)}: ${state.totalCount} · " +
+                                    "${stringResource(R.string.import_stat_folders)}: ${state.folderCount} · " +
+                                    "${stringResource(R.string.import_stat_duplicates)}: ${state.duplicateCount} · " +
+                                    "${stringResource(R.string.import_stat_skipped)}: ${state.skippedCount}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = "Logins: ${state.loginCount} · Notes: ${state.noteCount} · Cards: ${state.cardCount} · Identities: ${state.identityCount} · SSH: ${state.sshKeyCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.import_when_matching),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                        FilterChip(
+                            selected = state.skipDuplicates,
+                            onClick = { if (!state.isCommitting) onToggleSkipDuplicates(true) },
+                            label = { Text(stringResource(R.string.import_strategy_skip)) },
+                        )
+                        FilterChip(
+                            selected = !state.skipDuplicates,
+                            onClick = { if (!state.isCommitting) onToggleSkipDuplicates(false) },
+                            label = { Text(stringResource(R.string.import_strategy_keep_both)) },
+                        )
+                    }
+
+                    if (state.sampleItems.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xxs)) {
+                            for (row in state.sampleItems.take(8)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = row.name.ifBlank { "Untitled" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (row.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = row.subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (row.isDuplicate) {
+                                        Text(
+                                            text = stringResource(R.string.import_stat_duplicates),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.warnings.isNotEmpty()) {
+                        TextButton(onClick = { warningsExpanded = !warningsExpanded }) {
+                            Text(stringResource(R.string.import_warnings_count_fmt, state.warnings.size))
+                        }
+                        if (warningsExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xxs)) {
+                                for (w in state.warnings.take(25)) {
+                                    val prefix = w.line?.let { "#$it · " } ?: ""
+                                    Text(
+                                        text = "$prefix${w.message.ifBlank { w.code }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.import_privacy_title),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                if (state.isCommitting) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(ClavigerTokens.Spacing.lg))
+                        Text(
+                            text = state.progressMessage ?: stringResource(R.string.import_importing),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                state.errorMessage?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = state.isPreviewReady && !state.isCommitting && toImport > 0,
+            ) {
+                Text(stringResource(R.string.import_button_count_fmt, toImport))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !state.isCommitting) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
 }

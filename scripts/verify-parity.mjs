@@ -357,6 +357,89 @@ check(
   ) && releaseWorkflow.includes("SHA256SUMS.txt"),
 );
 
+// --- Cross-Platform Vault Import Parity (CTO Decision #186 / PCAK #1382) ---
+const nativeImportFfi = readText("core/native-sdk/src/import_ffi.rs") || "";
+const nativeHeader = readText("apps/apple/Support/include/ClavigerNativeSDK.h") || "";
+const androidBridgeC = readText("apps/android/native/bridge.c") || "";
+const androidNativeSdk = readText("apps/android/src/dev/claviger/android/NativeSdk.java") || "";
+const androidActivity = readText("apps/android/app/src/main/kotlin/dev/claviger/android/VaultActivity.kt") || "";
+const webCryptoRs = readText("core/web-crypto/src/lib.rs") || "";
+const desktopApiHeader = readText("apps/desktop/include/ClavigerDesktop.h") || "";
+const winMainC = readText("apps/desktop/windows/main.c") || "";
+const linuxMainC = readText("apps/desktop/linux/main.c") || "";
+const ohosNapiRs = readText("core/ohos-napi/src/lib.rs") || "";
+const hmosVaultList = readText("apps/harmonyos/entry/src/main/ets/pages/VaultListPage.ets") || "";
+const macVaultWindow = readText("apps/apple/Claviger/VaultWindow.swift") || "";
+const iosMobileVault = readText("apps/apple/Mobile/MobileVault.swift") || "";
+
+check(
+  "import-core",
+  3,
+  "native-sdk exports shared encrypt_imported_* & import-encrypt-batch + ClavigerNativeSDK.h declarations",
+  nativeImportFfi.includes("pub fn encrypt_imported_folder") &&
+    nativeImportFfi.includes("pub fn encrypt_imported_cipher") &&
+    nativeImportFfi.includes("invoke_import_encrypt_batch") &&
+    nativeHeader.includes("claviger_import_preview_json") &&
+    nativeHeader.includes("claviger_import_parse_json") &&
+    nativeHeader.includes("claviger_import_request_json"),
+);
+check(
+  "import-android",
+  3,
+  "Android wires JNI import symbols, NativeSdk batch encryption, Settings + Empty Vault CTA, and preview dialog",
+  androidBridgeC.includes("Java_dev_claviger_android_NativeSdk_importPreview") &&
+    androidBridgeC.includes("Java_dev_claviger_android_NativeSdk_importRequest") &&
+    androidNativeSdk.includes("prepareEncryptedImportBatch") &&
+    androidActivity.includes("importVaultDataLauncher") &&
+    androidScreen.includes("VaultImportPreviewDialog") &&
+    androidScreen.includes("R.string.import_title"),
+);
+check(
+  "import-web",
+  3,
+  "Web Vault wires WASM import_preview/prepare_import, CSP-safe import-dialog, and Empty Vault CTA",
+  webCryptoRs.includes("pub fn import_preview") &&
+    webCryptoRs.includes("pub fn prepare_import") &&
+    webHtml.includes('id="import-dialog"') &&
+    webHtml.includes('id="import-vault"') &&
+    webJs.includes("empty-vault-import") &&
+    webJs.includes("prepare_import"),
+);
+check(
+  "import-desktop",
+  3,
+  "Windows & Linux Desktop wire claviger_desktop_import_{preview,commit}, toolbar button, and Empty Vault CTA",
+  desktopApiHeader.includes("claviger_desktop_can_import") &&
+    desktopApiHeader.includes("claviger_desktop_import_preview") &&
+    desktopApiHeader.includes("claviger_desktop_import_commit") &&
+    winMainC.includes("claviger_desktop_import_preview") &&
+    winMainC.includes("claviger_desktop_import_commit") &&
+    winMainC.includes("empty_import_cta") &&
+    linuxMainC.includes("claviger_desktop_import_preview") &&
+    linuxMainC.includes("claviger_desktop_import_commit") &&
+    linuxMainC.includes("empty_import_box"),
+);
+check(
+  "import-harmonyos",
+  3,
+  "HarmonyOS wires Rust NAPI import_preview/import_commit, ArkTS bridge, Settings card, and Empty Vault CTA",
+  ohosNapiRs.includes("pub fn import_preview") &&
+    ohosNapiRs.includes("pub fn import_commit") &&
+    hmosBridge.includes("export function importPreview") &&
+    hmosBridge.includes("export function importCommit") &&
+    hmosSettings.includes("import_title") &&
+    hmosVaultList.includes("vault_empty_no_items"),
+);
+check(
+  "import-apple-empty-cta",
+  3,
+  "Apple macOS & iOS surface Import Vault Data CTA in true Empty Vault state",
+  macVaultWindow.includes("EmptyVaultImportButton") &&
+    macVaultWindow.includes("model.importWizardOpen = true") &&
+    iosMobileVault.includes("MobileEmptyVaultImportButton") &&
+    iosMobileVault.includes("MobileImportPreviewSheet"),
+);
+
 const enforced = results.filter((r) => r.wave <= maxWave);
 const failed = enforced.filter((r) => !r.ok);
 const upcoming = results.filter((r) => r.wave > maxWave);

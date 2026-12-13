@@ -12,10 +12,16 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use claviger_native_sdk::{
     VaultKey,
     claviger_import::{
-        DuplicateKey, ImportFormat, ImportOptions, ImportedCipher, ImportedFolder, parse_import,
+        ImportFormat, ImportOptions, parse_import,
     },
     create_local_vault_material, derive_local_vault_envelope_key,
+    import_ffi::{
+        encrypt_imported_cipher_with_id, encrypt_imported_folder,
+        extract_duplicate_keys_from_decrypted_items,
+    },
 };
+#[cfg(feature = "desktop")]
+use claviger_native_sdk::claviger_import::{MAX_INPUT_BYTES, preview_import};
 use ring::{
     aead, digest,
     rand::{SecureRandom, SystemRandom},
@@ -25,7 +31,7 @@ use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 use zeroize::Zeroizing;
 
@@ -76,6 +82,17 @@ impl EnvelopeHeader {
         }
         Value::Object(obj)
     }
+}
+
+#[allow(dead_code)]
+#[derive(Clone)]
+pub(crate) struct LocalVaultContext {
+    pub(crate) vault_path: PathBuf,
+    pub(crate) keyfile_path: Option<PathBuf>,
+    pub(crate) header: EnvelopeHeader,
+    pub(crate) envelope_key: Zeroizing<[u8; 32]>,
+    pub(crate) effective_salt: [u8; 32],
+    pub(crate) wrapped_user_key: Option<VaultKey>,
 }
 
 pub(crate) struct LocalVaultVerifier {
@@ -488,7 +505,7 @@ pub(crate) fn create_local_vault(
     vault_path: &Path,
     password: &str,
     keyfile_path: Option<&Path>,
-) -> Result<(Value, LocalVaultVerifier), Failure> {
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
     create_local_vault_with_kdf(vault_path, password, keyfile_path, None)
 }
 
@@ -497,7 +514,7 @@ pub(crate) fn create_local_vault_with_kdf(
     password: &str,
     keyfile_path: Option<&Path>,
     kdf_override: Option<Value>,
-) -> Result<(Value, LocalVaultVerifier), Failure> {
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
     if password.is_empty() || vault_path.as_os_str().is_empty() {
         return Err(Failure::Input);
     }
@@ -579,10 +596,31 @@ pub(crate) fn create_local_vault_with_kdf(
 
     write_envelope_atomic(vault_path, &header, &envelope_key, &empty_payload)?;
 
+    let mut salt_hex = String::with_capacity(64);
+    for byte in &effective_salt {
+        use std::fmt::Write as _;
+        let _ = write!(&mut salt_hex, "{byte:02x}");
+    }
+    let vk_params = json!({
+        "kdf": header.kdf_json(),
+        "salt": salt_hex,
+        "password": password,
+        "wrappedKey": wrapped_key,
+    });
+    let wrapped_user_key = Some(VaultKey::open(&vk_params).map_err(|_| Failure::Schema)?);
+
     let verifier = LocalVaultVerifier {
-        envelope_key,
+        envelope_key: envelope_key.clone(),
         effective_salt,
         kdf: header.kdf_json(),
+    };
+    let context = LocalVaultContext {
+        vault_path: vault_path.to_path_buf(),
+        keyfile_path: keyfile_path.map(Path::to_path_buf),
+        header,
+        envelope_key,
+        effective_salt,
+        wrapped_user_key,
     };
     let projection = json!({
         "items": [],
@@ -591,38 +629,101 @@ pub(crate) fn create_local_vault_with_kdf(
         "inactive": [],
         "unavailable": 0,
     });
-    Ok((projection, verifier))
+    Ok((projection, verifier, context))
 }
 
 pub(crate) fn open_local_vault(
     vault_path: &Path,
     password: &str,
     keyfile_path: Option<&Path>,
-) -> Result<(Value, LocalVaultVerifier), Failure> {
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
     let opened = open_envelope(vault_path, password, keyfile_path)?;
     let _ = &opened.salt_hex;
-    let projection = if let Some(ref vk) = opened.wrapped_user_key {
-        let ciphers = opened
-            .payload
-            .get("ciphers")
-            .cloned()
-            .unwrap_or_else(|| json!([]));
-        let folders = opened
-            .payload
-            .get("folders")
-            .cloned()
-            .unwrap_or_else(|| json!([]));
-        vk.decrypt(ciphers, folders).map_err(|_| Failure::Schema)?
-    } else {
-        project_plaintext_vault(&opened.payload)?
-    };
+    let projection = project_opened_payload(&opened.payload, opened.wrapped_user_key.as_ref())?;
 
     let verifier = LocalVaultVerifier {
-        envelope_key: opened.envelope_key,
+        envelope_key: opened.envelope_key.clone(),
         effective_salt: opened.effective_salt,
         kdf: opened.header.kdf_json(),
     };
-    Ok((projection, verifier))
+    let context = LocalVaultContext {
+        vault_path: vault_path.to_path_buf(),
+        keyfile_path: keyfile_path.map(Path::to_path_buf),
+        header: opened.header,
+        envelope_key: opened.envelope_key,
+        effective_salt: opened.effective_salt,
+        wrapped_user_key: opened.wrapped_user_key,
+    };
+    Ok((projection, verifier, context))
+}
+
+fn project_opened_payload(
+    payload: &Value,
+    wrapped_user_key: Option<&VaultKey>,
+) -> Result<Value, Failure> {
+    if let Some(vk) = wrapped_user_key {
+        let ciphers = payload.get("ciphers").cloned().unwrap_or_else(|| json!([]));
+        let folders = payload.get("folders").cloned().unwrap_or_else(|| json!([]));
+        vk.decrypt(ciphers, folders).map_err(|_| Failure::Schema)
+    } else {
+        project_plaintext_vault(payload)
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn open_envelope_with_key(
+    vault_path: &Path,
+    envelope_key: &[u8; 32],
+) -> Result<(EnvelopeHeader, Value), Failure> {
+    let raw = read_bounded(vault_path, MAX_VAULT_BYTES)?;
+    let slice = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&raw);
+    let env: Value = serde_json::from_slice(slice).map_err(|_| Failure::Schema)?;
+    if env.get("magic").and_then(Value::as_str) != Some(CLAVIGER_VAULT_MAGIC) {
+        return Err(Failure::Schema);
+    }
+    let version = env.get("version").and_then(Value::as_u64).ok_or(Failure::Schema)?;
+    if version != 1 {
+        return Err(Failure::Schema);
+    }
+    let kdf = env.get("kdf").ok_or(Failure::Schema)?;
+    let header = EnvelopeHeader {
+        version,
+        kdf_type: kdf.get("type").and_then(Value::as_u64).ok_or(Failure::Schema)?,
+        kdf_iterations: kdf.get("iterations").and_then(Value::as_u64).ok_or(Failure::Schema)?,
+        kdf_memory: kdf.get("memory").and_then(Value::as_u64),
+        kdf_parallelism: kdf.get("parallelism").and_then(Value::as_u64),
+        salt_b64: env
+            .get("salt")
+            .and_then(Value::as_str)
+            .ok_or(Failure::Schema)?
+            .to_owned(),
+        has_keyfile: env
+            .get("hasKeyfile")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    };
+    let iv_b64 = env.get("iv").and_then(Value::as_str).ok_or(Failure::Schema)?;
+    let ct_b64 = env.get("ciphertext").and_then(Value::as_str).ok_or(Failure::Schema)?;
+    let iv = B64.decode(iv_b64).map_err(|_| Failure::Schema)?;
+    if iv.len() != 12 {
+        return Err(Failure::Schema);
+    }
+    let mut ciphertext = Zeroizing::new(B64.decode(ct_b64).map_err(|_| Failure::Schema)?);
+    if ciphertext.len() < 16 {
+        return Err(Failure::Schema);
+    }
+    let aad = header.canonical_aad(iv_b64);
+    let key = aead::LessSafeKey::new(
+        aead::UnboundKey::new(&aead::AES_256_GCM, envelope_key).map_err(|_| Failure::Schema)?,
+    );
+    let nonce = aead::Nonce::try_assume_unique_for_key(&iv).map_err(|_| Failure::Schema)?;
+    let plain_len = key
+        .open_in_place(nonce, aead::Aad::from(aad.as_bytes()), &mut ciphertext)
+        .map_err(|_| Failure::Credentials)?
+        .len();
+    ciphertext.truncate(plain_len);
+    let payload: Value = serde_json::from_slice(&ciphertext).map_err(|_| Failure::Schema)?;
+    Ok((header, payload))
 }
 
 fn write_envelope_atomic(
@@ -661,6 +762,9 @@ fn write_envelope_atomic(
     }
 
     let encoded = serde_json::to_vec_pretty(&Value::Object(env_obj)).map_err(|_| Failure::Schema)?;
+    if encoded.len() > MAX_VAULT_BYTES {
+        return Err(Failure::Input);
+    }
     let parent = vault_path.parent().unwrap_or_else(|| Path::new("."));
     let tmp_name = format!(".claviger-import-{}.tmp", uuid::Uuid::new_v4());
     let tmp_path = parent.join(tmp_name);
@@ -686,193 +790,18 @@ fn write_envelope_atomic(
     Ok(())
 }
 
-fn build_stored_folder(folder: &ImportedFolder, vk: Option<&VaultKey>) -> Result<Value, Failure> {
-    let name = match vk {
-        Some(key) => key.encrypt_string(&folder.name).map_err(|_| Failure::Schema)?,
-        None => folder.name.clone(),
-    };
-    Ok(json!({ "id": folder.id, "name": name }))
-}
-
-fn enc_opt(val: Option<&str>, vk: Option<&VaultKey>) -> Result<Value, Failure> {
-    match val {
-        Some(s) if !s.is_empty() => match vk {
-            Some(key) => Ok(Value::String(
-                key.encrypt_string(s).map_err(|_| Failure::Schema)?,
-            )),
-            None => Ok(Value::String(s.to_owned())),
-        },
-        _ => Ok(Value::Null),
-    }
-}
-
-fn build_stored_cipher(
-    cipher: &ImportedCipher,
-    folder_id: Option<&str>,
-    vk: Option<&VaultKey>,
-) -> Result<Value, Failure> {
-    let name = match vk {
-        Some(key) => key.encrypt_string(&cipher.name).map_err(|_| Failure::Schema)?,
-        None => cipher.name.clone(),
-    };
-    let notes = enc_opt(cipher.notes.as_deref(), vk)?;
-    let mut fields = Vec::with_capacity(cipher.fields.len());
-    for f in &cipher.fields {
-        fields.push(json!({
-            "name": enc_opt(Some(&f.name), vk)?,
-            "value": enc_opt(Some(&f.value), vk)?,
-            "type": f.field_type,
-            "linkedId": f.linked_id,
-        }));
-    }
-
-    let login = match &cipher.login {
-        Some(l) => {
-            let mut uris = Vec::with_capacity(l.uris.len());
-            for u in &l.uris {
-                uris.push(json!({
-                    "uri": enc_opt(Some(&u.uri), vk)?,
-                    "match": u.match_rule,
-                }));
-            }
-            json!({
-                "username": enc_opt(l.username.as_deref(), vk)?,
-                "password": enc_opt(l.password.as_deref(), vk)?,
-                "totp": enc_opt(l.totp.as_deref(), vk)?,
-                "uris": uris,
-                "fido2Credentials": l.fido2_credentials,
-            })
-        }
-        None => Value::Null,
-    };
-
-    let secure_note = cipher
-        .secure_note
-        .as_ref()
-        .map(|sn| json!({ "type": sn.note_type }))
-        .unwrap_or(Value::Null);
-
-    let card = match &cipher.card {
-        Some(c) => json!({
-            "cardholderName": enc_opt(c.cardholder_name.as_deref(), vk)?,
-            "brand": enc_opt(c.brand.as_deref(), vk)?,
-            "number": enc_opt(c.number.as_deref(), vk)?,
-            "expMonth": enc_opt(c.exp_month.as_deref(), vk)?,
-            "expYear": enc_opt(c.exp_year.as_deref(), vk)?,
-            "code": enc_opt(c.code.as_deref(), vk)?,
-        }),
-        None => Value::Null,
-    };
-
-    let identity = match &cipher.identity {
-        Some(i) => json!({
-            "title": enc_opt(i.title.as_deref(), vk)?,
-            "firstName": enc_opt(i.first_name.as_deref(), vk)?,
-            "middleName": enc_opt(i.middle_name.as_deref(), vk)?,
-            "lastName": enc_opt(i.last_name.as_deref(), vk)?,
-            "address1": enc_opt(i.address1.as_deref(), vk)?,
-            "address2": enc_opt(i.address2.as_deref(), vk)?,
-            "address3": enc_opt(i.address3.as_deref(), vk)?,
-            "city": enc_opt(i.city.as_deref(), vk)?,
-            "state": enc_opt(i.state.as_deref(), vk)?,
-            "postalCode": enc_opt(i.postal_code.as_deref(), vk)?,
-            "country": enc_opt(i.country.as_deref(), vk)?,
-            "company": enc_opt(i.company.as_deref(), vk)?,
-            "email": enc_opt(i.email.as_deref(), vk)?,
-            "phone": enc_opt(i.phone.as_deref(), vk)?,
-            "ssn": enc_opt(i.ssn.as_deref(), vk)?,
-            "username": enc_opt(i.username.as_deref(), vk)?,
-            "passportNumber": enc_opt(i.passport_number.as_deref(), vk)?,
-            "licenseNumber": enc_opt(i.license_number.as_deref(), vk)?,
-        }),
-        None => Value::Null,
-    };
-
-    let ssh_key = match &cipher.ssh_key {
-        Some(s) => json!({
-            "privateKey": enc_opt(s.private_key.as_deref(), vk)?,
-            "publicKey": enc_opt(s.public_key.as_deref(), vk)?,
-            "keyFingerprint": enc_opt(s.key_fingerprint.as_deref(), vk)?,
-        }),
-        None => Value::Null,
-    };
-
-    Ok(json!({
-        "id": cipher.id,
-        "type": cipher.item_type,
-        "name": name,
-        "folderId": folder_id,
-        "favorite": cipher.favorite,
-        "notes": notes,
-        "reprompt": cipher.reprompt,
-        "edit": true,
-        "viewPassword": true,
-        "organizationId": Value::Null,
-        "collectionIds": [],
-        "permissions": { "delete": true, "restore": true },
-        "login": login,
-        "secureNote": secure_note,
-        "card": card,
-        "identity": identity,
-        "sshKey": ssh_key,
-        "fields": fields,
-        "attachments": [],
-        "passwordHistory": [],
-    }))
-}
-
-pub fn import_into_local_vault(
-    vault_path: &Path,
-    password: &str,
-    keyfile_path: Option<&Path>,
+fn apply_import_to_payload(
+    payload: &mut Value,
+    projection: &Value,
+    vk_ref: Option<&VaultKey>,
     import_bytes: &[u8],
     format: ImportFormat,
+    skip_duplicates: bool,
 ) -> Result<Value, Failure> {
-    let mut opened = open_envelope(vault_path, password, keyfile_path)?;
-    let projection = if let Some(ref vk) = opened.wrapped_user_key {
-        let ciphers = opened
-            .payload
-            .get("ciphers")
-            .cloned()
-            .unwrap_or_else(|| json!([]));
-        let folders = opened
-            .payload
-            .get("folders")
-            .cloned()
-            .unwrap_or_else(|| json!([]));
-        vk.decrypt(ciphers, folders).map_err(|_| Failure::Schema)?
-    } else {
-        project_plaintext_vault(&opened.payload)?
-    };
-
-    // Collect existing duplicate keys & folder name -> id mapping.
-    let mut existing_keys = Vec::new();
-    if let Some(items) = projection["items"].as_array() {
-        for item in items {
-            let item_type: u8 = match item["kind"].as_str() {
-                Some("login") => 1,
-                Some("note") => 2,
-                Some("card") => 3,
-                Some("identity") => 4,
-                Some("sshKey") => 5,
-                _ => continue,
-            };
-            let name = item["name"].as_str().unwrap_or("");
-            let username = item["fields"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|f| f["id"] == "username")
-                .and_then(|f| f["value"].as_str())
-                .unwrap_or("");
-            let uri = item["credentialURIs"]
-                .as_array()
-                .and_then(|arr| arr.first())
-                .and_then(|u| u["uri"].as_str())
-                .unwrap_or("");
-            existing_keys.push(DuplicateKey::normalized(item_type, name, username, uri));
-        }
-    }
+    let existing_keys = projection["items"]
+        .as_array()
+        .map(|items| extract_duplicate_keys_from_decrypted_items(items))
+        .unwrap_or_default();
 
     let mut folder_name_to_id: HashMap<String, String> = HashMap::new();
     if let Some(folders) = projection["folders"].as_array() {
@@ -892,8 +821,7 @@ pub fn import_into_local_vault(
     )
     .map_err(|_| Failure::Input)?;
 
-    let vk_ref = opened.wrapped_user_key.as_ref();
-    let payload_obj = opened.payload.as_object_mut().ok_or(Failure::Schema)?;
+    let payload_obj = payload.as_object_mut().ok_or(Failure::Schema)?;
     if !payload_obj.contains_key("folders") {
         payload_obj.insert("folders".to_owned(), json!([]));
     }
@@ -913,7 +841,9 @@ pub fn import_into_local_vault(
             if let Some(existing_id) = folder_name_to_id.get(&key) {
                 import_folder_id_map.insert(folder.id.clone(), existing_id.clone());
             } else {
-                stored_folders.push(build_stored_folder(folder, vk_ref)?);
+                stored_folders.push(
+                    encrypt_imported_folder(folder, vk_ref).map_err(|_| Failure::Schema)?,
+                );
                 folder_name_to_id.insert(key, folder.id.clone());
                 import_folder_id_map.insert(folder.id.clone(), folder.id.clone());
                 folders_added += 1;
@@ -929,7 +859,7 @@ pub fn import_into_local_vault(
             .and_then(Value::as_array_mut)
             .ok_or(Failure::Schema)?;
         for cipher in &parsed.ciphers {
-            if cipher.is_duplicate {
+            if cipher.is_duplicate && skip_duplicates {
                 duplicates_skipped += 1;
                 continue;
             }
@@ -938,17 +868,23 @@ pub fn import_into_local_vault(
                 .as_deref()
                 .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str))
                 .or(cipher.folder_id.as_deref());
-            stored_ciphers.push(build_stored_cipher(cipher, mapped_folder, vk_ref)?);
+            let id_override = if cipher.is_duplicate {
+                Some(uuid::Uuid::new_v4().to_string())
+            } else {
+                None
+            };
+            stored_ciphers.push(
+                encrypt_imported_cipher_with_id(
+                    cipher,
+                    id_override.as_deref(),
+                    mapped_folder,
+                    vk_ref,
+                )
+                .map_err(|_| Failure::Schema)?,
+            );
             imported_count += 1;
         }
     }
-
-    write_envelope_atomic(
-        vault_path,
-        &opened.header,
-        &opened.envelope_key,
-        &opened.payload,
-    )?;
 
     Ok(json!({
         "format": parsed.preview.format,
@@ -958,6 +894,90 @@ pub fn import_into_local_vault(
         "skippedCount": parsed.preview.skipped_count,
         "warnings": parsed.preview.warnings,
     }))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn preview_import_file_against_items(
+    file_path: &Path,
+    format: ImportFormat,
+    items: &[Value],
+) -> Result<Value, Failure> {
+    let raw = Zeroizing::new(read_bounded(file_path, MAX_INPUT_BYTES)?);
+    let existing_keys = extract_duplicate_keys_from_decrypted_items(items);
+    let preview = preview_import(
+        &raw,
+        &ImportOptions {
+            format,
+            existing_keys,
+        },
+    )
+    .map_err(|_| Failure::Input)?;
+    serde_json::to_value(preview).map_err(|_| Failure::Schema)
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn import_file_with_context(
+    ctx: &LocalVaultContext,
+    file_path: &Path,
+    format: ImportFormat,
+    skip_duplicates: bool,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext, Value), Failure> {
+    let raw = Zeroizing::new(read_bounded(file_path, MAX_INPUT_BYTES)?);
+    let (header, mut payload) = open_envelope_with_key(&ctx.vault_path, &ctx.envelope_key)?;
+    let current_projection = project_opened_payload(&payload, ctx.wrapped_user_key.as_ref())?;
+    let summary = apply_import_to_payload(
+        &mut payload,
+        &current_projection,
+        ctx.wrapped_user_key.as_ref(),
+        &raw,
+        format,
+        skip_duplicates,
+    )?;
+    write_envelope_atomic(&ctx.vault_path, &header, &ctx.envelope_key, &payload)?;
+    let new_projection = project_opened_payload(&payload, ctx.wrapped_user_key.as_ref())?;
+    let verifier = LocalVaultVerifier {
+        envelope_key: ctx.envelope_key.clone(),
+        effective_salt: ctx.effective_salt,
+        kdf: header.kdf_json(),
+    };
+    let next_ctx = LocalVaultContext {
+        vault_path: ctx.vault_path.clone(),
+        keyfile_path: ctx.keyfile_path.clone(),
+        header,
+        envelope_key: ctx.envelope_key.clone(),
+        effective_salt: ctx.effective_salt,
+        wrapped_user_key: ctx.wrapped_user_key.clone(),
+    };
+    Ok((new_projection, verifier, next_ctx, summary))
+}
+
+pub fn import_into_local_vault(
+    vault_path: &Path,
+    password: &str,
+    keyfile_path: Option<&Path>,
+    import_bytes: &[u8],
+    format: ImportFormat,
+    skip_duplicates: bool,
+) -> Result<Value, Failure> {
+    let mut opened = open_envelope(vault_path, password, keyfile_path)?;
+    let projection = project_opened_payload(&opened.payload, opened.wrapped_user_key.as_ref())?;
+    let summary = apply_import_to_payload(
+        &mut opened.payload,
+        &projection,
+        opened.wrapped_user_key.as_ref(),
+        import_bytes,
+        format,
+        skip_duplicates,
+    )?;
+
+    write_envelope_atomic(
+        vault_path,
+        &opened.header,
+        &opened.envelope_key,
+        &opened.payload,
+    )?;
+
+    Ok(summary)
 }
 
 // ---------------------------------------------------------------------------
@@ -1229,6 +1249,7 @@ New Service,https://new.example.invalid,bob@example.invalid,synth-new-pw-456,fre
             Some(&kf_path),
             csv,
             ImportFormat::Auto,
+            true,
         )
         .unwrap();
         assert_eq!(summary["importedCount"], 1);
@@ -1347,6 +1368,7 @@ New Service,https://new.example.invalid,bob@example.invalid,synth-new-pw-456,fre
             Some(&kf_path),
             csv,
             ImportFormat::Auto,
+            true,
         )
         .unwrap();
         assert_eq!(summary["importedCount"], 1);

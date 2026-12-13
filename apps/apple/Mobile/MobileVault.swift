@@ -1133,6 +1133,11 @@ private struct MobileVault: View {
     @State private var didAutoPromptBiometrics = false
     @State private var openingAutoFillSettings = false
     @State private var autoFillGuidanceMessage: String?
+    @State private var pickingEmptyVaultImportFile = false
+    @State private var emptyVaultImportPlan: VaultImportPlan?
+    @State private var emptyVaultImportDuplicateStrategy: VaultImportDuplicateStrategy = .skip
+    @State private var emptyVaultImportCommitInProgress = false
+    @State private var emptyVaultImportStatus: String?
     #if CLAVIGER_WRITE_BUILD
     private enum VaultSheet: String, Identifiable {
         case lifecycle, create
@@ -1361,6 +1366,60 @@ private struct MobileVault: View {
         })
         .modifier(DeleteLocalVaultErrorAlert(error: $localVaultDeleteError))
         .modifier(AutoFillGuidanceAlert(message: $autoFillGuidanceMessage))
+        .onChange(of: model.vault == nil) {
+            if model.vault == nil {
+                pickingEmptyVaultImportFile = false
+                emptyVaultImportPlan = nil
+                emptyVaultImportCommitInProgress = false
+                emptyVaultImportStatus = nil
+            }
+        }
+        .fileImporter(
+            isPresented: $pickingEmptyVaultImportFile,
+            allowedContentTypes: [.data, .json, .commaSeparatedText, .zip],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                do {
+                    emptyVaultImportPlan = try model.prepareImportPlan(from: url)
+                    emptyVaultImportDuplicateStrategy = .skip
+                    emptyVaultImportStatus = nil
+                } catch {
+                    emptyVaultImportStatus = L10n("import.failed_fmt", error.localizedDescription)
+                }
+            case .failure(let error):
+                emptyVaultImportStatus = L10n("import.open_file_failed_fmt", error.localizedDescription)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { emptyVaultImportPlan != nil },
+            set: { if !$0 { emptyVaultImportPlan = nil } }
+        )) {
+            if let plan = emptyVaultImportPlan {
+                MobileImportPreviewSheet(
+                    plan: plan,
+                    duplicateStrategy: $emptyVaultImportDuplicateStrategy,
+                    importing: $emptyVaultImportCommitInProgress,
+                    onCancel: { emptyVaultImportPlan = nil },
+                    onCommit: {
+                        emptyVaultImportCommitInProgress = true
+                        Task {
+                            do {
+                                let res = try await model.commitImport(plan, duplicateStrategy: emptyVaultImportDuplicateStrategy)
+                                emptyVaultImportPlan = nil
+                                emptyVaultImportCommitInProgress = false
+                                emptyVaultImportStatus = L10n("import.mobile_done_fmt", res.importedCount, res.createdFolderCount, res.skippedDuplicateCount)
+                            } catch {
+                                emptyVaultImportCommitInProgress = false
+                                emptyVaultImportStatus = L10n("import.failed_fmt", error.localizedDescription)
+                            }
+                        }
+                    }
+                )
+            }
+        }
     }
 
     private func refreshLocalVaultFiles() {
@@ -1584,12 +1643,60 @@ private struct MobileVault: View {
                 }
                 Section {
                     if items.isEmpty {
-                        ContentUnavailableView(
-                            L10n("vault.empty.no_matching_items"),
-                            systemImage: "magnifyingglass",
-                            description: Text(L10n("vault.empty.adjust_filters"))
-                        )
-                        .listRowBackground(Color.clear)
+                        let isTrulyEmptyVault = vault.items.isEmpty
+                            && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            && !favoritesOnly
+                            && itemKind == nil
+                            && folderScope == .all
+                            && collectionID == nil
+                        if isTrulyEmptyVault {
+                            ContentUnavailableView {
+                                Label(L10n("vault.empty.no_items"), systemImage: "lock.square.stack")
+                            } description: {
+                                VStack(spacing: MobileMetrics.Spacing.xs) {
+                                    Text(L10n("import.subtitle.supported"))
+                                    if let status = emptyVaultImportStatus {
+                                        Text(status)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            } actions: {
+                                VStack(spacing: MobileMetrics.Spacing.item) {
+                                    Button {
+                                        emptyVaultImportStatus = nil
+                                        pickingEmptyVaultImportFile = true
+                                    } label: {
+                                        Label(L10n("import.title"), systemImage: "square.and.arrow.down")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(model.pending)
+                                    .accessibilityIdentifier("MobileEmptyVaultImportButton")
+
+                                    #if CLAVIGER_WRITE_BUILD
+                                    Button {
+                                        sheet = .create
+                                    } label: {
+                                        Label(L10n("item.action.new"), systemImage: "plus")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .disabled(model.pending)
+                                    .accessibilityIdentifier("MobileEmptyVaultNewItemButton")
+                                    #endif
+                                }
+                                .frame(maxWidth: MobileMetrics.Control.emptyVaultActionMaxWidth)
+                            }
+                            .listRowBackground(Color.clear)
+                        } else {
+                            ContentUnavailableView(
+                                L10n("vault.empty.no_matching_items"),
+                                systemImage: "magnifyingglass",
+                                description: Text(L10n("vault.empty.adjust_filters"))
+                            )
+                            .listRowBackground(Color.clear)
+                        }
                     } else {
                         ForEach(items) { item in
                             if useNavigationLinks {
@@ -2851,6 +2958,11 @@ private struct MobileSettingsSheet: View {
     @State private var l10n = ClavigerLocalizationStore.shared
     @State private var openingAutoFillSettings = false
     @State private var autoFillGuidanceMessage: String?
+    @State private var pickingEmptyVaultImportFile = false
+    @State private var emptyVaultImportPlan: VaultImportPlan?
+    @State private var emptyVaultImportDuplicateStrategy: VaultImportDuplicateStrategy = .skip
+    @State private var emptyVaultImportCommitInProgress = false
+    @State private var emptyVaultImportStatus: String?
     @State private var promptingBiometrics = false
     @State private var biometricPassword = ""
     @State private var biometricError: String?

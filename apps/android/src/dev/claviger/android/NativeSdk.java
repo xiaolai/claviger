@@ -24,10 +24,40 @@ final class NativeSdk {
     private static native boolean searchImportFrecency(long handle, byte[] frecencyJson);
     private static native void searchFreeAndZeroize(long handle);
 
+    private static native byte[] importPreview(byte[] data, byte[] format);
+    private static native byte[] importParse(byte[] data, byte[] format);
+    private static native byte[] importRequest(byte[] requestJson);
+
     static SearchHandle openSearchIndex() {
         long handle = searchCreate();
         if (handle == 0L) throw new IllegalStateException("Unable to allocate native search index.");
         return new SearchHandle(handle);
+    }
+
+    static JSONObject importPreviewRequest(JSONObject request) throws Exception {
+        byte[] input = request.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] reply = null;
+        try {
+            reply = importRequest(input);
+            if (reply == null) throw new IllegalStateException("Import engine did not respond.");
+            JSONObject parsed = new JSONObject(new String(reply, StandardCharsets.UTF_8));
+            if (parsed.has("result")) return parsed.getJSONObject("result");
+            String code = parsed.optString("error", "invalid_payload");
+            String msg = parsed.optString("message", code);
+            throw new IllegalArgumentException(code + ": " + msg);
+        } finally {
+            Arrays.fill(input, (byte) 0);
+            if (reply != null) Arrays.fill(reply, (byte) 0);
+        }
+    }
+
+    static JSONObject prepareEncryptedImportBatch(JSONObject request, Key key) throws Exception {
+        JSONObject envelope = new JSONObject(request.toString()).put("op", "import-encrypt-batch");
+        Object result = execute(envelope, key);
+        if (!(result instanceof JSONObject)) {
+            throw new IllegalStateException("Import batch engine returned an invalid payload.");
+        }
+        return (JSONObject) result;
     }
 
     static Object execute(JSONObject request, Key key) throws Exception {

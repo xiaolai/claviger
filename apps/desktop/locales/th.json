@@ -48,5 +48,18 @@
   "ERR_PASSWORD_MISMATCH": "รหัสผ่านหลักไม่ตรงกัน",
   "ERR_PASSWORD_REQUIRED": "กรอกรหัสผ่านหลัก",
   "ERR_LOCAL_VAULT_CREATE_FAILED": "ไม่สามารถสร้างไฟล์ห้องนิรภัยในเครื่องได้ กรุณาตรวจสอบเส้นทางปลายทาง",
-  "ERR_LOCAL_VAULT_PATH_REQUIRED": "เลือกเส้นทางไฟล์ .claviger"
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "เลือกเส้นทางไฟล์ .claviger",
+  "IMPORT_VAULT": "นำเข้าข้อมูลตู้นิรภัย",
+  "IMPORT_TITLE": "นำเข้าข้อมูลตู้นิรภัย",
+  "IMPORT_SUBTITLE_SUPPORTED": "รองรับไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple",
+  "IMPORT_PREVIEW_TITLE": "ตัวอย่างการนำเข้า",
+  "IMPORT_SKIP_DUPLICATES": "ข้ามรายการซ้ำ",
+  "IMPORT_KEEP_BOTH": "เก็บทั้งสองรายการ",
+  "IMPORT_PRIVACY_TITLE": "อ่านไฟล์ในเครื่องเท่านั้น ผู้ให้บริการเข้าถึงข้อมูลไม่ได้",
+  "IMPORT_IN_PROGRESS": "กำลังนำเข้า…",
+  "IMPORT_COMPLETE": "นำเข้าเสร็จแล้ว",
+  "IMPORT_DONE_FMT": "นำเข้า %d รายการและ %d โฟลเดอร์แล้ว (ข้าม %d รายการ)",
+  "IMPORT_FAILED": "นำเข้าไม่สำเร็จ: %s",
+  "IMPORT_ERROR_UNSUPPORTED": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple",
+  "EMPTY_VAULT_NO_ITEMS": "ไม่มีรายการ"
 }

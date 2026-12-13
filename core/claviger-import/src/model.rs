@@ -176,6 +176,21 @@ impl ImportCounts {
     }
 }
 
+/// Secret-free summary row for dry-run import preview UIs (never includes passwords, notes, CVV, TOTP, or private keys).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPreviewItem {
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub subtitle: String,
+    #[serde(default)]
+    pub is_duplicate: bool,
+}
+
+/// Maximum number of secret-free preview rows included in `ImportPreview::sample_items`.
+pub const MAX_PREVIEW_SAMPLE_ITEMS: usize = 200;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportPreview {
@@ -185,6 +200,8 @@ pub struct ImportPreview {
     pub duplicate_count: usize,
     pub skipped_count: usize,
     pub warnings: Vec<ImportWarning>,
+    #[serde(default)]
+    pub sample_items: Vec<ImportPreviewItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,6 +371,74 @@ impl ImportedCipher {
             .map(|u| u.uri.as_str())
             .unwrap_or("");
         DuplicateKey::normalized(self.item_type, &self.name, username, uri)
+    }
+
+    /// Secret-free subtitle for preview rows (never exposes passwords, notes, CVV, card numbers, TOTP, SSN, or private keys).
+    pub fn preview_subtitle(&self) -> String {
+        match self.item_type {
+            1 => {
+                if let Some(login) = &self.login {
+                    if let Some(user) = login.username.as_deref().filter(|s| !s.trim().is_empty()) {
+                        return user.trim().to_owned();
+                    }
+                    if let Some(uri) = login.uris.first().map(|u| u.uri.trim()).filter(|s| !s.is_empty()) {
+                        return uri.to_owned();
+                    }
+                }
+                String::new()
+            }
+            3 => {
+                if let Some(card) = &self.card {
+                    if let Some(brand) = card.brand.as_deref().filter(|s| !s.trim().is_empty()) {
+                        return brand.trim().to_owned();
+                    }
+                    if let Some(holder) = card.cardholder_name.as_deref().filter(|s| !s.trim().is_empty()) {
+                        return holder.trim().to_owned();
+                    }
+                }
+                String::new()
+            }
+            4 => {
+                if let Some(ident) = &self.identity {
+                    if let Some(email) = ident.email.as_deref().filter(|s| !s.trim().is_empty()) {
+                        return email.trim().to_owned();
+                    }
+                    let full = [
+                        ident.first_name.as_deref().unwrap_or("").trim(),
+                        ident.last_name.as_deref().unwrap_or("").trim(),
+                    ]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                    if !full.is_empty() {
+                        return full;
+                    }
+                    if let Some(company) = ident.company.as_deref().filter(|s| !s.trim().is_empty()) {
+                        return company.trim().to_owned();
+                    }
+                }
+                String::new()
+            }
+            5 => {
+                if let Some(ssh) = &self.ssh_key {
+                    if let Some(fp) = ssh.key_fingerprint.as_deref().filter(|s| !s.trim().is_empty()) {
+                        return fp.trim().to_owned();
+                    }
+                }
+                String::new()
+            }
+            _ => String::new(),
+        }
+    }
+}
+
+impl Drop for ImportedCipher {
+    fn drop(&mut self) {
+        self.name.zeroize();
+        if let Some(notes) = &mut self.notes {
+            notes.zeroize();
+        }
     }
 }
 

@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Вибрати місце збереження"
+    },
+    {
+      "name": "import_title",
+      "value": "Імпорт даних сховища"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Підтримуються файли експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Попередній перегляд імпорту"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Формат джерела"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Визначати формат автоматично"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Вибрати файл експорту…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Усього записів"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Створено папок"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Дублікати"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Пропущено"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Якщо знайдено однакові записи"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Пропустити дублікати"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Зберегти обидва"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Локальна обробка з нульовим розголошенням"
+    },
+    {
+      "name": "import_importing",
+      "value": "Імпортування…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Імпорт завершено"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "Імпортовано записів: %d, папок: %d. Пропущено: %d."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Не вдалося імпортувати: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Немає записів"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Новий запис"
     }
   ]
 }

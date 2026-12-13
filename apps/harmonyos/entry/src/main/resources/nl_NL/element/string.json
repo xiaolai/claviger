@@ -191,6 +191,90 @@
     {
       "name": "signin_save_vault_location",
       "value": "Opslaglocatie kiezen"
+    },
+    {
+      "name": "import_title",
+      "value": "Importeer kluisgegevens"
+    },
+    {
+      "name": "import_subtitle_supported",
+      "value": "Ondersteunt 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV)."
+    },
+    {
+      "name": "import_preview_title",
+      "value": "Voorvertoning van import"
+    },
+    {
+      "name": "import_format_source",
+      "value": "Bestandsstructuur van bron"
+    },
+    {
+      "name": "import_format_auto",
+      "value": "Structuur automatisch herkennen"
+    },
+    {
+      "name": "import_choose_file",
+      "value": "Kies exportbestand…"
+    },
+    {
+      "name": "import_stat_total",
+      "value": "Totaal aantal items"
+    },
+    {
+      "name": "import_stat_folders",
+      "value": "Aangemaakte mappen"
+    },
+    {
+      "name": "import_stat_duplicates",
+      "value": "Duplicaten"
+    },
+    {
+      "name": "import_stat_skipped",
+      "value": "Overgeslagen"
+    },
+    {
+      "name": "import_when_matching",
+      "value": "Als overeenkomende items al bestaan"
+    },
+    {
+      "name": "import_strategy_skip",
+      "value": "Sla duplicaten over"
+    },
+    {
+      "name": "import_strategy_keep_both",
+      "value": "Behoud beide"
+    },
+    {
+      "name": "import_privacy_title",
+      "value": "Lokale verwerking zonder inzage door de server"
+    },
+    {
+      "name": "import_importing",
+      "value": "Importeren…"
+    },
+    {
+      "name": "import_complete_title",
+      "value": "Importeren voltooid"
+    },
+    {
+      "name": "import_done_fmt",
+      "value": "%d items en %d mappen geïmporteerd (%d overgeslagen)."
+    },
+    {
+      "name": "import_failed_fmt",
+      "value": "Importeren mislukt: %s"
+    },
+    {
+      "name": "import_error_unsupported",
+      "value": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV)."
+    },
+    {
+      "name": "vault_empty_no_items",
+      "value": "Geen items"
+    },
+    {
+      "name": "vault_new_item",
+      "value": "Nieuw item"
     }
   ]
 }
