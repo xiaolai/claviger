@@ -257,19 +257,12 @@ fn open_envelope(
         .filter(|s| s.starts_with("2.") && s.contains('|'));
 
     let wrapped_user_key = if let Some(wrapped) = wrapped_key_str {
-        let mut params = json!({
-            "kdf": header.kdf_type,
-            "kdfIterations": header.kdf_iterations,
+        let params = json!({
+            "kdf": header.kdf_json(),
             "salt": salt_hex,
             "password": password,
             "wrappedKey": wrapped,
         });
-        if let Some(m) = header.kdf_memory {
-            params["kdfMemory"] = json!(m);
-        }
-        if let Some(p) = header.kdf_parallelism {
-            params["kdfParallelism"] = json!(p);
-        }
         let vk = VaultKey::open(&params).map_err(|_| Failure::Credentials)?;
         Some(vk)
     } else {

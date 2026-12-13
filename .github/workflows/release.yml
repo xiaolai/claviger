@@ -99,19 +99,21 @@ jobs:
           scripts/build-windows-app.sh "$RUNNER_TEMP/win-pkg/Claviger.exe"
           if [ -n "$CLAVIGER_WIN_CERT_B64" ] && [ -n "$CLAVIGER_WIN_CERT_PASSWORD" ]; then
             pfx="$RUNNER_TEMP/claviger-windows-authenticode.pfx"
+            passfile="$RUNNER_TEMP/claviger-windows-authenticode.pass"
             printf '%s' "$CLAVIGER_WIN_CERT_B64" | base64 -d > "$pfx"
-            chmod 600 "$pfx"
+            printf '%s\n' "$CLAVIGER_WIN_CERT_PASSWORD" > "$passfile"
+            chmod 600 "$pfx" "$passfile"
             mv "$RUNNER_TEMP/win-pkg/Claviger.exe" "$RUNNER_TEMP/win-pkg/Claviger.exe.unsigned"
-            printf '%s\n' "$CLAVIGER_WIN_CERT_PASSWORD" | osslsigncode sign \
+            osslsigncode sign \
               -pkcs12 "$pfx" \
-              -readpass - \
+              -readpass "$passfile" \
               -n "Claviger" \
               -i "https://claviger.pro" \
               -h sha256 \
               -ts http://timestamp.digicert.com \
               -in "$RUNNER_TEMP/win-pkg/Claviger.exe.unsigned" \
               -out "$RUNNER_TEMP/win-pkg/Claviger.exe"
-            rm -f "$pfx" "$RUNNER_TEMP/win-pkg/Claviger.exe.unsigned"
+            rm -f "$pfx" "$passfile" "$RUNNER_TEMP/win-pkg/Claviger.exe.unsigned"
             osslsigncode verify -CAfile keys/claviger-windows-codesign.cer "$RUNNER_TEMP/win-pkg/Claviger.exe"
           fi
           cp apps/desktop/locales/*.json "$RUNNER_TEMP/win-pkg/i18n/"
