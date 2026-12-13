@@ -157,14 +157,31 @@ fi
 
 if [ -d "$appex_dest" ]; then
     if [ "$provisioned_autofill" -eq 1 ]; then
-        if [ -f "$CLAVIGER_EXTENSION_PROFILE" ]; then
-            cp "$CLAVIGER_EXTENSION_PROFILE" "$appex_dest/Contents/embedded.provisionprofile"
+        if [ ! -f "$CLAVIGER_EXTENSION_PROFILE" ] || [ ! -f "$CLAVIGER_HOST_PROFILE" ]; then
+            printf '%s\n' 'FAIL [autofill-doctor]: CLAVIGER_HOST_PROFILE and CLAVIGER_EXTENSION_PROFILE must point to existing .provisionprofile files.' >&2
+            exit 1
         fi
-        if [ -f "$CLAVIGER_HOST_PROFILE" ]; then
-            cp "$CLAVIGER_HOST_PROFILE" "$app/Contents/embedded.provisionprofile"
-        fi
-        codesign "${sign_opts[@]}" --entitlements "$root/apps/apple/CredentialProvider/Support/Provider.entitlements" "$appex_dest" >&2
-        codesign "${sign_opts[@]}" --entitlements "$root/apps/apple/CredentialProvider/Support/Host.entitlements" "$app" >&2
+        ent_stage=$(mktemp -d "${TMPDIR:-/tmp}/claviger-ents.XXXXXXXX")
+        trap 'rm -rf -- "${appex_work:-}" "$ent_stage"' EXIT
+        cp "$CLAVIGER_EXTENSION_PROFILE" "$appex_dest/Contents/embedded.provisionprofile"
+        cp "$CLAVIGER_HOST_PROFILE" "$app/Contents/embedded.provisionprofile"
+        appex_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$appex_dest/Contents/Info.plist")"
+        python3 "$root/scripts/macos-entitlements.py" merge \
+            --base "$root/apps/apple/CredentialProvider/Support/Provider.entitlements" \
+            --profile "$appex_dest/Contents/embedded.provisionprofile" \
+            --bundle-id "$appex_bundle_id" \
+            --shared-group-suffix "$bundle_id" \
+            --identity "$sign_id" \
+            --out "$ent_stage/Provider.merged.entitlements" >&2
+        python3 "$root/scripts/macos-entitlements.py" merge \
+            --base "$root/apps/apple/CredentialProvider/Support/Host.entitlements" \
+            --profile "$app/Contents/embedded.provisionprofile" \
+            --bundle-id "$bundle_id" \
+            --shared-group-suffix "$bundle_id" \
+            --identity "$sign_id" \
+            --out "$ent_stage/Host.merged.entitlements" >&2
+        codesign "${sign_opts[@]}" --entitlements "$ent_stage/Provider.merged.entitlements" "$appex_dest" >&2
+        codesign "${sign_opts[@]}" --entitlements "$ent_stage/Host.merged.entitlements" "$app" >&2
     else
         codesign "${sign_opts[@]}" "$appex_dest" >&2
         codesign "${sign_opts[@]}" "$app" >&2
@@ -209,10 +226,16 @@ verify_appex_autofill_doctor() {
         return 1
     fi
 
+    local doctor_args=(verify --bundle "$host_app" --appex "$appex")
+    if [ "$require_autofill" = "1" ]; then
+        doctor_args+=(--require-autofill)
+    fi
+    python3 "$root/scripts/macos-entitlements.py" "${doctor_args[@]}" >&2
+
     local ents
     ents="$(codesign -d --entitlements - --xml "$appex" 2>/dev/null || true)"
     if printf '%s' "$ents" | grep -q "com.apple.developer.authentication-services.autofill-credential-provider" && [ -f "$appex/Contents/embedded.provisionprofile" ]; then
-        printf 'PASS [autofill-doctor]: ClavigerPasswordProvider.appex (%s/%s) verified with ProvidesPasskeys=true, embedded provisioning profile, and AutoFill entitlement.\n' \
+        printf 'PASS [autofill-doctor]: ClavigerPasswordProvider.appex (%s/%s) verified with ProvidesPasskeys=true, embedded provisioning profile, profile-matched identity/group entitlements, and AutoFill entitlement.\n' \
             "$appex_ver" "$appex_build" >&2
     elif [ "$require_autofill" = "1" ]; then
         printf '%s\n' 'FAIL [autofill-doctor]: --require-autofill / CLAVIGER_REQUIRE_AUTOFILL=1 requested, but com.apple.developer.authentication-services.autofill-credential-provider entitlement or embedded.provisionprofile is missing.' >&2

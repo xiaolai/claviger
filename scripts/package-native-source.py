@@ -70,6 +70,7 @@ MACOS_INPUTS = (
     "apps/apple/README.md",
     "scripts/build-native-app.sh",
     "scripts/build-macos-credential-provider.sh",
+    "scripts/macos-entitlements.py",
     "scripts/sign-macos-touch-id.py",
 )
 MACOS_SOURCE_DIRECTORIES = (

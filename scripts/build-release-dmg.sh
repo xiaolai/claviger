@@ -75,8 +75,18 @@ require_cmd xcrun
 require_cmd shasum
 require_cmd spctl
 require_cmd plutil
+require_cmd python3
+require_cmd security
 
 detect_developer_id_identity() {
+  if [[ -n "${CLAVIGER_HOST_PROFILE:-}" && -f "${CLAVIGER_HOST_PROFILE:-}" ]]; then
+    local matched
+    matched="$(python3 "$REPO_ROOT/scripts/macos-entitlements.py" detect-identity --profile "$CLAVIGER_HOST_PROFILE" 2>/dev/null || true)"
+    if [[ -n "$matched" ]]; then
+      printf '%s\n' "$matched"
+      return 0
+    fi
+  fi
   security find-identity -v -p codesigning 2>/dev/null \
     | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' \
     | head -n 1
@@ -160,7 +170,7 @@ else
 fi
 
 # 1. Build Release Claviger.app via canonical native build script
-BUILT_APP="$("$REPO_ROOT/scripts/build-native-app.sh")"
+BUILT_APP="$(CLAVIGER_SIGN_IDENTITY="$SIGN_IDENTITY" "$REPO_ROOT/scripts/build-native-app.sh")"
 if [[ ! -d "$BUILT_APP" ]]; then
   echo "Expected built app not found at $BUILT_APP" >&2
   exit 1
@@ -182,13 +192,35 @@ if [[ "$IS_DEVELOPER_ID" -eq 1 ]]; then
 fi
 
 PROVISIONED_AUTOFILL=0
+MERGED_HOST_ENTS=""
+MERGED_PROVIDER_ENTS=""
 if [[ "$IS_DEVELOPER_ID" -eq 1 && -n "${CLAVIGER_HOST_PROFILE:-}" && -n "${CLAVIGER_EXTENSION_PROFILE:-}" ]]; then
-  PROVISIONED_AUTOFILL=1
-  if [[ -f "$CLAVIGER_EXTENSION_PROFILE" && -d "$APPEX_PATH" ]]; then
-    cp "$CLAVIGER_EXTENSION_PROFILE" "$APPEX_PATH/Contents/embedded.provisionprofile"
+  if [[ ! -f "$CLAVIGER_HOST_PROFILE" || ! -f "$CLAVIGER_EXTENSION_PROFILE" ]]; then
+    echo "FAIL [autofill-doctor]: CLAVIGER_HOST_PROFILE and CLAVIGER_EXTENSION_PROFILE must point to existing .provisionprofile files." >&2
+    exit 1
   fi
-  if [[ -f "$CLAVIGER_HOST_PROFILE" ]]; then
-    cp "$CLAVIGER_HOST_PROFILE" "$BUNDLE/Contents/embedded.provisionprofile"
+  PROVISIONED_AUTOFILL=1
+  HOST_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$BUNDLE/Contents/Info.plist")"
+  cp "$CLAVIGER_HOST_PROFILE" "$BUNDLE/Contents/embedded.provisionprofile"
+  MERGED_HOST_ENTS="$STAGE/Host.merged.entitlements"
+  python3 "$REPO_ROOT/scripts/macos-entitlements.py" merge \
+    --base "$REPO_ROOT/apps/apple/CredentialProvider/Support/Host.entitlements" \
+    --profile "$BUNDLE/Contents/embedded.provisionprofile" \
+    --bundle-id "$HOST_BUNDLE_ID" \
+    --shared-group-suffix "$HOST_BUNDLE_ID" \
+    --identity "$SIGN_IDENTITY" \
+    --out "$MERGED_HOST_ENTS"
+  if [[ -d "$APPEX_PATH" ]]; then
+    APPEX_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APPEX_PATH/Contents/Info.plist")"
+    cp "$CLAVIGER_EXTENSION_PROFILE" "$APPEX_PATH/Contents/embedded.provisionprofile"
+    MERGED_PROVIDER_ENTS="$STAGE/Provider.merged.entitlements"
+    python3 "$REPO_ROOT/scripts/macos-entitlements.py" merge \
+      --base "$REPO_ROOT/apps/apple/CredentialProvider/Support/Provider.entitlements" \
+      --profile "$APPEX_PATH/Contents/embedded.provisionprofile" \
+      --bundle-id "$APPEX_BUNDLE_ID" \
+      --shared-group-suffix "$HOST_BUNDLE_ID" \
+      --identity "$SIGN_IDENTITY" \
+      --out "$MERGED_PROVIDER_ENTS"
   fi
 fi
 
@@ -198,7 +230,7 @@ for nested_root in "$BUNDLE/Contents/Helpers" "$BUNDLE/Contents/Frameworks" "$BU
     while IFS= read -r item; do
       [[ -n "$item" ]] || continue
       if [[ "$PROVISIONED_AUTOFILL" -eq 1 && "$item" == "$APPEX_PATH" ]]; then
-        codesign "${SIGN_ARGS[@]}" --entitlements "$REPO_ROOT/apps/apple/CredentialProvider/Support/Provider.entitlements" "$item"
+        codesign "${SIGN_ARGS[@]}" --entitlements "$MERGED_PROVIDER_ENTS" "$item"
       else
         codesign "${SIGN_ARGS[@]}" "$item"
       fi
@@ -212,7 +244,7 @@ for nested_root in "$BUNDLE/Contents/Helpers" "$BUNDLE/Contents/Frameworks" "$BU
 done
 
 if [[ "$PROVISIONED_AUTOFILL" -eq 1 ]]; then
-  codesign "${SIGN_ARGS[@]}" --entitlements "$REPO_ROOT/apps/apple/CredentialProvider/Support/Host.entitlements" "$BUNDLE"
+  codesign "${SIGN_ARGS[@]}" --entitlements "$MERGED_HOST_ENTS" "$BUNDLE"
 else
   codesign "${SIGN_ARGS[@]}" "$BUNDLE"
   if [[ -d "$APPEX_PATH" ]]; then
@@ -222,7 +254,7 @@ fi
 echo "==> Verifying app bundle signature..."
 codesign --verify --deep --strict "$BUNDLE"
 
-# 3b. AutoFill & Passkeys .appex Entitlement Doctor
+# 3b. AutoFill & Passkeys .appex Entitlement Doctor (AMFI profile-match guard)
 echo "==> Running AutoFill .appex entitlement doctor..."
 if [[ ! -d "$APPEX_PATH" ]]; then
   echo "FAIL [autofill-doctor]: ClavigerPasswordProvider.appex is missing from $BUNDLE/Contents/PlugIns/." >&2
@@ -241,9 +273,14 @@ if [[ "$PROVIDES_PASSKEYS" != "true" ]]; then
   echo "FAIL [autofill-doctor]: ClavigerPasswordProvider.appex Info.plist must declare ProvidesPasskeys=true (got ${PROVIDES_PASSKEYS:-<missing>})." >&2
   exit 1
 fi
+DOCTOR_ARGS=(verify --bundle "$BUNDLE" --appex "$APPEX_PATH")
+if [[ "$REQUIRE_AUTOFILL" -eq 1 ]]; then
+  DOCTOR_ARGS+=(--require-autofill)
+fi
+python3 "$REPO_ROOT/scripts/macos-entitlements.py" "${DOCTOR_ARGS[@]}"
 APPEX_ENTS="$(codesign -d --entitlements - --xml "$APPEX_PATH" 2>/dev/null || true)"
 if printf '%s' "$APPEX_ENTS" | grep -q "com.apple.developer.authentication-services.autofill-credential-provider" && [[ -f "$APPEX_PATH/Contents/embedded.provisionprofile" ]]; then
-  echo "PASS [autofill-doctor]: ClavigerPasswordProvider.appex ($APPEX_VER/$APPEX_BUILD) signed with ProvidesPasskeys=true, embedded provisioning profile, and AutoFill credential provider entitlement."
+  echo "PASS [autofill-doctor]: ClavigerPasswordProvider.appex ($APPEX_VER/$APPEX_BUILD) signed with ProvidesPasskeys=true, embedded provisioning profile, profile-matched identity/group entitlements, and AutoFill credential provider entitlement."
 elif [[ "$REQUIRE_AUTOFILL" -eq 1 ]]; then
   echo "FAIL [autofill-doctor]: --require-autofill failed — com.apple.developer.authentication-services.autofill-credential-provider entitlement or embedded.provisionprofile missing on $APPEX_PATH." >&2
   exit 1
