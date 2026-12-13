@@ -2,12 +2,11 @@
 
 cask "claviger" do
   version "1.0.1"
-  sha256 :no_check # Replace with SHA-256 from dist/Claviger-<version>.dmg.sha256 before publishing
+  sha256 "535a0b896169f0315e30b5dba92872f10073c51c256ef5ec73c3a4a5b20e90f6"
 
-  url "https://github.com/xiaolai/claviger/releases/download/v#{version}/Claviger-#{version}.dmg",
-      verified: "github.com/xiaolai/claviger/"
+  url "https://github.com/xiaolai/claviger/releases/download/v#{version}/Claviger-#{version}.dmg"
   name "Claviger"
-  desc "Native, cross-platform Bitwarden-compatible password manager for self-hosted Vaultwarden"
+  desc "Native, cross-platform Bitwarden-compatible password and passkey manager"
   homepage "https://claviger.pro/"
 
   livecheck do
@@ -15,9 +14,11 @@ cask "claviger" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Claviger.app"
+
+  uninstall quit: "pro.claviger.macos"
 
   zap trash: [
     "~/Library/Application Support/Claviger",

@@ -222,10 +222,11 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ needs.verify-gates.outputs.tag }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" all-artifacts/* --clobber
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" all-artifacts/* -R "$REPO" --clobber
           else
-            gh release create "$TAG" all-artifacts/* --title "Claviger ${TAG}" --generate-notes
+            gh release create "$TAG" all-artifacts/* -R "$REPO" --title "Claviger ${TAG}" --generate-notes
           fi
