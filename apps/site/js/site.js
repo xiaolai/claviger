@@ -1,41 +1,43 @@
 const APP_STORE_URL = "https://apps.apple.com/app/id6845828909";
 const RELEASES_URL = "https://github.com/xiaolai/claviger/releases/latest";
+const BADGE_IOS = { src: "/assets/badge-app-store.svg?v=20261213-2", alt: "Download on the App Store", width: "120" };
+const BADGE_MAC = { src: "/assets/badge-mac-app-store.svg?v=20261213-2", alt: "Download on the Mac App Store", width: "156" };
 
 const OS_DOWNLOADS = {
   macos: {
-    cta: "Download on the App Store",
+    cta: "Download on the Mac App Store",
     href: APP_STORE_URL,
-    isApple: true,
-    note: "macOS 14+ · Live on the App Store (Apple Silicon & Universal) · Also Notarized .dmg & Homebrew Cask",
+    badge: BADGE_MAC,
+    note: "macOS 14+ · Live on the Mac App Store (Apple Silicon & Universal) · Also Notarized .dmg & Homebrew Cask",
   },
   ios: {
     cta: "Download on the App Store",
     href: APP_STORE_URL,
-    isApple: true,
+    badge: BADGE_IOS,
     note: "iOS & iPadOS 17+ · Live on the App Store · Face ID, AutoFill & QuickType Passkeys",
   },
   android: {
     cta: "Download Android APK",
     href: RELEASES_URL,
-    isApple: false,
+    badge: null,
     note: "Android 9+ (Passkeys on 14+) · Jetpack Compose · Signed arm64-v8a APK",
   },
   windows: {
     cta: "Download for Windows (Win32)",
     href: RELEASES_URL,
-    isApple: false,
+    badge: null,
     note: "Windows 10/11 · Native Win32 C17 + shared Rust core",
   },
   linux: {
     cta: "Download for Linux (GTK4)",
     href: RELEASES_URL,
-    isApple: false,
+    badge: null,
     note: "Linux · Native GTK4 C17 + libsecret + shared Rust core",
   },
   default: {
     cta: "Download on the App Store",
     href: APP_STORE_URL,
-    isApple: true,
+    badge: BADGE_IOS,
     note: "Live on the Apple App Store for macOS 14+ & iOS 17+ · Signed DMG, APK & Cosign bundles on GitHub Releases",
   },
 };
@@ -145,23 +147,24 @@ function updateThemeControls() {
 
 function updateDownloadCTA() {
   const cta = document.getElementById("primaryDownloadBtn");
-  const label = document.getElementById("primaryDownloadLabel");
-  const icon = document.getElementById("primaryDownloadIcon");
+  const badgeImg = document.getElementById("primaryBadgeImg");
   const secondary = document.getElementById("secondaryDownloadBtn");
   const note = document.getElementById("primaryDownloadNote");
   if (!cta || !note) return;
   const info = OS_DOWNLOADS[detectOS()] || OS_DOWNLOADS.default;
   cta.setAttribute("href", info.href);
-  if (label) {
-    label.textContent = info.cta;
+  if (info.badge && badgeImg) {
+    cta.className = "app-store-badge";
+    badgeImg.setAttribute("src", info.badge.src);
+    badgeImg.setAttribute("alt", info.badge.alt);
+    badgeImg.setAttribute("width", info.badge.width);
+    badgeImg.hidden = false;
   } else {
+    cta.className = "btn btn-primary btn-badge-match";
     cta.textContent = info.cta;
   }
-  if (icon) {
-    icon.hidden = !info.isApple;
-  }
   if (secondary) {
-    if (info.isApple) {
+    if (info.badge) {
       secondary.setAttribute("href", RELEASES_URL);
       secondary.textContent = "GitHub Releases";
     } else {
