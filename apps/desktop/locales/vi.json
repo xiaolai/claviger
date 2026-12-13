@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Không thể mở kho.",
   "COPIED_SECRET_FMT": "Đã sao chép %s vào bộ nhớ tạm (xóa sau 30 giây).",
   "COPIED_PLAIN_FMT": "Đã sao chép %s vào bộ nhớ tạm.",
-  "LANGUAGE_LABEL": "Ngôn ngữ"
+  "LANGUAGE_LABEL": "Ngôn ngữ",
+  "CREATE_LOCAL_VAULT": "Tạo kho cục bộ",
+  "OPEN_LOCAL_VAULT": "Mở kho cục bộ",
+  "VAULT_FILE_LABEL": "Tệp kho (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Xác nhận mật khẩu chính",
+  "KEYFILE_OPTIONAL_LABEL": "Tệp khóa tùy chọn (.clavigerkey)",
+  "BROWSE": "Duyệt…",
+  "CREATE": "Tạo",
+  "ERR_PASSWORD_MISMATCH": "Mật khẩu chính không khớp.",
+  "ERR_PASSWORD_REQUIRED": "Nhập mật khẩu chính.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Không thể tạo tệp kho cục bộ. Kiểm tra đường dẫn đích.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Chọn đường dẫn tệp .claviger."
 }

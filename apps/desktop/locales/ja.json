@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "保管庫を開けませんでした。",
   "COPIED_SECRET_FMT": "%s をクリップボードにコピーしました（30秒後に消去）。",
   "COPIED_PLAIN_FMT": "%s をクリップボードにコピーしました。",
-  "LANGUAGE_LABEL": "言語"
+  "LANGUAGE_LABEL": "言語",
+  "CREATE_LOCAL_VAULT": "ローカル保管庫を作成",
+  "OPEN_LOCAL_VAULT": "ローカル保管庫を開く",
+  "VAULT_FILE_LABEL": "保管庫ファイル (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "マスターパスワードを確認",
+  "KEYFILE_OPTIONAL_LABEL": "任意のキーファイル (.clavigerkey)",
+  "BROWSE": "参照…",
+  "CREATE": "作成",
+  "ERR_PASSWORD_MISMATCH": "マスターパスワードが一致しません。",
+  "ERR_PASSWORD_REQUIRED": "マスターパスワードを入力してください。",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "ローカル保管庫ファイルを作成できませんでした。保存先を確認してください。",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": ".claviger ファイルのパスを選択してください。"
 }

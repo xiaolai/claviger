@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Quay lại"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Mở tệp có sẵn"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Tạo mới"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Tạo kho cục bộ"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Tên tệp kho (vd: Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Xác nhận mật khẩu chính"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Mật khẩu chính không khớp."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Chọn vị trí lưu"
     }
   ]
 }

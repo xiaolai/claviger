@@ -11,7 +11,7 @@ wasm=$(CLAVIGER_NATIVE_TARGET=wasm32-unknown-unknown CLAVIGER_RUST_TARGET_DIR="$
     "$root/scripts/build-native-sdk.sh" web-crypto)
 "$bindgen" --target web --no-typescript --out-dir "$work" "$wasm"
 cp "$root/apps/web/index.html" "$root/apps/web/app.css" "$root/apps/web/app.js" \
-  "$root/apps/web/i18n.js" "$root/apps/web/brand-icons.js" \
+  "$root/apps/web/i18n.js" "$root/apps/web/brand-icons.js" "$root/apps/web/local-vault.js" \
   "$root/apps/web/attachment-recovery.js" "$root/apps/web/nginx.conf.in" "$root/apps/web/render-nginx.py" "$work"
 mkdir -p "$work/locales"
 locale_files=(locales/en.json locales/zh-Hans.json locales/zh-Hant.json locales/ja.json
@@ -28,7 +28,7 @@ icons=(favicon.ico favicon.svg apple-touch-icon.png site.webmanifest
 (cd "$root/apps/web/icons" && cp "${icons[@]}" "$work/")
 (
     cd "$work"
-    shasum -a 256 index.html app.css app.js i18n.js brand-icons.js claviger_web_crypto.js claviger_web_crypto_bg.wasm \
+    shasum -a 256 index.html app.css app.js i18n.js brand-icons.js local-vault.js claviger_web_crypto.js claviger_web_crypto_bg.wasm \
         attachment-recovery.js nginx.conf.in render-nginx.py "${locale_files[@]}" "${icons[@]}" > manifest.sha256
 )
 mkdir -- "$output"

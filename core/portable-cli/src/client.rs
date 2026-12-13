@@ -960,6 +960,35 @@ impl ConnectedVault {
         }
     }
 
+    pub fn create_local(
+        vault_path: &Path,
+        password: &str,
+        keyfile_path: Option<&Path>,
+    ) -> Result<Self, Failure> {
+        let (projection, verifier) =
+            crate::local_vault::create_local_vault(vault_path, password, keyfile_path)?;
+        Ok(Self {
+            projection,
+            key_settings: Value::Null,
+            local_verifier: Some(verifier),
+            attachment_access: None,
+            #[cfg(feature = "attachment-write")]
+            attachment_writer: None,
+            #[cfg(feature = "lifecycle")]
+            lifecycle_access: None,
+            #[cfg(feature = "edit")]
+            edit_access: None,
+            #[cfg(feature = "create")]
+            create_access: None,
+            #[cfg(feature = "desktop")]
+            encrypted_records: None,
+            #[cfg(feature = "desktop")]
+            desktop_session: None,
+            #[cfg(feature = "desktop")]
+            desktop_attachments: Vec::new(),
+        })
+    }
+
     pub fn open_local(
         vault_path: &Path,
         password: &str,

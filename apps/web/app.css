@@ -77,6 +77,53 @@ main { margin: 0 auto 2rem; max-width: 68rem; padding: 0 clamp(1rem, 4vw, 3rem);
   padding: clamp(1rem, 5vw, 2rem);
 }
 .sign-in { max-width: 27rem; margin: min(8vh, 3rem) auto 0; margin: min(8dvh, 3rem) auto 0; }
+.auth-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .35rem;
+  margin-bottom: 1rem;
+  padding: .25rem;
+  border-radius: .65rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+}
+.mode-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: .48rem .75rem;
+  border-radius: .48rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mode-tab.is-active {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.local-sub-tabs { margin-bottom: .9rem; }
+.local-vault-note {
+  margin: 0 0 .9rem;
+  font-size: .88rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.local-keyfile-row { margin-bottom: .9rem; }
+#local-create-strength { margin: -.35rem 0 .75rem; }
+.local-keyfile-actions {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-top: -.25rem;
+  margin-bottom: .5rem;
+}
+.local-keyfile-actions button {
+  padding: .4rem .7rem;
+  font-size: .86rem;
+}
+#local-create-submit,
+#local-open-submit {
+  width: 100%;
+}
 .origin-badge {
   display: inline-flex;
   align-items: center;

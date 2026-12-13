@@ -99,9 +99,7 @@ pub unsafe extern "C" fn claviger_sdk_invoke(
                         .decrypt_with_key(unlocked.ok_or("password")?).map_err(|_| "ciphertext")?;
                     Ok(json!(plain))
                 }
-                #[cfg(not(target_arch = "wasm32"))]
                 Some("create-local-vault") => create_local_vault(&value),
-                #[cfg(not(target_arch = "wasm32"))]
                 Some("derive-local-keys") => derive_local_keys(&value),
                 _ => invoke(value),
             }) {
@@ -1155,7 +1153,6 @@ fn open_key(input: &Value) -> Outcome<SymmetricCryptoKey> {
         .map_err(|_| "password")
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn local_envelope_key(master_key: &MasterKey) -> Outcome<[u8; 32]> {
     use base64::Engine as _;
     use sha2::{Digest as _, Sha256};
@@ -1170,7 +1167,6 @@ fn local_envelope_key(master_key: &MasterKey) -> Outcome<[u8; 32]> {
     Ok(hasher.finalize().into())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn hex_lower(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -1181,7 +1177,6 @@ fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn create_local_vault(input: &Value) -> Outcome<Value> {
     use base64::Engine as _;
     use rand::Rng as _;
@@ -1223,7 +1218,6 @@ fn create_local_vault(input: &Value) -> Outcome<Value> {
     Ok(result)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn derive_local_keys(input: &Value) -> Outcome<Value> {
     use base64::Engine as _;
     let password = text(&input["password"])?;
@@ -1249,10 +1243,38 @@ fn derive_local_keys(input: &Value) -> Outcome<Value> {
     Ok(result)
 }
 
+/// Generates local vault KDF/envelope/wrapped-user-key material compatible with all Claviger platforms.
+pub fn create_local_vault_material(
+    password: &str,
+    salt_b64: Option<&str>,
+    kdf_config: Option<&Value>,
+) -> Result<Value, &'static str> {
+    let mut input = json!({ "password": password });
+    if let Some(s) = salt_b64 {
+        input["salt"] = json!(s);
+    }
+    if let Some(k) = kdf_config {
+        input["kdf"] = k.clone();
+    }
+    create_local_vault(&input)
+}
+
+/// Derives `envelopeKey` and `masterKey` for an existing local `.claviger` vault.
+pub fn derive_local_vault_keys(
+    password: &str,
+    salt_b64: &str,
+    kdf_config: &Value,
+) -> Result<Value, &'static str> {
+    derive_local_keys(&json!({
+        "password": password,
+        "salt": salt_b64,
+        "kdf": kdf_config,
+    }))
+}
+
 /// Derives the 32-byte `CLAVIGER_VAULT` v1 AES-256-GCM envelope key and hex-encoded effective salt
 /// for a local `.claviger` file using the exact same KDF (PBKDF2-HMAC-SHA256 or Argon2id) as
 /// Apple and HarmonyOS clients.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn derive_local_vault_envelope_key(
     password: &str,
     effective_salt: &[u8; 32],

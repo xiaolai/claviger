@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Brankas tidak dapat dibuka.",
   "COPIED_SECRET_FMT": "%s disalin ke papan klip (dibersihkan dalam 30 detik).",
   "COPIED_PLAIN_FMT": "%s disalin ke papan klip.",
-  "LANGUAGE_LABEL": "Bahasa"
+  "LANGUAGE_LABEL": "Bahasa",
+  "CREATE_LOCAL_VAULT": "Buat Brankas Lokal",
+  "OPEN_LOCAL_VAULT": "Buka Brankas Lokal",
+  "VAULT_FILE_LABEL": "File brankas (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Konfirmasi Kata Sandi Utama",
+  "KEYFILE_OPTIONAL_LABEL": "File Kunci Opsional (.clavigerkey)",
+  "BROWSE": "Telusuri…",
+  "CREATE": "Buat",
+  "ERR_PASSWORD_MISMATCH": "Kata sandi utama tidak cocok.",
+  "ERR_PASSWORD_REQUIRED": "Masukkan kata sandi utama.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Tidak dapat membuat file brankas lokal. Periksa jalur tujuan.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Pilih jalur file .claviger."
 }

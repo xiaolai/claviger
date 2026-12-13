@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "رجوع"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "فتح موجود"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "إنشاء جديد"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "إنشاء خزنة محلية"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "اسم ملف الخزنة (مثل Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "تأكيد كلمة المرور الرئيسية"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "كلمتا المرور الرئيسيتان غير متطابقتين."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "اختيار موقع الحفظ"
     }
   ]
 }

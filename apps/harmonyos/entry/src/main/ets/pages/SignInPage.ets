@@ -1,5 +1,5 @@
 import picker from '@ohos.file.picker';
-import { clavigerCore, unlockLocalVault, unlockRemoteVault } from '../bridge/ClavigerCoreBridge';
+import { clavigerCore, createLocalVault, unlockLocalVault, unlockRemoteVault } from '../bridge/ClavigerCoreBridge';
 import { SymbolIconButton } from '../components/ClavigerComponents';
 import { VaultMode } from '../model/VaultTypes';
 import {
@@ -32,11 +32,14 @@ export struct SignInPage {
   @StorageProp(STORAGE_KEY_PIN_LENGTH) pinLength: number = 6;
   @State pinInput: string = '';
   @State mode: VaultMode = 'local';
+  @State localAction: 'open' | 'create' = 'open';
   @State serverUrl: string = 'https://vault.claviger.local';
   @State email: string = '';
   @State vaultFilePath: string = '';
+  @State createVaultFilePath: string = 'Personal.claviger';
   @State keyFilePath: string = '';
   @State masterPassword: string = '';
+  @State confirmMasterPassword: string = '';
   @State showMasterPassword: boolean = false;
   @State errorMessage: string = '';
   @State previewDemoMode: boolean = clavigerCore.isDemoFallbackEnabled();
@@ -54,6 +57,24 @@ export struct SignInPage {
       }
     } catch {
       this.errorMessage = 'File picker unavailable; enter .claviger path manually.';
+    }
+  }
+
+  private async handleSaveNewVaultFile(): Promise<void> {
+    this.errorMessage = '';
+    try {
+      const options = new picker.DocumentSaveOptions();
+      const candidate = this.createVaultFilePath.trim();
+      const baseName = candidate.length > 0 ? candidate.split('/').pop() || 'Personal.claviger' : 'Personal.claviger';
+      options.newFileNames = [baseName.toLowerCase().endsWith('.claviger') ? baseName : `${baseName}.claviger`];
+      options.fileSuffixChoices = ['.claviger'];
+      const documentPicker = new picker.DocumentViewPicker();
+      const uris = await documentPicker.save(options);
+      if (uris && uris.length > 0) {
+        this.createVaultFilePath = uris[0];
+      }
+    } catch {
+      this.errorMessage = 'Save picker unavailable; enter a .claviger path manually.';
     }
   }
 
@@ -76,7 +97,23 @@ export struct SignInPage {
   private handleUnlock(): void {
     this.errorMessage = '';
     try {
-      if (this.mode === 'local') {
+      if (this.mode === 'local' && this.localAction === 'create') {
+        if (!this.masterPassword || this.masterPassword.length === 0) {
+          this.errorMessage = 'Master password is required.';
+          return;
+        }
+        if (this.masterPassword !== this.confirmMasterPassword) {
+          this.errorMessage = 'Master passwords do not match.';
+          return;
+        }
+        createLocalVault(
+          this.createVaultFilePath,
+          this.masterPassword,
+          this.keyFilePath.length > 0 ? this.keyFilePath : undefined
+        );
+        this.vaultFilePath = this.createVaultFilePath;
+        this.confirmMasterPassword = '';
+      } else if (this.mode === 'local') {
         unlockLocalVault(
           this.vaultFilePath,
           this.masterPassword,
@@ -88,7 +125,9 @@ export struct SignInPage {
       if (this.biometricHuksEnabled) {
         biometricAuthService.enrollBiometricKey({
           mode: this.mode,
-          vaultFilePath: this.vaultFilePath,
+          vaultFilePath: this.mode === 'local' && this.localAction === 'create'
+            ? this.createVaultFilePath
+            : this.vaultFilePath,
           keyFilePath: this.keyFilePath.length > 0 ? this.keyFilePath : undefined,
           serverUrl: this.serverUrl,
           email: this.email,
@@ -250,27 +289,96 @@ export struct SignInPage {
         Column({ space: ClavigerSpacing.md }) {
           if (this.mode === 'local') {
             Row({ space: ClavigerSpacing.sm }) {
-              TextInput({ placeholder: 'Vault file (.claviger)', text: this.vaultFilePath })
+              Button($r('app.string.signin_open_existing'))
                 .layoutWeight(1)
-                .backgroundColor(getClavigerColors(this.darkMode).bgInput)
-                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                .height(ClavigerLayout.controlHeight)
                 .borderRadius(ClavigerRadius.control)
-                .onChange((val: string) => {
-                  this.vaultFilePath = val;
+                .backgroundColor(
+                  this.localAction === 'open'
+                    ? getClavigerColors(this.darkMode).accentPrimary
+                    : getClavigerColors(this.darkMode).bgChip
+                )
+                .fontColor(
+                  this.localAction === 'open'
+                    ? getClavigerColors(this.darkMode).textOnAccent
+                    : getClavigerColors(this.darkMode).textPrimary
+                )
+                .onClick(() => {
+                  this.localAction = 'open';
+                  this.confirmMasterPassword = '';
+                  this.errorMessage = '';
                 })
-              SymbolIconButton({
-                darkMode: this.darkMode,
-                symbol: $r('sys.symbol.folder'),
-                labelText: 'Browse vault file',
-                onAction: () => {
-                  this.handlePickVaultFile();
-                }
-              })
+
+              Button($r('app.string.signin_create_new'))
+                .layoutWeight(1)
+                .height(ClavigerLayout.controlHeight)
+                .borderRadius(ClavigerRadius.control)
+                .backgroundColor(
+                  this.localAction === 'create'
+                    ? getClavigerColors(this.darkMode).accentPrimary
+                    : getClavigerColors(this.darkMode).bgChip
+                )
+                .fontColor(
+                  this.localAction === 'create'
+                    ? getClavigerColors(this.darkMode).textOnAccent
+                    : getClavigerColors(this.darkMode).textPrimary
+                )
+                .onClick(() => {
+                  this.localAction = 'create';
+                  this.errorMessage = '';
+                })
+            }
+            .width('100%')
+
+            if (this.localAction === 'create') {
+              Row({ space: ClavigerSpacing.sm }) {
+                TextInput({
+                  placeholder: $r('app.string.signin_vault_name_placeholder'),
+                  text: this.createVaultFilePath
+                })
+                  .layoutWeight(1)
+                  .direction(Direction.Ltr)
+                  .backgroundColor(getClavigerColors(this.darkMode).bgInput)
+                  .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                  .borderRadius(ClavigerRadius.control)
+                  .onChange((val: string) => {
+                    this.createVaultFilePath = val;
+                  })
+                SymbolIconButton({
+                  darkMode: this.darkMode,
+                  symbol: $r('sys.symbol.folder_badge_plus'),
+                  labelText: 'Choose save location',
+                  onAction: () => {
+                    this.handleSaveNewVaultFile();
+                  }
+                })
+              }
+            } else {
+              Row({ space: ClavigerSpacing.sm }) {
+                TextInput({ placeholder: 'Vault file (.claviger)', text: this.vaultFilePath })
+                  .layoutWeight(1)
+                  .direction(Direction.Ltr)
+                  .backgroundColor(getClavigerColors(this.darkMode).bgInput)
+                  .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                  .borderRadius(ClavigerRadius.control)
+                  .onChange((val: string) => {
+                    this.vaultFilePath = val;
+                  })
+                SymbolIconButton({
+                  darkMode: this.darkMode,
+                  symbol: $r('sys.symbol.folder'),
+                  labelText: 'Browse vault file',
+                  onAction: () => {
+                    this.handlePickVaultFile();
+                  }
+                })
+              }
             }
 
             Row({ space: ClavigerSpacing.sm }) {
               TextInput({ placeholder: 'Optional keyfile (.clavigerkey)', text: this.keyFilePath })
                 .layoutWeight(1)
+                .direction(Direction.Ltr)
                 .backgroundColor(getClavigerColors(this.darkMode).bgInput)
                 .fontColor(getClavigerColors(this.darkMode).textPrimary)
                 .borderRadius(ClavigerRadius.control)
@@ -308,6 +416,7 @@ export struct SignInPage {
           Row({ space: ClavigerSpacing.xs }) {
             TextInput({ placeholder: 'Master Password', text: this.masterPassword })
               .type(this.showMasterPassword ? InputType.Normal : InputType.Password)
+              .direction(Direction.Ltr)
               .layoutWeight(1)
               .backgroundColor(getClavigerColors(this.darkMode).bgInput)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -327,13 +436,39 @@ export struct SignInPage {
           }
           .width('100%')
 
+          if (this.mode === 'local' && this.localAction === 'create') {
+            TextInput({
+              placeholder: $r('app.string.signin_confirm_password'),
+              text: this.confirmMasterPassword
+            })
+              .type(this.showMasterPassword ? InputType.Normal : InputType.Password)
+              .direction(Direction.Ltr)
+              .width('100%')
+              .backgroundColor(getClavigerColors(this.darkMode).bgInput)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              .borderRadius(ClavigerRadius.control)
+              .onChange((val: string) => {
+                this.confirmMasterPassword = val;
+              })
+
+            if (this.confirmMasterPassword.length > 0 && this.masterPassword !== this.confirmMasterPassword) {
+              Text($r('app.string.signin_password_mismatch'))
+                .fontSize(ClavigerTypography.rowSubtitle)
+                .fontColor(getClavigerColors(this.darkMode).statusDanger)
+            }
+          }
+
           if (this.errorMessage.length > 0) {
             Text(this.errorMessage)
               .fontSize(ClavigerTypography.rowSubtitle)
               .fontColor(getClavigerColors(this.darkMode).statusDanger)
           }
 
-          Button($r('app.string.signin_unlock_vault'))
+          Button(
+            this.mode === 'local' && this.localAction === 'create'
+              ? $r('app.string.signin_create_local_vault')
+              : $r('app.string.signin_unlock_vault')
+          )
             .width('100%')
             .height(ClavigerLayout.primaryButtonHeight)
             .borderRadius(ClavigerRadius.control)

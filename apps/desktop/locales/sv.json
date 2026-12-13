@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Valvet kunde inte öppnas.",
   "COPIED_SECRET_FMT": "%s kopierat till urklipp (rensas om 30 s).",
   "COPIED_PLAIN_FMT": "%s kopierat till urklipp.",
-  "LANGUAGE_LABEL": "Språk"
+  "LANGUAGE_LABEL": "Språk",
+  "CREATE_LOCAL_VAULT": "Skapa lokalt valv",
+  "OPEN_LOCAL_VAULT": "Öppna lokalt valv",
+  "VAULT_FILE_LABEL": "Valvfil (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Bekräfta huvudlösenord",
+  "KEYFILE_OPTIONAL_LABEL": "Valfri nyckelfil (.clavigerkey)",
+  "BROWSE": "Bläddra…",
+  "CREATE": "Skapa",
+  "ERR_PASSWORD_MISMATCH": "Huvudlösenorden matchar inte.",
+  "ERR_PASSWORD_REQUIRED": "Ange ett huvudlösenord.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Kunde inte skapa den lokala valvfilen. Kontrollera sökvägen.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Välj en sökväg för .claviger-filen."
 }

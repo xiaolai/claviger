@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "無法開啟密碼庫。",
   "COPIED_SECRET_FMT": "已複製 %s 至剪貼簿（30 秒後自動清除）。",
   "COPIED_PLAIN_FMT": "已複製 %s 至剪貼簿。",
-  "LANGUAGE_LABEL": "語言"
+  "LANGUAGE_LABEL": "語言",
+  "CREATE_LOCAL_VAULT": "建立本機密碼庫",
+  "OPEN_LOCAL_VAULT": "開啟本機密碼庫",
+  "VAULT_FILE_LABEL": "密碼庫檔案 (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "確認主密碼",
+  "KEYFILE_OPTIONAL_LABEL": "選用金鑰檔案 (.clavigerkey)",
+  "BROWSE": "瀏覽…",
+  "CREATE": "建立",
+  "ERR_PASSWORD_MISMATCH": "兩次輸入的主密碼不一致。",
+  "ERR_PASSWORD_REQUIRED": "請輸入主密碼。",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "無法建立本機密碼庫檔案，請檢查目標路徑。",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "請選擇 .claviger 檔案路徑。"
 }

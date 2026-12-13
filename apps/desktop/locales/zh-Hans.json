@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "无法打开密码库。",
   "COPIED_SECRET_FMT": "已复制 %s 到剪贴板（30 秒后自动清除）。",
   "COPIED_PLAIN_FMT": "已复制 %s 到剪贴板。",
-  "LANGUAGE_LABEL": "语言"
+  "LANGUAGE_LABEL": "语言",
+  "CREATE_LOCAL_VAULT": "创建本地密码库",
+  "OPEN_LOCAL_VAULT": "打开本地密码库",
+  "VAULT_FILE_LABEL": "密码库文件 (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "确认主密码",
+  "KEYFILE_OPTIONAL_LABEL": "可选密钥文件 (.clavigerkey)",
+  "BROWSE": "浏览…",
+  "CREATE": "创建",
+  "ERR_PASSWORD_MISMATCH": "两次输入的主密码不一致。",
+  "ERR_PASSWORD_REQUIRED": "请输入主密码。",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "无法创建本地密码库文件，请检查目标路径。",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "请选择 .claviger 文件路径。"
 }

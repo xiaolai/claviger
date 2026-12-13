@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Back"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Open Existing"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Create New"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Create Local Vault"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Vault file name (e.g. Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Confirm Master Password"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Master passwords do not match."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Choose save location"
     }
   ]
 }

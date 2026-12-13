@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "No se pudo abrir la bóveda.",
   "COPIED_SECRET_FMT": "%s copiado al portapapeles (se borra en 30 s).",
   "COPIED_PLAIN_FMT": "%s copiado al portapapeles.",
-  "LANGUAGE_LABEL": "Idioma"
+  "LANGUAGE_LABEL": "Idioma",
+  "CREATE_LOCAL_VAULT": "Crear bóveda local",
+  "OPEN_LOCAL_VAULT": "Abrir bóveda local",
+  "VAULT_FILE_LABEL": "Archivo de bóveda (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Confirmar contraseña maestra",
+  "KEYFILE_OPTIONAL_LABEL": "Archivo clave opcional (.clavigerkey)",
+  "BROWSE": "Examinar…",
+  "CREATE": "Crear",
+  "ERR_PASSWORD_MISMATCH": "Las contraseñas maestras no coinciden.",
+  "ERR_PASSWORD_REQUIRED": "Introduce una contraseña maestra.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "No se pudo crear el archivo de bóveda local. Comprueba la ruta.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Elige una ruta de archivo .claviger."
 }

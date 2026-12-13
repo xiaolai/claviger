@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "戻る"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "既存を開く"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "新規作成"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "ローカル保管庫を作成"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "保管庫ファイル名（例: Personal.claviger）"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "マスターパスワードを確認"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "マスターパスワードが一致しません。"
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "保存先を選択"
     }
   ]
 }

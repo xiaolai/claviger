@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Impossible d'ouvrir le coffre.",
   "COPIED_SECRET_FMT": "%s copié dans le presse-papiers (effacé dans 30 s).",
   "COPIED_PLAIN_FMT": "%s copié dans le presse-papiers.",
-  "LANGUAGE_LABEL": "Langue"
+  "LANGUAGE_LABEL": "Langue",
+  "CREATE_LOCAL_VAULT": "Créer un coffre local",
+  "OPEN_LOCAL_VAULT": "Ouvrir un coffre local",
+  "VAULT_FILE_LABEL": "Fichier du coffre (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Confirmer le mot de passe principal",
+  "KEYFILE_OPTIONAL_LABEL": "Fichier clé facultatif (.clavigerkey)",
+  "BROWSE": "Parcourir…",
+  "CREATE": "Créer",
+  "ERR_PASSWORD_MISMATCH": "Les mots de passe principaux ne correspondent pas.",
+  "ERR_PASSWORD_REQUIRED": "Saisissez un mot de passe principal.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Impossible de créer le fichier de coffre local. Vérifiez le chemin.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Choisissez un chemin de fichier .claviger."
 }

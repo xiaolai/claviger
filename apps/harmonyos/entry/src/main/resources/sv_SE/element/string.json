@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Tillbaka"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Öppna befintligt"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Skapa nytt"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Skapa lokalt valv"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Filnamn för valv (t.ex. Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Bekräfta huvudlösenord"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Huvudlösenorden matchar inte."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Välj sparplats"
     }
   ]
 }

@@ -267,3 +267,94 @@ test('Web Vault i18n bundles all 22 locales with 100% key, placeholder, and RTL 
   assert.ok(indexHtml.includes('id="password" type="password" dir="ltr"'));
   assert.ok(indexHtml.includes('id="authenticator" dir="ltr"'));
 });
+
+test('Web Vault Create & Open Local Vault produces canonical CLAVIGER_VAULT v1 AES-256-GCM envelope with keyfile support', async () => {
+  assert.ok(indexHtml.includes('id="mode-local"'));
+  assert.ok(indexHtml.includes('id="local-tab-create"'));
+  assert.ok(indexHtml.includes('id="local-create-submit"'));
+  assert.ok(indexHtml.includes('id="local-create-confirm"'));
+  assert.ok(indexHtml.includes('id="save-local-vault"'));
+
+  const lv = await import('./local-vault.js');
+  assert.equal(lv.normalizeVaultFileName(''), 'Personal.claviger');
+  assert.equal(lv.normalizeVaultFileName('Work'), 'Work.claviger');
+  assert.equal(lv.normalizeVaultFileName('Family.claviger'), 'Family.claviger');
+  assert.equal(lv.generateKeyfileBytes().length, 64);
+
+  const keyfile = new TextEncoder().encode('web-test-keyfile-entropy-0123456789');
+  const fakeEnvKey = new Uint8Array(32).fill(0x42);
+  const fakeEnvKeyB64 = lv.bytesToBase64(fakeEnvKey);
+  let capturedEffSalt = '';
+
+  const created = await lv.createLocalVaultBundle({
+    vaultName: 'Personal',
+    password: 'WebCreateMaster!2026',
+    keyfileBytes: keyfile,
+    createKeysFn: (pw, effSalt, kdfJson) => {
+      assert.equal(pw, 'WebCreateMaster!2026');
+      capturedEffSalt = effSalt;
+      const kdf = JSON.parse(kdfJson);
+      assert.equal(kdf.type, 1);
+      assert.equal(kdf.iterations, 3);
+      assert.equal(kdf.memory, 64);
+      assert.equal(kdf.parallelism, 4);
+      return JSON.stringify({
+        salt: effSalt,
+        kdf,
+        envelopeKey: fakeEnvKeyB64,
+        masterKey: 'bWFzdGVyS2V5',
+        wrappedKey: '2.iv|ct|mac',
+      });
+    },
+  });
+
+  assert.equal(created.fileName, 'Personal.claviger');
+  assert.equal(created.hasKeyfile, true);
+  const parsedDisk = lv.parseLocalVaultEnvelopeBytes(created.envelopeBytes);
+  assert.equal(parsedDisk.magic, 'CLAVIGER_VAULT');
+  assert.equal(parsedDisk.version, 1);
+  assert.equal(parsedDisk.hasKeyfile, true);
+  assert.equal(parsedDisk.salt, created.rawSaltB64);
+
+  // Missing keyfile must fail closed
+  await assert.rejects(
+    () => lv.openLocalVaultBundle({
+      rawBytes: created.envelopeBytes,
+      fileName: created.fileName,
+      password: 'WebCreateMaster!2026',
+      keyfileBytes: null,
+      deriveKeysFn: () => JSON.stringify({ envelopeKey: fakeEnvKeyB64, masterKey: 'bWFzdGVyS2V5' }),
+    }),
+    /clavigerkey|keyfile/i,
+  );
+
+  // Opening with keyfile decrypts canonical emptySyncPayload
+  const opened = await lv.openLocalVaultBundle({
+    rawBytes: created.envelopeBytes,
+    fileName: created.fileName,
+    password: 'WebCreateMaster!2026',
+    keyfileBytes: keyfile,
+    deriveKeysFn: (pw, effSalt) => {
+      assert.equal(pw, 'WebCreateMaster!2026');
+      assert.equal(effSalt, capturedEffSalt);
+      return JSON.stringify({ envelopeKey: fakeEnvKeyB64, masterKey: 'bWFzdGVyS2V5' });
+    },
+  });
+  assert.equal(opened.email, 'personal.claviger');
+  assert.equal(opened.wrappedKey, '2.iv|ct|mac');
+  assert.deepEqual(opened.payload.ciphers, []);
+
+  // Tampering header salt or AAD fails AES-GCM verification
+  const tamperedObj = JSON.parse(new TextDecoder().decode(created.envelopeBytes));
+  tamperedObj.kdf.iterations = 4;
+  await assert.rejects(
+    () => lv.openLocalVaultBundle({
+      rawBytes: new TextEncoder().encode(JSON.stringify(tamperedObj)),
+      fileName: created.fileName,
+      password: 'WebCreateMaster!2026',
+      keyfileBytes: keyfile,
+      deriveKeysFn: () => JSON.stringify({ envelopeKey: fakeEnvKeyB64, masterKey: 'bWFzdGVyS2V5' }),
+    }),
+    /wrong master password|corrupted/i,
+  );
+});

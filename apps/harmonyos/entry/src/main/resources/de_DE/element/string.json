@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Zurück"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Vorhandenen öffnen"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Neu erstellen"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Lokalen Safe erstellen"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Dateiname des Safes (z. B. Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Master-Passwort bestätigen"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Die Master-Passwörter stimmen nicht überein."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Speicherort wählen"
     }
   ]
 }

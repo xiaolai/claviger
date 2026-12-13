@@ -360,6 +360,58 @@ pub unsafe extern "C" fn claviger_desktop_open(
     unsafe { open(server, email, password, otp, None, result_status) }
 }
 
+/// Creates a new local `.claviger` (`CLAVIGER_VAULT` v1, Argon2id + AES-256-GCM) file
+/// at `vault_path` with optional `keyfile_path` (may be NULL or empty) and returns an unlocked vault.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_create_local_vault(
+    vault_path: *const c_char,
+    password: *const c_char,
+    keyfile_path: *const c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    let result = catch_unwind(|| {
+        let path_str = unsafe { argument(vault_path)? }.trim();
+        let password = unsafe { argument(password)? };
+        if path_str.is_empty() || password.is_empty() {
+            return Err(Failure::Input);
+        }
+        let kf_opt = if keyfile_path.is_null() {
+            None
+        } else {
+            let s = unsafe { argument(keyfile_path)? }.trim();
+            if s.is_empty() { None } else { Some(Path::new(s)) }
+        };
+        ConnectedVault::create_local(Path::new(path_str), password, kf_opt)
+    });
+    publish(result, result_status)
+}
+
+/// Opens an existing local `.claviger` (`CLAVIGER_VAULT` v1) file at `vault_path`
+/// with optional `keyfile_path` (may be NULL or empty) and returns an unlocked vault.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_open_local_vault(
+    vault_path: *const c_char,
+    password: *const c_char,
+    keyfile_path: *const c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    let result = catch_unwind(|| {
+        let path_str = unsafe { argument(vault_path)? }.trim();
+        let password = unsafe { argument(password)? };
+        if path_str.is_empty() || password.is_empty() {
+            return Err(Failure::Input);
+        }
+        let kf_opt = if keyfile_path.is_null() {
+            None
+        } else {
+            let s = unsafe { argument(keyfile_path)? }.trim();
+            if s.is_empty() { None } else { Some(Path::new(s)) }
+        };
+        ConnectedVault::open_local(Path::new(path_str), password, kf_opt)
+    });
+    publish(result, result_status)
+}
+
 #[cfg(feature = "fixture")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_open_fixture(

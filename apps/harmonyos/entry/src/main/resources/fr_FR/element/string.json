@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Retour"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Ouvrir existant"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Créer nouveau"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Créer un coffre local"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Nom du fichier du coffre (ex. Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Confirmer le mot de passe principal"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Les mots de passe principaux ne correspondent pas."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Choisir l’emplacement"
     }
   ]
 }

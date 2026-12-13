@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "ไม่สามารถเปิดห้องนิรภัยได้",
   "COPIED_SECRET_FMT": "คัดลอก %s ไปยังคลิปบอร์ดแล้ว (ล้างใน 30 วินาที)",
   "COPIED_PLAIN_FMT": "คัดลอก %s ไปยังคลิปบอร์ดแล้ว",
-  "LANGUAGE_LABEL": "ภาษา"
+  "LANGUAGE_LABEL": "ภาษา",
+  "CREATE_LOCAL_VAULT": "สร้างห้องนิรภัยในเครื่อง",
+  "OPEN_LOCAL_VAULT": "เปิดห้องนิรภัยในเครื่อง",
+  "VAULT_FILE_LABEL": "ไฟล์ห้องนิรภัย (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "ยืนยันรหัสผ่านหลัก",
+  "KEYFILE_OPTIONAL_LABEL": "ไฟล์กุญแจเสริม (.clavigerkey)",
+  "BROWSE": "เรียกดู…",
+  "CREATE": "สร้าง",
+  "ERR_PASSWORD_MISMATCH": "รหัสผ่านหลักไม่ตรงกัน",
+  "ERR_PASSWORD_REQUIRED": "กรอกรหัสผ่านหลัก",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "ไม่สามารถสร้างไฟล์ห้องนิรภัยในเครื่องได้ กรุณาตรวจสอบเส้นทางปลายทาง",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "เลือกเส้นทางไฟล์ .claviger"
 }

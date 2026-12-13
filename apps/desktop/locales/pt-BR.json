@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Não foi possível abrir o cofre.",
   "COPIED_SECRET_FMT": "%s copiado para a área de transferência (limpa em 30s).",
   "COPIED_PLAIN_FMT": "%s copiado para a área de transferência.",
-  "LANGUAGE_LABEL": "Idioma"
+  "LANGUAGE_LABEL": "Idioma",
+  "CREATE_LOCAL_VAULT": "Criar cofre local",
+  "OPEN_LOCAL_VAULT": "Abrir cofre local",
+  "VAULT_FILE_LABEL": "Arquivo do cofre (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Confirmar senha mestra",
+  "KEYFILE_OPTIONAL_LABEL": "Arquivo-chave opcional (.clavigerkey)",
+  "BROWSE": "Procurar…",
+  "CREATE": "Criar",
+  "ERR_PASSWORD_MISMATCH": "As senhas mestras não coincidem.",
+  "ERR_PASSWORD_REQUIRED": "Digite uma senha mestra.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Não foi possível criar o arquivo do cofre local. Verifique o caminho.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Escolha um caminho de arquivo .claviger."
 }

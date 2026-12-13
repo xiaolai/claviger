@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "تعذر فتح الخزنة.",
   "COPIED_SECRET_FMT": "تم نسخ %s إلى الحافظة (تُمسح خلال 30 ثانية).",
   "COPIED_PLAIN_FMT": "تم نسخ %s إلى الحافظة.",
-  "LANGUAGE_LABEL": "اللغة"
+  "LANGUAGE_LABEL": "اللغة",
+  "CREATE_LOCAL_VAULT": "إنشاء خزنة محلية",
+  "OPEN_LOCAL_VAULT": "فتح خزنة محلية",
+  "VAULT_FILE_LABEL": "ملف الخزنة (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "تأكيد كلمة المرور الرئيسية",
+  "KEYFILE_OPTIONAL_LABEL": "ملف مفتاح اختياري (.clavigerkey)",
+  "BROWSE": "استعراض…",
+  "CREATE": "إنشاء",
+  "ERR_PASSWORD_MISMATCH": "كلمتا المرور الرئيسيتان غير متطابقتين.",
+  "ERR_PASSWORD_REQUIRED": "أدخل كلمة مرور رئيسية.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "تعذّر إنشاء ملف الخزنة المحلية. تحقّق من المسار.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "اختر مسار ملف .claviger."
 }

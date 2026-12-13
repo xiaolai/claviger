@@ -5,7 +5,8 @@ use claviger_native_sdk::{
     },
     claviger_search::{LifecycleState, RawVaultItem, SearchIndex, SearchRequest},
     search_ffi::raw_vault_item_from_decrypted_json,
-    VaultKey, generate_passphrase, generate_password, hash_for_server, password_health, totp_at,
+    VaultKey, create_local_vault_material, derive_local_vault_keys as native_derive_local_vault_keys,
+    generate_passphrase, generate_password, hash_for_server, password_health, totp_at,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -37,6 +38,41 @@ pub fn server_password_hash(
     let kdf = read_json(kdf_json)?;
     hash_for_server(json!({"salt":email, "password":password.as_str(), "kdf":kdf}))
         .map_err(|_| JsError::new("Claviger could not derive the vault key."))
+}
+
+/// Derives Argon2id/PBKDF2 local vault keys and a fresh wrapped user key for a new `.claviger` vault.
+#[wasm_bindgen]
+pub fn create_local_vault_keys(
+    password: String,
+    salt_b64: Option<String>,
+    kdf_json: Option<String>,
+) -> Result<String, JsError> {
+    let password = Zeroizing::new(password);
+    let kdf_val = match kdf_json {
+        Some(raw) if !raw.trim().is_empty() => Some(read_json(&raw)?),
+        _ => None,
+    };
+    let result = create_local_vault_material(
+        password.as_str(),
+        salt_b64.as_deref(),
+        kdf_val.as_ref(),
+    )
+    .map_err(|_| JsError::new("Claviger could not initialize the local vault keys."))?;
+    Ok(result.to_string())
+}
+
+/// Derives envelope and master keys for an existing `.claviger` local vault file.
+#[wasm_bindgen]
+pub fn derive_local_vault_keys(
+    password: String,
+    salt_b64: &str,
+    kdf_json: &str,
+) -> Result<String, JsError> {
+    let password = Zeroizing::new(password);
+    let kdf_val = read_json(kdf_json)?;
+    let result = native_derive_local_vault_keys(password.as_str(), salt_b64, &kdf_val)
+        .map_err(|_| JsError::new("Claviger could not derive the local vault keys."))?;
+    Ok(result.to_string())
 }
 
 /// Computes canonical cross-platform [`claviger_policy::DetailLayout`] JSON.

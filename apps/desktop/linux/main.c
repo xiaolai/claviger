@@ -23,6 +23,7 @@ typedef struct {
     GtkWidget *title;
     GtkWidget *server, *email, *password, *otp, *submit;
     GtkWidget *remember, *unlock, *forget;
+    GtkWidget *local_create, *local_open, *local_dialog;
     GtkWidget *search, *filter, *types, *rows, *proof, *detail;
     char *detail_text;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
@@ -53,8 +54,9 @@ typedef struct {
 
 typedef struct {
     char *server, *email, *password, *otp;
+    char *local_path, *keyfile_path;
     int status;
-    gboolean offline, remember;
+    gboolean offline, remember, local_mode, local_create;
     guint generation;
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     unsigned char *anchor;
@@ -76,6 +78,8 @@ static void free_login(gpointer data) {
     shred(login->email);
     shred(login->password);
     shred(login->otp);
+    shred(login->local_path);
+    shred(login->keyfile_path);
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     g_free(login->anchor);
 #endif
@@ -402,6 +406,8 @@ static void lock(App *app) {
     gboolean was_active = app->vault != NULL;
     GtkWidget *health_window = g_steal_pointer(&app->health_window);
     if (health_window) gtk_window_destroy(GTK_WINDOW(health_window));
+    GtkWidget *local_dialog = g_steal_pointer(&app->local_dialog);
+    if (local_dialog) gtk_window_destroy(GTK_WINDOW(local_dialog));
     if (app->attachment_picker) {
         gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(app->attachment_picker));
         g_clear_object(&app->attachment_picker);
@@ -439,6 +445,8 @@ static void lock(App *app) {
     gtk_editable_set_text(GTK_EDITABLE(app->search), "");
     gtk_widget_set_sensitive(app->submit, TRUE);
     gtk_widget_set_sensitive(app->unlock, TRUE);
+    if (app->local_create) gtk_widget_set_sensitive(app->local_create, TRUE);
+    if (app->local_open) gtk_widget_set_sensitive(app->local_open, TRUE);
     gtk_label_set_text(GTK_LABEL(app->status), "");
     output(app, "");
     clear_rows(app);
@@ -605,7 +613,15 @@ static void login_worker(GTask *task, gpointer source, gpointer data, GCancellab
     (void)cancel;
     Login *login = data;
     ClavigerDesktopVault *vault;
-    if (login->offline) {
+    if (login->local_mode) {
+        if (login->local_create) {
+            vault = claviger_desktop_create_local_vault(login->local_path, login->password,
+                                                        login->keyfile_path, &login->status);
+        } else {
+            vault = claviger_desktop_open_local_vault(login->local_path, login->password,
+                                                      login->keyfile_path, &login->status);
+        }
+    } else if (login->offline) {
         vault = desktop_cache_unlock(login->server, login->email, login->password, &login->status);
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     } else if (login->anchor) {
@@ -636,9 +652,26 @@ static void login_finished(GObject *source, GAsyncResult *result, gpointer data)
     app->pending = FALSE;
     gtk_widget_set_sensitive(app->submit, TRUE);
     gtk_widget_set_sensitive(app->unlock, TRUE);
+    if (app->local_create) gtk_widget_set_sensitive(app->local_create, TRUE);
+    if (app->local_open) gtk_widget_set_sensitive(app->local_open, TRUE);
     if (!vault) {
-        gtk_label_set_text(GTK_LABEL(app->status), login->status == CLAVIGER_CACHE_UNAVAILABLE ?
-            "No offline vault is available for this server and email." : failure(login->status));
+        const char *msg = login->status == CLAVIGER_CACHE_UNAVAILABLE ?
+            "No offline vault is available for this server and email." :
+            (login->local_mode && login->local_create) ? claviger_tr(CLAVIGER_STR_ERR_LOCAL_VAULT_CREATE_FAILED) :
+            failure(login->status);
+        gtk_label_set_text(GTK_LABEL(app->status), msg);
+        return;
+    }
+    if (login->local_mode) {
+        refresh_filters(app, vault);
+        app->vault = vault;
+        app->offline = TRUE;
+        app->keep_cache = FALSE;
+        gtk_label_set_text(GTK_LABEL(app->status), login->local_path ? login->local_path : "");
+        visibility(app);
+        populate(app);
+        activity(app);
+        gtk_widget_grab_focus(app->search);
         return;
     }
     gtk_editable_set_text(GTK_EDITABLE(app->server), login->server);
@@ -972,11 +1005,248 @@ static void begin_sign_in(GtkWidget *button, gpointer data) {
     gtk_label_set_text(GTK_LABEL(app->status), "Opening vault…");
     gtk_widget_set_sensitive(app->submit, FALSE);
     gtk_widget_set_sensitive(app->unlock, FALSE);
+    if (app->local_create) gtk_widget_set_sensitive(app->local_create, FALSE);
+    if (app->local_open) gtk_widget_set_sensitive(app->local_open, FALSE);
     app->pending = TRUE;
     GTask *task = g_task_new(NULL, NULL, login_finished, app);
     g_task_set_task_data(task, login, free_login);
     g_task_run_in_thread(task, login_worker);
     g_object_unref(task);
+}
+
+typedef struct {
+    App *app;
+    GtkWidget *window;
+    GtkWidget *path_entry;
+    GtkWidget *keyfile_entry;
+    GtkWidget *password_entry;
+    GtkWidget *confirm_entry;
+    GtkWidget *error_label;
+    GtkFileChooserNative *chooser;
+    GtkWidget *chooser_target;
+    gboolean create_mode;
+} LocalVaultDialog;
+
+static void free_local_dialog(gpointer data) {
+    LocalVaultDialog *dlg = data;
+    if (dlg->chooser) {
+        gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(dlg->chooser));
+        g_clear_object(&dlg->chooser);
+    }
+    if (dlg->app && dlg->app->local_dialog == dlg->window) {
+        dlg->app->local_dialog = NULL;
+    }
+    g_free(dlg);
+}
+
+static gboolean close_local_dialog_requested(GtkWindow *window, gpointer data) {
+    (void)window;
+    LocalVaultDialog *dlg = data;
+    if (dlg->password_entry) gtk_editable_set_text(GTK_EDITABLE(dlg->password_entry), "");
+    if (dlg->confirm_entry) gtk_editable_set_text(GTK_EDITABLE(dlg->confirm_entry), "");
+    return FALSE;
+}
+
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+static void on_local_file_chosen(GtkNativeDialog *native, int response, gpointer data) {
+    LocalVaultDialog *dlg = data;
+    if (response == GTK_RESPONSE_ACCEPT && dlg->chooser_target) {
+        GFile *file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(native));
+        if (file) {
+            char *path = g_file_get_path(file);
+            if (path) {
+                gtk_editable_set_text(GTK_EDITABLE(dlg->chooser_target), path);
+                g_free(path);
+            }
+            g_object_unref(file);
+        }
+    }
+    gtk_native_dialog_destroy(native);
+    g_clear_object(&dlg->chooser);
+    dlg->chooser_target = NULL;
+}
+
+static void browse_local_vault_path(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    LocalVaultDialog *dlg = data;
+    if (dlg->chooser) return;
+    dlg->chooser_target = dlg->path_entry;
+    dlg->chooser = gtk_file_chooser_native_new(
+        claviger_tr(dlg->create_mode ? CLAVIGER_STR_CREATE_LOCAL_VAULT : CLAVIGER_STR_OPEN_LOCAL_VAULT),
+        GTK_WINDOW(dlg->window),
+        dlg->create_mode ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_OPEN,
+        claviger_tr(dlg->create_mode ? CLAVIGER_STR_SAVE : CLAVIGER_STR_OPEN_LOCAL_VAULT),
+        claviger_tr(CLAVIGER_STR_CANCEL));
+    gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(dlg->chooser), TRUE);
+    if (dlg->create_mode) {
+        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dlg->chooser), "Personal.claviger");
+    }
+    g_signal_connect(dlg->chooser, "response", G_CALLBACK(on_local_file_chosen), dlg);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(dlg->chooser));
+}
+
+static void browse_local_keyfile_path(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    LocalVaultDialog *dlg = data;
+    if (dlg->chooser) return;
+    dlg->chooser_target = dlg->keyfile_entry;
+    dlg->chooser = gtk_file_chooser_native_new(
+        claviger_tr(CLAVIGER_STR_KEYFILE_OPTIONAL_LABEL),
+        GTK_WINDOW(dlg->window),
+        GTK_FILE_CHOOSER_ACTION_OPEN,
+        claviger_tr(CLAVIGER_STR_BROWSE),
+        claviger_tr(CLAVIGER_STR_CANCEL));
+    gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(dlg->chooser), TRUE);
+    g_signal_connect(dlg->chooser, "response", G_CALLBACK(on_local_file_chosen), dlg);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(dlg->chooser));
+}
+G_GNUC_END_IGNORE_DEPRECATIONS
+
+static void cancel_local_dialog(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    LocalVaultDialog *dlg = data;
+    gtk_window_destroy(GTK_WINDOW(dlg->window));
+}
+
+static void submit_local_dialog(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    LocalVaultDialog *dlg = data;
+    App *app = dlg->app;
+    if (app->pending || app->vault) return;
+    const char *raw_path = gtk_editable_get_text(GTK_EDITABLE(dlg->path_entry));
+    const char *raw_kf = gtk_editable_get_text(GTK_EDITABLE(dlg->keyfile_entry));
+    const char *pw = gtk_editable_get_text(GTK_EDITABLE(dlg->password_entry));
+    if (!raw_path || !raw_path[0]) {
+        gtk_label_set_text(GTK_LABEL(dlg->error_label), claviger_tr(CLAVIGER_STR_ERR_LOCAL_VAULT_PATH_REQUIRED));
+        return;
+    }
+    if (!pw || !pw[0]) {
+        gtk_label_set_text(GTK_LABEL(dlg->error_label), claviger_tr(CLAVIGER_STR_ERR_PASSWORD_REQUIRED));
+        return;
+    }
+    if (dlg->create_mode) {
+        const char *confirm = gtk_editable_get_text(GTK_EDITABLE(dlg->confirm_entry));
+        if (!confirm || strcmp(pw, confirm) != 0) {
+            gtk_label_set_text(GTK_LABEL(dlg->error_label), claviger_tr(CLAVIGER_STR_ERR_PASSWORD_MISMATCH));
+            return;
+        }
+    }
+    char *normalized_path = NULL;
+    if (dlg->create_mode) {
+        size_t len = strlen(raw_path);
+        const char *ext = ".claviger";
+        size_t ext_len = strlen(ext);
+        if (len >= ext_len && g_ascii_strcasecmp(raw_path + len - ext_len, ext) == 0) {
+            normalized_path = g_strdup(raw_path);
+        } else {
+            normalized_path = g_strconcat(raw_path, ext, NULL);
+        }
+    } else {
+        normalized_path = g_strdup(raw_path);
+    }
+    Login *login = g_new0(Login, 1);
+    login->local_mode = TRUE;
+    login->local_create = dlg->create_mode;
+    login->local_path = normalized_path;
+    login->keyfile_path = (raw_kf && raw_kf[0]) ? g_strdup(raw_kf) : NULL;
+    login->password = g_strdup(pw);
+    login->generation = app->generation;
+
+    gtk_editable_set_text(GTK_EDITABLE(dlg->password_entry), "");
+    if (dlg->confirm_entry) gtk_editable_set_text(GTK_EDITABLE(dlg->confirm_entry), "");
+    gtk_window_destroy(GTK_WINDOW(dlg->window));
+
+    gtk_label_set_text(GTK_LABEL(app->status), "Opening vault…");
+    gtk_widget_set_sensitive(app->submit, FALSE);
+    gtk_widget_set_sensitive(app->unlock, FALSE);
+    if (app->local_create) gtk_widget_set_sensitive(app->local_create, FALSE);
+    if (app->local_open) gtk_widget_set_sensitive(app->local_open, FALSE);
+    app->pending = TRUE;
+    GTask *task = g_task_new(NULL, NULL, login_finished, app);
+    g_task_set_task_data(task, login, free_login);
+    g_task_run_in_thread(task, login_worker);
+    g_object_unref(task);
+}
+
+static void show_local_vault_dialog(App *app, gboolean create_mode) {
+    if (app->pending || app->vault || app->local_dialog) return;
+    LocalVaultDialog *dlg = g_new0(LocalVaultDialog, 1);
+    dlg->app = app;
+    dlg->create_mode = create_mode;
+    dlg->window = gtk_window_new();
+    app->local_dialog = dlg->window;
+    gtk_window_set_transient_for(GTK_WINDOW(dlg->window), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(dlg->window), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(dlg->window), 460, -1);
+    gtk_window_set_title(GTK_WINDOW(dlg->window),
+        claviger_tr(create_mode ? CLAVIGER_STR_CREATE_LOCAL_VAULT : CLAVIGER_STR_OPEN_LOCAL_VAULT));
+    g_signal_connect(dlg->window, "close-request", G_CALLBACK(close_local_dialog_requested), dlg);
+    g_object_set_data_full(G_OBJECT(dlg->window), "local-vault-dialog", dlg, free_local_dialog);
+
+    GtkWidget *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_start(body, 18);
+    gtk_widget_set_margin_end(body, 18);
+    gtk_widget_set_margin_top(body, 16);
+    gtk_widget_set_margin_bottom(body, 16);
+    gtk_window_set_child(GTK_WINDOW(dlg->window), body);
+
+    GtkWidget *path_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    dlg->path_entry = gtk_entry_new();
+    gtk_widget_set_hexpand(dlg->path_entry, TRUE);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(dlg->path_entry), claviger_tr(CLAVIGER_STR_VAULT_FILE_LABEL));
+    gtk_box_append(GTK_BOX(path_row), dlg->path_entry);
+    GtkWidget *browse_vault = gtk_button_new_with_label(claviger_tr(CLAVIGER_STR_BROWSE));
+    g_signal_connect(browse_vault, "clicked", G_CALLBACK(browse_local_vault_path), dlg);
+    gtk_box_append(GTK_BOX(path_row), browse_vault);
+    gtk_box_append(GTK_BOX(body), path_row);
+
+    GtkWidget *kf_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    dlg->keyfile_entry = gtk_entry_new();
+    gtk_widget_set_hexpand(dlg->keyfile_entry, TRUE);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(dlg->keyfile_entry), claviger_tr(CLAVIGER_STR_KEYFILE_OPTIONAL_LABEL));
+    gtk_box_append(GTK_BOX(kf_row), dlg->keyfile_entry);
+    GtkWidget *browse_kf = gtk_button_new_with_label(claviger_tr(CLAVIGER_STR_BROWSE));
+    g_signal_connect(browse_kf, "clicked", G_CALLBACK(browse_local_keyfile_path), dlg);
+    gtk_box_append(GTK_BOX(kf_row), browse_kf);
+    gtk_box_append(GTK_BOX(body), kf_row);
+
+    dlg->password_entry = gtk_password_entry_new();
+    g_object_set(dlg->password_entry, "placeholder-text", claviger_tr(CLAVIGER_STR_PASSWORD_LABEL), NULL);
+    gtk_box_append(GTK_BOX(body), dlg->password_entry);
+
+    if (create_mode) {
+        dlg->confirm_entry = gtk_password_entry_new();
+        g_object_set(dlg->confirm_entry, "placeholder-text", claviger_tr(CLAVIGER_STR_CONFIRM_PASSWORD_LABEL), NULL);
+        gtk_box_append(GTK_BOX(body), dlg->confirm_entry);
+    }
+
+    dlg->error_label = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(dlg->error_label), 0);
+    gtk_box_append(GTK_BOX(body), dlg->error_label);
+
+    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(actions, GTK_ALIGN_END);
+    GtkWidget *cancel_btn = gtk_button_new_with_label(claviger_tr(CLAVIGER_STR_CANCEL));
+    g_signal_connect(cancel_btn, "clicked", G_CALLBACK(cancel_local_dialog), dlg);
+    gtk_box_append(GTK_BOX(actions), cancel_btn);
+    GtkWidget *ok_btn = gtk_button_new_with_label(
+        claviger_tr(create_mode ? CLAVIGER_STR_CREATE : CLAVIGER_STR_OPEN_LOCAL_VAULT));
+    gtk_widget_add_css_class(ok_btn, "suggested-action");
+    g_signal_connect(ok_btn, "clicked", G_CALLBACK(submit_local_dialog), dlg);
+    gtk_box_append(GTK_BOX(actions), ok_btn);
+    gtk_box_append(GTK_BOX(body), actions);
+
+    gtk_window_present(GTK_WINDOW(dlg->window));
+}
+
+static void begin_create_local_vault(GtkWidget *button, gpointer data) {
+    (void)button;
+    show_local_vault_dialog((App *)data, TRUE);
+}
+
+static void begin_open_local_vault(GtkWidget *button, gpointer data) {
+    (void)button;
+    show_local_vault_dialog((App *)data, FALSE);
 }
 
 static void forget_offline(GtkWidget *button, gpointer data) {
@@ -2523,6 +2793,10 @@ static void activate(GtkApplication *application, gpointer data) {
     app->remember = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_REMEMBER_OFFLINE));
     gtk_box_append(GTK_BOX(app->login), app->remember);
     app->forget = button(app->login, claviger_tr(CLAVIGER_STR_FORGET_CACHE), G_CALLBACK(forget_offline), app);
+    GtkWidget *local_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    app->local_create = button(local_row, claviger_tr(CLAVIGER_STR_CREATE_LOCAL_VAULT), G_CALLBACK(begin_create_local_vault), app);
+    app->local_open = button(local_row, claviger_tr(CLAVIGER_STR_OPEN_LOCAL_VAULT), G_CALLBACK(begin_open_local_vault), app);
+    gtk_box_append(GTK_BOX(app->login), local_row);
     app->content = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_set_vexpand(app->content, TRUE);
     gtk_box_append(GTK_BOX(root), app->content);

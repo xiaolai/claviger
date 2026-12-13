@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Wstecz"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Otwórz istniejący"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Utwórz nowy"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Utwórz lokalny sejf"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Nazwa pliku sejfu (np. Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Potwierdź hasło główne"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Hasła główne nie są zgodne."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Wybierz lokalizację zapisu"
     }
   ]
 }

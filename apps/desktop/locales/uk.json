@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Не вдалося відкрити сховище.",
   "COPIED_SECRET_FMT": "%s скопійовано до буфера (очиститься за 30 с).",
   "COPIED_PLAIN_FMT": "%s скопійовано до буфера обміну.",
-  "LANGUAGE_LABEL": "Мова"
+  "LANGUAGE_LABEL": "Мова",
+  "CREATE_LOCAL_VAULT": "Створити локальне сховище",
+  "OPEN_LOCAL_VAULT": "Відкрити локальне сховище",
+  "VAULT_FILE_LABEL": "Файл сховища (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Підтвердьте майстер-пароль",
+  "KEYFILE_OPTIONAL_LABEL": "Додатковий файл ключа (.clavigerkey)",
+  "BROWSE": "Огляд…",
+  "CREATE": "Створити",
+  "ERR_PASSWORD_MISMATCH": "Майстер-паролі не збігаються.",
+  "ERR_PASSWORD_REQUIRED": "Введіть майстер-пароль.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Не вдалося створити файл локального сховища. Перевірте шлях.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Виберіть шлях до файлу .claviger."
 }

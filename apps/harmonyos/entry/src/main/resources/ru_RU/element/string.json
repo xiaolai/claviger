@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Назад"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Открыть существующее"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Создать новое"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Создать локальное хранилище"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Имя файла хранилища (напр., Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Подтвердите мастер-пароль"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Мастер-пароли не совпадают."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Выбрать место сохранения"
     }
   ]
 }

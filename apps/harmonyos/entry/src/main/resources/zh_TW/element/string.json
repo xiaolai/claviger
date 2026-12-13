@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "返回"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "開啟現有"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "建立新密碼庫"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "建立本機密碼庫"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "密碼庫檔案名稱（例如 Personal.claviger）"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "確認主密碼"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "兩次輸入的主密碼不一致。"
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "選擇儲存位置"
     }
   ]
 }

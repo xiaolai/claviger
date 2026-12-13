@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Impossibile aprire la cassaforte.",
   "COPIED_SECRET_FMT": "%s copiato negli appunti (svuotati tra 30 s).",
   "COPIED_PLAIN_FMT": "%s copiato negli appunti.",
-  "LANGUAGE_LABEL": "Lingua"
+  "LANGUAGE_LABEL": "Lingua",
+  "CREATE_LOCAL_VAULT": "Crea cassaforte locale",
+  "OPEN_LOCAL_VAULT": "Apri cassaforte locale",
+  "VAULT_FILE_LABEL": "File cassaforte (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Conferma password principale",
+  "KEYFILE_OPTIONAL_LABEL": "File chiave facoltativo (.clavigerkey)",
+  "BROWSE": "Sfoglia…",
+  "CREATE": "Crea",
+  "ERR_PASSWORD_MISMATCH": "Le password principali non coincidono.",
+  "ERR_PASSWORD_REQUIRED": "Inserisci una password principale.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Impossibile creare il file cassaforte locale. Verifica il percorso.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Scegli un percorso per il file .claviger."
 }

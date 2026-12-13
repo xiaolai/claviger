@@ -2,6 +2,7 @@
 //!
 //! Exports the core operations consumed by
 //! `harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets`:
+//! - `create_local_vault` (creates CLAVIGER_VAULT v1 AES-256-GCM + Argon2id file & unlocks session)
 //! - `unlock_local_vault` (CLAVIGER_VAULT v1 AES-256-GCM + PBKDF2-SHA256 / Argon2id)
 //! - `unlock_remote_vault` (fails closed until remote sync transport is bound)
 //! - `lock_vault` (wipes key material and zeroizes decrypted cipher payloads)
@@ -936,6 +937,212 @@ fn resolve_vault_fs_path(raw_path: &str) -> Result<String, &'static str> {
         return percent_decode(&path_part);
     }
     Ok(trimmed.to_string())
+}
+
+/// Creates a new `CLAVIGER_VAULT` v1 authenticated AES-256-GCM + Argon2id vault file
+/// (`memory=64 MiB, iterations=3, parallelism=4`, wire-compatible with Apple/Android/Desktop/Web),
+/// writes it atomically with owner-only `0600` permissions, and opens the new unlocked session.
+pub fn create_local_vault(
+    vault_path: &str,
+    master_password: &str,
+    keyfile_path: Option<&str>,
+) -> Result<String, &'static str> {
+    create_local_vault_with_kdf(vault_path, master_password, keyfile_path, 1, 3, Some(64), Some(4))
+}
+
+fn create_local_vault_with_kdf(
+    vault_path: &str,
+    master_password: &str,
+    keyfile_path: Option<&str>,
+    kdf_type: u64,
+    iterations: u64,
+    kdf_memory: Option<u64>,
+    kdf_parallelism: Option<u64>,
+) -> Result<String, &'static str> {
+    if vault_path.trim().is_empty() || master_password.is_empty() {
+        return Err("vault_path and master_password are required");
+    }
+    let resolved_vault_path = resolve_vault_fs_path(vault_path)?;
+    let target = PathBuf::from(&resolved_vault_path);
+    if target.exists() {
+        return Err("local vault file already exists");
+    }
+    if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|_| "unable to create vault parent directory")?;
+    }
+
+    let keyfile_bytes = match keyfile_path.filter(|p| !p.trim().is_empty()) {
+        Some(path) => {
+            let resolved_kf = resolve_vault_fs_path(path)?;
+            let bytes = read_bounded_file(std::path::Path::new(&resolved_kf), MAX_VAULT_BYTES)
+                .map_err(|e| {
+                    if e == "file exceeds maximum supported size" {
+                        "invalid keyfile size"
+                    } else {
+                        "unable to read keyfile"
+                    }
+                })?;
+            if bytes.is_empty() {
+                return Err("invalid keyfile size");
+            }
+            Some(bytes)
+        }
+        None => None,
+    };
+    let has_keyfile = keyfile_bytes.is_some();
+
+    let mut raw_salt = [0u8; 32];
+    getrandom::getrandom(&mut raw_salt).map_err(|_| "OS randomness unavailable")?;
+    let salt_b64 = base64::engine::general_purpose::STANDARD.encode(raw_salt);
+    let eff_salt = effective_salt_bytes(&salt_b64, keyfile_bytes.as_deref())?;
+    let salt_hex = hex_lower(&eff_salt);
+
+    let mut master_key = match kdf_type {
+        0 => {
+            if iterations == 0 || iterations > u64::from(MAX_PBKDF2_ITERATIONS) {
+                return Err("kdf iterations out of safe bounds");
+            }
+            let iter_u32 = u32::try_from(iterations).map_err(|_| "kdf iterations out of safe bounds")?;
+            pbkdf2_hmac_sha256(master_password.as_bytes(), salt_hex.as_bytes(), iter_u32)
+        }
+        1 => {
+            let mem = kdf_memory.ok_or("missing Argon2id memory parameter")?;
+            let par = kdf_parallelism.ok_or("missing Argon2id parallelism parameter")?;
+            let iter_u32 = u32::try_from(iterations).map_err(|_| "kdf iterations out of safe bounds")?;
+            let mem_u32 = u32::try_from(mem).map_err(|_| "kdf memory out of safe bounds")?;
+            let par_u32 = u32::try_from(par).map_err(|_| "kdf parallelism out of safe bounds")?;
+            argon2id_master_key(master_password.as_bytes(), &salt_hex, iter_u32, mem_u32, par_u32)?
+        }
+        _ => return Err("unsupported local vault KDF type"),
+    };
+    let mut envelope_key = derive_envelope_key(&master_key);
+    master_key.zeroize();
+
+    let header = EnvelopeHeader {
+        version: 1,
+        kdf_type,
+        kdf_iterations: iterations,
+        kdf_memory,
+        kdf_parallelism,
+        salt_b64: salt_b64.clone(),
+        has_keyfile,
+    };
+
+    let empty_payload = json!({
+        "folders": [],
+        "ciphers": [],
+    });
+    let mut plaintext = serde_json::to_vec(&empty_payload)
+        .map_err(|_| "unable to serialize empty vault payload")?;
+
+    let mut iv = [0u8; 12];
+    getrandom::getrandom(&mut iv).map_err(|_| "OS randomness unavailable")?;
+    let iv_b64 = base64::engine::general_purpose::STANDARD.encode(iv);
+    let aad = header.canonical_aad(&iv_b64);
+
+    let cipher = Aes256Gcm::new_from_slice(&envelope_key).map_err(|_| "cipher init failed")?;
+    let ciphertext = cipher
+        .encrypt(
+            Nonce::from_slice(&iv),
+            Payload {
+                msg: plaintext.as_slice(),
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "vault encryption failed");
+    plaintext.zeroize();
+    let ciphertext = match ciphertext {
+        Ok(ct) => ct,
+        Err(e) => {
+            envelope_key.zeroize();
+            return Err(e);
+        }
+    };
+
+    let ct_b64 = base64::engine::general_purpose::STANDARD.encode(ciphertext);
+    let mut env_obj = serde_json::Map::new();
+    env_obj.insert("magic".to_string(), json!(CLAVIGER_VAULT_MAGIC));
+    env_obj.insert("version".to_string(), json!(header.version));
+    env_obj.insert("kdf".to_string(), header.kdf_json());
+    env_obj.insert("salt".to_string(), json!(header.salt_b64));
+    env_obj.insert("iv".to_string(), json!(iv_b64));
+    env_obj.insert("ciphertext".to_string(), json!(ct_b64));
+    if has_keyfile {
+        env_obj.insert("hasKeyfile".to_string(), json!(true));
+    }
+    let encoded = serde_json::to_vec(&Value::Object(env_obj))
+        .map_err(|_| "unable to serialize envelope")?;
+    let last_disk_hash: [u8; 32] = Sha256::digest(&encoded).into();
+
+    let parent_dir = match target.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(parent) => Some(
+            fs::File::open(parent)
+                .map_err(|_| "unable to open vault parent directory for sync")?,
+        ),
+        None => None,
+    };
+
+    let tmp = PathBuf::from(format!("{resolved_vault_path}.tmp.{}", std::process::id()));
+    let write_res = (|| -> Result<(), &'static str> {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut tmp_file = opts
+            .open(&tmp)
+            .map_err(|_| "unable to create temporary vault file")?;
+        tmp_file
+            .write_all(&encoded)
+            .map_err(|_| "unable to write temporary vault file")?;
+        tmp_file
+            .sync_all()
+            .map_err(|_| "unable to sync temporary vault file to disk")?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp);
+        envelope_key.zeroize();
+        return Err(e);
+    }
+    if fs::rename(&tmp, &target).is_err() {
+        let _ = fs::remove_file(&tmp);
+        envelope_key.zeroize();
+        return Err("unable to atomically commit new vault file");
+    }
+    if let Some(dir) = parent_dir {
+        let _ = dir.sync_all();
+    }
+
+    let mut extra_root_fields = serde_json::Map::new();
+    extra_root_fields.insert("folders".to_string(), json!([]));
+
+    if let Ok(mut guard) = SESSION.lock() {
+        *guard = Some(UnlockedSession {
+            vault_path: resolved_vault_path,
+            keyfile_path: keyfile_path.unwrap_or("").to_string(),
+            envelope_key,
+            last_disk_hash,
+            header,
+            extra_root_fields,
+            has_wrapped_user_key: false,
+            raw_ciphers_json: Vec::new(),
+            ciphers_json: Vec::new(),
+            search_index: claviger_search::SearchIndex::new(),
+        });
+    } else {
+        envelope_key.zeroize();
+        return Err("session lock poisoned");
+    }
+
+    Ok(serialize_local_session_json(
+        true,
+        vault_path,
+        keyfile_path,
+        true,
+    ))
 }
 
 /// Unlocks a real `CLAVIGER_VAULT` v1 authenticated AES-256-GCM vault file
@@ -2470,5 +2677,90 @@ mod tests {
 
         lock_vault();
         let _ = fs::remove_file(&vault_file);
+    }
+
+    #[test]
+    fn create_local_vault_roundtrip_save_reopen_and_keyfile() {
+        let _test_guard = TEST_SESSION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        lock_vault();
+        let vault_file = temp_path("ohos-created.claviger");
+        let _ = fs::remove_file(&vault_file);
+
+        // 1. Create with Argon2id defaults (memory=64, iterations=3, parallelism=4)
+        let session_raw = create_local_vault(
+            vault_file.to_str().unwrap(),
+            "StrongCreatePass!2026",
+            None,
+        )
+        .unwrap();
+        assert!(session_raw.contains("\"unlocked\":true"));
+        assert!(vault_file.exists());
+
+        // Refuses overwrite of existing file
+        assert!(create_local_vault(vault_file.to_str().unwrap(), "AnotherPass", None).is_err());
+
+        // 2. Save a login item into the newly created vault
+        let saved = save_cipher(
+            &json!({
+                "id": "created-login-1",
+                "type": 1,
+                "name": "Example Account",
+                "favorite": true,
+                "username": "alice@example.com",
+                "password": "SecretPassword!42",
+                "uris": ["https://example.com/login"],
+                "notes": "Created on HarmonyOS",
+                "fields": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(saved.contains("Example Account"));
+
+        // 3. Lock, wrong password fails, right password restores saved item
+        lock_vault();
+        assert!(unlock_local_vault(vault_file.to_str().unwrap(), "wrong-password", None).is_err());
+        let reopened = unlock_local_vault(
+            vault_file.to_str().unwrap(),
+            "StrongCreatePass!2026",
+            None,
+        )
+        .unwrap();
+        assert!(reopened.contains("\"unlocked\":true"));
+        let restored: Value = serde_json::from_str(&get_cipher("created-login-1").unwrap()).unwrap();
+        assert_eq!(restored["name"], "Example Account");
+        assert_eq!(restored["username"], "alice@example.com");
+        assert_eq!(restored["password"], "SecretPassword!42");
+
+        // 4. Keyfile-protected vault creation + reopen
+        lock_vault();
+        let kf_vault = temp_path("ohos-created-kf.claviger");
+        let kf_file = temp_path("ohos-created.clavigerkey");
+        let _ = fs::remove_file(&kf_vault);
+        fs::write(&kf_file, b"harmonyos-keyfile-entropy-0123456789abcdef").unwrap();
+        let kf_session = create_local_vault_with_kdf(
+            kf_vault.to_str().unwrap(),
+            "KeyfilePass!2026",
+            Some(kf_file.to_str().unwrap()),
+            0,
+            1000,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(kf_session.contains("\"unlocked\":true"));
+        lock_vault();
+        assert!(unlock_local_vault(kf_vault.to_str().unwrap(), "KeyfilePass!2026", None).is_err());
+        assert!(unlock_local_vault(
+            kf_vault.to_str().unwrap(),
+            "KeyfilePass!2026",
+            Some(kf_file.to_str().unwrap()),
+        )
+        .is_ok());
+
+        lock_vault();
+        let _ = fs::remove_file(&vault_file);
+        let _ = fs::remove_file(&kf_vault);
+        let _ = fs::remove_file(&kf_file);
     }
 }

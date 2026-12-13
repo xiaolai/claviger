@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Kasa açılamadı.",
   "COPIED_SECRET_FMT": "%s panoya kopyalandı (30 sn içinde temizlenir).",
   "COPIED_PLAIN_FMT": "%s panoya kopyalandı.",
-  "LANGUAGE_LABEL": "Dil"
+  "LANGUAGE_LABEL": "Dil",
+  "CREATE_LOCAL_VAULT": "Yerel Kasa Oluştur",
+  "OPEN_LOCAL_VAULT": "Yerel Kasa Aç",
+  "VAULT_FILE_LABEL": "Kasa dosyası (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Ana Parolayı Onayla",
+  "KEYFILE_OPTIONAL_LABEL": "İsteğe Bağlı Anahtar Dosyası (.clavigerkey)",
+  "BROWSE": "Gözat…",
+  "CREATE": "Oluştur",
+  "ERR_PASSWORD_MISMATCH": "Ana parolalar eşleşmiyor.",
+  "ERR_PASSWORD_REQUIRED": "Bir ana parola girin.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Yerel kasa dosyası oluşturulamadı. Hedef yolu kontrol edin.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Bir .claviger dosya yolu seçin."
 }

@@ -1,7 +1,21 @@
-import initCrypto, { OpenVault, make_passphrase, make_password, server_password_hash } from "./claviger_web_crypto.js";
+import initCrypto, {
+  OpenVault,
+  create_local_vault_keys,
+  derive_local_vault_keys,
+  make_passphrase,
+  make_password,
+  server_password_hash,
+} from "./claviger_web_crypto.js";
 import { attachmentDigest, clearAttachmentRecovery, readAttachmentRecovery, retainAttachmentRecovery } from "./attachment-recovery.js";
 import { renderBrandBadge } from "./brand-icons.js";
 import { initI18n, populateLanguageSelect, setLocale, t } from "./i18n.js";
+import {
+  createLocalVaultBundle,
+  generateKeyfileBytes,
+  normalizeVaultFileName,
+  openLocalVaultBundle,
+  sealLocalVaultEnvelope,
+} from "./local-vault.js";
 
 const login = document.querySelector("#login");
 const loginTitle = document.querySelector("#login-title");
@@ -31,6 +45,30 @@ const APP_METADATA = Object.freeze({
 });
 const lockButton = document.querySelector("#lock");
 const syncButton = document.querySelector("#sync");
+const saveLocalVaultButton = document.querySelector("#save-local-vault");
+const modeServerTab = document.querySelector("#mode-server");
+const modeLocalTab = document.querySelector("#mode-local");
+const serverAuthPanel = document.querySelector("#server-auth-panel");
+const localAuthPanel = document.querySelector("#local-auth-panel");
+const localTabCreate = document.querySelector("#local-tab-create");
+const localTabOpen = document.querySelector("#local-tab-open");
+const localCreateFields = document.querySelector("#local-create-fields");
+const localOpenFields = document.querySelector("#local-open-fields");
+const localCreateName = document.querySelector("#local-create-name");
+const localCreatePassword = document.querySelector("#local-create-password");
+const localCreateConfirm = document.querySelector("#local-create-confirm");
+const toggleLocalCreatePassword = document.querySelector("#toggle-local-create-password");
+const localCreateStrength = document.querySelector("#local-create-strength");
+const localCreateKeyfileInput = document.querySelector("#local-create-keyfile");
+const localGenerateKeyfileButton = document.querySelector("#local-generate-keyfile");
+const localClearKeyfileButton = document.querySelector("#local-clear-keyfile");
+const localCreateKeyfileBadge = document.querySelector("#local-create-keyfile-badge");
+const localCreateSubmit = document.querySelector("#local-create-submit");
+const localOpenFileInput = document.querySelector("#local-open-file");
+const localOpenKeyfileInput = document.querySelector("#local-open-keyfile");
+const localOpenPassword = document.querySelector("#local-open-password");
+const toggleLocalOpenPassword = document.querySelector("#toggle-local-open-password");
+const localOpenSubmit = document.querySelector("#local-open-submit");
 const syncStatus = document.querySelector("#sync-status");
 const search = document.querySelector("#search");
 // A page opened during rollout can still have the previous HTML.
@@ -104,6 +142,8 @@ const TOTP_RING_CIRCUMFERENCE = 2 * Math.PI * TOTP_RING_RADIUS;
 const cryptoReady = initCrypto().then(() => true, () => false);
 let openVault;
 let vaultSession;
+let localVaultState;
+let generatedCreateKeyfile;
 let editSession;
 let lifecycleSession;
 let attachmentSession;
@@ -472,6 +512,19 @@ function lock() {
   openVault?.free();
   openVault = undefined;
   vaultSession = undefined;
+  if (localVaultState?.envelopeKeyBytes) localVaultState.envelopeKeyBytes.fill(0);
+  localVaultState = undefined;
+  if (generatedCreateKeyfile?.bytes) generatedCreateKeyfile.bytes.fill(0);
+  generatedCreateKeyfile = undefined;
+  if (localCreatePassword) localCreatePassword.value = "";
+  if (localCreateConfirm) localCreateConfirm.value = "";
+  if (localOpenPassword) localOpenPassword.value = "";
+  if (localCreateKeyfileBadge) {
+    localCreateKeyfileBadge.textContent = "";
+    localCreateKeyfileBadge.hidden = true;
+  }
+  if (localClearKeyfileButton) localClearKeyfileButton.hidden = true;
+  if (saveLocalVaultButton) saveLocalVaultButton.hidden = true;
   summaries = [];
   rows.replaceChildren();
   clearItemSelection();
@@ -1204,6 +1257,320 @@ login.addEventListener("submit", async (event) => {
   }
 });
 
+function setAuthMode(mode) {
+  const isLocal = mode === "local";
+  if (modeServerTab) {
+    modeServerTab.classList.toggle("is-active", !isLocal);
+    modeServerTab.setAttribute("aria-selected", String(!isLocal));
+  }
+  if (modeLocalTab) {
+    modeLocalTab.classList.toggle("is-active", isLocal);
+    modeLocalTab.setAttribute("aria-selected", String(isLocal));
+  }
+  if (serverAuthPanel) serverAuthPanel.hidden = isLocal;
+  if (localAuthPanel) localAuthPanel.hidden = !isLocal;
+  const emailInput = login.querySelector("#email");
+  const passwordInput = login.querySelector("#password");
+  if (emailInput) emailInput.required = !isLocal;
+  if (passwordInput) passwordInput.required = !isLocal;
+  if (loginTitle) {
+    loginTitle.textContent = isLocal ? t("local.title") : t("login.title");
+  }
+  status.textContent = "";
+}
+
+function setLocalActionMode(action) {
+  const isCreate = action === "create";
+  if (localTabCreate) {
+    localTabCreate.classList.toggle("is-active", isCreate);
+    localTabCreate.setAttribute("aria-selected", String(isCreate));
+  }
+  if (localTabOpen) {
+    localTabOpen.classList.toggle("is-active", !isCreate);
+    localTabOpen.setAttribute("aria-selected", String(!isCreate));
+  }
+  if (localCreateFields) localCreateFields.hidden = !isCreate;
+  if (localOpenFields) localOpenFields.hidden = isCreate;
+  status.textContent = "";
+}
+
+function triggerBytesDownload(bytes, fileName) {
+  const blob = new Blob([bytes], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.rel = "noopener";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function persistLocalVaultBytes(bytes, fileName, existingHandle = null) {
+  if (existingHandle && typeof existingHandle.createWritable === "function") {
+    const writable = await existingHandle.createWritable();
+    await writable.write(bytes);
+    await writable.close();
+    return existingHandle;
+  }
+  if (typeof window.showSaveFilePicker === "function") {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: fileName,
+        types: [{
+          description: "Claviger Vault",
+          accept: { "application/octet-stream": [".claviger"] },
+        }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(bytes);
+      await writable.close();
+      return handle;
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        triggerBytesDownload(bytes, fileName);
+        return null;
+      }
+    }
+  }
+  triggerBytesDownload(bytes, fileName);
+  return null;
+}
+
+function activateLocalVaultSession(bundle, password, fileHandle = null) {
+  openVault = new OpenVault(
+    bundle.effectiveSaltHex,
+    password,
+    JSON.stringify(bundle.kdf),
+    bundle.wrappedKey,
+    JSON.stringify({
+      ciphers: bundle.payload.ciphers ?? [],
+      folders: bundle.payload.folders ?? [],
+    }),
+  );
+  updateVaultProjection();
+  localVaultState = {
+    fileName: bundle.fileName,
+    email: bundle.email,
+    accountId: bundle.accountId,
+    securityStamp: bundle.securityStamp,
+    wrappedKey: bundle.wrappedKey,
+    kdf: bundle.kdf,
+    rawSaltB64: bundle.rawSaltB64,
+    hasKeyfile: bundle.hasKeyfile,
+    envelopeKeyBytes: bundle.envelopeKeyBytes,
+    payload: bundle.payload,
+    fileHandle,
+  };
+  vaultSession = undefined;
+  editSession = undefined;
+  lifecycleSession = undefined;
+  attachmentSession = undefined;
+  manageLifecycle.hidden = true;
+  createSession = {
+    email: bundle.email,
+    wrapped: bundle.wrappedKey,
+    keyID: null,
+    account: bundle.accountId,
+    stamp: bundle.securityStamp,
+    local: true,
+  };
+  newItem.hidden = false;
+  if (lockedBanner) lockedBanner.hidden = true;
+  login.hidden = true;
+  vault.hidden = false;
+  if (securitySettingsButton) securitySettingsButton.hidden = false;
+  lockButton.hidden = false;
+  syncButton.hidden = true;
+  if (saveLocalVaultButton) saveLocalVaultButton.hidden = false;
+  renderRows();
+  extendIdle();
+  search.focus();
+}
+
+modeServerTab?.addEventListener("click", () => setAuthMode("server"));
+modeLocalTab?.addEventListener("click", () => setAuthMode("local"));
+localTabCreate?.addEventListener("click", () => setLocalActionMode("create"));
+localTabOpen?.addEventListener("click", () => setLocalActionMode("open"));
+
+localCreatePassword?.addEventListener("input", () => {
+  if (localCreateStrength) updateStrengthMeter(localCreateStrength, localCreatePassword.value);
+});
+
+toggleLocalCreatePassword?.addEventListener("click", () => {
+  if (!localCreatePassword) return;
+  const showing = localCreatePassword.type === "text";
+  localCreatePassword.type = showing ? "password" : "text";
+  if (localCreateConfirm) localCreateConfirm.type = showing ? "password" : "text";
+  toggleLocalCreatePassword.setAttribute("aria-pressed", String(!showing));
+});
+
+toggleLocalOpenPassword?.addEventListener("click", () => {
+  if (!localOpenPassword) return;
+  const showing = localOpenPassword.type === "text";
+  localOpenPassword.type = showing ? "password" : "text";
+  toggleLocalOpenPassword.setAttribute("aria-pressed", String(!showing));
+});
+
+localGenerateKeyfileButton?.addEventListener("click", () => {
+  const bytes = generateKeyfileBytes();
+  const base = normalizeVaultFileName(localCreateName?.value || "Personal").replace(/\.claviger$/i, "");
+  const kfName = `${base}.clavigerkey`;
+  if (generatedCreateKeyfile?.bytes) generatedCreateKeyfile.bytes.fill(0);
+  generatedCreateKeyfile = { name: kfName, bytes };
+  if (localCreateKeyfileInput) localCreateKeyfileInput.value = "";
+  triggerBytesDownload(bytes, kfName);
+  if (localCreateKeyfileBadge) {
+    localCreateKeyfileBadge.textContent = kfName;
+    localCreateKeyfileBadge.hidden = false;
+  }
+  if (localClearKeyfileButton) localClearKeyfileButton.hidden = false;
+});
+
+localCreateKeyfileInput?.addEventListener("change", () => {
+  const file = localCreateKeyfileInput.files?.[0];
+  if (generatedCreateKeyfile?.bytes) generatedCreateKeyfile.bytes.fill(0);
+  generatedCreateKeyfile = undefined;
+  if (file) {
+    if (localCreateKeyfileBadge) {
+      localCreateKeyfileBadge.textContent = file.name;
+      localCreateKeyfileBadge.hidden = false;
+    }
+    if (localClearKeyfileButton) localClearKeyfileButton.hidden = false;
+  } else {
+    if (localCreateKeyfileBadge) localCreateKeyfileBadge.hidden = true;
+    if (localClearKeyfileButton) localClearKeyfileButton.hidden = true;
+  }
+});
+
+localClearKeyfileButton?.addEventListener("click", () => {
+  if (generatedCreateKeyfile?.bytes) generatedCreateKeyfile.bytes.fill(0);
+  generatedCreateKeyfile = undefined;
+  if (localCreateKeyfileInput) localCreateKeyfileInput.value = "";
+  if (localCreateKeyfileBadge) {
+    localCreateKeyfileBadge.textContent = "";
+    localCreateKeyfileBadge.hidden = true;
+  }
+  localClearKeyfileButton.hidden = true;
+});
+
+localCreateSubmit?.addEventListener("click", async () => {
+  if (request) return;
+  const password = localCreatePassword?.value ?? "";
+  const confirm = localCreateConfirm?.value ?? "";
+  if (!password) {
+    status.textContent = t("login.masterPassword");
+    return;
+  }
+  if (password !== confirm) {
+    status.textContent = t("local.passwordMismatch");
+    return;
+  }
+  const generation = lockGeneration;
+  localCreateSubmit.disabled = true;
+  status.textContent = t("local.creating");
+  try {
+    if (!(await cryptoReady)) throw Error("The vault engine could not start.");
+    let keyfileBytes = null;
+    if (generatedCreateKeyfile?.bytes) {
+      keyfileBytes = generatedCreateKeyfile.bytes.slice();
+    } else if (localCreateKeyfileInput?.files?.[0]) {
+      keyfileBytes = new Uint8Array(await localCreateKeyfileInput.files[0].arrayBuffer());
+    }
+    const bundle = await createLocalVaultBundle({
+      vaultName: localCreateName?.value || "Personal.claviger",
+      password,
+      keyfileBytes,
+      createKeysFn: create_local_vault_keys,
+    });
+    if (keyfileBytes) keyfileBytes.fill(0);
+    if (generation !== lockGeneration) {
+      bundle.envelopeKeyBytes.fill(0);
+      return;
+    }
+    if (localCreatePassword) localCreatePassword.value = "";
+    if (localCreateConfirm) localCreateConfirm.value = "";
+    const savedHandle = await persistLocalVaultBytes(bundle.envelopeBytes, bundle.fileName, null);
+    activateLocalVaultSession(bundle, password, savedHandle);
+    syncStatus.textContent = t("local.savedStatus", { name: bundle.fileName });
+  } catch (error) {
+    if (generation === lockGeneration) {
+      status.textContent = error instanceof Error ? error.message : "Claviger could not create this local vault.";
+    }
+  } finally {
+    localCreateSubmit.disabled = false;
+  }
+});
+
+localOpenSubmit?.addEventListener("click", async () => {
+  if (request) return;
+  const file = localOpenFileInput?.files?.[0];
+  const password = localOpenPassword?.value ?? "";
+  if (!file) {
+    status.textContent = t("local.vaultFile");
+    return;
+  }
+  if (!password) {
+    status.textContent = t("login.masterPassword");
+    return;
+  }
+  const generation = lockGeneration;
+  localOpenSubmit.disabled = true;
+  status.textContent = "Opening vault…";
+  try {
+    if (!(await cryptoReady)) throw Error("The vault engine could not start.");
+    const rawBytes = new Uint8Array(await file.arrayBuffer());
+    const keyfileFile = localOpenKeyfileInput?.files?.[0];
+    const keyfileBytes = keyfileFile ? new Uint8Array(await keyfileFile.arrayBuffer()) : null;
+    const bundle = await openLocalVaultBundle({
+      rawBytes,
+      fileName: file.name,
+      password,
+      keyfileBytes,
+      deriveKeysFn: derive_local_vault_keys,
+    });
+    if (keyfileBytes) keyfileBytes.fill(0);
+    if (generation !== lockGeneration) {
+      bundle.envelopeKeyBytes.fill(0);
+      return;
+    }
+    if (localOpenPassword) localOpenPassword.value = "";
+    activateLocalVaultSession(bundle, password, null);
+    syncStatus.textContent = bundle.fileName;
+  } catch (error) {
+    if (generation === lockGeneration) {
+      status.textContent = error instanceof Error ? error.message : "Claviger could not open this local vault.";
+    }
+  } finally {
+    localOpenSubmit.disabled = false;
+  }
+});
+
+saveLocalVaultButton?.addEventListener("click", async () => {
+  if (!localVaultState || !openVault) return;
+  saveLocalVaultButton.disabled = true;
+  try {
+    const sealed = await sealLocalVaultEnvelope({
+      payload: localVaultState.payload,
+      envelopeKeyBytes: localVaultState.envelopeKeyBytes,
+      kdf: localVaultState.kdf,
+      rawSaltB64: localVaultState.rawSaltB64,
+      hasKeyfile: localVaultState.hasKeyfile,
+    });
+    localVaultState.fileHandle = await persistLocalVaultBytes(
+      sealed,
+      localVaultState.fileName,
+      localVaultState.fileHandle,
+    );
+    syncStatus.textContent = t("local.savedStatus", { name: localVaultState.fileName });
+  } catch (error) {
+    syncStatus.textContent = error instanceof Error ? error.message : "Could not save local vault.";
+  } finally {
+    saveLocalVaultButton.disabled = false;
+  }
+});
+
 async function syncWithRenewal(session, signal) {
   try {
     return { data: await call("sync", signal) };
@@ -1390,6 +1757,50 @@ createForm.addEventListener("submit", async (event) => {
     const retry = !!createPending;
     const body = createPending ?? await encryptCreate(session);
     if (createSession !== session) return;
+    if (session.local && localVaultState) {
+      const standardPayload = toStandardCipherCreatePayload(body);
+      const nowIso = new Date().toISOString();
+      const newId = crypto.randomUUID().toLowerCase();
+      const storedCipher = {
+        ...standardPayload,
+        id: newId,
+        organizationId: null,
+        edit: true,
+        viewPassword: true,
+        archivedDate: null,
+        deletedDate: null,
+        creationDate: nowIso,
+        revisionDate: nowIso,
+        permissions: { delete: true, restore: true },
+      };
+      localVaultState.payload.ciphers = [...(localVaultState.payload.ciphers ?? []), storedCipher];
+      createForm.reset();
+      createFields.replaceChildren();
+      openVault.refresh(JSON.stringify({
+        ciphers: localVaultState.payload.ciphers,
+        folders: localVaultState.payload.folders ?? [],
+      }));
+      updateVaultProjection();
+      selected = newId;
+      resetFilters();
+      const item = renderRows();
+      if (item) renderDetail(item);
+      if (!item) detail.replaceChildren();
+      add(detail, "p", "Item saved.").setAttribute("role", "status");
+      creator.close();
+      if (localVaultState.fileHandle) {
+        const sealed = await sealLocalVaultEnvelope({
+          payload: localVaultState.payload,
+          envelopeKeyBytes: localVaultState.envelopeKeyBytes,
+          kdf: localVaultState.kdf,
+          rawSaltB64: localVaultState.rawSaltB64,
+          hasKeyfile: localVaultState.hasKeyfile,
+        });
+        await persistLocalVaultBytes(sealed, localVaultState.fileName, localVaultState.fileHandle);
+        syncStatus.textContent = t("local.savedStatus", { name: localVaultState.fileName });
+      }
+      return;
+    }
     createPending = body;
     createForm.reset();
     createFields.replaceChildren();

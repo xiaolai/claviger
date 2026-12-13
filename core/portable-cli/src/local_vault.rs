@@ -14,7 +14,7 @@ use claviger_native_sdk::{
     claviger_import::{
         DuplicateKey, ImportFormat, ImportOptions, ImportedCipher, ImportedFolder, parse_import,
     },
-    derive_local_vault_envelope_key,
+    create_local_vault_material, derive_local_vault_envelope_key,
 };
 use ring::{
     aead, digest,
@@ -489,6 +489,116 @@ fn project_plaintext_vault(payload: &Value) -> Result<Value, Failure> {
         "items": items,
         "folders": folders,
     }))
+}
+
+pub(crate) fn create_local_vault(
+    vault_path: &Path,
+    password: &str,
+    keyfile_path: Option<&Path>,
+) -> Result<(Value, LocalVaultVerifier), Failure> {
+    create_local_vault_with_kdf(vault_path, password, keyfile_path, None)
+}
+
+pub(crate) fn create_local_vault_with_kdf(
+    vault_path: &Path,
+    password: &str,
+    keyfile_path: Option<&Path>,
+    kdf_override: Option<Value>,
+) -> Result<(Value, LocalVaultVerifier), Failure> {
+    if password.is_empty() || vault_path.as_os_str().is_empty() {
+        return Err(Failure::Input);
+    }
+    if vault_path.exists() {
+        return Err(Failure::Destination);
+    }
+    if let Some(parent) = vault_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|_| Failure::Destination)?;
+    }
+    let keyfile_bytes = match keyfile_path {
+        Some(path) => {
+            let bytes = read_bounded(path, MAX_KEYFILE_BYTES)?;
+            if bytes.is_empty() {
+                return Err(Failure::Input);
+            }
+            Some(Zeroizing::new(bytes))
+        }
+        None => None,
+    };
+    let has_keyfile = keyfile_bytes.is_some();
+
+    let mut raw_salt = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut raw_salt)
+        .map_err(|_| Failure::Schema)?;
+    let raw_salt_b64 = B64.encode(raw_salt);
+    let effective_salt =
+        effective_salt_bytes(&raw_salt_b64, keyfile_bytes.as_deref().map(Vec::as_slice))?;
+    let eff_salt_b64 = B64.encode(effective_salt);
+
+    let material = create_local_vault_material(password, Some(&eff_salt_b64), kdf_override.as_ref())
+        .map_err(|_| Failure::Schema)?;
+    let wrapped_key = material["wrappedKey"]
+        .as_str()
+        .ok_or(Failure::Schema)?
+        .to_owned();
+    let env_key_b64 = material["envelopeKey"].as_str().ok_or(Failure::Schema)?;
+    let env_key_vec = Zeroizing::new(B64.decode(env_key_b64).map_err(|_| Failure::Schema)?);
+    if env_key_vec.len() != 32 {
+        return Err(Failure::Schema);
+    }
+    let mut envelope_key = Zeroizing::new([0u8; 32]);
+    envelope_key.copy_from_slice(&env_key_vec);
+
+    let kdf_val = &material["kdf"];
+    let header = EnvelopeHeader {
+        version: 1,
+        kdf_type: kdf_val["type"].as_u64().ok_or(Failure::Schema)?,
+        kdf_iterations: kdf_val["iterations"].as_u64().ok_or(Failure::Schema)?,
+        kdf_memory: kdf_val.get("memory").and_then(Value::as_u64),
+        kdf_parallelism: kdf_val.get("parallelism").and_then(Value::as_u64),
+        salt_b64: raw_salt_b64,
+        has_keyfile,
+    };
+
+    let account_id = uuid::Uuid::new_v4().to_string();
+    let security_stamp = uuid::Uuid::new_v4().to_string();
+    let email = vault_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("personal.claviger")
+        .to_ascii_lowercase();
+
+    let empty_payload = json!({
+        "profile": {
+            "id": account_id,
+            "email": email,
+            "key": wrapped_key,
+            "securityStamp": security_stamp,
+            "organizations": [],
+        },
+        "folders": [],
+        "collections": [],
+        "ciphers": [],
+        "policies": [],
+        "localAttachments": {},
+    });
+
+    write_envelope_atomic(vault_path, &header, &envelope_key, &empty_payload)?;
+
+    let verifier = LocalVaultVerifier {
+        envelope_key,
+        effective_salt,
+        kdf: header.kdf_json(),
+    };
+    let projection = json!({
+        "items": [],
+        "folders": [],
+        "collections": [],
+        "inactive": [],
+        "unavailable": 0,
+    });
+    Ok((projection, verifier))
 }
 
 pub(crate) fn open_local_vault(
@@ -1200,5 +1310,61 @@ New Service,https://new.example.invalid,bob@example.invalid,synth-new-pw-456,fre
 
         server.join().unwrap();
         let _ = fs::remove_file(&sock_path);
+    }
+
+    #[test]
+    fn create_local_vault_cross_platform_roundtrip_and_import() {
+        use crate::client::ConnectedVault;
+        use uuid::Uuid;
+
+        let dir = std::env::temp_dir().join(format!("claviger-create-local-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("Personal.claviger");
+        let kf_path = dir.join("Personal.clavigerkey");
+        fs::write(&kf_path, b"desktop-keyfile-entropy-0123456789").unwrap();
+        let master = "CreateLocalMaster!2026";
+
+        // Create canonical Argon2id + AES-256-GCM .claviger file with wrapped profile.key
+        let created = ConnectedVault::create_local(&vault_path, master, Some(&kf_path)).unwrap();
+        assert_eq!(created.list().unwrap().as_array().unwrap().len(), 0);
+        assert!(vault_path.exists());
+
+        // Refuses overwriting existing file
+        assert!(ConnectedVault::create_local(&vault_path, master, Some(&kf_path)).is_err());
+
+        // Inspect on-disk JSON envelope matches CLAVIGER_VAULT v1 Argon2id + hasKeyfile
+        let disk_json: Value = serde_json::from_slice(&fs::read(&vault_path).unwrap()).unwrap();
+        assert_eq!(disk_json["magic"], "CLAVIGER_VAULT");
+        assert_eq!(disk_json["version"], 1);
+        assert_eq!(disk_json["kdf"]["type"], 1);
+        assert_eq!(disk_json["kdf"]["iterations"], 3);
+        assert_eq!(disk_json["kdf"]["memory"], 64);
+        assert_eq!(disk_json["kdf"]["parallelism"], 4);
+        assert_eq!(disk_json["hasKeyfile"], true);
+
+        // Missing keyfile or wrong password fails closed
+        assert!(ConnectedVault::open_local(&vault_path, master, None).is_err());
+        assert!(ConnectedVault::open_local(&vault_path, "wrong-pw", Some(&kf_path)).is_err());
+
+        // Import an item into the newly created vault & re-open to verify wrapped-user-key roundtrip
+        let csv = b"name,url,username,password,note\nGitHub,https://github.com/login,caesar,SynthPass!99,notes\n";
+        let summary = import_into_local_vault(
+            &vault_path,
+            master,
+            Some(&kf_path),
+            csv,
+            ImportFormat::Auto,
+        )
+        .unwrap();
+        assert_eq!(summary["importedCount"], 1);
+
+        let reopened = ConnectedVault::open_local(&vault_path, master, Some(&kf_path)).unwrap();
+        assert_eq!(reopened.list().unwrap().as_array().unwrap().len(), 1);
+        let secret = reopened
+            .read_secret("claviger://GitHub/password", 1_700_000_000, None)
+            .unwrap();
+        assert_eq!(secret.as_str(), "SynthPass!99");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

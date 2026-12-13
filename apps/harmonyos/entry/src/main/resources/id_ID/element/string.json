@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Kembali"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Buka yang Ada"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Buat Baru"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Buat Brankas Lokal"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Nama file brankas (mis. Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Konfirmasi Kata Sandi Utama"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Kata sandi utama tidak cocok."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Pilih lokasi simpan"
     }
   ]
 }

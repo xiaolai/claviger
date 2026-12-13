@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "금고를 열 수 없습니다.",
   "COPIED_SECRET_FMT": "%s을(를) 클립보드에 복사했습니다 (30초 후 삭제).",
   "COPIED_PLAIN_FMT": "%s을(를) 클립보드에 복사했습니다.",
-  "LANGUAGE_LABEL": "언어"
+  "LANGUAGE_LABEL": "언어",
+  "CREATE_LOCAL_VAULT": "로컬 금고 만들기",
+  "OPEN_LOCAL_VAULT": "로컬 금고 열기",
+  "VAULT_FILE_LABEL": "금고 파일 (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "마스터 비밀번호 확인",
+  "KEYFILE_OPTIONAL_LABEL": "선택적 키 파일 (.clavigerkey)",
+  "BROWSE": "찾아보기…",
+  "CREATE": "만들기",
+  "ERR_PASSWORD_MISMATCH": "마스터 비밀번호가 일치하지 않습니다.",
+  "ERR_PASSWORD_REQUIRED": "마스터 비밀번호를 입력하세요.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "로컬 금고 파일을 만들 수 없습니다. 저장 경로를 확인하세요.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": ".claviger 파일 경로를 선택하세요."
 }

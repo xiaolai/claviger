@@ -11,6 +11,7 @@ crate-type = ["staticlib", "rlib"]
 wasm = ["bitwarden-random/wasm", "bitwarden-vault/wasm"]
 
 [dependencies]
+base64 = "0.22.1"
 bitwarden-crypto = { workspace = true }
 bitwarden-random = { workspace = true }
 bitwarden-vault = { workspace = true }
@@ -21,14 +22,13 @@ claviger-search = { path = "../claviger-search" }
 rand = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 zeroize = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-base64 = "0.22.1"
 ciborium = "0.2.2"
 claviger-ssh-agent = { path = "../claviger-ssh-agent" }
 coset = "0.4.2"
 p256 = { version = "0.13.2", features = ["pkcs8"] }
-sha2 = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }

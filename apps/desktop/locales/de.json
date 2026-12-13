@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Der Tresor konnte nicht geöffnet werden.",
   "COPIED_SECRET_FMT": "%s in die Zwischenablage kopiert (wird in 30 s geleert).",
   "COPIED_PLAIN_FMT": "%s in die Zwischenablage kopiert.",
-  "LANGUAGE_LABEL": "Sprache"
+  "LANGUAGE_LABEL": "Sprache",
+  "CREATE_LOCAL_VAULT": "Lokalen Safe erstellen",
+  "OPEN_LOCAL_VAULT": "Lokalen Safe öffnen",
+  "VAULT_FILE_LABEL": "Safe-Datei (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Master-Passwort bestätigen",
+  "KEYFILE_OPTIONAL_LABEL": "Optionale Schlüsseldatei (.clavigerkey)",
+  "BROWSE": "Durchsuchen…",
+  "CREATE": "Erstellen",
+  "ERR_PASSWORD_MISMATCH": "Die Master-Passwörter stimmen nicht überein.",
+  "ERR_PASSWORD_REQUIRED": "Geben Sie ein Master-Passwort ein.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Lokale Safe-Datei konnte nicht erstellt werden. Prüfen Sie den Zielpfad.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Wählen Sie einen .claviger-Dateipfad."
 }

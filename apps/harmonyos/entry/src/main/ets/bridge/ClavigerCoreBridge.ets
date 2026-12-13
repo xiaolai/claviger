@@ -22,6 +22,7 @@ export interface NativeSearchResponse {
 }
 
 export interface ClavigerNativeModule {
+  createLocalVault?(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
   unlockLocalVault(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
   unlockRemoteVault(serverUrl: string, email: string, masterPassword: string): string;
   lockVault(): void;
@@ -172,6 +173,46 @@ class ClavigerCoreBridgeImpl {
       return false;
     }
     return candidate === this.activeMasterProof;
+  }
+
+  public createLocalVault(
+    vaultPath: string,
+    masterPassword: string,
+    keyfilePath?: string
+  ): VaultSession {
+    const trimmedPath = (vaultPath || '').trim();
+    if (!trimmedPath || !masterPassword) {
+      throw new Error('Vault file path and master password are required.');
+    }
+    const normalizedPath = trimmedPath.toLowerCase().endsWith('.claviger')
+      ? trimmedPath
+      : `${trimmedPath}.claviger`;
+    if (this.nativeModule !== null) {
+      if (typeof this.nativeModule.createLocalVault !== 'function') {
+        throw new Error('Loaded native core does not export createLocalVault.');
+      }
+      const raw = this.nativeModule.createLocalVault(normalizedPath, masterPassword, keyfilePath);
+      const parsed = JSON.parse(raw) as VaultSession;
+      parsed.usingNativeCore = true;
+      parsed.isDemoMode = false;
+      this.session = parsed;
+      this.activeMasterProof = masterPassword;
+      return this.session;
+    }
+    this.assertDemoFallbackAllowed();
+    this.memoryCiphers = [];
+    this.activeMasterProof = masterPassword;
+    this.session = {
+      unlocked: true,
+      mode: 'local',
+      accountLabel: `[Demo] ${normalizedPath.split('/').pop() || 'Personal.claviger'}`,
+      vaultFilePath: normalizedPath,
+      keyFilePath: keyfilePath,
+      lastSyncedAt: new Date().toISOString(),
+      usingNativeCore: false,
+      isDemoMode: true
+    };
+    return this.session;
   }
 
   public unlockLocalVault(
@@ -416,6 +457,10 @@ class ClavigerCoreBridgeImpl {
 }
 
 export const clavigerCore = new ClavigerCoreBridgeImpl();
+
+export function createLocalVault(vaultPath: string, masterPassword: string, keyfilePath?: string): VaultSession {
+  return clavigerCore.createLocalVault(vaultPath, masterPassword, keyfilePath);
+}
 
 export function unlockLocalVault(vaultPath: string, masterPassword: string, keyfilePath?: string): VaultSession {
   return clavigerCore.unlockLocalVault(vaultPath, masterPassword, keyfilePath);

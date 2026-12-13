@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Nie udało się otworzyć sejfu.",
   "COPIED_SECRET_FMT": "Skopiowano %s do schowka (wyczyści się za 30 s).",
   "COPIED_PLAIN_FMT": "Skopiowano %s do schowka.",
-  "LANGUAGE_LABEL": "Język"
+  "LANGUAGE_LABEL": "Język",
+  "CREATE_LOCAL_VAULT": "Utwórz lokalny sejf",
+  "OPEN_LOCAL_VAULT": "Otwórz lokalny sejf",
+  "VAULT_FILE_LABEL": "Plik sejfu (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Potwierdź hasło główne",
+  "KEYFILE_OPTIONAL_LABEL": "Opcjonalny plik klucza (.clavigerkey)",
+  "BROWSE": "Przeglądaj…",
+  "CREATE": "Utwórz",
+  "ERR_PASSWORD_MISMATCH": "Hasła główne nie są zgodne.",
+  "ERR_PASSWORD_REQUIRED": "Wpisz hasło główne.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Nie udało się utworzyć pliku lokalnego sejfu. Sprawdź ścieżkę.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Wybierz ścieżkę pliku .claviger."
 }

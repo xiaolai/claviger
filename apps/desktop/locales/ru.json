@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "Не удалось открыть хранилище.",
   "COPIED_SECRET_FMT": "%s скопировано в буфер обмена (очистится через 30 с).",
   "COPIED_PLAIN_FMT": "%s скопировано в буфер обмена.",
-  "LANGUAGE_LABEL": "Язык"
+  "LANGUAGE_LABEL": "Язык",
+  "CREATE_LOCAL_VAULT": "Создать локальное хранилище",
+  "OPEN_LOCAL_VAULT": "Открыть локальное хранилище",
+  "VAULT_FILE_LABEL": "Файл хранилища (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Подтвердите мастер-пароль",
+  "KEYFILE_OPTIONAL_LABEL": "Дополнительный ключевой файл (.clavigerkey)",
+  "BROWSE": "Обзор…",
+  "CREATE": "Создать",
+  "ERR_PASSWORD_MISMATCH": "Мастер-пароли не совпадают.",
+  "ERR_PASSWORD_REQUIRED": "Введите мастер-пароль.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Не удалось создать файл локального хранилища. Проверьте путь.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Выберите путь к файлу .claviger."
 }

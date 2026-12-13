@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "वापस"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "मौजूदा खोलें"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "नया बनाएँ"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "लोकल वॉल्ट बनाएँ"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "वॉल्ट फ़ाइल नाम (उदा. Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "मास्टर पासवर्ड की पुष्टि करें"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "मास्टर पासवर्ड मेल नहीं खाते।"
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "सहेजने का स्थान चुनें"
     }
   ]
 }

@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "वॉल्ट खोला नहीं जा सका।",
   "COPIED_SECRET_FMT": "%s क्लिपबोर्ड पर कॉपी हुआ (30 सेकंड में साफ़ होगा)।",
   "COPIED_PLAIN_FMT": "%s क्लिपबोर्ड पर कॉपी हुआ।",
-  "LANGUAGE_LABEL": "भाषा"
+  "LANGUAGE_LABEL": "भाषा",
+  "CREATE_LOCAL_VAULT": "लोकल वॉल्ट बनाएँ",
+  "OPEN_LOCAL_VAULT": "लोकल वॉल्ट खोलें",
+  "VAULT_FILE_LABEL": "वॉल्ट फ़ाइल (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "मास्टर पासवर्ड की पुष्टि करें",
+  "KEYFILE_OPTIONAL_LABEL": "वैकल्पिक कीफ़ाइल (.clavigerkey)",
+  "BROWSE": "ब्राउज़ करें…",
+  "CREATE": "बनाएँ",
+  "ERR_PASSWORD_MISMATCH": "मास्टर पासवर्ड मेल नहीं खाते।",
+  "ERR_PASSWORD_REQUIRED": "मास्टर पासवर्ड दर्ज करें।",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "लोकल वॉल्ट फ़ाइल नहीं बन सकी। गंतव्य पथ जांचें।",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "एक .claviger फ़ाइल पथ चुनें।"
 }

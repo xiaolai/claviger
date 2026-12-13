@@ -19,6 +19,7 @@
     <div class="actions">
       <select id="header-language-select" class="lang-select" aria-label="Language" data-i18n-aria-label="header.language"></select>
       <button type="button" id="security-settings" hidden title="Session &amp; auto-lock settings" aria-label="Session and auto-lock settings" data-i18n="header.autoLock" data-i18n-title="header.autoLockTitle" data-i18n-aria-label="header.autoLockTitle">Auto-lock</button>
+      <button type="button" id="save-local-vault" hidden data-i18n="local.saveVault">Save .claviger</button>
       <button type="button" id="sync" hidden title="Sync vault now" data-i18n="header.syncNow" data-i18n-title="header.syncTitle">Sync now</button>
       <button type="button" id="lock" hidden title="Lock vault" data-i18n="header.lockVault" data-i18n-title="header.lockVault">Lock vault</button>
     </div>
@@ -26,25 +27,86 @@
   <main>
     <form id="login" class="sign-in">
       <h2 id="login-title" data-i18n="login.title">Sign in to your vault</h2>
-      <p id="origin-badge" class="origin-badge" dir="ltr" hidden></p>
-      <div id="locked-banner" class="locked-banner" hidden>
-        <p id="locked-account-text"></p>
-        <button type="button" id="switch-account" class="text-btn" data-i18n="login.switchAccount">Switch account</button>
+      <div class="auth-mode-tabs" role="tablist" aria-label="Vault mode">
+        <button type="button" id="mode-server" class="mode-tab is-active" role="tab" aria-selected="true" data-i18n="login.modeServer">Server</button>
+        <button type="button" id="mode-local" class="mode-tab" role="tab" aria-selected="false" data-i18n="login.modeLocal">Local Vault</button>
       </div>
-      <label id="email-label"><span data-i18n="login.email">Email</span> <input id="email" type="email" dir="ltr" autocomplete="username" spellcheck="false" required></label>
-      <label><span data-i18n="login.masterPassword">Master password</span>
-        <span class="input-with-action">
-          <input id="password" type="password" dir="ltr" autocomplete="current-password" required>
-          <button type="button" id="toggle-login-password" class="icon-btn" aria-label="Show master password" title="Show master password" data-i18n-aria-label="login.showMasterPassword" data-i18n-title="login.showMasterPassword" aria-pressed="false">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-        </span>
-      </label>
-      <details id="two-factor-section" class="two-factor-toggle">
-        <summary data-i18n="login.twoFactorSummary">Authenticator code (2FA)</summary>
-        <label><span data-i18n="login.sixDigitCode">6-digit code</span> <input id="authenticator" dir="ltr" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" spellcheck="false"></label>
-      </details>
-      <button type="submit" data-i18n="login.signIn">Sign in</button>
+      <div id="server-auth-panel">
+        <p id="origin-badge" class="origin-badge" dir="ltr" hidden></p>
+        <div id="locked-banner" class="locked-banner" hidden>
+          <p id="locked-account-text"></p>
+          <button type="button" id="switch-account" class="text-btn" data-i18n="login.switchAccount">Switch account</button>
+        </div>
+        <label id="email-label"><span data-i18n="login.email">Email</span> <input id="email" type="email" dir="ltr" autocomplete="username" spellcheck="false" required></label>
+        <label><span data-i18n="login.masterPassword">Master password</span>
+          <span class="input-with-action">
+            <input id="password" type="password" dir="ltr" autocomplete="current-password" required>
+            <button type="button" id="toggle-login-password" class="icon-btn" aria-label="Show master password" title="Show master password" data-i18n-aria-label="login.showMasterPassword" data-i18n-title="login.showMasterPassword" aria-pressed="false">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </span>
+        </label>
+        <details id="two-factor-section" class="two-factor-toggle">
+          <summary data-i18n="login.twoFactorSummary">Authenticator code (2FA)</summary>
+          <label><span data-i18n="login.sixDigitCode">6-digit code</span> <input id="authenticator" dir="ltr" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" spellcheck="false"></label>
+        </details>
+        <button type="submit" id="server-submit" data-i18n="login.signIn">Sign in</button>
+      </div>
+      <div id="local-auth-panel" hidden>
+        <p class="local-vault-note" data-i18n="local.subtitle">Create a new encrypted .claviger vault or open an existing file directly from this device. No server sync or network connection is used.</p>
+        <div class="auth-mode-tabs local-sub-tabs" role="tablist" aria-label="Local vault action">
+          <button type="button" id="local-tab-create" class="mode-tab is-active" role="tab" aria-selected="true" data-i18n="local.createNew">Create New</button>
+          <button type="button" id="local-tab-open" class="mode-tab" role="tab" aria-selected="false" data-i18n="local.openExisting">Open Existing</button>
+        </div>
+        <div id="local-create-fields">
+          <label><span data-i18n="local.vaultName">Vault Name</span>
+            <input id="local-create-name" type="text" dir="ltr" value="Personal.claviger" autocomplete="off" spellcheck="false">
+          </label>
+          <label><span data-i18n="login.masterPassword">Master password</span>
+            <span class="input-with-action">
+              <input id="local-create-password" type="password" dir="ltr" autocomplete="new-password">
+              <button type="button" id="toggle-local-create-password" class="icon-btn" aria-label="Show master password" title="Show master password" data-i18n-aria-label="login.showMasterPassword" data-i18n-title="login.showMasterPassword" aria-pressed="false">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </span>
+          </label>
+          <div id="local-create-strength" class="strength-meter" data-level="weak" hidden>
+            <div class="strength-track"><div class="strength-fill"></div></div>
+            <span class="strength-label"></span>
+          </div>
+          <label><span data-i18n="local.confirmPassword">Confirm Master Password</span>
+            <input id="local-create-confirm" type="password" dir="ltr" autocomplete="new-password">
+          </label>
+          <div class="local-keyfile-row">
+            <label><span data-i18n="local.keyfileOptional">Optional Keyfile (.clavigerkey)</span>
+              <input id="local-create-keyfile" type="file" accept=".clavigerkey,*/*">
+            </label>
+            <div class="local-keyfile-actions">
+              <button type="button" id="local-generate-keyfile" data-i18n="local.generateKeyfile">Generate Keyfile</button>
+              <button type="button" id="local-clear-keyfile" hidden data-i18n="local.removeKeyfile">Remove keyfile</button>
+            </div>
+            <p id="local-create-keyfile-badge" class="origin-badge" dir="ltr" hidden></p>
+          </div>
+          <button type="button" id="local-create-submit" class="primary-btn" data-i18n="local.createVault">Create Local Vault</button>
+        </div>
+        <div id="local-open-fields" hidden>
+          <label><span data-i18n="local.vaultFile">Vault file (.claviger)</span>
+            <input id="local-open-file" type="file" accept=".claviger,*/*">
+          </label>
+          <label><span data-i18n="local.keyfileOptional">Optional Keyfile (.clavigerkey)</span>
+            <input id="local-open-keyfile" type="file" accept=".clavigerkey,*/*">
+          </label>
+          <label><span data-i18n="login.masterPassword">Master password</span>
+            <span class="input-with-action">
+              <input id="local-open-password" type="password" dir="ltr" autocomplete="current-password">
+              <button type="button" id="toggle-local-open-password" class="icon-btn" aria-label="Show master password" title="Show master password" data-i18n-aria-label="login.showMasterPassword" data-i18n-title="login.showMasterPassword" aria-pressed="false">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </span>
+          </label>
+          <button type="button" id="local-open-submit" class="primary-btn" data-i18n="local.openVault">Open Local Vault</button>
+        </div>
+      </div>
       <p id="status" role="status"></p>
     </form>
     <aside id="extension-banner" class="extension-banner" hidden aria-label="Browser extension">

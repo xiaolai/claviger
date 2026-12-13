@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "The vault could not be opened.",
   "COPIED_SECRET_FMT": "%s copied to clipboard (clears in 30s).",
   "COPIED_PLAIN_FMT": "%s copied to clipboard.",
-  "LANGUAGE_LABEL": "Language"
+  "LANGUAGE_LABEL": "Language",
+  "CREATE_LOCAL_VAULT": "Create Local Vault",
+  "OPEN_LOCAL_VAULT": "Open Local Vault",
+  "VAULT_FILE_LABEL": "Vault file (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "Confirm Master Password",
+  "KEYFILE_OPTIONAL_LABEL": "Optional Keyfile (.clavigerkey)",
+  "BROWSE": "Browse...",
+  "CREATE": "Create",
+  "ERR_PASSWORD_MISMATCH": "Master passwords do not match.",
+  "ERR_PASSWORD_REQUIRED": "Enter a master password.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "Could not create the local vault file. Check the destination path.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "Choose a .claviger file path."
 }

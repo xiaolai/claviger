@@ -129,6 +129,7 @@ check('build-profile.json5 targets compatibleSdkVersion 5.0.0(12)', buildProfile
 // 5. NAPI Bridge exports
 const bridgeText = readText('entry/src/main/ets/bridge/ClavigerCoreBridge.ets') || '';
 const requiredExports = [
+  'createLocalVault',
   'unlockLocalVault',
   'unlockRemoteVault',
   'listCiphers',
@@ -935,6 +936,28 @@ check(
     scanUnsupported.status === 'unsupported',
   `ok=${scanOk.status}, cancel=${scanCancelled.status}, invalid=${scanInvalid.status}, unsupported=${scanUnsupported.status}`
 );
+
+// 15. Create Local Vault flow in ClavigerCoreBridge & SignInPage
+check(
+  'SignInPage wires Open Existing / Create New local vault toggle with password confirmation & DocumentSaveOptions',
+  signInText.includes('createLocalVault(') &&
+    signInText.includes('DocumentSaveOptions') &&
+    signInText.includes("$r('app.string.signin_open_existing')") &&
+    signInText.includes("$r('app.string.signin_create_new')") &&
+    signInText.includes("$r('app.string.signin_create_local_vault')") &&
+    signInText.includes("$r('app.string.signin_confirm_password')")
+);
+bridgeMod.clavigerCore.setDemoFallbackEnabled(true);
+const createdDemoSession = bridgeMod.createLocalVault('/tmp/Personal', 'NewMasterPass!2026');
+check(
+  'ClavigerCoreBridge.createLocalVault normalizes .claviger suffix and opens empty unlocked local session',
+  createdDemoSession.unlocked === true &&
+    createdDemoSession.mode === 'local' &&
+    createdDemoSession.vaultFilePath === '/tmp/Personal.claviger' &&
+    bridgeMod.clavigerCore.listCiphers().length === 0,
+  `path=${createdDemoSession.vaultFilePath}, count=${bridgeMod.clavigerCore.listCiphers().length}`
+);
+bridgeMod.clavigerCore.lockVault();
 
 console.log('==========================================');
 console.log(`Result: ${passed} passed, ${failed} failed`);

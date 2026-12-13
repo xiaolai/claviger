@@ -163,6 +163,34 @@
     {
       "name": "common_back",
       "value": "Indietro"
+    },
+    {
+      "name": "signin_open_existing",
+      "value": "Apri esistente"
+    },
+    {
+      "name": "signin_create_new",
+      "value": "Crea nuova"
+    },
+    {
+      "name": "signin_create_local_vault",
+      "value": "Crea cassaforte locale"
+    },
+    {
+      "name": "signin_vault_name_placeholder",
+      "value": "Nome file cassaforte (es. Personal.claviger)"
+    },
+    {
+      "name": "signin_confirm_password",
+      "value": "Conferma password principale"
+    },
+    {
+      "name": "signin_password_mismatch",
+      "value": "Le password principali non coincidono."
+    },
+    {
+      "name": "signin_save_vault_location",
+      "value": "Scegli posizione di salvataggio"
     }
   ]
 }

@@ -37,5 +37,16 @@
   "ERR_VAULT_OPEN_FAILED": "לא ניתן לפתוח את הכספת.",
   "COPIED_SECRET_FMT": "%s הועתק ללוח (ינוקה בעוד 30 שניות).",
   "COPIED_PLAIN_FMT": "%s הועתק ללוח.",
-  "LANGUAGE_LABEL": "שפה"
+  "LANGUAGE_LABEL": "שפה",
+  "CREATE_LOCAL_VAULT": "צור כספת מקומית",
+  "OPEN_LOCAL_VAULT": "פתח כספת מקומית",
+  "VAULT_FILE_LABEL": "קובץ כספת (.claviger)",
+  "CONFIRM_PASSWORD_LABEL": "אשר סיסמה ראשית",
+  "KEYFILE_OPTIONAL_LABEL": "קובץ מפתח אופציונלי (.clavigerkey)",
+  "BROWSE": "עיון…",
+  "CREATE": "צור",
+  "ERR_PASSWORD_MISMATCH": "הסיסמאות הראשיות אינן תואמות.",
+  "ERR_PASSWORD_REQUIRED": "הזן סיסמה ראשית.",
+  "ERR_LOCAL_VAULT_CREATE_FAILED": "לא ניתן ליצור את קובץ הכספת המקומית. בדוק את הנתיב.",
+  "ERR_LOCAL_VAULT_PATH_REQUIRED": "בחר נתיב לקובץ .claviger."
 }

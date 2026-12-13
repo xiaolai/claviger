@@ -29,7 +29,8 @@
 enum { SIGN_IN = 101, LOCK, SEARCH, ITEMS, REVEAL, CODE, COPY_PASSWORD, COPY_CODE, UNLOCK_OFFLINE, FORGET, SAVE_ATTACHMENT, SYNC,
        VAULT_STATE, CHANGE_STATE, TRASH_ITEM, OPEN_EDIT, EDIT_KIND, SAVE_EDIT, CANCEL_EDIT, VAULT_FILTER, VAULT_TYPE,
        OPEN_CREATE, CREATE_KIND, OPEN_HEALTH, ADD_ATTACHMENT, REMOVE_ATTACHMENT, RETRY_ATTACHMENT, DISCARD_RECOVERY,
-       SERVER_FIELD, EMAIL_FIELD, ABOUT_APP,
+       SERVER_FIELD, EMAIL_FIELD, ABOUT_APP, CREATE_LOCAL_VAULT, OPEN_LOCAL_VAULT,
+       LOCAL_BROWSE_VAULT, LOCAL_BROWSE_KEYFILE,
        QA_SEARCH, QA_LIST, QA_COPY_USER, QA_COPY_PASS, QA_COPY_TOTP, QA_PASTE,
        WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED };
 enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3, TIMER_CLIPBOARD_RESTORE = 4 };
@@ -50,7 +51,8 @@ typedef struct {
 typedef struct {
     HWND window;
     HWND heading, server_label, server, email_label, email, password_label, password, otp_label, otp, submit, status;
-    HWND remember, unlock, forget;
+    HWND remember, unlock, forget, local_create, local_open;
+    HWND local_dialog;
     HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync, about;
     HWND health, health_dialog;
     HWND attachment_label, attachment_names, attachment_save;
@@ -93,8 +95,9 @@ typedef struct {
     HWND window;
     unsigned generation;
     int status;
-    BOOL offline, remember;
+    BOOL offline, remember, local_mode, local_create;
     char *server, *email, *password, *otp;
+    char *local_path, *keyfile_path;
     ClavigerDesktopVault *vault;
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     unsigned char *anchor;
@@ -198,7 +201,10 @@ static void layout(App *app) {
     move(app->remember, left, 322, form_width, 26);
     move(app->submit, left, 360, 128, 34);
     move(app->unlock, left + 140, 360, 136, 34);
-    move(app->forget, left, 412, 184, 30);
+    move(app->forget, left, 404, 184, 30);
+    int local_btn_w = (form_width - 12) / 2;
+    move(app->local_create, left, 444, local_btn_w, 32);
+    move(app->local_open, left + local_btn_w + 12, 444, form_width - local_btn_w - 12, 32);
     move(app->status, 22, height - 42, width, 28);
     int sidebar = width / 3;
     int detail_left = 34 + sidebar;
@@ -343,7 +349,8 @@ static void visibility(App *app) {
     BOOL active = app->vault != NULL;
     HWND signed_out[] = {app->server_label, app->server, app->email_label, app->email,
                          app->password_label, app->password, app->otp_label, app->otp,
-                         app->submit, app->remember, app->unlock, app->forget};
+                         app->submit, app->remember, app->unlock, app->forget,
+                         app->local_create, app->local_open};
     HWND signed_in[] = {app->search, app->filter, app->types, app->list, app->detail, app->proof, app->reveal, app->code,
                         app->copy_password, app->copy_code, app->lock, app->health};
     for (size_t i = 0; i < sizeof(signed_out) / sizeof(signed_out[0]); ++i)
@@ -374,6 +381,7 @@ static void lock(App *app) {
     ++app->generation;
     hide_quick_access(app);
     if (app->health_dialog) EndDialog(app->health_dialog, 0);
+    if (app->local_dialog) EndDialog(app->local_dialog, IDCANCEL);
     app->pending = FALSE;
     app->downloading = FALSE;
     refresh_filters(app, NULL);
@@ -407,6 +415,8 @@ static void lock(App *app) {
     SendMessageW(app->list, LB_RESETCONTENT, 0, 0);
     EnableWindow(app->submit, TRUE);
     EnableWindow(app->unlock, TRUE);
+    EnableWindow(app->local_create, TRUE);
+    EnableWindow(app->local_open, TRUE);
     SetWindowTextW(app->status, L"");
     visibility(app);
 }
@@ -713,6 +723,8 @@ static void free_login(Login *job) {
     shred(job->email);
     shred(job->password);
     shred(job->otp);
+    shred(job->local_path);
+    shred(job->keyfile_path);
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     free(job->anchor);
 #endif
@@ -721,7 +733,15 @@ static void free_login(Login *job) {
 
 static DWORD WINAPI sign_in(void *input) {
     Login *job = input;
-    if (job->offline) {
+    if (job->local_mode) {
+        if (job->local_create) {
+            job->vault = claviger_desktop_create_local_vault(job->local_path, job->password,
+                                                             job->keyfile_path, &job->status);
+        } else {
+            job->vault = claviger_desktop_open_local_vault(job->local_path, job->password,
+                                                           job->keyfile_path, &job->status);
+        }
+    } else if (job->offline) {
         job->vault = desktop_cache_unlock(job->server, job->email, job->password, &job->status);
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     } else if (job->anchor) {
@@ -764,6 +784,8 @@ static void begin_sign_in(App *app, BOOL offline) {
     app->pending = TRUE;
     EnableWindow(app->submit, FALSE);
     EnableWindow(app->unlock, FALSE);
+    EnableWindow(app->local_create, FALSE);
+    EnableWindow(app->local_open, FALSE);
     SetWindowTextW(app->status, L"Opening vault…");
     HANDLE worker = CreateThread(NULL, 0, sign_in, job, 0, NULL);
     if (worker) CloseHandle(worker);
@@ -772,6 +794,255 @@ static void begin_sign_in(App *app, BOOL offline) {
         app->pending = FALSE;
         EnableWindow(app->submit, TRUE);
         EnableWindow(app->unlock, TRUE);
+        EnableWindow(app->local_create, TRUE);
+        EnableWindow(app->local_open, TRUE);
+        SetWindowTextW(app->status, failure(0));
+    }
+}
+
+typedef struct {
+    App *app;
+    BOOL create_mode;
+    HWND path_edit;
+    HWND keyfile_edit;
+    HWND password_edit;
+    HWND confirm_edit;
+    HWND error_label;
+    char *out_path;
+    char *out_keyfile;
+    char *out_password;
+} LocalVaultDialogState;
+
+static BOOL browse_local_path_w(HWND owner, BOOL save_mode, BOOL keyfile_mode, wchar_t *buf, DWORD buf_len) {
+    OPENFILENAMEW ofn;
+    ZeroMemory(&ofn, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFile = buf;
+    ofn.nMaxFile = buf_len;
+    if (keyfile_mode) {
+        ofn.lpstrFilter = L"Claviger Keyfile (*.clavigerkey)\0*.clavigerkey\0All Files (*.*)\0*.*\0";
+        ofn.lpstrDefExt = L"clavigerkey";
+    } else {
+        ofn.lpstrFilter = L"Claviger Vault (*.claviger)\0*.claviger\0All Files (*.*)\0*.*\0";
+        ofn.lpstrDefExt = L"claviger";
+    }
+    ofn.nFilterIndex = 1;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | (save_mode ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+    return save_mode ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
+}
+
+static INT_PTR CALLBACK local_vault_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    LocalVaultDialogState *st = (LocalVaultDialogState *)GetWindowLongPtrW(dialog, GWLP_USERDATA);
+    switch (message) {
+        case WM_INITDIALOG: {
+            st = (LocalVaultDialogState *)lparam;
+            SetWindowLongPtrW(dialog, GWLP_USERDATA, (LONG_PTR)st);
+            st->app->local_dialog = dialog;
+            SetWindowTextW(dialog, claviger_tr_w(st->create_mode ? CLAVIGER_STR_CREATE_LOCAL_VAULT : CLAVIGER_STR_OPEN_LOCAL_VAULT));
+            int y = 16;
+            HWND lbl_path = CreateWindowExW(0, L"STATIC", claviger_tr_w(CLAVIGER_STR_VAULT_FILE_LABEL),
+                WS_CHILD | WS_VISIBLE, 16, y, 420, 20, dialog, NULL, NULL, NULL);
+            SendMessageW(lbl_path, WM_SETFONT, (WPARAM)st->app->label_font, TRUE);
+            y += 22;
+            st->path_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 16, y, 326, 28, dialog, NULL, NULL, NULL);
+            SendMessageW(st->path_edit, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+            HWND browse_v = CreateWindowExW(0, L"BUTTON", claviger_tr_w(CLAVIGER_STR_BROWSE),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 350, y, 90, 28, dialog, (HMENU)(INT_PTR)LOCAL_BROWSE_VAULT, NULL, NULL);
+            SendMessageW(browse_v, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+            y += 38;
+
+            HWND lbl_kf = CreateWindowExW(0, L"STATIC", claviger_tr_w(CLAVIGER_STR_KEYFILE_OPTIONAL_LABEL),
+                WS_CHILD | WS_VISIBLE, 16, y, 420, 20, dialog, NULL, NULL, NULL);
+            SendMessageW(lbl_kf, WM_SETFONT, (WPARAM)st->app->label_font, TRUE);
+            y += 22;
+            st->keyfile_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 16, y, 326, 28, dialog, NULL, NULL, NULL);
+            SendMessageW(st->keyfile_edit, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+            HWND browse_k = CreateWindowExW(0, L"BUTTON", claviger_tr_w(CLAVIGER_STR_BROWSE),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 350, y, 90, 28, dialog, (HMENU)(INT_PTR)LOCAL_BROWSE_KEYFILE, NULL, NULL);
+            SendMessageW(browse_k, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+            y += 38;
+
+            HWND lbl_pw = CreateWindowExW(0, L"STATIC", claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL),
+                WS_CHILD | WS_VISIBLE, 16, y, 420, 20, dialog, NULL, NULL, NULL);
+            SendMessageW(lbl_pw, WM_SETFONT, (WPARAM)st->app->label_font, TRUE);
+            y += 22;
+            st->password_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 16, y, 424, 28, dialog, NULL, NULL, NULL);
+            SendMessageW(st->password_edit, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+            y += 38;
+
+            if (st->create_mode) {
+                HWND lbl_cf = CreateWindowExW(0, L"STATIC", claviger_tr_w(CLAVIGER_STR_CONFIRM_PASSWORD_LABEL),
+                    WS_CHILD | WS_VISIBLE, 16, y, 420, 20, dialog, NULL, NULL, NULL);
+                SendMessageW(lbl_cf, WM_SETFONT, (WPARAM)st->app->label_font, TRUE);
+                y += 22;
+                st->confirm_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 16, y, 424, 28, dialog, NULL, NULL, NULL);
+                SendMessageW(st->confirm_edit, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+                y += 38;
+            }
+
+            st->error_label = CreateWindowExW(0, L"STATIC", L"",
+                WS_CHILD | WS_VISIBLE, 16, y, 424, 24, dialog, NULL, NULL, NULL);
+            SendMessageW(st->error_label, WM_SETFONT, (WPARAM)st->app->label_font, TRUE);
+            y += 30;
+
+            HWND cancel_btn = CreateWindowExW(0, L"BUTTON", claviger_tr_w(CLAVIGER_STR_CANCEL),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 244, y, 92, 32, dialog, (HMENU)(INT_PTR)IDCANCEL, NULL, NULL);
+            SendMessageW(cancel_btn, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+            HWND ok_btn = CreateWindowExW(0, L"BUTTON",
+                claviger_tr_w(st->create_mode ? CLAVIGER_STR_CREATE : CLAVIGER_STR_OPEN_LOCAL_VAULT),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 344, y, 96, 32, dialog, (HMENU)(INT_PTR)IDOK, NULL, NULL);
+            SendMessageW(ok_btn, WM_SETFONT, (WPARAM)st->app->font, TRUE);
+
+            SetWindowPos(dialog, NULL, 0, 0, 476, y + 86, SWP_NOMOVE | SWP_NOZORDER);
+            SetFocus(st->path_edit);
+            return FALSE;
+        }
+        case WM_COMMAND:
+            if (!st) break;
+            switch (LOWORD(wparam)) {
+                case LOCAL_BROWSE_VAULT: {
+                    wchar_t chosen[MAX_PATH];
+                    ZeroMemory(chosen, sizeof(chosen));
+                    if (st->create_mode) wcsncpy(chosen, L"Personal.claviger", MAX_PATH - 1);
+                    if (browse_local_path_w(dialog, st->create_mode, FALSE, chosen, MAX_PATH)) {
+                        SetWindowTextW(st->path_edit, chosen);
+                    }
+                    return TRUE;
+                }
+                case LOCAL_BROWSE_KEYFILE: {
+                    wchar_t chosen[MAX_PATH];
+                    ZeroMemory(chosen, sizeof(chosen));
+                    if (browse_local_path_w(dialog, FALSE, TRUE, chosen, MAX_PATH)) {
+                        SetWindowTextW(st->keyfile_edit, chosen);
+                    }
+                    return TRUE;
+                }
+                case IDOK: {
+                    char *path = utf8_from(st->path_edit);
+                    char *kf = utf8_from(st->keyfile_edit);
+                    char *pw = utf8_from(st->password_edit);
+                    char *cf = st->create_mode ? utf8_from(st->confirm_edit) : NULL;
+                    if (!path || !path[0]) {
+                        SetWindowTextW(st->error_label, claviger_tr_w(CLAVIGER_STR_ERR_LOCAL_VAULT_PATH_REQUIRED));
+                        shred(path); shred(kf); shred(pw); shred(cf);
+                        return TRUE;
+                    }
+                    if (!pw || !pw[0]) {
+                        SetWindowTextW(st->error_label, claviger_tr_w(CLAVIGER_STR_ERR_PASSWORD_REQUIRED));
+                        shred(path); shred(kf); shred(pw); shred(cf);
+                        return TRUE;
+                    }
+                    if (st->create_mode && (!cf || strcmp(pw, cf) != 0)) {
+                        SetWindowTextW(st->error_label, claviger_tr_w(CLAVIGER_STR_ERR_PASSWORD_MISMATCH));
+                        shred(path); shred(kf); shred(pw); shred(cf);
+                        return TRUE;
+                    }
+                    shred(cf);
+                    if (st->create_mode) {
+                        size_t len = strlen(path);
+                        const char *ext = ".claviger";
+                        size_t ext_len = strlen(ext);
+                        if (len < ext_len || _stricmp(path + len - ext_len, ext) != 0) {
+                            char *with_ext = malloc(len + ext_len + 1);
+                            if (with_ext) {
+                                memcpy(with_ext, path, len);
+                                memcpy(with_ext + len, ext, ext_len + 1);
+                                shred(path);
+                                path = with_ext;
+                            }
+                        }
+                    }
+                    st->out_path = path;
+                    if (kf && kf[0]) {
+                        st->out_keyfile = kf;
+                    } else {
+                        shred(kf);
+                        st->out_keyfile = NULL;
+                    }
+                    st->out_password = pw;
+                    SetWindowTextW(st->password_edit, L"");
+                    if (st->confirm_edit) SetWindowTextW(st->confirm_edit, L"");
+                    EndDialog(dialog, IDOK);
+                    return TRUE;
+                }
+                case IDCANCEL:
+                    if (st->password_edit) SetWindowTextW(st->password_edit, L"");
+                    if (st->confirm_edit) SetWindowTextW(st->confirm_edit, L"");
+                    EndDialog(dialog, IDCANCEL);
+                    return TRUE;
+            }
+            break;
+        case WM_CLOSE:
+            if (st) {
+                if (st->password_edit) SetWindowTextW(st->password_edit, L"");
+                if (st->confirm_edit) SetWindowTextW(st->confirm_edit, L"");
+            }
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void begin_local_vault_dialog(App *app, BOOL create_mode) {
+    if (app->pending || app->vault || app->local_dialog) return;
+    struct {
+        DLGTEMPLATE tmpl;
+        WORD menu;
+        WORD cls;
+        WORD title;
+    } mem_tmpl;
+    ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+    mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    mem_tmpl.tmpl.cx = 240;
+    mem_tmpl.tmpl.cy = create_mode ? 180 : 150;
+
+    LocalVaultDialogState st;
+    ZeroMemory(&st, sizeof(st));
+    st.app = app;
+    st.create_mode = create_mode;
+    INT_PTR res = DialogBoxIndirectParamW(GetModuleHandleW(NULL), &mem_tmpl.tmpl,
+                                          app->window, local_vault_dialog_proc, (LPARAM)&st);
+    app->local_dialog = NULL;
+    if (res != IDOK || !st.out_path || !st.out_password) {
+        shred(st.out_path);
+        shred(st.out_keyfile);
+        shred(st.out_password);
+        return;
+    }
+    Login *job = calloc(1, sizeof(*job));
+    if (!job) {
+        shred(st.out_path);
+        shred(st.out_keyfile);
+        shred(st.out_password);
+        return;
+    }
+    job->local_mode = TRUE;
+    job->local_create = create_mode;
+    job->local_path = st.out_path;
+    job->keyfile_path = st.out_keyfile;
+    job->password = st.out_password;
+    job->generation = app->generation;
+    job->window = app->window;
+    app->pending = TRUE;
+    EnableWindow(app->submit, FALSE);
+    EnableWindow(app->unlock, FALSE);
+    EnableWindow(app->local_create, FALSE);
+    EnableWindow(app->local_open, FALSE);
+    SetWindowTextW(app->status, L"Opening vault…");
+    HANDLE worker = CreateThread(NULL, 0, sign_in, job, 0, NULL);
+    if (worker) CloseHandle(worker);
+    else {
+        free_login(job);
+        app->pending = FALSE;
+        EnableWindow(app->submit, TRUE);
+        EnableWindow(app->unlock, TRUE);
+        EnableWindow(app->local_create, TRUE);
+        EnableWindow(app->local_open, TRUE);
         SetWindowTextW(app->status, failure(0));
     }
 }
@@ -2272,6 +2543,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->unlock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_UNLOCK_OFFLINE), WS_TABSTOP, UNLOCK_OFFLINE);
             app->remember = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_REMEMBER_OFFLINE), WS_TABSTOP | BS_AUTOCHECKBOX, 0);
             app->forget = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_FORGET_CACHE), WS_TABSTOP, FORGET);
+            app->local_create = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_CREATE_LOCAL_VAULT), WS_TABSTOP, CREATE_LOCAL_VAULT);
+            app->local_open = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_OPEN_LOCAL_VAULT), WS_TABSTOP, OPEN_LOCAL_VAULT);
             app->status = control(app, L"STATIC", L"", WS_VISIBLE, 0);
             app->search = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER, SEARCH);
             app->filter = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_FILTER);
@@ -2378,6 +2651,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                 case SIGN_IN: begin_sign_in(app, FALSE); return 0;
                 case UNLOCK_OFFLINE: begin_sign_in(app, TRUE); return 0;
                 case FORGET: forget_offline(app); update_offline_controls(app); return 0;
+                case CREATE_LOCAL_VAULT: begin_local_vault_dialog(app, TRUE); return 0;
+                case OPEN_LOCAL_VAULT: begin_local_vault_dialog(app, FALSE); return 0;
                 case SERVER_FIELD:
                 case EMAIL_FIELD:
                     if (HIWORD(wparam) == EN_CHANGE && !app->vault) update_offline_controls(app);
@@ -2437,23 +2712,44 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                 app->pending = FALSE;
                 EnableWindow(app->submit, TRUE);
                 EnableWindow(app->unlock, TRUE);
+                EnableWindow(app->local_create, TRUE);
+                EnableWindow(app->local_open, TRUE);
                 if (job->vault) {
-                    restore_account(app->server, job->server);
-                    restore_account(app->email, job->email);
-                    refresh_filters(app, job->vault);
-                    app->vault = job->vault;
-                    app->offline = job->offline;
-                    app->keep_cache = job->remember;
-                    job->vault = NULL;
-                    app->activity = GetTickCount64();
-                    BOOL saved = !job->remember || desktop_cache_save(job->server, job->email, app->vault);
-                    SetWindowTextW(app->status, job->offline ? L"Offline snapshot" :
-                                       saved ? L"" : L"The vault opened, but its offline snapshot could not be saved.");
-                    visibility(app);
-                    populate(app);
-                    SetFocus(app->search);
+                    if (job->local_mode) {
+                        refresh_filters(app, job->vault);
+                        app->vault = job->vault;
+                        app->offline = TRUE;
+                        app->keep_cache = FALSE;
+                        job->vault = NULL;
+                        app->activity = GetTickCount64();
+                        if (job->local_path) {
+                            wchar_t *wp = wide(job->local_path);
+                            if (wp) { SetWindowTextW(app->status, wp); free(wp); }
+                        } else {
+                            SetWindowTextW(app->status, L"");
+                        }
+                        visibility(app);
+                        populate(app);
+                        SetFocus(app->search);
+                    } else {
+                        restore_account(app->server, job->server);
+                        restore_account(app->email, job->email);
+                        refresh_filters(app, job->vault);
+                        app->vault = job->vault;
+                        app->offline = job->offline;
+                        app->keep_cache = job->remember;
+                        job->vault = NULL;
+                        app->activity = GetTickCount64();
+                        BOOL saved = !job->remember || desktop_cache_save(job->server, job->email, app->vault);
+                        SetWindowTextW(app->status, job->offline ? L"Offline snapshot" :
+                                           saved ? L"" : L"The vault opened, but its offline snapshot could not be saved.");
+                        visibility(app);
+                        populate(app);
+                        SetFocus(app->search);
+                    }
                 } else {
-                    SetWindowTextW(app->status, failure(job->status));
+                    SetWindowTextW(app->status, (job->local_mode && job->local_create) ?
+                        claviger_tr_w(CLAVIGER_STR_ERR_LOCAL_VAULT_CREATE_FAILED) : failure(job->status));
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
                     if (app->fixture) fprintf(stderr, "Vault core status %d.\n", job->status);
 #endif
