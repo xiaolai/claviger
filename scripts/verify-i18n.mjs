@@ -324,7 +324,7 @@ function parseAppleStrings(filePath) {
 function parsePlistXMLFallback(xml) {
   // Minimal recursive XML plist parser supporting <plist><dict><key><string>
   const tokens = [];
-  const tagRe = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[\s\S]*?>|<(\/?)([A-Za-z0-9_:-]+)\s*(\/?)>|([^<]+)/g;
+  const tagRe = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[\s\S]*?>|<(\/?)([A-Za-z0-9_:-]+)(?:\s+[^<>]*?)?\s*(\/?)>|([^<]+)/g;
   let m;
   while ((m = tagRe.exec(xml)) !== null) {
     if (m[2]) {
