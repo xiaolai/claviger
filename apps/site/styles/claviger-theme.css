@@ -14,30 +14,30 @@
 :root[data-theme="light"] {
   color-scheme: light dark;
 
-  /* Claviger Paper (Washi) Surfaces — anchored to Icon Keyhole Ivory (#FAF7F0 / #E3DED1) */
-  --background: #FAF7F0;
-  --surface: #F2EEE4;
-  --surface-subtle: #F2EEE4;
+  /* Claviger Crisp White Light Surfaces — pure #FFFFFF canvas with subtle cool-neutral #F8F9FA bands */
+  --background: #FFFFFF;
+  --surface: #F8F9FA;
+  --surface-subtle: #F8F9FA;
   --surface-elevated: #FFFFFF;
-  --surface-code: #ECE7DA;
+  --surface-code: #F3F4F6;
   --card: #FFFFFF;
   --card-foreground: #0E1B2E;
   --popover: #FFFFFF;
   --popover-foreground: #0E1B2E;
   --field-bg: #FFFFFF;
-  --secondary: #EFEAE0;
+  --secondary: #F3F4F6;
   --secondary-foreground: #0E1B2E;
-  --muted: #EFEAE0;
+  --muted: #F3F4F6;
 
   /* Typography & Ink */
   --foreground: #0E1B2E;
   --muted-foreground: #445166;
 
-  /* Icon-Anchored Claviger Navy Primary & Linen Accent */
+  /* Icon-Anchored Claviger Navy Primary & Neutral Accent */
   --primary: #163D78;
   --primary-busy: #123066;
-  --primary-foreground: #FAF7F0;
-  --accent: #E8E2D4;
+  --primary-foreground: #FFFFFF;
+  --accent: #F1F3F5;
   --accent-foreground: #0E1B2E;
   --link-fg: #163D78;
   --link-hover-fg: #123066;
@@ -59,18 +59,18 @@
   --btn-primary-bg: var(--primary);
   --btn-primary-hover: var(--primary-busy);
   --btn-primary-fg: var(--primary-foreground);
-  --btn-primary-shadow: inset 0 1px 0 rgba(250, 247, 240, 0.22), 1px 2px 6px -1px rgba(18, 48, 102, 0.28);
+  --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 1px 2px 6px -1px rgba(18, 48, 102, 0.24);
   --btn-secondary-bg: #FFFFFF;
-  --btn-secondary-hover: #F2EEE4;
+  --btn-secondary-hover: #F8F9FA;
   --btn-secondary-fg: #0E1B2E;
-  --btn-tonal-bg: rgba(38, 92, 163, 0.10);
-  --btn-tonal-hover: rgba(38, 92, 163, 0.16);
+  --btn-tonal-bg: rgba(38, 92, 163, 0.09);
+  --btn-tonal-hover: rgba(38, 92, 163, 0.15);
   --btn-tonal-fg: #123066;
-  --btn-chip-bg: #F5F1E7;
-  --btn-chip-hover-bg: rgba(38, 92, 163, 0.10);
+  --btn-chip-bg: #F8F9FA;
+  --btn-chip-hover-bg: rgba(38, 92, 163, 0.09);
   --btn-chip-hover-fg: #123066;
   --chip-selected-bg: #163D78;
-  --chip-selected-fg: #FAF7F0;
+  --chip-selected-fg: #FFFFFF;
 
   /* Semantic Status (WCAG AA/AAA) */
   --ok: #166534;
@@ -92,13 +92,13 @@
   --tb-shadow-shot: 2px 6px 24px -4px rgba(14, 27, 46, 0.12), 1px 2px 6px rgba(14, 27, 46, 0.06);
 
   /* Audit & Canvas Compatibility Aliases (--gv-*) */
-  --gv-surface-canvas-opaque: #FAF7F0;
+  --gv-surface-canvas-opaque: #FFFFFF;
   --gv-surface-canvas: var(--background);
   --gv-surface-card: #FFFFFF;
   --gv-fg: #0E1B2E;
   --gv-fg-muted: #445166;
   --gv-accent: #163D78;
-  --gv-fg-on-accent: #FAF7F0;
+  --gv-fg-on-accent: #FFFFFF;
   --gv-success: #166534;
   --gv-warning: #92400E;
   --gv-danger: #B91C1C;
@@ -125,15 +125,15 @@
   --site-section-py: clamp(2.75rem, 5vw, 4.5rem);
   --site-hero-py: clamp(2.25rem, 4.5vw, 3.75rem);
   --site-shot-radius: 0.75rem;
-  --site-header-bg: rgba(250, 247, 240, 0.88);
+  --site-header-bg: rgba(255, 255, 255, 0.90);
   --site-selection-bg: rgba(38, 92, 163, 0.20);
   --site-diagram-node-bg: #FFFFFF;
   --site-diagram-accent-bg: rgba(38, 92, 163, 0.10);
   --site-diagram-stroke: rgba(14, 27, 46, 0.24);
   --site-diagram-accent-stroke: #163D78;
 
-  /* Print ink. Intentionally absent from the Sumi overrides so paper stays paper. */
-  --print-paper: #FAF7F0;
+  /* Print ink. Intentionally absent from the Sumi overrides so print stays white paper. */
+  --print-paper: #FFFFFF;
   --print-ink: #0E1B2E;
   --print-rule: rgba(14, 27, 46, 0.35);
 }

@@ -133,12 +133,12 @@ function updateThemeControls() {
   document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
     const labelEl = btn.querySelector("[data-theme-label]");
     if (labelEl) {
-      labelEl.textContent = theme === "dark" ? "Sumi" : "Paper";
+      labelEl.textContent = theme === "dark" ? "Sumi" : "Light";
     }
     btn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
     btn.setAttribute(
       "aria-label",
-      theme === "dark" ? "Switch to Paper light theme" : "Switch to Sumi dark theme"
+      theme === "dark" ? "Switch to Light theme" : "Switch to Sumi dark theme"
     );
   });
 }
