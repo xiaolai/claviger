@@ -527,7 +527,7 @@ function lock() {
   clearGeneratedValue();
   if (creator.open) creator.close();
   resetCreator();
-  closeImportDialog();
+  closeImportDialog(true);
   if (importVaultButton) importVaultButton.hidden = true;
   createSession = undefined;
   newItem.hidden = true;
@@ -3654,8 +3654,9 @@ function clearPendingImport() {
   }
 }
 
-function closeImportDialog() {
-  if (importBusy) return;
+function closeImportDialog(force = false) {
+  if (importBusy && !force) return;
+  if (force) importBusy = false;
   clearPendingImport();
   if (importDialog?.open) importDialog.close();
 }
@@ -3920,13 +3921,9 @@ async function commitWebImport(event) {
         throw Error("Vault size exceeds 32 MB local vault limit.");
       }
 
-      if (localVaultState.fileHandle) {
-        const savedHandle = await persistLocalVaultBytes(sealed, localVaultState.fileName, localVaultState.fileHandle);
-        if (generation !== lockGeneration || !openVault || !localVaultState) return;
-        if (savedHandle) localVaultState.fileHandle = savedHandle;
-      } else {
-        triggerBytesDownload(sealed, localVaultState.fileName);
-      }
+      const savedHandle = await persistLocalVaultBytes(sealed, localVaultState.fileName, localVaultState.fileHandle);
+      if (generation !== lockGeneration || !openVault || !localVaultState) return;
+      if (savedHandle) localVaultState.fileHandle = savedHandle;
 
       // Publish staged payload only after envelope size validation & persistence succeed.
       localVaultState.payload = nextPayload;
@@ -3944,7 +3941,7 @@ async function commitWebImport(event) {
         skipped: duplicatesSkipped,
       });
       importBusy = false;
-      closeImportDialog();
+      closeImportDialog(true);
       return;
     }
 
@@ -4000,7 +3997,7 @@ async function commitWebImport(event) {
       skipped: duplicatesSkipped,
     });
     importBusy = false;
-    closeImportDialog();
+    closeImportDialog(true);
   } catch (err) {
     if ((serverImported > 0 || serverFoldersCreated > 0) && generation === lockGeneration && openVault) {
       try {
@@ -4015,7 +4012,7 @@ async function commitWebImport(event) {
   } finally {
     importBusy = false;
     if (importClose) importClose.disabled = false;
-    if (pendingImportBytes instanceof Uint8Array && !importDialog?.open) {
+    if (pendingImportBytes instanceof Uint8Array && (!importDialog?.open || generation !== lockGeneration)) {
       pendingImportBytes.fill(0);
       pendingImportBytes = null;
     }

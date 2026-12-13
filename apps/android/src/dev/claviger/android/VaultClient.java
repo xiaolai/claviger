@@ -563,37 +563,27 @@ final class VaultClient {
         }
         URI server = origin(session.snapshot.getString("server"));
         // Verify live server Trash state before permanent deletion so items restored on another
-        // device since the last sync are never deleted.
-        Set<String> liveTrashedIds = null;
-        try {
-            JSONObject latest = refresh(session);
-            if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
-            session.vault = latest;
-            liveTrashedIds = new HashSet<>();
-            JSONArray inactive = latest.optJSONArray("inactive");
-            if (inactive != null) {
-                for (int i = 0; i < inactive.length(); i++) {
-                    JSONObject entry = inactive.optJSONObject(i);
-                    if (entry != null && "trash".equals(entry.optString("state", ""))) {
-                        String entryId = entry.optString("id", "");
-                        if (!entryId.isEmpty()) liveTrashedIds.add(entryId.toLowerCase(Locale.US));
-                    }
+        // device since the last sync are never deleted. Fail closed if preflight sync fails.
+        Set<String> liveTrashedIds = new HashSet<>();
+        JSONObject latest = refresh(session);
+        if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
+        session.vault = latest;
+        JSONArray inactive = latest.optJSONArray("inactive");
+        if (inactive != null) {
+            for (int i = 0; i < inactive.length(); i++) {
+                JSONObject entry = inactive.optJSONObject(i);
+                if (entry != null && "trash".equals(entry.optString("state", ""))) {
+                    String entryId = entry.optString("id", "");
+                    if (!entryId.isEmpty()) liveTrashedIds.add(entryId.toLowerCase(Locale.US));
                 }
             }
-        } catch (SecurityException failure) {
-            throw failure;
-        } catch (Exception ignored) {
-            if (!current.getAsBoolean()) throw new IllegalStateException("The vault was locked.");
-            // Live pre-refresh unavailable (e.g., stub transport in isolated unit tests); fall back
-            // to verified caller-confirmed IDs.
-            liveTrashedIds = null;
         }
 
         int deletedCount = 0;
         try {
             for (UUID id : ids) {
                 if (id == null) continue;
-                if (liveTrashedIds != null && !liveTrashedIds.contains(id.toString().toLowerCase(Locale.US))) {
+                if (!liveTrashedIds.contains(id.toString().toLowerCase(Locale.US))) {
                     continue;
                 }
                 if (session.expiresAt <= SystemClock.elapsedRealtime() + RENEWAL_MARGIN_MS) renew(server, session);

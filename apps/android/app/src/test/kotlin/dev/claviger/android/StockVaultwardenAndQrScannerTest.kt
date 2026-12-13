@@ -293,12 +293,15 @@ class StockVaultwardenAndQrScannerTest {
         assertTrue(client.emptyTrashVerified(session, emptyList()) { true })
         assertTrue(calls.isEmpty())
 
-        // Bulk Empty Trash deletes each trashed ID (204 and already-gone 404) and refreshes once.
-        client.emptyTrashVerified(session, listOf(trashOne, trashTwo)) { true }
-        assertEquals(
-            listOf("DELETE" to "/api/ciphers/$trashOne", "DELETE" to "/api/ciphers/$trashTwo"),
-            calls.filter { it.first == "DELETE" },
-        )
+        // Preflight sync failure MUST fail closed without issuing any permanent DELETE requests.
+        var preflightFailed = false
+        try {
+            client.emptyTrashVerified(session, listOf(trashOne, trashTwo)) { true }
+        } catch (_: Exception) {
+            preflightFailed = true
+        }
+        assertTrue("Empty Trash must fail closed when live Trash verification fails", preflightFailed)
+        assertTrue("Zero DELETE requests may fire after preflight failure", calls.none { it.first == "DELETE" })
     }
 
     @Test

@@ -115,10 +115,9 @@ pub(crate) fn encrypt_imported_cipher_sym(
                     if let Some(val) = pk_obj.get(field_name) {
                         if let Some(s) = val.as_str() {
                             if !s.is_empty() {
-                                let already_enc = s.starts_with("2.") || s.starts_with("3.");
                                 let stored = match key {
-                                    Some(k) if !already_enc => encrypt_string_sym(s, k)?,
-                                    _ => s.to_owned(),
+                                    Some(k) => encrypt_string_sym(s, k)?,
+                                    None => s.to_owned(),
                                 };
                                 enc_pk.insert(field_name.to_owned(), Value::String(stored));
                             }
