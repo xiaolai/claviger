@@ -1,29 +1,42 @@
+const APP_STORE_URL = "https://apps.apple.com/app/id6845828909";
 const RELEASES_URL = "https://github.com/xiaolai/claviger/releases/latest";
 
 const OS_DOWNLOADS = {
   macos: {
-    cta: "Download for macOS (.dmg)",
-    note: "macOS 14+ · Apple Silicon & Universal · Notarized .dmg + Homebrew Cask",
+    cta: "Download on the App Store",
+    href: APP_STORE_URL,
+    isApple: true,
+    note: "macOS 14+ · Live on the App Store (Apple Silicon & Universal) · Also Notarized .dmg & Homebrew Cask",
   },
   ios: {
-    cta: "iOS & iPadOS (Releases)",
-    note: "iOS & iPadOS 17+ · Native SwiftUI (pro.claviger.ios) · Face ID & AutoFill",
+    cta: "Download on the App Store",
+    href: APP_STORE_URL,
+    isApple: true,
+    note: "iOS & iPadOS 17+ · Live on the App Store · Face ID, AutoFill & QuickType Passkeys",
   },
   android: {
     cta: "Download Android APK",
-    note: "Android 9+ (Passkeys on 14+) · Jetpack Compose · arm64-v8a APK",
+    href: RELEASES_URL,
+    isApple: false,
+    note: "Android 9+ (Passkeys on 14+) · Jetpack Compose · Signed arm64-v8a APK",
   },
   windows: {
     cta: "Download for Windows (Win32)",
+    href: RELEASES_URL,
+    isApple: false,
     note: "Windows 10/11 · Native Win32 C17 + shared Rust core",
   },
   linux: {
     cta: "Download for Linux (GTK4)",
+    href: RELEASES_URL,
+    isApple: false,
     note: "Linux · Native GTK4 C17 + libsecret + shared Rust core",
   },
   default: {
-    cta: "Download Claviger v0.4.2",
-    note: "v0.4.2 · Signed releases with SHA256SUMS & Cosign bundles",
+    cta: "Download on the App Store",
+    href: APP_STORE_URL,
+    isApple: true,
+    note: "Live on the Apple App Store for macOS 14+ & iOS 17+ · Signed DMG, APK & Cosign bundles on GitHub Releases",
   },
 };
 
@@ -132,11 +145,30 @@ function updateThemeControls() {
 
 function updateDownloadCTA() {
   const cta = document.getElementById("primaryDownloadBtn");
+  const label = document.getElementById("primaryDownloadLabel");
+  const icon = document.getElementById("primaryDownloadIcon");
+  const secondary = document.getElementById("secondaryDownloadBtn");
   const note = document.getElementById("primaryDownloadNote");
   if (!cta || !note) return;
   const info = OS_DOWNLOADS[detectOS()] || OS_DOWNLOADS.default;
-  cta.setAttribute("href", RELEASES_URL);
-  cta.textContent = info.cta;
+  cta.setAttribute("href", info.href);
+  if (label) {
+    label.textContent = info.cta;
+  } else {
+    cta.textContent = info.cta;
+  }
+  if (icon) {
+    icon.hidden = !info.isApple;
+  }
+  if (secondary) {
+    if (info.isApple) {
+      secondary.setAttribute("href", RELEASES_URL);
+      secondary.textContent = "GitHub Releases";
+    } else {
+      secondary.setAttribute("href", APP_STORE_URL);
+      secondary.textContent = "App Store (macOS & iOS)";
+    }
+  }
   note.textContent = info.note;
 }
 

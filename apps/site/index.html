@@ -13,6 +13,7 @@
       content="Open-source password, passkey, TOTP, and SSH key manager powered by Rust. Standalone AES-256-GCM .claviger files or self-hosted Vaultwarden across 8 platforms."
     />
     <meta name="color-scheme" content="light dark" />
+    <meta name="apple-itunes-app" content="app-id=6845828909" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Claviger — Local-First, Zero-Knowledge Password &amp; Passkey Manager" />
     <meta
@@ -101,19 +102,25 @@
                 <a
                   id="primaryDownloadBtn"
                   class="btn btn-primary"
+                  href="https://apps.apple.com/app/id6845828909"
+                  rel="noopener noreferrer"
+                >
+                  <svg id="primaryDownloadIcon" class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+                    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.67-.81 1.12-1.94 1-3.08-.96.04-2.13.64-2.82 1.45-.61.71-1.15 1.86-1.01 2.97 1.08.08 2.16-.54 2.83-1.34z" />
+                  </svg>
+                  <span id="primaryDownloadLabel">Download on the App Store</span>
+                </a>
+                <a class="btn btn-secondary" href="#downloads">All Platforms</a>
+                <a
+                  id="secondaryDownloadBtn"
+                  class="btn btn-tonal"
                   href="https://github.com/xiaolai/claviger/releases/latest"
                   rel="noopener noreferrer"
-                >Download Claviger v0.4.2</a>
-                <a class="btn btn-secondary" href="#downloads">All 8 Platforms</a>
-                <a
-                  class="btn btn-tonal"
-                  href="https://github.com/xiaolai/claviger"
-                  rel="noopener noreferrer"
-                >View Source</a>
+                >GitHub Releases</a>
               </div>
 
               <p id="primaryDownloadNote" class="hero-note">
-                v0.4.2 · Signed releases with SHA256SUMS &amp; Cosign bundles
+                Live on the Apple App Store for macOS 14+ &amp; iOS 17+ · Signed DMG, APK &amp; Cosign bundles on GitHub Releases
               </p>
 
               <div class="brew-bar">
@@ -180,6 +187,85 @@
             </p>
           </div>
 
+          <div class="download-cards">
+            <article class="download-card">
+              <div class="download-card-head">
+                <h3>macOS</h3>
+                <span class="download-pill download-pill-live">App Store Live</span>
+              </div>
+              <p class="download-card-desc">
+                macOS 14+ (Apple Silicon &amp; Universal). Native SwiftUI/AppKit, Touch ID, AutoFill &amp; Passkeys, Quick Access (⌘\), and SSH Agent.
+              </p>
+              <div class="download-card-actions">
+                <a
+                  class="btn btn-primary btn-sm"
+                  href="https://apps.apple.com/app/id6845828909"
+                  rel="noopener noreferrer"
+                >
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+                    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.67-.81 1.12-1.94 1-3.08-.96.04-2.13.64-2.82 1.45-.61.71-1.15 1.86-1.01 2.97 1.08.08 2.16-.54 2.83-1.34z" />
+                  </svg>
+                  <span>App Store</span>
+                </a>
+                <a
+                  class="btn btn-secondary btn-sm"
+                  href="https://github.com/xiaolai/claviger/releases/latest"
+                  rel="noopener noreferrer"
+                >Notarized .dmg</a>
+              </div>
+              <p class="download-card-foot">
+                Homebrew: <code class="inline-code">brew install --cask claviger</code>
+              </p>
+            </article>
+
+            <article class="download-card">
+              <div class="download-card-head">
+                <h3>iOS &amp; iPadOS</h3>
+                <span class="download-pill download-pill-live">App Store Live</span>
+              </div>
+              <p class="download-card-desc">
+                iOS &amp; iPadOS 17+. Native SwiftUI, Face ID unlock, system AutoFill &amp; QuickType Passkeys, and on-device camera QR TOTP scanner.
+              </p>
+              <div class="download-card-actions">
+                <a
+                  class="btn btn-primary btn-sm"
+                  href="https://apps.apple.com/app/id6845828909"
+                  rel="noopener noreferrer"
+                >
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+                    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.67-.81 1.12-1.94 1-3.08-.96.04-2.13.64-2.82 1.45-.61.71-1.15 1.86-1.01 2.97 1.08.08 2.16-.54 2.83-1.34z" />
+                  </svg>
+                  <span>App Store</span>
+                </a>
+                <a class="btn btn-secondary btn-sm" href="/support#setup-faq">AutoFill Setup</a>
+              </div>
+              <p class="download-card-foot">
+                App Store Privacy: Data Not Collected · Zero telemetry
+              </p>
+            </article>
+
+            <article class="download-card">
+              <div class="download-card-head">
+                <h3>Android &amp; Desktop</h3>
+                <span class="download-pill">Signed Releases</span>
+              </div>
+              <p class="download-card-desc">
+                Jetpack Compose Android APK, Win32 &amp; GTK4 desktop clients, Chrome/Brave/Edge MV3 extension, HarmonyOS NEXT, and <code class="inline-code">claviger-cli</code>.
+              </p>
+              <div class="download-card-actions">
+                <a
+                  class="btn btn-secondary btn-sm"
+                  href="https://github.com/xiaolai/claviger/releases/latest"
+                  rel="noopener noreferrer"
+                >GitHub Releases</a>
+                <a class="btn btn-tonal btn-sm" href="#verify">Verify Checksums</a>
+              </div>
+              <p class="download-card-foot">
+                Published with SHA256SUMS &amp; Sigstore Cosign bundles
+              </p>
+            </article>
+          </div>
+
           <div class="table-scroll">
             <table class="platform-table">
               <thead>
@@ -199,7 +285,8 @@
                     SwiftUI/AppKit + AutoFill &amp; Passkey extension, Quick Access (⌘\ over Secure Event Input), Touch ID, SSH Agent, Emergency Kit PDF.
                   </td>
                   <td class="platform-dist">
-                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">Notarized .dmg · Homebrew Cask</a>
+                    <a class="dist-primary" href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a> ·
+                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">Notarized .dmg &amp; Homebrew Cask</a>
                   </td>
                 </tr>
                 <tr>
@@ -208,10 +295,11 @@
                     <span class="platform-req">iOS 17+</span>
                   </td>
                   <td>
-                    Native SwiftUI (pro.claviger.ios), Face ID, AuthenticationServices AutoFill &amp; QuickType Passkeys, local camera QR TOTP scanner.
+                    Native SwiftUI, Face ID, AuthenticationServices AutoFill &amp; QuickType Passkeys, local camera QR TOTP scanner.
                   </td>
                   <td class="platform-dist">
-                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">App Store ready · GitHub Releases</a>
+                    <a class="dist-primary" href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a> ·
+                    <a href="https://github.com/xiaolai/claviger/releases/latest" rel="noopener noreferrer">GitHub Releases</a>
                   </td>
                 </tr>
                 <tr>
@@ -507,6 +595,7 @@ cosign verify-blob --key claviger-release.pub --bundle SHA256SUMS.sigstore.json 
           <a href="/privacy">Privacy Policy</a>
           <a href="/support">Support</a>
           <a href="/guide">Security Guide</a>
+          <a href="https://apps.apple.com/app/id6845828909" rel="noopener noreferrer">App Store</a>
           <a href="https://github.com/xiaolai/claviger" rel="noopener noreferrer">GitHub</a>
           <a href="https://github.com/xiaolai/claviger/releases" rel="noopener noreferrer">Releases</a>
           <a
