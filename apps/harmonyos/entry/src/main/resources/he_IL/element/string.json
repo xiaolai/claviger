@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "פריט חדש"
+    },
+    {
+      "name": "cat_all",
+      "value": "הכל"
+    },
+    {
+      "name": "cat_archive",
+      "value": "ארכיון"
+    },
+    {
+      "name": "cat_card",
+      "value": "כרטיס"
+    },
+    {
+      "name": "cat_cards",
+      "value": "כרטיסים"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "מועדפים"
+    },
+    {
+      "name": "cat_identities",
+      "value": "זהויות"
+    },
+    {
+      "name": "cat_identity",
+      "value": "זהות"
+    },
+    {
+      "name": "cat_login",
+      "value": "כניסה"
+    },
+    {
+      "name": "cat_logins",
+      "value": "פרטי כניסה"
+    },
+    {
+      "name": "cat_note",
+      "value": "הערה"
+    },
+    {
+      "name": "cat_notes",
+      "value": "הערות"
+    },
+    {
+      "name": "cat_trash",
+      "value": "אשפה"
+    },
+    {
+      "name": "detail_protected",
+      "value": "מוגן"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "אמת את הסיסמה הראשית כדי לצפות או להעתיק פריט מוגן זה."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "נדרשת סיסמה ראשית"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "פתח פריט מוגן"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "מועדף"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "שם הפריט"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "עריכת פריט"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "בקש שוב סיסמה ראשית"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "ייצוא מוצפן (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "ייצוא JSON לא מוצפן"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "אזהרה: JSON לא מוצפן שומר את כל הסודות בטקסט גלוי. טפל בזהירות."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "סיסמת הצפנה לייצוא"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "גבה את הכספת כקובץ .claviger מוצפן או כ-JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "ייצוא נתוני כספת"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "קוד אבטחה (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "מספר כרטיס"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "תעודות מזהות"
+    },
+    {
+      "name": "field_password",
+      "value": "סיסמה"
+    },
+    {
+      "name": "field_totp",
+      "value": "קוד אימות (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "תיקייה"
+    },
+    {
+      "name": "folder_none",
+      "value": "ללא תיקייה"
+    },
+    {
+      "name": "folders_add",
+      "value": "הוסף"
+    },
+    {
+      "name": "folders_manage",
+      "value": "ניהול תיקיות"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "שם תיקייה חדשה"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "תיקיות"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "אות ראשונה גדולה"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "נקה"
+    },
+    {
+      "name": "gen_copy",
+      "value": "העתק"
+    },
+    {
+      "name": "gen_digits",
+      "value": "ספרות (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "הוצא תווים מבלבלים"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "עדיין לא הועתקו סיסמאות שנוצרו."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "היסטוריית העתקות"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "כלול מספר"
+    },
+    {
+      "name": "gen_length",
+      "value": "אורך"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "אותיות קטנות (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "ביטוי סיסמה"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "סיסמה"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "קוד PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "ספרות PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "צור מחדש"
+    },
+    {
+      "name": "gen_separator",
+      "value": "מפריד"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "סמלים (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "אותיות גדולות (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "השתמש בסיסמה זו"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "מספר מילים"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "תומך 2FA (חסר TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "כרטיסים שפגו או עומדים לפוג"
+    },
+    {
+      "name": "health_http",
+      "value": "אתרי HTTP לא מוצפנים"
+    },
+    {
+      "name": "health_reused",
+      "value": "סיסמאות בשימוש חוזר"
+    },
+    {
+      "name": "health_score_label",
+      "value": "ציון אבטחת כספת"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "ביקורת מקומית באפס-ידע של הפריטים הפעילים שלך."
+    },
+    {
+      "name": "health_short",
+      "value": "סיסמאות קצרות (<12 תווים)"
+    },
+    {
+      "name": "health_weak",
+      "value": "סיסמאות חלשות"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "קוד 2FA (6 ספרות)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "דוא״ל חשבון"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "הזן קוד 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "סיסמה ראשית"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "כתובת שרת (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "מחולל"
+    },
+    {
+      "name": "tab_health",
+      "value": "אבטחה"
+    },
+    {
+      "name": "tab_settings",
+      "value": "הגדרות"
+    },
+    {
+      "name": "tab_vault",
+      "value": "כספת"
+    },
+    {
+      "name": "trash_banner",
+      "value": "ניתן לשחזר פריטים באשפה או למחוק אותם לצמיתות."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "רוקן אשפה"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "כל הפריטים באשפה יימחקו לצמיתות ולא ניתן יהיה לשחזרם."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "לרוקן את האשפה?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "שחזר"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "אין פריטים בקטגוריה זו"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "נסה חיפוש אחר או הקש + להוספת פריט חדש."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "לא נמצאו פריטים תואמים"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "חפש כניסות, כרטיסים, הערות..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "בחר פריט"
     }
   ]
 }

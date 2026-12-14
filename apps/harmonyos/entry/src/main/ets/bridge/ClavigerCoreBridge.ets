@@ -9,6 +9,7 @@ import {
   CipherType,
   ParsedOtpAuth,
   TotpResult,
+  VaultFolder,
   VaultSession
 } from '../model/VaultTypes';
 import { computeTotp } from '../services/TotpService';
@@ -65,12 +66,25 @@ export interface ImportCommitSummary {
 export interface ClavigerNativeModule {
   createLocalVault?(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
   unlockLocalVault(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
-  unlockRemoteVault(serverUrl: string, email: string, masterPassword: string): string;
+  unlockRemoteVault(serverUrl: string, email: string, masterPassword: string, twoFactorCode?: string): string;
+  unlockRemoteVaultWith2fa?(serverUrl: string, email: string, masterPassword: string, twoFactorCode?: string): string;
+  syncRemoteVault?(): string;
   lockVault(): void;
   listCiphers(): string;
   getCipher(id: string): string;
   saveCipher(cipherJson: string): string;
   deleteCipher(id: string): boolean;
+  softDeleteCipher?(id: string): boolean;
+  archiveCipher?(id: string, archived: boolean): boolean;
+  restoreCipher?(id: string): boolean;
+  permanentDeleteCipher?(id: string): boolean;
+  emptyTrash?(): number;
+  listFolders?(): string;
+  createFolder?(name: string): string;
+  renameFolder?(id: string, name: string): string;
+  deleteFolder?(id: string): boolean;
+  exportVaultEncrypted?(exportPassword: string): string;
+  exportVaultJson?(): string;
   generateTotp(totpUriOrSecret: string, epochSeconds: number): string;
   parseOtpAuthUri(uri: string): string;
   syncVault(): string;
@@ -141,6 +155,7 @@ class ClavigerCoreBridgeImpl {
   // Explicitly non-production Previewer/Simulator gate; always false by default.
   private demoFallbackEnabled: boolean = false;
   private memoryCiphers: CipherItem[] = [];
+  private memoryFolders: VaultFolder[] = [];
   private activeMasterProof: string = '';
   private session: VaultSession = {
     unlocked: false,
@@ -199,6 +214,7 @@ class ClavigerCoreBridgeImpl {
     this.session.unlocked = false;
     this.activeMasterProof = '';
     this.memoryCiphers = [];
+    this.memoryFolders = [];
     if (this.nativeModule !== null && typeof this.nativeModule.lockVault === 'function') {
       try {
         this.nativeModule.lockVault();
@@ -296,13 +312,16 @@ class ClavigerCoreBridgeImpl {
   public unlockRemoteVault(
     serverUrl: string,
     email: string,
-    masterPassword: string
+    masterPassword: string,
+    twoFactorCode?: string
   ): VaultSession {
     if (!serverUrl || !email || !masterPassword) {
       throw new Error('Server URL, email, and master password are required.');
     }
     if (this.nativeModule !== null) {
-      const raw = this.nativeModule.unlockRemoteVault(serverUrl, email, masterPassword);
+      const raw = typeof this.nativeModule.unlockRemoteVaultWith2fa === 'function'
+        ? this.nativeModule.unlockRemoteVaultWith2fa(serverUrl, email, masterPassword, twoFactorCode)
+        : this.nativeModule.unlockRemoteVault(serverUrl, email, masterPassword, twoFactorCode);
       const parsed = JSON.parse(raw) as VaultSession;
       parsed.usingNativeCore = true;
       parsed.isDemoMode = false;
@@ -363,6 +382,7 @@ class ClavigerCoreBridgeImpl {
       id: cipher.id || `cipher-${Date.now()}`,
       type: cipher.type,
       name: cipher.name,
+      folderId: cipher.folderId,
       favorite: cipher.favorite,
       username: cipher.username,
       password: cipher.password,
@@ -384,6 +404,8 @@ class ClavigerCoreBridgeImpl {
       identityLicenseNumber: cipher.identityLicenseNumber,
       fields: cipher.fields || [],
       reprompt: cipher.reprompt === true,
+      deletedDate: cipher.deletedDate,
+      archivedDate: cipher.archivedDate,
       updatedAt: new Date().toISOString()
     };
     if (this.nativeModule !== null) {
@@ -405,12 +427,180 @@ class ClavigerCoreBridgeImpl {
       return false;
     }
     if (this.nativeModule !== null) {
+      if (typeof this.nativeModule.softDeleteCipher === 'function') {
+        return this.nativeModule.softDeleteCipher(id);
+      }
       return this.nativeModule.deleteCipher(id);
+    }
+    this.assertDemoFallbackAllowed();
+    const target = this.memoryCiphers.find((item: CipherItem) => item.id === id);
+    if (!target) {
+      return false;
+    }
+    target.deletedDate = new Date().toISOString();
+    return true;
+  }
+
+  public archiveCipher(id: string, archived: boolean): boolean {
+    if (!this.session.unlocked) {
+      return false;
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.archiveCipher === 'function') {
+      return this.nativeModule.archiveCipher(id, archived);
+    }
+    this.assertDemoFallbackAllowed();
+    const target = this.memoryCiphers.find((item: CipherItem) => item.id === id);
+    if (!target) {
+      return false;
+    }
+    target.archivedDate = archived ? new Date().toISOString() : undefined;
+    return true;
+  }
+
+  public restoreCipher(id: string): boolean {
+    if (!this.session.unlocked) {
+      return false;
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.restoreCipher === 'function') {
+      return this.nativeModule.restoreCipher(id);
+    }
+    this.assertDemoFallbackAllowed();
+    const target = this.memoryCiphers.find((item: CipherItem) => item.id === id);
+    if (!target) {
+      return false;
+    }
+    target.deletedDate = undefined;
+    target.archivedDate = undefined;
+    return true;
+  }
+
+  public permanentDeleteCipher(id: string): boolean {
+    if (!this.session.unlocked) {
+      return false;
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.permanentDeleteCipher === 'function') {
+      return this.nativeModule.permanentDeleteCipher(id);
     }
     this.assertDemoFallbackAllowed();
     const before = this.memoryCiphers.length;
     this.memoryCiphers = this.memoryCiphers.filter((item: CipherItem) => item.id !== id);
     return this.memoryCiphers.length < before;
+  }
+
+  public emptyTrash(): number {
+    if (!this.session.unlocked) {
+      return 0;
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.emptyTrash === 'function') {
+      return this.nativeModule.emptyTrash();
+    }
+    this.assertDemoFallbackAllowed();
+    const before = this.memoryCiphers.length;
+    this.memoryCiphers = this.memoryCiphers.filter(
+      (item: CipherItem) => !item.deletedDate || item.deletedDate.trim().length === 0
+    );
+    return before - this.memoryCiphers.length;
+  }
+
+  public listFolders(): VaultFolder[] {
+    if (!this.session.unlocked) {
+      return [];
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.listFolders === 'function') {
+      try {
+        return JSON.parse(this.nativeModule.listFolders()) as VaultFolder[];
+      } catch {
+        return [];
+      }
+    }
+    if (!this.demoFallbackEnabled) {
+      return [];
+    }
+    return this.memoryFolders.slice();
+  }
+
+  public createFolder(name: string): VaultFolder {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    const trimmed = name.trim();
+    if (trimmed.length === 0) {
+      throw new Error('Folder name cannot be empty.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.createFolder === 'function') {
+      return JSON.parse(this.nativeModule.createFolder(trimmed)) as VaultFolder;
+    }
+    this.assertDemoFallbackAllowed();
+    const created: VaultFolder = { id: `folder-${Date.now()}`, name: trimmed };
+    this.memoryFolders.push(created);
+    return created;
+  }
+
+  public renameFolder(id: string, name: string): VaultFolder {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    const trimmed = name.trim();
+    if (trimmed.length === 0) {
+      throw new Error('Folder name cannot be empty.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.renameFolder === 'function') {
+      return JSON.parse(this.nativeModule.renameFolder(id, trimmed)) as VaultFolder;
+    }
+    this.assertDemoFallbackAllowed();
+    for (let i = 0; i < this.memoryFolders.length; i++) {
+      if (this.memoryFolders[i].id === id) {
+        this.memoryFolders[i] = { id: id, name: trimmed };
+        return this.memoryFolders[i];
+      }
+    }
+    throw new Error('Folder not found.');
+  }
+
+  public deleteFolder(id: string): boolean {
+    if (!this.session.unlocked) {
+      return false;
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.deleteFolder === 'function') {
+      return this.nativeModule.deleteFolder(id);
+    }
+    this.assertDemoFallbackAllowed();
+    const before = this.memoryFolders.length;
+    this.memoryFolders = this.memoryFolders.filter((f: VaultFolder) => f.id !== id);
+    for (let i = 0; i < this.memoryCiphers.length; i++) {
+      if (this.memoryCiphers[i].folderId === id) {
+        this.memoryCiphers[i].folderId = undefined;
+      }
+    }
+    return this.memoryFolders.length < before;
+  }
+
+  public exportVaultEncrypted(exportPassword: string): string {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (!exportPassword || exportPassword.length === 0) {
+      throw new Error('Export password is required.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.exportVaultEncrypted === 'function') {
+      return this.nativeModule.exportVaultEncrypted(exportPassword);
+    }
+    throw new Error('Native vault core exportVaultEncrypted is not loaded.');
+  }
+
+  public exportVaultJson(): string {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.exportVaultJson === 'function') {
+      return this.nativeModule.exportVaultJson();
+    }
+    this.assertDemoFallbackAllowed();
+    return JSON.stringify({
+      encrypted: false,
+      folders: this.memoryFolders,
+      items: this.memoryCiphers
+    }, null, 2);
   }
 
   public generateTotp(totpUriOrSecret: string, epochSeconds?: number): TotpResult {
@@ -545,8 +735,53 @@ export function unlockLocalVault(vaultPath: string, masterPassword: string, keyf
   return clavigerCore.unlockLocalVault(vaultPath, masterPassword, keyfilePath);
 }
 
-export function unlockRemoteVault(serverUrl: string, email: string, masterPassword: string): VaultSession {
-  return clavigerCore.unlockRemoteVault(serverUrl, email, masterPassword);
+export function unlockRemoteVault(
+  serverUrl: string,
+  email: string,
+  masterPassword: string,
+  twoFactorCode?: string
+): VaultSession {
+  return clavigerCore.unlockRemoteVault(serverUrl, email, masterPassword, twoFactorCode);
+}
+
+export function archiveCipher(id: string, archived: boolean): boolean {
+  return clavigerCore.archiveCipher(id, archived);
+}
+
+export function restoreCipher(id: string): boolean {
+  return clavigerCore.restoreCipher(id);
+}
+
+export function permanentDeleteCipher(id: string): boolean {
+  return clavigerCore.permanentDeleteCipher(id);
+}
+
+export function emptyTrash(): number {
+  return clavigerCore.emptyTrash();
+}
+
+export function listFolders(): VaultFolder[] {
+  return clavigerCore.listFolders();
+}
+
+export function createFolder(name: string): VaultFolder {
+  return clavigerCore.createFolder(name);
+}
+
+export function renameFolder(id: string, name: string): VaultFolder {
+  return clavigerCore.renameFolder(id, name);
+}
+
+export function deleteFolder(id: string): boolean {
+  return clavigerCore.deleteFolder(id);
+}
+
+export function exportVaultEncrypted(exportPassword: string): string {
+  return clavigerCore.exportVaultEncrypted(exportPassword);
+}
+
+export function exportVaultJson(): string {
+  return clavigerCore.exportVaultJson();
 }
 
 export function listCiphers(): CipherItem[] {

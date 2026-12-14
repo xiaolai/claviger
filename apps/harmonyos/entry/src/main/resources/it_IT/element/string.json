@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Nuovo elemento"
+    },
+    {
+      "name": "cat_all",
+      "value": "Tutti"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Archivio"
+    },
+    {
+      "name": "cat_card",
+      "value": "Carta"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Carte"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Preferiti"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Identità"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Identità"
+    },
+    {
+      "name": "cat_login",
+      "value": "Accesso"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Accessi"
+    },
+    {
+      "name": "cat_note",
+      "value": "Nota"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Note"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Cestino"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Protetto"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Verifica la password principale per visualizzare o copiare questo elemento protetto."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Password principale richiesta"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Sblocca elemento protetto"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Preferito"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Nome elemento"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Modifica elemento"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Richiedi di nuovo la password principale"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Esporta cifrato (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Esporta JSON in chiaro"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Attenzione: il JSON in chiaro contiene tutti i segreti non cifrati. Gestiscilo con cura."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Password di cifratura esportazione"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Esegui il backup della cassaforte come archivio .claviger o JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Esporta dati cassaforte"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Codice di sicurezza (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Numero carta"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Documenti ufficiali"
+    },
+    {
+      "name": "field_password",
+      "value": "Password"
+    },
+    {
+      "name": "field_totp",
+      "value": "Codice di verifica (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Cartella"
+    },
+    {
+      "name": "folder_none",
+      "value": "Nessuna cartella"
+    },
+    {
+      "name": "folders_add",
+      "value": "Aggiungi"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Gestisci cartelle"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Nome nuova cartella"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "CARTELLE"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Iniziali maiuscole"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Cancella"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Copia"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Cifre (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Escludi caratteri ambigui"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Nessuna password generata copiata."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Cronologia recente"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Includi numero"
+    },
+    {
+      "name": "gen_length",
+      "value": "Lunghezza"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Minuscole (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Passphrase"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Password"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Cifre PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Rigenera"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Separatore"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Simboli (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Maiuscole (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Usa questa password"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Numero di parole"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Compatibile 2FA (TOTP mancante)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Carte scadute o in scadenza"
+    },
+    {
+      "name": "health_http",
+      "value": "Siti HTTP non cifrati"
+    },
+    {
+      "name": "health_reused",
+      "value": "Password riutilizzate"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Punteggio sicurezza cassaforte"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Controllo locale zero-knowledge degli elementi attivi."
+    },
+    {
+      "name": "health_short",
+      "value": "Password corte (<12 caratteri)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Password deboli"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "Codice 2FA (6 cifre)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Email account"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Inserisci codice 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Password principale"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "URL server (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Generatore"
+    },
+    {
+      "name": "tab_health",
+      "value": "Sicurezza"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Impostazioni"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Cassaforte"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Gli elementi nel cestino possono essere ripristinati o eliminati definitivamente."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Svuota cestino"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Tutti gli elementi nel cestino verranno eliminati definitivamente."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Svuotare il cestino?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Ripristina"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Nessun elemento in questa categoria"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Prova un'altra ricerca o tocca + per aggiungere un elemento."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Nessun elemento trovato"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Cerca accessi, carte, note..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Seleziona un elemento"
     }
   ]
 }

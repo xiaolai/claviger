@@ -35,6 +35,8 @@ export struct SignInPage {
   @State localAction: 'open' | 'create' = 'open';
   @State serverUrl: string = 'https://vault.claviger.local';
   @State email: string = '';
+  @State twoFactorCode: string = '';
+  @State showTwoFactorInput: boolean = false;
   @State vaultFilePath: string = '';
   @State createVaultFilePath: string = 'Personal.claviger';
   @State keyFilePath: string = '';
@@ -120,7 +122,12 @@ export struct SignInPage {
           this.keyFilePath.length > 0 ? this.keyFilePath : undefined
         );
       } else {
-        unlockRemoteVault(this.serverUrl, this.email, this.masterPassword);
+        unlockRemoteVault(
+          this.serverUrl,
+          this.email,
+          this.masterPassword,
+          this.twoFactorCode.trim().length > 0 ? this.twoFactorCode.trim() : undefined
+        );
       }
       if (this.biometricHuksEnabled) {
         biometricAuthService.enrollBiometricKey({
@@ -138,7 +145,13 @@ export struct SignInPage {
         this.onUnlocked();
       }
     } catch (err) {
-      this.errorMessage = err instanceof Error ? err.message : 'Unable to unlock vault.';
+      const msg = err instanceof Error ? err.message : 'Unable to unlock vault.';
+      if (msg.indexOf('two_factor_required') >= 0) {
+        this.showTwoFactorInput = true;
+        this.errorMessage = 'Enter your 6-digit 2FA authenticator code.';
+      } else {
+        this.errorMessage = msg;
+      }
     }
   }
 
@@ -395,7 +408,7 @@ export struct SignInPage {
               })
             }
           } else {
-            TextInput({ placeholder: 'Server URL', text: this.serverUrl })
+            TextInput({ placeholder: $r('app.string.signin_server_url_placeholder'), text: this.serverUrl })
               .backgroundColor(getClavigerColors(this.darkMode).bgInput)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .borderRadius(ClavigerRadius.control)
@@ -403,7 +416,7 @@ export struct SignInPage {
                 this.serverUrl = val;
               })
 
-            TextInput({ placeholder: 'Account Email', text: this.email })
+            TextInput({ placeholder: $r('app.string.signin_email_placeholder'), text: this.email })
               .type(InputType.Email)
               .backgroundColor(getClavigerColors(this.darkMode).bgInput)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -411,10 +424,32 @@ export struct SignInPage {
               .onChange((val: string) => {
                 this.email = val;
               })
+
+            if (this.showTwoFactorInput) {
+              TextInput({ placeholder: $r('app.string.signin_2fa_code_placeholder'), text: this.twoFactorCode })
+                .type(InputType.Number)
+                .maxLength(8)
+                .backgroundColor(getClavigerColors(this.darkMode).bgInput)
+                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                .borderRadius(ClavigerRadius.control)
+                .onChange((val: string) => {
+                  this.twoFactorCode = val;
+                })
+            } else {
+              Button($r('app.string.signin_have_2fa_code'))
+                .height(32)
+                .fontSize(ClavigerTypography.chip)
+                .borderRadius(ClavigerRadius.pill)
+                .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+                .fontColor(getClavigerColors(this.darkMode).textSecondary)
+                .onClick(() => {
+                  this.showTwoFactorInput = true;
+                })
+            }
           }
 
           Row({ space: ClavigerSpacing.xs }) {
-            TextInput({ placeholder: 'Master Password', text: this.masterPassword })
+            TextInput({ placeholder: $r('app.string.signin_master_password_placeholder'), text: this.masterPassword })
               .type(this.showMasterPassword ? InputType.Normal : InputType.Password)
               .direction(Direction.Ltr)
               .layoutWeight(1)

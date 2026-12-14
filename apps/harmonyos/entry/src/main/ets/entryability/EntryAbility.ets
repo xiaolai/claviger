@@ -1,6 +1,7 @@
-import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { clavigerCore, ClavigerNativeModule } from '../bridge/ClavigerCoreBridge';
+import { STORAGE_KEY_DARK_MODE } from '../model/VaultTypes';
 import { autoLockService } from '../services/AutoLockService';
 import { biometricAuthService } from '../services/BiometricAuthService';
 import { foldPostureService } from '../services/FoldPostureService';
@@ -30,6 +31,27 @@ export default class EntryAbility extends UIAbility {
     biometricAuthService.initStorageDefaults();
     pinUnlockService.initStorageDefaults();
     autoLockService.initStorageDefaults();
+    try {
+      const isSystemDark =
+        this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+      if (!AppStorage.has(STORAGE_KEY_DARK_MODE)) {
+        AppStorage.setOrCreate(STORAGE_KEY_DARK_MODE, isSystemDark);
+      }
+    } catch {
+      // Previewer fallback when ability configuration is unavailable.
+    }
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    try {
+      if (newConfig.colorMode !== undefined) {
+        const isSystemDark =
+          newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+        AppStorage.setOrCreate(STORAGE_KEY_DARK_MODE, isSystemDark);
+      }
+    } catch {
+      // Ignore configuration update errors in previewer.
+    }
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

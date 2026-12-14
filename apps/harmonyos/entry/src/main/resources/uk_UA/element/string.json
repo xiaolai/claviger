@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Новий запис"
+    },
+    {
+      "name": "cat_all",
+      "value": "Усі"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Архів"
+    },
+    {
+      "name": "cat_card",
+      "value": "Картка"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Картки"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Обране"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Особисті дані"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Особа"
+    },
+    {
+      "name": "cat_login",
+      "value": "Логін"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Логіни"
+    },
+    {
+      "name": "cat_note",
+      "value": "Нотатка"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Нотатки"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Кошик"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Захищено"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Підтвердьте майстер-пароль, щоб переглянути або скопіювати захищений елемент."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Потрібен майстер-пароль"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Розблокувати елемент"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Обране"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Назва елемента"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Редагувати елемент"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Повторно запитувати майстер-пароль"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Експорт із шифруванням (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Експорт відкритого JSON"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Увага: відкритий JSON містить усі секрети без шифрування. Зберігайте обережно."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Пароль шифрування експорту"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Створіть резервну копію сховища у .claviger або JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Експорт даних сховища"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Код безпеки (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Номер картки"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Документи"
+    },
+    {
+      "name": "field_password",
+      "value": "Пароль"
+    },
+    {
+      "name": "field_totp",
+      "value": "Код підтвердження (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Папка"
+    },
+    {
+      "name": "folder_none",
+      "value": "Без папки"
+    },
+    {
+      "name": "folders_add",
+      "value": "Додати"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Керувати папками"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Назва нової папки"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "ПАПКИ"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "З великої літери"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Очистити"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Копіювати"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Цифри (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Виключити схожі символи"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Скопійованих паролів ще немає."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Історія копіювання"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Додати цифру"
+    },
+    {
+      "name": "gen_length",
+      "value": "Довжина"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Малі літери (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Парольна фраза"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Пароль"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Цифр у PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Згенерувати знову"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Роздільник"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Символи (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Великі літери (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Використати пароль"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Кількість слів"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Підтримує 2FA (без TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Прострочені картки"
+    },
+    {
+      "name": "health_http",
+      "value": "Незахищені HTTP-сайти"
+    },
+    {
+      "name": "health_reused",
+      "value": "Повторювані паролі"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Оцінка безпеки сховища"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Локальна перевірка активних записів без передачі даних."
+    },
+    {
+      "name": "health_short",
+      "value": "Короткі паролі (<12 симв.)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Слабкі паролі"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "Код 2FA (6 цифр)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Електронна пошта"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Ввести код 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Майстер-пароль"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "URL сервера (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Генератор"
+    },
+    {
+      "name": "tab_health",
+      "value": "Безпека"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Налаштування"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Сховище"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Елементи в кошику можна відновити або видалити назавжди."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Очистити кошик"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Усі елементи в кошику буде видалено назавжди без можливості відновлення."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Очистити кошик?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Відновити"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "У цій категорії немає записів"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Спробуйте інший запит або натисніть +, щоб додати елемент."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Збігів не знайдено"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Пошук логінів, карток, нотаток..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Виберіть елемент"
     }
   ]
 }

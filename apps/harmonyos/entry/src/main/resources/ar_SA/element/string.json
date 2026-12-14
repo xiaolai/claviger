@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "عنصر جديد"
+    },
+    {
+      "name": "cat_all",
+      "value": "الكل"
+    },
+    {
+      "name": "cat_archive",
+      "value": "الأرشيف"
+    },
+    {
+      "name": "cat_card",
+      "value": "بطاقة"
+    },
+    {
+      "name": "cat_cards",
+      "value": "البطاقات"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "المفضلة"
+    },
+    {
+      "name": "cat_identities",
+      "value": "الهويات"
+    },
+    {
+      "name": "cat_identity",
+      "value": "هوية"
+    },
+    {
+      "name": "cat_login",
+      "value": "تسجيل"
+    },
+    {
+      "name": "cat_logins",
+      "value": "تسجيلات الدخول"
+    },
+    {
+      "name": "cat_note",
+      "value": "ملاحظة"
+    },
+    {
+      "name": "cat_notes",
+      "value": "الملاحظات"
+    },
+    {
+      "name": "cat_trash",
+      "value": "سلة المهملات"
+    },
+    {
+      "name": "detail_protected",
+      "value": "محمي"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "تحقق من كلمة المرور الرئيسية لعرض أو نسخ تفاصيل هذا العنصر المحمي."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "كلمة المرور الرئيسية مطلوبة"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "فتح العنصر المحمي"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "مفضل"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "اسم العنصر"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "تعديل العنصر"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "إعادة طلب كلمة المرور الرئيسية"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "تصدير مشفر (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "تصدير JSON غير مشفر"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "تحذير: يحتوي ملف JSON غير المشفر على جميع الأسرار كنص عادي. تعامل معه بحذر."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "كلمة مرور تشفير التصدير"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "انسخ خزينتك احتياطياً كملف .claviger مشفر أو JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "تصدير بيانات الخزينة"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "رمز الأمان (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "رقم البطاقة"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "الهويات الحكومية"
+    },
+    {
+      "name": "field_password",
+      "value": "كلمة المرور"
+    },
+    {
+      "name": "field_totp",
+      "value": "رمز التحقق (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "المجلد"
+    },
+    {
+      "name": "folder_none",
+      "value": "بدون مجلد"
+    },
+    {
+      "name": "folders_add",
+      "value": "إضافة"
+    },
+    {
+      "name": "folders_manage",
+      "value": "إدارة المجلدات"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "اسم المجلد الجديد"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "المجلدات"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "حرف كبير في البداية"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "مسح"
+    },
+    {
+      "name": "gen_copy",
+      "value": "نسخ"
+    },
+    {
+      "name": "gen_digits",
+      "value": "أرقام (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "استبعاد الأحرف المتشابهة"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "لم يتم نسخ أي كلمات مرور مولدة بعد."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "سجل النسخ الأخير"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "تضمين رقم"
+    },
+    {
+      "name": "gen_length",
+      "value": "الطول"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "أحرف صغيرة (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "عبارة مرور"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "كلمة مرور"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "رمز PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "أرقام PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "إعادة توليد"
+    },
+    {
+      "name": "gen_separator",
+      "value": "الفاصل"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "رموز (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "أحرف كبيرة (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "استخدام كلمة المرور هذه"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "عدد الكلمات"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "يدعم 2FA (بدون TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "بطاقات منتهية أو قريبة الانتهاء"
+    },
+    {
+      "name": "health_http",
+      "value": "مواقع HTTP غير مشفرة"
+    },
+    {
+      "name": "health_reused",
+      "value": "كلمات مرور مكررة"
+    },
+    {
+      "name": "health_score_label",
+      "value": "نقاط أمان الخزينة"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "تدقيق محلي بمعرفة صفرية لعناصر خزينتك النشطة."
+    },
+    {
+      "name": "health_short",
+      "value": "كلمات مرور قصيرة (<12 حرفاً)"
+    },
+    {
+      "name": "health_weak",
+      "value": "كلمات مرور ضعيفة"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "رمز التحقق 2FA (6 أرقام)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "البريد الإلكتروني"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "إدخال رمز 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "كلمة المرور الرئيسية"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "رابط الخادم (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "المولّد"
+    },
+    {
+      "name": "tab_health",
+      "value": "الأمان"
+    },
+    {
+      "name": "tab_settings",
+      "value": "الإعدادات"
+    },
+    {
+      "name": "tab_vault",
+      "value": "الخزينة"
+    },
+    {
+      "name": "trash_banner",
+      "value": "يمكن استعادة العناصر في سلة المهملات أو حذفها نهائياً."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "إفراغ السلة"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "سيتم حذف جميع العناصر في سلة المهملات نهائياً ولا يمكن استعادتها."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "إفراغ سلة المهملات؟"
+    },
+    {
+      "name": "trash_restore",
+      "value": "استعادة"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "لا توجد عناصر في هذه الفئة"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "جرّب بحثاً آخر أو اضغط + لإضافة عنصر جديد."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "لا توجد نتائج مطابقة"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "ابحث في الحسابات، البطاقات، الملاحظات..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "اختر عنصراً"
     }
   ]
 }

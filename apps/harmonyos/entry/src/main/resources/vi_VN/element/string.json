@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Mục mới"
+    },
+    {
+      "name": "cat_all",
+      "value": "Tất cả"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Lưu trữ"
+    },
+    {
+      "name": "cat_card",
+      "value": "Thẻ"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Thẻ"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Yêu thích"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Danh tính"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Danh tính"
+    },
+    {
+      "name": "cat_login",
+      "value": "Đăng nhập"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Đăng nhập"
+    },
+    {
+      "name": "cat_note",
+      "value": "Ghi chú"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Ghi chú"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Thùng rác"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Được bảo vệ"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Xác minh mật khẩu chính để xem hoặc sao chép mục được bảo vệ này."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Yêu cầu mật khẩu chính"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Mở khóa mục được bảo vệ"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Yêu thích"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Tên mục"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Chỉnh sửa mục"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Hỏi lại mật khẩu chính"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Xuất tệp mã hóa (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Xuất JSON giải mã"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Cảnh báo: JSON giải mã lưu tất cả bí mật dạng văn bản thuần. Hãy bảo quản cẩn thận."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Mật khẩu mã hóa xuất tệp"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Sao lưu kho lưu trữ dưới dạng tệp .claviger mã hóa hoặc JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Xuất dữ liệu kho"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Mã bảo mật (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Số thẻ"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Giấy tờ tùy thân"
+    },
+    {
+      "name": "field_password",
+      "value": "Mật khẩu"
+    },
+    {
+      "name": "field_totp",
+      "value": "Mã xác thực (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Thư mục"
+    },
+    {
+      "name": "folder_none",
+      "value": "Không có thư mục"
+    },
+    {
+      "name": "folders_add",
+      "value": "Thêm"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Quản lý thư mục"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Tên thư mục mới"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "THƯ MỤC"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Viết hoa chữ cái đầu"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Xóa"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Sao chép"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Chữ số (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Loại trừ ký tự dễ nhầm"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Chưa có mật khẩu nào được sao chép."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Lịch sử sao chép gần đây"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Bao gồm chữ số"
+    },
+    {
+      "name": "gen_length",
+      "value": "Độ dài"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Chữ thường (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Cụm mật khẩu"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Mật khẩu"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "Mã PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Số chữ số PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Tạo lại"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Ký tự phân tách"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Ký hiệu (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Chữ hoa (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Dùng mật khẩu này"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Số lượng từ"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Hỗ trợ 2FA (chưa có TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Thẻ hết hạn hoặc sắp hết hạn"
+    },
+    {
+      "name": "health_http",
+      "value": "Trang web HTTP không mã hóa"
+    },
+    {
+      "name": "health_reused",
+      "value": "Mật khẩu dùng lại"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Điểm bảo mật kho"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Kiểm tra bảo mật không kiến thức cục bộ cho các mục đang hoạt động."
+    },
+    {
+      "name": "health_short",
+      "value": "Mật khẩu ngắn (<12 ký tự)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Mật khẩu yếu"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "Mã xác thực 2FA (6 chữ số)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Email tài khoản"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Nhập mã 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Mật khẩu chính"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "URL máy chủ (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Trình tạo"
+    },
+    {
+      "name": "tab_health",
+      "value": "Sức khỏe"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Cài đặt"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Kho"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Các mục trong thùng rác có thể khôi phục hoặc xóa vĩnh viễn."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Dọn sạch thùng rác"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Tất cả mục trong thùng rác sẽ bị xóa vĩnh viễn và không thể khôi phục."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Dọn sạch thùng rác?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Khôi phục"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Không có mục nào trong danh mục này"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Thử tìm kiếm khác hoặc nhấn + để thêm mục mới."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Không tìm thấy mục phù hợp"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Tìm đăng nhập, thẻ, ghi chú..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Chọn một mục"
     }
   ]
 }

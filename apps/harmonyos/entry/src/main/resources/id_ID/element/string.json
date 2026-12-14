@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Item Baru"
+    },
+    {
+      "name": "cat_all",
+      "value": "Semua"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Arsip"
+    },
+    {
+      "name": "cat_card",
+      "value": "Kartu"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Kartu"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Favorit"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Identitas"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Identitas"
+    },
+    {
+      "name": "cat_login",
+      "value": "Masuk"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Akun Masuk"
+    },
+    {
+      "name": "cat_note",
+      "value": "Catatan"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Catatan"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Sampah"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Dilindungi"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Verifikasi kata sandi utama untuk melihat atau menyalin item terlindungi ini."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Kata Sandi Utama Diperlukan"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Buka Item Terlindungi"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Favorit"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Nama Item"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Edit Item"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Minta Ulang Kata Sandi Utama"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Ekspor Terenkripsi (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Ekspor JSON Tanpa Enkripsi"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Peringatan: JSON tanpa enkripsi menyimpan semua rahasia dalam teks biasa."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Kata sandi enkripsi ekspor"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Cadangkan brankas sebagai arsip .claviger terenkripsi atau JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Ekspor Data Brankas"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Kode Keamanan (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Nomor Kartu"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "ID Pemerintah"
+    },
+    {
+      "name": "field_password",
+      "value": "Kata Sandi"
+    },
+    {
+      "name": "field_totp",
+      "value": "Kode Verifikasi (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Folder"
+    },
+    {
+      "name": "folder_none",
+      "value": "Tanpa Folder"
+    },
+    {
+      "name": "folders_add",
+      "value": "Tambah"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Kelola Folder"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Nama folder baru"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "FOLDER"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Huruf Kapital Awal"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Hapus"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Salin"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Angka (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Kecualikan Karakter Ambigu"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Belum ada kata sandi yang disalin."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Riwayat Salinan Terbaru"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Sertakan Angka"
+    },
+    {
+      "name": "gen_length",
+      "value": "Panjang"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Huruf Kecil (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Frasa Sandi"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Kata Sandi"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Digit PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Buat Ulang"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Pemisah"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Simbol (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Huruf Besar (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Gunakan Kata Sandi Ini"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Jumlah Kata"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Mendukung 2FA (Tanpa TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Kartu Kedaluwarsa atau Segera Habis"
+    },
+    {
+      "name": "health_http",
+      "value": "Situs HTTP Tidak Terenkripsi"
+    },
+    {
+      "name": "health_reused",
+      "value": "Kata Sandi Dipakai Ulang"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Skor Keamanan Brankas"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Audit lokal zero-knowledge untuk item brankas aktif Anda."
+    },
+    {
+      "name": "health_short",
+      "value": "Kata Sandi Pendek (<12 karakter)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Kata Sandi Lemah"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "Kode 2FA (6 digit)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Email Akun"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Masukkan Kode 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Kata Sandi Utama"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "URL Server (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Generator"
+    },
+    {
+      "name": "tab_health",
+      "value": "Kesehatan"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Pengaturan"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Brankas"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Item di Sampah dapat dipulihkan atau dihapus secara permanen."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Kosongkan Sampah"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Semua item di Sampah akan dihapus permanen dan tidak dapat dipulihkan."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Kosongkan Sampah?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Pulihkan"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Tidak ada item di kategori ini"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Coba pencarian lain atau ketuk + untuk menambah item baru."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Tidak ada item yang cocok"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Cari akun, kartu, catatan..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Pilih Item"
     }
   ]
 }

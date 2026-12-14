@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Nuevo elemento"
+    },
+    {
+      "name": "cat_all",
+      "value": "Todo"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Archivo"
+    },
+    {
+      "name": "cat_card",
+      "value": "Tarjeta"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Tarjetas"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Favoritos"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Identidades"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Identidad"
+    },
+    {
+      "name": "cat_login",
+      "value": "Inicio"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Inicios de sesión"
+    },
+    {
+      "name": "cat_note",
+      "value": "Nota"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Notas"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Papelera"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Protegido"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Verifica tu contraseña maestra para ver o copiar este elemento protegido."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Contraseña maestra requerida"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Desbloquear elemento protegido"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Favorito"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Nombre del elemento"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Editar elemento"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Solicitar contraseña maestra"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Exportar cifrado (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Exportar JSON descifrado"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Advertencia: el JSON descifrado guarda todos los secretos en texto plano."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Contraseña de cifrado de exportación"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Respalda tu bóveda como archivo .claviger cifrado o JSON descifrado."
+    },
+    {
+      "name": "export_title",
+      "value": "Exportar datos de la bóveda"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Código de seguridad (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Número de tarjeta"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Documentos oficiales"
+    },
+    {
+      "name": "field_password",
+      "value": "Contraseña"
+    },
+    {
+      "name": "field_totp",
+      "value": "Código de verificación (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Carpeta"
+    },
+    {
+      "name": "folder_none",
+      "value": "Sin carpeta"
+    },
+    {
+      "name": "folders_add",
+      "value": "Añadir"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Gestionar carpetas"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Nombre de nueva carpeta"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "CARPETAS"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Capitalizar palabras"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Limpiar"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Copiar"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Dígitos (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Excluir caracteres ambiguos"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Aún no se han copiado contraseñas generadas."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Historial reciente"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Incluir número"
+    },
+    {
+      "name": "gen_length",
+      "value": "Longitud"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Minúsculas (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Frase clave"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Contraseña"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Dígitos del PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Regenerar"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Separador"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Símbolos (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Mayúsculas (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Usar esta contraseña"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Número de palabras"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Compatible con 2FA (sin TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Tarjetas caducadas o por caducar"
+    },
+    {
+      "name": "health_http",
+      "value": "Sitios HTTP sin cifrar"
+    },
+    {
+      "name": "health_reused",
+      "value": "Contraseñas reutilizadas"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Puntuación de seguridad"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Auditoría local de conocimiento cero de tus elementos activos."
+    },
+    {
+      "name": "health_short",
+      "value": "Contraseñas cortas (<12 car.)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Contraseñas débiles"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "Código 2FA (6 dígitos)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Correo electrónico"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Introducir código 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Contraseña maestra"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "URL del servidor (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Generador"
+    },
+    {
+      "name": "tab_health",
+      "value": "Salud"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Ajustes"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Bóveda"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Los elementos en la papelera se pueden restaurar o eliminar permanentemente."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Vaciar papelera"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Todos los elementos de la papelera se borrarán permanentemente."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "¿Vaciar papelera?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Restaurar"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "No hay elementos en esta categoría"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Prueba otra búsqueda o pulsa + para añadir un nuevo elemento."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Sin coincidencias"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Buscar inicios, tarjetas, notas..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Selecciona un elemento"
     }
   ]
 }

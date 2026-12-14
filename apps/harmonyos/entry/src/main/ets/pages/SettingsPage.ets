@@ -5,6 +5,8 @@ import util from '@ohos.util';
 import { i18n } from '@kit.LocalizationKit';
 import {
   clavigerCore,
+  exportVaultEncrypted,
+  exportVaultJson,
   importCommit,
   importPreview,
   ImportPreviewResult,
@@ -115,6 +117,11 @@ export struct SettingsPage {
   @State importFileLabel: string = '';
   @State importPreviewData: ImportPreviewResult | null = null;
   @State importStatusMessage: string = '';
+  @State showLanguagePicker: boolean = false;
+  @State showExportEncryptedForm: boolean = false;
+  @State exportPassword: string = '';
+  @State showExportJsonConfirm: boolean = false;
+  @State exportStatusMessage: string = '';
   private stagedImportBase64: string = '';
 
   aboutToAppear(): void {
@@ -138,20 +145,66 @@ export struct SettingsPage {
     return 'System';
   }
 
-  private cyclePreferredLanguage(): void {
-    let currentIdx = 0;
-    for (let i = 0; i < LANGUAGE_OPTIONS.length; i++) {
-      if (LANGUAGE_OPTIONS[i].code === this.preferredLocale) {
-        currentIdx = i;
-        break;
-      }
-    }
-    const nextOption = LANGUAGE_OPTIONS[(currentIdx + 1) % LANGUAGE_OPTIONS.length];
-    this.preferredLocale = nextOption.code;
+  private selectPreferredLanguage(code: string): void {
+    this.preferredLocale = code;
+    this.showLanguagePicker = false;
     try {
-      i18n.System.setAppPreferredLanguage(nextOption.code);
+      i18n.System.setAppPreferredLanguage(code);
     } catch {
       // Previewer fallback when LocalizationKit system call is unavailable.
+    }
+  }
+
+  private async saveTextFileWithPicker(defaultFileName: string, suffix: string, content: string): Promise<string> {
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [defaultFileName];
+    options.fileSuffixChoices = [suffix];
+    const documentPicker = new picker.DocumentViewPicker();
+    const uris = await documentPicker.save(options);
+    if (!uris || uris.length === 0) {
+      return '';
+    }
+    const targetUri = uris[0];
+    const file = fs.openSync(targetUri, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(file.fd, content);
+    } finally {
+      fs.closeSync(file);
+    }
+    return targetUri.split('/').pop() || targetUri;
+  }
+
+  private async handleExportEncrypted(): Promise<void> {
+    this.exportStatusMessage = '';
+    const pw = this.exportPassword;
+    this.exportPassword = '';
+    if (pw.length === 0) {
+      this.exportStatusMessage = 'Export password is required.';
+      return;
+    }
+    try {
+      const payload = exportVaultEncrypted(pw);
+      const savedName = await this.saveTextFileWithPicker('claviger-export.claviger', '.claviger', payload);
+      this.showExportEncryptedForm = false;
+      this.exportStatusMessage = savedName.length > 0
+        ? `Exported encrypted vault: ${savedName}`
+        : 'Export cancelled.';
+    } catch (err) {
+      this.exportStatusMessage = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private async handleExportJson(): Promise<void> {
+    this.exportStatusMessage = '';
+    this.showExportJsonConfirm = false;
+    try {
+      const payload = exportVaultJson();
+      const savedName = await this.saveTextFileWithPicker('claviger-export.json', '.json', payload);
+      this.exportStatusMessage = savedName.length > 0
+        ? `Exported decrypted JSON: ${savedName}`
+        : 'Export cancelled.';
+    } catch (err) {
+      this.exportStatusMessage = err instanceof Error ? err.message : String(err);
     }
   }
 
@@ -444,7 +497,7 @@ export struct SettingsPage {
                 .onChange((val: string) => {
                   this.enrollMasterPassword = val;
                 })
-              Button('Confirm')
+              Button($r('app.string.common_confirm'))
                 .height(ClavigerLayout.compactTouchTarget)
                 .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
                 .fontColor(getClavigerColors(this.darkMode).textOnAccent)
@@ -545,7 +598,7 @@ export struct SettingsPage {
                   .onChange((val: string) => {
                     this.enrollPinValue = val;
                   })
-                Button('Save PIN')
+                Button($r('app.string.settings_save_pin'))
                   .height(ClavigerLayout.compactTouchTarget)
                   .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
                   .fontColor(getClavigerColors(this.darkMode).textOnAccent)
@@ -582,9 +635,46 @@ export struct SettingsPage {
               .backgroundColor(getClavigerColors(this.darkMode).bgChip)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .borderRadius(ClavigerRadius.control)
-              .onClick(() => this.cyclePreferredLanguage())
+              .onClick(() => {
+                this.showLanguagePicker = !this.showLanguagePicker;
+              })
           }
           .width('100%')
+
+          if (this.showLanguagePicker) {
+            Column({ space: ClavigerSpacing.xs }) {
+              ForEach(LANGUAGE_OPTIONS, (opt: LanguageOption) => {
+                Row() {
+                  Text(opt.label)
+                    .fontSize(ClavigerTypography.rowTitle)
+                    .fontColor(
+                      this.preferredLocale === opt.code
+                        ? getClavigerColors(this.darkMode).accentPrimary
+                        : getClavigerColors(this.darkMode).textPrimary
+                    )
+                    .fontWeight(this.preferredLocale === opt.code ? FontWeight.Bold : FontWeight.Regular)
+                    .layoutWeight(1)
+                  if (this.preferredLocale === opt.code) {
+                    SymbolGlyph($r('sys.symbol.checkmark'))
+                      .fontSize(16)
+                      .fontColor([getClavigerColors(this.darkMode).accentPrimary])
+                  }
+                }
+                .width('100%')
+                .constraintSize({ minHeight: ClavigerLayout.minTouchTarget })
+                .padding({ left: ClavigerSpacing.sm, right: ClavigerSpacing.sm })
+                .backgroundColor(getClavigerColors(this.darkMode).bgCanvas)
+                .borderRadius(ClavigerRadius.control)
+                .onClick(() => {
+                  this.selectPreferredLanguage(opt.code);
+                })
+              }, (opt: LanguageOption) => opt.code)
+            }
+            .width('100%')
+            .padding(ClavigerSpacing.xs)
+            .backgroundColor(getClavigerColors(this.darkMode).bgInput)
+            .borderRadius(ClavigerRadius.control)
+          }
 
           Row() {
             Text($r('app.string.settings_lock_on_fold'))
@@ -706,7 +796,7 @@ export struct SettingsPage {
                     this.handleConfirmImport();
                   })
 
-                Button('Cancel')
+                Button($r('app.string.common_cancel'))
                   .height(ClavigerLayout.compactTouchTarget)
                   .backgroundColor(getClavigerColors(this.darkMode).bgChip)
                   .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -724,6 +814,106 @@ export struct SettingsPage {
 
           if (this.importStatusMessage.length > 0) {
             Text(this.importStatusMessage)
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).accentPrimary)
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .padding(ClavigerSpacing.md)
+        .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+        .borderRadius(ClavigerRadius.row)
+
+        Column({ space: ClavigerSpacing.sm }) {
+          Text($r('app.string.export_title'))
+            .fontSize(ClavigerTypography.rowTitle)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(getClavigerColors(this.darkMode).textPrimary)
+          Text($r('app.string.export_subtitle'))
+            .fontSize(ClavigerTypography.rowSubtitle)
+            .fontColor(getClavigerColors(this.darkMode).textSecondary)
+
+          Row({ space: ClavigerSpacing.sm }) {
+            Button($r('app.string.export_encrypted_btn'))
+              .height(ClavigerLayout.compactTouchTarget)
+              .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+              .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+              .borderRadius(ClavigerRadius.control)
+              .enabled(this.session.unlocked)
+              .onClick(() => {
+                this.showExportEncryptedForm = !this.showExportEncryptedForm;
+                this.showExportJsonConfirm = false;
+                this.exportStatusMessage = '';
+              })
+
+            Button($r('app.string.export_json_btn'))
+              .height(ClavigerLayout.compactTouchTarget)
+              .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              .borderRadius(ClavigerRadius.control)
+              .enabled(this.session.unlocked)
+              .onClick(() => {
+                this.showExportJsonConfirm = !this.showExportJsonConfirm;
+                this.showExportEncryptedForm = false;
+                this.exportStatusMessage = '';
+              })
+          }
+
+          if (this.showExportEncryptedForm) {
+            Row({ space: ClavigerSpacing.sm }) {
+              TextInput({ placeholder: $r('app.string.export_password_placeholder'), text: this.exportPassword })
+                .type(InputType.Password)
+                .layoutWeight(1)
+                .backgroundColor(getClavigerColors(this.darkMode).bgInput)
+                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                .borderRadius(ClavigerRadius.control)
+                .onChange((val: string) => {
+                  this.exportPassword = val;
+                })
+              Button($r('app.string.common_save'))
+                .height(ClavigerLayout.compactTouchTarget)
+                .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+                .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+                .borderRadius(ClavigerRadius.control)
+                .onClick(() => {
+                  this.handleExportEncrypted();
+                })
+            }
+            .width('100%')
+          }
+
+          if (this.showExportJsonConfirm) {
+            Column({ space: ClavigerSpacing.xs }) {
+              Text($r('app.string.export_json_warning'))
+                .fontSize(ClavigerTypography.rowSubtitle)
+                .fontColor(getClavigerColors(this.darkMode).statusWarning)
+              Row({ space: ClavigerSpacing.sm }) {
+                Button($r('app.string.common_confirm'))
+                  .height(ClavigerLayout.compactTouchTarget)
+                  .backgroundColor(getClavigerColors(this.darkMode).statusDanger)
+                  .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+                  .borderRadius(ClavigerRadius.control)
+                  .onClick(() => {
+                    this.handleExportJson();
+                  })
+                Button($r('app.string.common_cancel'))
+                  .height(ClavigerLayout.compactTouchTarget)
+                  .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+                  .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                  .borderRadius(ClavigerRadius.control)
+                  .onClick(() => {
+                    this.showExportJsonConfirm = false;
+                  })
+              }
+            }
+            .width('100%')
+            .padding(ClavigerSpacing.sm)
+            .backgroundColor(getClavigerColors(this.darkMode).bgCanvas)
+            .borderRadius(ClavigerRadius.control)
+          }
+
+          if (this.exportStatusMessage.length > 0) {
+            Text(this.exportStatusMessage)
               .fontSize(ClavigerTypography.rowSubtitle)
               .fontColor(getClavigerColors(this.darkMode).accentPrimary)
           }

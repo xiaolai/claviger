@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "รายการใหม่"
+    },
+    {
+      "name": "cat_all",
+      "value": "ทั้งหมด"
+    },
+    {
+      "name": "cat_archive",
+      "value": "คลังเก็บ"
+    },
+    {
+      "name": "cat_card",
+      "value": "บัตร"
+    },
+    {
+      "name": "cat_cards",
+      "value": "บัตร"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "รายการโปรด"
+    },
+    {
+      "name": "cat_identities",
+      "value": "ข้อมูลส่วนตัว"
+    },
+    {
+      "name": "cat_identity",
+      "value": "ตัวตน"
+    },
+    {
+      "name": "cat_login",
+      "value": "เข้าสู่ระบบ"
+    },
+    {
+      "name": "cat_logins",
+      "value": "ข้อมูลเข้าสู่ระบบ"
+    },
+    {
+      "name": "cat_note",
+      "value": "บันทึก"
+    },
+    {
+      "name": "cat_notes",
+      "value": "บันทึกนิรภัย"
+    },
+    {
+      "name": "cat_trash",
+      "value": "ถังขยะ"
+    },
+    {
+      "name": "detail_protected",
+      "value": "ได้รับการปกป้อง"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "ยืนยันรหัสผ่านหลักเพื่อดูหรือคัดลอกรายละเอียดของรายการที่ปกป้องนี้"
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "ต้องใช้รหัสผ่านหลัก"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "ปลดล็อกรายการที่ปกป้อง"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "รายการโปรด"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "ชื่อรายการ"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "แก้ไขรายการ"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "ถามรหัสผ่านหลักซ้ำ"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "ส่งออกแบบเข้ารหัส (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "ส่งออก JSON แบบไม่เข้ารหัส"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "คำเตือน: JSON แบบไม่เข้ารหัสเก็บความลับทั้งหมดเป็นข้อความธรรมดา โปรดจัดการอย่างระมัดระวัง"
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "รหัสผ่านสำหรับการส่งออก"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "สำรองข้อมูลตู้เซฟเป็นไฟล์ .claviger ที่เข้ารหัสหรือ JSON"
+    },
+    {
+      "name": "export_title",
+      "value": "ส่งออกข้อมูลตู้เซฟ"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "รหัสความปลอดภัย (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "หมายเลขบัตร"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "เลขประจำตัวราชการ"
+    },
+    {
+      "name": "field_password",
+      "value": "รหัสผ่าน"
+    },
+    {
+      "name": "field_totp",
+      "value": "รหัสยืนยัน (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "โฟลเดอร์"
+    },
+    {
+      "name": "folder_none",
+      "value": "ไม่มีโฟลเดอร์"
+    },
+    {
+      "name": "folders_add",
+      "value": "เพิ่ม"
+    },
+    {
+      "name": "folders_manage",
+      "value": "จัดการโฟลเดอร์"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "ชื่อโฟลเดอร์ใหม่"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "โฟลเดอร์"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "ขึ้นต้นด้วยตัวพิมพ์ใหญ่"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "ล้าง"
+    },
+    {
+      "name": "gen_copy",
+      "value": "คัดลอก"
+    },
+    {
+      "name": "gen_digits",
+      "value": "ตัวเลข (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "ยกเว้นอักขระที่สับสนง่าย"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "ยังไม่มีรหัสผ่านที่คัดลอก"
+    },
+    {
+      "name": "gen_history_title",
+      "value": "ประวัติการคัดลอกล่าสุด"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "รวมตัวเลข"
+    },
+    {
+      "name": "gen_length",
+      "value": "ความยาว"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "ตัวพิมพ์เล็ก (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "วลีรหัสผ่าน"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "รหัสผ่าน"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "รหัส PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "จำนวนหลัก PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "สร้างใหม่"
+    },
+    {
+      "name": "gen_separator",
+      "value": "ตัวคั่น"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "สัญลักษณ์ (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "ตัวพิมพ์ใหญ่ (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "ใช้รหัสผ่านนี้"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "จำนวนคำ"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "รองรับ 2FA (ยังไม่มี TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "บัตรที่หมดอายุหรือใกล้หมดอายุ"
+    },
+    {
+      "name": "health_http",
+      "value": "เว็บไซต์ HTTP ที่ไม่เข้ารหัส"
+    },
+    {
+      "name": "health_reused",
+      "value": "รหัสผ่านที่ใช้ซ้ำ"
+    },
+    {
+      "name": "health_score_label",
+      "value": "คะแนนความปลอดภัยตู้เซฟ"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "การตรวจสอบความปลอดภัยแบบไร้ความรู้ในเครื่องสำหรับรายการที่ใช้งานอยู่"
+    },
+    {
+      "name": "health_short",
+      "value": "รหัสผ่านสั้น (<12 ตัวอักษร)"
+    },
+    {
+      "name": "health_weak",
+      "value": "รหัสผ่านที่อ่อนแอ"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "รหัส 2FA (6 หลัก)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "อีเมลบัญชี"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "ป้อนรหัส 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "รหัสผ่านหลัก"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "URL เซิร์ฟเวอร์ (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "ตัวสร้างรหัส"
+    },
+    {
+      "name": "tab_health",
+      "value": "ความปลอดภัย"
+    },
+    {
+      "name": "tab_settings",
+      "value": "การตั้งค่า"
+    },
+    {
+      "name": "tab_vault",
+      "value": "ตู้เซฟ"
+    },
+    {
+      "name": "trash_banner",
+      "value": "รายการในถังขยะสามารถกู้คืนหรือลบถาวรได้"
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "ล้างถังขยะ"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "รายการทั้งหมดในถังขยะจะถูกลบถาวรและไม่สามารถกู้คืนได้"
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "ล้างถังขยะหรือไม่?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "กู้คืน"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "ไม่มีรายการในหมวดหมู่นี้"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "ลองค้นหาคำอื่นหรือแตะ + เพื่อเพิ่มรายการใหม่"
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "ไม่พบรายการที่ตรงกัน"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "ค้นหาการเข้าสู่ระบบ บัตร บันทึก..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "เลือกรายการ"
     }
   ]
 }

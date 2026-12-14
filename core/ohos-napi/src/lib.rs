@@ -21,7 +21,7 @@ pub use claviger_import;
 pub use claviger_policy;
 pub use claviger_search;
 
-use aes::cipher::{BlockDecrypt, KeyInit as AesBlockKeyInit};
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit as AesBlockKeyInit};
 use aes::Aes256;
 use aes_gcm::{
     aead::{Aead, Payload},
@@ -38,6 +38,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use zeroize::Zeroize;
@@ -85,28 +86,62 @@ impl EnvelopeHeader {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct VaultFolder {
+    id: String,
+    name: String,
+}
+
+enum SessionTransport {
+    Local {
+        vault_path: String,
+        keyfile_path: String,
+        envelope_key: [u8; 32],
+        last_disk_hash: [u8; 32],
+        header: EnvelopeHeader,
+    },
+    Remote {
+        server_url: String,
+        email: String,
+        access_token: String,
+        refresh_token: String,
+    },
+}
+
 struct UnlockedSession {
-    vault_path: String,
-    keyfile_path: String,
-    envelope_key: [u8; 32],
-    last_disk_hash: [u8; 32],
-    header: EnvelopeHeader,
+    transport: SessionTransport,
     /// Preserves non-cipher root payload fields (e.g. `profile`, `folders`) so saves never drop them.
     extra_root_fields: serde_json::Map<String, Value>,
-    /// True when the vault uses a Bitwarden/Apple wrapped user key (`profile.key`); writes fail closed
-    /// until full user-key cipher encryption is bound so we never corrupt cross-platform vaults.
+    /// True when the vault uses a Bitwarden/Apple wrapped user key (`profile.key`).
     has_wrapped_user_key: bool,
+    /// Unwrapped Bitwarden symmetric user key (`enc` + `mac`), zeroized on drop.
+    user_key: Option<BitwardenSymKey>,
     /// Preserves raw original cipher JSON records so unrelated saves/deletes never strip per-record metadata.
     raw_ciphers_json: Vec<String>,
     /// Normalized ArkTS `CipherItem` JSON strings (zeroized on lock).
     ciphers_json: Vec<String>,
+    /// Decrypted folder list (`{id, name}`) kept in sync with `extra_root_fields["folders"]` or remote server.
+    folders: Vec<VaultFolder>,
     /// RAM-only, zeroizing OmniSearch v2 index (strictly redacted for reprompt items).
     search_index: claviger_search::SearchIndex,
 }
 
 impl Drop for UnlockedSession {
     fn drop(&mut self) {
-        self.envelope_key.zeroize();
+        match &mut self.transport {
+            SessionTransport::Local { envelope_key, .. } => {
+                envelope_key.zeroize();
+            }
+            SessionTransport::Remote {
+                access_token,
+                refresh_token,
+                ..
+            } => {
+                access_token.zeroize();
+                refresh_token.zeroize();
+            }
+        }
+        self.user_key = None;
         self.search_index.clear_and_zeroize();
         for item in &mut self.raw_ciphers_json {
             item.zeroize();
@@ -116,7 +151,35 @@ impl Drop for UnlockedSession {
             item.zeroize();
         }
         self.ciphers_json.clear();
+        for folder in &mut self.folders {
+            folder.name.zeroize();
+        }
+        self.folders.clear();
     }
+}
+
+fn now_iso8601_utc() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::from_secs(0))
+        .as_secs();
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+    // Howard Hinnant's civil-from-days algorithm (UTC Gregorian calendar).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 fn raw_vault_item_from_arkts_json(item: &Value) -> claviger_search::RawVaultItem {
@@ -588,6 +651,343 @@ fn decrypt_bitwarden_cipher_for_arkts(
     decrypt_value_strings_recursive(item, active_key)
 }
 
+fn encrypt_bitwarden_enc_bytes(
+    plain: &[u8],
+    key: &BitwardenSymKey,
+) -> Result<String, &'static str> {
+    let mut iv = [0u8; 16];
+    getrandom::getrandom(&mut iv).map_err(|_| "OS randomness unavailable")?;
+    let pad = 16 - (plain.len() % 16);
+    let mut padded = Vec::with_capacity(plain.len() + pad);
+    padded.extend_from_slice(plain);
+    padded.extend(std::iter::repeat(pad as u8).take(pad));
+
+    let cipher = Aes256::new_from_slice(&key.enc).map_err(|_| "AES-256 key init failed")?;
+    let mut ct = Vec::with_capacity(padded.len());
+    let mut prev = iv;
+    for chunk in padded.chunks_exact(16) {
+        let mut xored = [0u8; 16];
+        for i in 0..16 {
+            xored[i] = chunk[i] ^ prev[i];
+        }
+        let mut block = aes::Block::clone_from_slice(&xored);
+        cipher.encrypt_block(&mut block);
+        prev.copy_from_slice(&block);
+        ct.extend_from_slice(&block);
+    }
+    padded.zeroize();
+
+    let mut mac =
+        <HmacSha256 as Mac>::new_from_slice(&key.mac).expect("HMAC-SHA256 accepts 32-byte key");
+    mac.update(&iv);
+    mac.update(&ct);
+    let tag = mac.finalize().into_bytes();
+
+    Ok(format!(
+        "2.{}|{}|{}",
+        base64::engine::general_purpose::STANDARD.encode(iv),
+        base64::engine::general_purpose::STANDARD.encode(&ct),
+        base64::engine::general_purpose::STANDARD.encode(tag),
+    ))
+}
+
+fn encrypt_bitwarden_enc_string(
+    plain: &str,
+    key: &BitwardenSymKey,
+) -> Result<String, &'static str> {
+    encrypt_bitwarden_enc_bytes(plain.as_bytes(), key)
+}
+
+fn encrypt_opt_nonempty(
+    val: Option<&str>,
+    key: &BitwardenSymKey,
+) -> Result<Value, &'static str> {
+    match val {
+        Some(s) if !s.is_empty() => Ok(Value::String(encrypt_bitwarden_enc_string(s, key)?)),
+        _ => Ok(Value::Null),
+    }
+}
+
+/// Converts a normalized ArkTS cipher JSON object into a Bitwarden/Apple wire-compatible
+/// Type-2 encrypted cipher JSON object using `user_key` (or the item's existing wrapped `key`).
+fn encrypt_arkts_cipher_for_bitwarden(
+    arkts_val: &Value,
+    existing_raw: Option<&Value>,
+    user_key: &BitwardenSymKey,
+) -> Result<Value, &'static str> {
+    let per_item_key = match existing_raw.and_then(|r| r.get("key")).and_then(Value::as_str) {
+        Some(wrapped) if is_raw_encrypted_cipher_string(wrapped) => {
+            Some(unwrap_bitwarden_sym_key(wrapped, user_key)?)
+        }
+        _ => None,
+    };
+    let active_key = per_item_key.as_ref().unwrap_or(user_key);
+
+    let mut out = existing_raw
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    // Remove stale flattened plaintext keys so wrapped-key vaults never store plaintext secrets.
+    for flat_key in &[
+        "username",
+        "password",
+        "totpUri",
+        "uris",
+        "uriRules",
+        "cardHolderName",
+        "cardNumber",
+        "cardExpMonth",
+        "cardExpYear",
+        "cardCode",
+        "identityFullName",
+        "identityEmail",
+        "identityPhone",
+        "identityCompany",
+        "identityAddress",
+        "identitySsn",
+        "identityPassportNumber",
+        "identityLicenseNumber",
+    ] {
+        out.remove(*flat_key);
+    }
+
+    let id = arkts_val
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let cipher_type = arkts_val.get("type").and_then(Value::as_u64).unwrap_or(1);
+    let favorite = arkts_val
+        .get("favorite")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let reprompt = if arkts_val
+        .get("reprompt")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        1u64
+    } else {
+        0u64
+    };
+    let name = arkts_val.get("name").and_then(Value::as_str).unwrap_or("");
+
+    out.insert("id".to_string(), json!(id));
+    out.insert("type".to_string(), json!(cipher_type));
+    out.insert("favorite".to_string(), json!(favorite));
+    out.insert("reprompt".to_string(), json!(reprompt));
+    out.insert(
+        "name".to_string(),
+        Value::String(encrypt_bitwarden_enc_string(name, active_key)?),
+    );
+    out.insert(
+        "notes".to_string(),
+        encrypt_opt_nonempty(arkts_val.get("notes").and_then(Value::as_str), active_key)?,
+    );
+
+    match arkts_val
+        .get("folderId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(fid) => {
+            out.insert("folderId".to_string(), json!(fid));
+        }
+        None => {
+            out.insert("folderId".to_string(), Value::Null);
+        }
+    }
+
+    match arkts_val
+        .get("deletedDate")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(dt) => {
+            out.insert("deletedDate".to_string(), json!(dt));
+        }
+        None => {
+            out.insert("deletedDate".to_string(), Value::Null);
+        }
+    }
+
+    match arkts_val
+        .get("archivedDate")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(dt) => {
+            out.insert("archivedDate".to_string(), json!(dt));
+        }
+        None => {
+            out.remove("archivedDate");
+        }
+    }
+
+    let updated = arkts_val
+        .get("updatedAt")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(now_iso8601_utc);
+    out.insert("revisionDate".to_string(), json!(updated));
+
+    // Encrypt custom fields
+    let mut enc_fields = Vec::new();
+    if let Some(fields) = arkts_val.get("fields").and_then(Value::as_array) {
+        for f in fields {
+            let fname = f.get("name").and_then(Value::as_str).unwrap_or("");
+            let fval = f.get("value").and_then(Value::as_str).unwrap_or("");
+            let hidden = f.get("hidden").and_then(Value::as_bool).unwrap_or(false);
+            enc_fields.push(json!({
+                "name": encrypt_bitwarden_enc_string(fname, active_key)?,
+                "value": encrypt_bitwarden_enc_string(fval, active_key)?,
+                "type": if hidden { 1 } else { 0 },
+            }));
+        }
+    }
+    if enc_fields.is_empty() {
+        out.insert("fields".to_string(), Value::Null);
+    } else {
+        out.insert("fields".to_string(), Value::Array(enc_fields));
+    }
+
+    // Clear type-specific sections before populating active type
+    out.insert("login".to_string(), Value::Null);
+    out.insert("secureNote".to_string(), Value::Null);
+    out.insert("card".to_string(), Value::Null);
+    out.insert("identity".to_string(), Value::Null);
+    out.remove("sshKey");
+
+    match cipher_type {
+        1 => {
+            let mut enc_uris = Vec::new();
+            if let Some(rules) = arkts_val.get("uriRules").and_then(Value::as_array) {
+                for r in rules {
+                    if let Some(u) = r.get("uri").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        let m = r.get("match").cloned().unwrap_or(Value::Null);
+                        enc_uris.push(json!({
+                            "uri": encrypt_bitwarden_enc_string(u, active_key)?,
+                            "match": m,
+                        }));
+                    }
+                }
+            } else if let Some(uris) = arkts_val.get("uris").and_then(Value::as_array) {
+                for u in uris {
+                    if let Some(s) = u.as_str().filter(|s| !s.is_empty()) {
+                        enc_uris.push(json!({
+                            "uri": encrypt_bitwarden_enc_string(s, active_key)?,
+                            "match": Value::Null,
+                        }));
+                    }
+                }
+            }
+            out.insert(
+                "login".to_string(),
+                json!({
+                    "username": encrypt_opt_nonempty(arkts_val.get("username").and_then(Value::as_str), active_key)?,
+                    "password": encrypt_opt_nonempty(arkts_val.get("password").and_then(Value::as_str), active_key)?,
+                    "totp": encrypt_opt_nonempty(arkts_val.get("totpUri").and_then(Value::as_str), active_key)?,
+                    "uris": enc_uris,
+                }),
+            );
+        }
+        2 => {
+            out.insert("secureNote".to_string(), json!({ "type": 0 }));
+        }
+        3 => {
+            out.insert(
+                "card".to_string(),
+                json!({
+                    "cardholderName": encrypt_opt_nonempty(arkts_val.get("cardHolderName").and_then(Value::as_str), active_key)?,
+                    "number": encrypt_opt_nonempty(arkts_val.get("cardNumber").and_then(Value::as_str), active_key)?,
+                    "expMonth": encrypt_opt_nonempty(arkts_val.get("cardExpMonth").and_then(Value::as_str), active_key)?,
+                    "expYear": encrypt_opt_nonempty(arkts_val.get("cardExpYear").and_then(Value::as_str), active_key)?,
+                    "code": encrypt_opt_nonempty(arkts_val.get("cardCode").and_then(Value::as_str), active_key)?,
+                }),
+            );
+        }
+        4 => {
+            out.insert(
+                "identity".to_string(),
+                json!({
+                    "firstName": encrypt_opt_nonempty(arkts_val.get("identityFullName").and_then(Value::as_str), active_key)?,
+                    "email": encrypt_opt_nonempty(arkts_val.get("identityEmail").and_then(Value::as_str), active_key)?,
+                    "phone": encrypt_opt_nonempty(arkts_val.get("identityPhone").and_then(Value::as_str), active_key)?,
+                    "company": encrypt_opt_nonempty(arkts_val.get("identityCompany").and_then(Value::as_str), active_key)?,
+                    "address1": encrypt_opt_nonempty(arkts_val.get("identityAddress").and_then(Value::as_str), active_key)?,
+                    "ssn": encrypt_opt_nonempty(arkts_val.get("identitySsn").and_then(Value::as_str), active_key)?,
+                    "passportNumber": encrypt_opt_nonempty(arkts_val.get("identityPassportNumber").and_then(Value::as_str), active_key)?,
+                    "licenseNumber": encrypt_opt_nonempty(arkts_val.get("identityLicenseNumber").and_then(Value::as_str), active_key)?,
+                }),
+            );
+        }
+        5 => {
+            if let Some(ssh) = arkts_val.get("sshKey").and_then(Value::as_object) {
+                out.insert(
+                    "sshKey".to_string(),
+                    json!({
+                        "privateKey": encrypt_opt_nonempty(ssh.get("privateKey").and_then(Value::as_str), active_key)?,
+                        "publicKey": encrypt_opt_nonempty(ssh.get("publicKey").and_then(Value::as_str), active_key)?,
+                        "keyFingerprint": encrypt_opt_nonempty(ssh.get("keyFingerprint").and_then(Value::as_str), active_key)?,
+                    }),
+                );
+            }
+        }
+        _ => {}
+    }
+
+    Ok(Value::Object(out))
+}
+
+fn decrypt_folders_from_value(
+    raw_folders: Option<&Value>,
+    user_key: Option<&BitwardenSymKey>,
+) -> Vec<VaultFolder> {
+    let mut out = Vec::new();
+    let Some(arr) = raw_folders.and_then(Value::as_array) else {
+        return out;
+    };
+    for f in arr {
+        let Some(id) = f.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let raw_name = f.get("name").and_then(Value::as_str).unwrap_or("");
+        let name = if is_raw_encrypted_cipher_string(raw_name) {
+            match user_key.and_then(|uk| decrypt_bitwarden_enc_string(raw_name, uk).ok()) {
+                Some(dec) => dec,
+                None => continue,
+            }
+        } else {
+            raw_name.to_string()
+        };
+        out.push(VaultFolder {
+            id: id.to_string(),
+            name,
+        });
+    }
+    out
+}
+
+fn serialize_folders_for_storage(
+    folders: &[VaultFolder],
+    user_key: Option<&BitwardenSymKey>,
+) -> Result<Value, &'static str> {
+    let mut arr = Vec::with_capacity(folders.len());
+    for f in folders {
+        let stored_name = match user_key {
+            Some(uk) => encrypt_bitwarden_enc_string(&f.name, uk)?,
+            None => f.name.clone(),
+        };
+        arr.push(json!({
+            "id": f.id,
+            "name": stored_name,
+        }));
+    }
+    Ok(Value::Array(arr))
+}
+
 /// Normalizes a decrypted cipher JSON object into the flattened ArkTS `CipherItem` schema.
 /// Rejects unprojected Bitwarden `2.<iv>|<ct>|<mac>` inner ciphertext strings fail-closed.
 fn normalize_arkts_cipher(item: &Value) -> Result<Value, &'static str> {
@@ -745,8 +1145,9 @@ fn normalize_arkts_cipher(item: &Value) -> Result<Value, &'static str> {
         "updatedAt": updated_at,
     });
 
-    // Preserve all ArkTS Card and Identity fields through save/reopen without silent truncation.
+    // Preserve all ArkTS Card, Identity, Folder, and Lifecycle fields through save/reopen without silent truncation.
     const OPTIONAL_STRING_FIELDS: &[&str] = &[
+        "folderId",
         "cardHolderName",
         "cardNumber",
         "cardExpMonth",
@@ -769,7 +1170,64 @@ fn normalize_arkts_cipher(item: &Value) -> Result<Value, &'static str> {
                 if is_raw_encrypted_cipher_string(val) {
                     return Err("inner Bitwarden cipher fields require user-key decryption");
                 }
-                out_map.insert(key.to_string(), Value::String(val.to_string()));
+                if !val.is_empty() {
+                    out_map.insert(key.to_string(), Value::String(val.to_string()));
+                }
+            }
+        }
+        // Also project nested Bitwarden `card` and `identity` objects if top-level fields are absent.
+        if let Some(card) = obj.get("card").and_then(Value::as_object) {
+            for &(bw_k, ark_k) in &[
+                ("cardholderName", "cardHolderName"),
+                ("number", "cardNumber"),
+                ("expMonth", "cardExpMonth"),
+                ("expYear", "cardExpYear"),
+                ("code", "cardCode"),
+            ] {
+                if !out_map.contains_key(ark_k) {
+                    if let Some(v) = card.get(bw_k).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        if is_raw_encrypted_cipher_string(v) {
+                            return Err("inner Bitwarden cipher fields require user-key decryption");
+                        }
+                        out_map.insert(ark_k.to_string(), Value::String(v.to_string()));
+                    }
+                }
+            }
+        }
+        if let Some(ident) = obj.get("identity").and_then(Value::as_object) {
+            if !out_map.contains_key("identityFullName") {
+                let first = ident.get("firstName").and_then(Value::as_str).unwrap_or("").trim();
+                let last = ident.get("lastName").and_then(Value::as_str).unwrap_or("").trim();
+                let combined = match (first.is_empty(), last.is_empty()) {
+                    (false, false) => format!("{first} {last}"),
+                    (false, true) => first.to_string(),
+                    (true, false) => last.to_string(),
+                    (true, true) => String::new(),
+                };
+                if !combined.is_empty() {
+                    if is_raw_encrypted_cipher_string(&combined) {
+                        return Err("inner Bitwarden cipher fields require user-key decryption");
+                    }
+                    out_map.insert("identityFullName".to_string(), Value::String(combined));
+                }
+            }
+            for &(bw_k, ark_k) in &[
+                ("email", "identityEmail"),
+                ("phone", "identityPhone"),
+                ("company", "identityCompany"),
+                ("address1", "identityAddress"),
+                ("ssn", "identitySsn"),
+                ("passportNumber", "identityPassportNumber"),
+                ("licenseNumber", "identityLicenseNumber"),
+            ] {
+                if !out_map.contains_key(ark_k) {
+                    if let Some(v) = ident.get(bw_k).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        if is_raw_encrypted_cipher_string(v) {
+                            return Err("inner Bitwarden cipher fields require user-key decryption");
+                        }
+                        out_map.insert(ark_k.to_string(), Value::String(v.to_string()));
+                    }
+                }
             }
         }
         if let Some(ssh) = obj.get("sshKey").and_then(Value::as_object) {
@@ -844,15 +1302,25 @@ fn persist_session_atomically(
     session: &mut UnlockedSession,
     next_ciphers_json: &[String],
 ) -> Result<(), &'static str> {
-    if session.has_wrapped_user_key {
-        return Err("writing to a wrapped user-key CLAVIGER_VAULT requires native-sdk user-key encryption");
+    if session.has_wrapped_user_key && session.user_key.is_none() {
+        return Err("writing to a wrapped user-key CLAVIGER_VAULT requires an unwrapped user key");
     }
-    let _cross_process_lock = CrossProcessLockFile::acquire(&session.vault_path)?;
-    let target = PathBuf::from(&session.vault_path);
+    let SessionTransport::Local {
+        ref vault_path,
+        ref envelope_key,
+        ref mut last_disk_hash,
+        ref header,
+        ..
+    } = session.transport
+    else {
+        return Err("cannot persist remote session to local disk");
+    };
+    let _cross_process_lock = CrossProcessLockFile::acquire(vault_path)?;
+    let target = PathBuf::from(vault_path);
     let current_disk_bytes = read_bounded_file(&target, MAX_VAULT_BYTES)
         .map_err(|_| "unable to read vault file before saving")?;
     let current_disk_hash: [u8; 32] = Sha256::digest(&current_disk_bytes).into();
-    if current_disk_hash != session.last_disk_hash {
+    if current_disk_hash != *last_disk_hash {
         return Err("vault file changed on disk; re-unlock before saving");
     }
     let mut parsed_ciphers = Vec::with_capacity(next_ciphers_json.len());
@@ -869,10 +1337,10 @@ fn persist_session_atomically(
     let mut iv = [0u8; 12];
     getrandom::getrandom(&mut iv).map_err(|_| "OS randomness unavailable")?;
     let iv_b64 = base64::engine::general_purpose::STANDARD.encode(iv);
-    let aad = session.header.canonical_aad(&iv_b64);
+    let aad = header.canonical_aad(&iv_b64);
 
     let cipher =
-        Aes256Gcm::new_from_slice(&session.envelope_key).map_err(|_| "cipher init failed")?;
+        Aes256Gcm::new_from_slice(envelope_key).map_err(|_| "cipher init failed")?;
     let ciphertext = cipher
         .encrypt(
             Nonce::from_slice(&iv),
@@ -888,12 +1356,12 @@ fn persist_session_atomically(
     let ct_b64 = base64::engine::general_purpose::STANDARD.encode(ciphertext);
     let envelope = json!({
         "magic": CLAVIGER_VAULT_MAGIC,
-        "version": session.header.version,
-        "kdf": session.header.kdf_json(),
-        "salt": session.header.salt_b64,
+        "version": header.version,
+        "kdf": header.kdf_json(),
+        "salt": header.salt_b64,
         "iv": iv_b64,
         "ciphertext": ct_b64,
-        "hasKeyfile": session.header.has_keyfile,
+        "hasKeyfile": header.has_keyfile,
     });
     let encoded = serde_json::to_vec(&envelope).map_err(|_| "unable to serialize envelope")?;
     if encoded.len() > MAX_VAULT_BYTES {
@@ -909,7 +1377,7 @@ fn persist_session_atomically(
         None => None,
     };
 
-    let tmp = PathBuf::from(format!("{}.tmp.{}", session.vault_path, std::process::id()));
+    let tmp = PathBuf::from(format!("{}.tmp.{}", vault_path, std::process::id()));
     {
         let mut tmp_file =
             fs::File::create(&tmp).map_err(|_| "unable to create temporary vault file")?;
@@ -925,7 +1393,7 @@ fn persist_session_atomically(
         return Err("unable to atomically replace vault file");
     }
     // File replacement is now committed on disk; reconcile hash immediately before best-effort dir sync.
-    session.last_disk_hash = Sha256::digest(&encoded).into();
+    *last_disk_hash = Sha256::digest(&encoded).into();
     if let Some(dir) = parent_dir {
         let _ = dir.sync_all();
     }
@@ -1142,15 +1610,19 @@ fn create_local_vault_with_kdf(
 
     if let Ok(mut guard) = SESSION.lock() {
         *guard = Some(UnlockedSession {
-            vault_path: resolved_vault_path,
-            keyfile_path: keyfile_path.unwrap_or("").to_string(),
-            envelope_key,
-            last_disk_hash,
-            header,
+            transport: SessionTransport::Local {
+                vault_path: resolved_vault_path,
+                keyfile_path: keyfile_path.unwrap_or("").to_string(),
+                envelope_key,
+                last_disk_hash,
+                header,
+            },
             extra_root_fields,
             has_wrapped_user_key: false,
+            user_key: None,
             raw_ciphers_json: Vec::new(),
             ciphers_json: Vec::new(),
+            folders: Vec::new(),
             search_index: claviger_search::SearchIndex::new(),
         });
     } else {
@@ -1383,7 +1855,10 @@ pub fn unlock_local_vault(
         raw_ciphers_json.push(item.to_string());
         normalized_ciphers.push(normalized.to_string());
     }
-    drop(unwrapped_user_key);
+    let folders = decrypt_folders_from_value(
+        parsed_payload.get("folders"),
+        unwrapped_user_key.as_ref(),
+    );
 
     let mut extra_root_fields = parsed_payload
         .as_object()
@@ -1395,15 +1870,19 @@ pub fn unlock_local_vault(
 
     if let Ok(mut guard) = SESSION.lock() {
         *guard = Some(UnlockedSession {
-            vault_path: resolved_vault_path,
-            keyfile_path: keyfile_path.unwrap_or("").to_string(),
-            envelope_key,
-            last_disk_hash,
-            header,
+            transport: SessionTransport::Local {
+                vault_path: resolved_vault_path,
+                keyfile_path: keyfile_path.unwrap_or("").to_string(),
+                envelope_key,
+                last_disk_hash,
+                header,
+            },
             extra_root_fields,
             has_wrapped_user_key,
+            user_key: unwrapped_user_key,
             raw_ciphers_json,
             ciphers_json: normalized_ciphers,
+            folders,
             search_index,
         });
     } else {
@@ -1663,8 +2142,8 @@ pub fn import_commit_base64(
     res
 }
 
-/// Atomically imports parsed items into the unlocked local `.claviger` vault under `CrossProcessLockFile`.
-/// Fails closed if locked or if the vault uses a wrapped user key (`has_wrapped_user_key`).
+/// Atomically imports parsed items into the unlocked local `.claviger` (or remote) vault.
+/// Supports both plaintext-in-envelope and wrapped user-key (`profile.key`) vaults.
 pub fn import_commit(
     data: &[u8],
     format: &str,
@@ -1680,8 +2159,8 @@ pub fn import_commit(
 
     let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
     let session = guard.as_mut().ok_or("vault is locked")?;
-    if session.has_wrapped_user_key {
-        return Err("writing to a wrapped user-key CLAVIGER_VAULT requires native-sdk user-key encryption");
+    if session.has_wrapped_user_key && session.user_key.is_none() {
+        return Err("writing to a wrapped user-key CLAVIGER_VAULT requires an unwrapped user key");
     }
 
     let existing_keys = duplicate_keys_from_arkts(&session.ciphers_json);
@@ -1694,20 +2173,12 @@ pub fn import_commit(
     )
     .map_err(|err| err.code())?;
 
-    let prev_folders = session.extra_root_fields.get("folders").cloned();
-    let mut folders_arr: Vec<Value> = prev_folders
-        .as_ref()
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let prev_folders_raw = session.extra_root_fields.get("folders").cloned();
+    let prev_folders = session.folders.clone();
+    let mut next_folders = session.folders.clone();
     let mut folder_name_to_id: HashMap<String, String> = HashMap::new();
-    for f in &folders_arr {
-        if let (Some(id), Some(name)) = (
-            f.get("id").and_then(Value::as_str),
-            f.get("name").and_then(Value::as_str),
-        ) {
-            folder_name_to_id.insert(name.trim().to_lowercase(), id.to_owned());
-        }
+    for f in &next_folders {
+        folder_name_to_id.insert(f.name.trim().to_lowercase(), f.id.clone());
     }
 
     let mut import_folder_id_map: HashMap<String, String> = HashMap::new();
@@ -1718,7 +2189,10 @@ pub fn import_commit(
             import_folder_id_map.insert(folder.id.clone(), existing_id.clone());
         } else {
             let fresh_folder_id = ohos_random_uuid_v4()?;
-            folders_arr.push(json!({ "id": fresh_folder_id, "name": folder.name }));
+            next_folders.push(VaultFolder {
+                id: fresh_folder_id.clone(),
+                name: folder.name.clone(),
+            });
             folder_name_to_id.insert(norm, fresh_folder_id.clone());
             import_folder_id_map.insert(folder.id.clone(), fresh_folder_id);
             folders_added += 1;
@@ -1741,18 +2215,35 @@ pub fn import_commit(
         let fresh_id = ohos_random_uuid_v4()?;
         let arkts_val = imported_cipher_to_arkts(cipher, Some(&fresh_id), mapped_folder);
         let normalized_val = normalize_arkts_cipher(&arkts_val)?;
-        next_raw_ciphers.push(arkts_val.to_string());
+        let raw_entry = if let Some(ref uk) = session.user_key {
+            encrypt_arkts_cipher_for_bitwarden(&normalized_val, None, uk)?
+        } else {
+            arkts_val
+        };
+        next_raw_ciphers.push(raw_entry.to_string());
         next_ciphers.push(normalized_val.to_string());
         imported_count += 1;
     }
 
+    let stored_folders_val =
+        serialize_folders_for_storage(&next_folders, session.user_key.as_ref())?;
     session
         .extra_root_fields
-        .insert("folders".to_string(), Value::Array(folders_arr));
-    let persist_res = persist_session_atomically(session, &next_raw_ciphers);
+        .insert("folders".to_string(), stored_folders_val);
+
+    let persist_res = match &session.transport {
+        SessionTransport::Local { .. } => persist_session_atomically(session, &next_raw_ciphers),
+        SessionTransport::Remote { .. } => {
+            // For remote vaults, push newly added folders and ciphers via Vaultwarden API.
+            remote_commit_imported_items(
+                session,
+                &next_folders[prev_folders.len()..],
+                &next_raw_ciphers[session.raw_ciphers_json.len()..],
+            )
+        }
+    };
     if let Err(err) = persist_res {
-        // Roll back folders and wipe staged buffers on failure.
-        match prev_folders {
+        match prev_folders_raw {
             Some(v) => {
                 session.extra_root_fields.insert("folders".to_string(), v);
             }
@@ -1775,6 +2266,7 @@ pub fn import_commit(
     for s in &mut session.raw_ciphers_json {
         s.zeroize();
     }
+    session.folders = next_folders;
     session.ciphers_json = next_ciphers;
     session.raw_ciphers_json = next_raw_ciphers;
     session.search_index = build_search_index_from_arkts(&session.ciphers_json);
@@ -1793,9 +2285,185 @@ pub fn import_commit(
 
 pub fn lock_vault() {
     if let Ok(mut guard) = SESSION.lock() {
-        // Dropping UnlockedSession zeroizes envelope_key and every cipher JSON string.
+        // Dropping UnlockedSession zeroizes keys, tokens, and every cipher JSON string.
         *guard = None;
     }
+}
+
+fn validate_remote_server_url(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("server_url is required");
+    }
+    let parsed = url::Url::parse(trimmed).map_err(|_| "invalid server URL")?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("server URL must not contain embedded credentials");
+    }
+    let scheme = parsed.scheme();
+    if scheme == "https" {
+        return Ok(trimmed.to_string());
+    }
+    #[cfg(test)]
+    if scheme == "http" {
+        if let Some(host) = parsed.host_str() {
+            if host == "127.0.0.1" || host == "localhost" {
+                return Ok(trimmed.to_string());
+            }
+        }
+    }
+    Err("remote server URL must use HTTPS (TLS required)")
+}
+
+fn build_http_agent() -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .build();
+    config.into()
+}
+
+fn derive_remote_master_key(
+    email: &str,
+    master_password: &str,
+    kdf_type: u64,
+    iterations: u64,
+    memory_mib: Option<u64>,
+    parallelism: Option<u64>,
+) -> Result<[u8; 32], &'static str> {
+    let normalized_email = email.trim().to_ascii_lowercase();
+    match kdf_type {
+        0 => {
+            if iterations == 0 || iterations > u64::from(MAX_PBKDF2_ITERATIONS) {
+                return Err("kdf iterations out of safe bounds");
+            }
+            let iter_u32 = u32::try_from(iterations).map_err(|_| "kdf iterations out of safe bounds")?;
+            Ok(pbkdf2_hmac_sha256(
+                master_password.as_bytes(),
+                normalized_email.as_bytes(),
+                iter_u32,
+            ))
+        }
+        1 => {
+            let mem = memory_mib.ok_or("missing Argon2id memory parameter")?;
+            let par = parallelism.ok_or("missing Argon2id parallelism parameter")?;
+            let iter_u32 = u32::try_from(iterations).map_err(|_| "kdf iterations out of safe bounds")?;
+            let mem_u32 = u32::try_from(mem).map_err(|_| "kdf memory out of safe bounds")?;
+            let par_u32 = u32::try_from(par).map_err(|_| "kdf parallelism out of safe bounds")?;
+            argon2id_master_key(
+                master_password.as_bytes(),
+                &normalized_email,
+                iter_u32,
+                mem_u32,
+                par_u32,
+            )
+        }
+        _ => Err("unsupported remote KDF type"),
+    }
+}
+
+fn compute_bitwarden_master_password_hash(master_key: &[u8; 32], master_password: &str) -> String {
+    let mut hash = pbkdf2_hmac_sha256(master_key, master_password.as_bytes(), 1);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(hash);
+    hash.zeroize();
+    encoded
+}
+
+fn remote_fetch_and_decrypt_sync(
+    server_url: &str,
+    access_token: &str,
+    user_key: &BitwardenSymKey,
+) -> Result<(Vec<String>, Vec<String>, Vec<VaultFolder>, serde_json::Map<String, Value>), &'static str> {
+    let agent = build_http_agent();
+    let sync_url = format!("{server_url}/api/sync");
+    let mut resp = agent
+        .get(&sync_url)
+        .header("Authorization", &format!("Bearer {access_token}"))
+        .header("Accept", "application/json")
+        .call()
+        .map_err(|_| "remote sync request failed")?;
+    let status = resp.status().as_u16();
+    if status == 401 || status == 403 {
+        return Err("remote session unauthorized; sign in again");
+    }
+    if !(200..300).contains(&status) {
+        return Err("remote sync returned error status");
+    }
+    let body_str = resp
+        .body_mut()
+        .read_to_string()
+        .map_err(|_| "failed to read remote sync response")?;
+    let payload: Value =
+        serde_json::from_str(&body_str).map_err(|_| "remote sync response is not valid JSON")?;
+
+    let raw_ciphers = payload
+        .get("ciphers")
+        .or_else(|| payload.get("Ciphers"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut normalized_ciphers = Vec::with_capacity(raw_ciphers.len());
+    let mut raw_ciphers_json = Vec::with_capacity(raw_ciphers.len());
+    for item in &raw_ciphers {
+        let decrypted = decrypt_bitwarden_cipher_for_arkts(item, user_key)?;
+        let normalized = normalize_arkts_cipher(&decrypted)?;
+        raw_ciphers_json.push(item.to_string());
+        normalized_ciphers.push(normalized.to_string());
+    }
+
+    let raw_folders = payload.get("folders").or_else(|| payload.get("Folders"));
+    let folders = decrypt_folders_from_value(raw_folders, Some(user_key));
+
+    let mut extra_root_fields = payload.as_object().cloned().unwrap_or_default();
+    extra_root_fields.remove("ciphers");
+    extra_root_fields.remove("Ciphers");
+
+    Ok((raw_ciphers_json, normalized_ciphers, folders, extra_root_fields))
+}
+
+fn remote_commit_imported_items(
+    session: &UnlockedSession,
+    new_folders: &[VaultFolder],
+    new_raw_ciphers: &[String],
+) -> Result<(), &'static str> {
+    let SessionTransport::Remote {
+        ref server_url,
+        ref access_token,
+        ..
+    } = session.transport
+    else {
+        return Err("not a remote session");
+    };
+    let uk = session
+        .user_key
+        .as_ref()
+        .ok_or("remote session missing user key")?;
+    let agent = build_http_agent();
+    for f in new_folders {
+        let enc_name = encrypt_bitwarden_enc_string(&f.name, uk)?;
+        let body = json!({ "name": enc_name });
+        let resp = agent
+            .post(&format!("{server_url}/api/folders"))
+            .header("Authorization", &format!("Bearer {access_token}"))
+            .send_json(&body)
+            .map_err(|_| "remote folder creation failed")?;
+        if !(200..300).contains(&resp.status().as_u16()) {
+            return Err("remote server rejected imported folder");
+        }
+    }
+    for raw in new_raw_ciphers {
+        let val: Value =
+            serde_json::from_str(raw).map_err(|_| "invalid cipher JSON for remote import")?;
+        let resp = agent
+            .post(&format!("{server_url}/api/ciphers"))
+            .header("Authorization", &format!("Bearer {access_token}"))
+            .send_json(&val)
+            .map_err(|_| "remote cipher creation failed")?;
+        if !(200..300).contains(&resp.status().as_u16()) {
+            return Err("remote server rejected imported cipher");
+        }
+    }
+    Ok(())
 }
 
 pub fn unlock_remote_vault(
@@ -1803,10 +2471,210 @@ pub fn unlock_remote_vault(
     email: &str,
     master_password: &str,
 ) -> Result<String, &'static str> {
+    unlock_remote_vault_with_2fa(server_url, email, master_password, None)
+}
+
+/// Signs into a Bitwarden/Vaultwarden server over HTTPS/TLS with optional TOTP 2FA code,
+/// unwraps the symmetric user key, syncs all ciphers & folders, and populates the unlocked session.
+pub fn unlock_remote_vault_with_2fa(
+    server_url: &str,
+    email: &str,
+    master_password: &str,
+    two_factor_token: Option<&str>,
+) -> Result<String, &'static str> {
     if server_url.trim().is_empty() || email.trim().is_empty() || master_password.is_empty() {
         return Err("server_url, email, and master_password are required");
     }
-    Err("remote vault transport is not bound in ohos-napi; unlock local vault instead")
+    let base_url = validate_remote_server_url(server_url)?;
+    let trimmed_email = email.trim();
+    let agent = build_http_agent();
+
+    // 1. Prelogin (fetch KDF parameters)
+    let mut prelogin_resp = agent
+        .post(&format!("{base_url}/identity/accounts/prelogin"))
+        .header("Accept", "application/json")
+        .send_json(&json!({ "email": trimmed_email }))
+        .map_err(|_| "failed to reach remote server prelogin endpoint")?;
+    if !(200..300).contains(&prelogin_resp.status().as_u16()) {
+        return Err("remote prelogin failed");
+    }
+    let prelogin_str = prelogin_resp
+        .body_mut()
+        .read_to_string()
+        .map_err(|_| "failed to read prelogin response")?;
+    let prelogin: Value =
+        serde_json::from_str(&prelogin_str).map_err(|_| "invalid prelogin JSON")?;
+
+    let kdf_type = prelogin
+        .get("kdf")
+        .or_else(|| prelogin.get("Kdf"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let kdf_iterations = prelogin
+        .get("kdfIterations")
+        .or_else(|| prelogin.get("KdfIterations"))
+        .and_then(Value::as_u64)
+        .unwrap_or(600_000);
+    let kdf_memory = prelogin
+        .get("kdfMemory")
+        .or_else(|| prelogin.get("KdfMemory"))
+        .and_then(Value::as_u64);
+    let kdf_parallelism = prelogin
+        .get("kdfParallelism")
+        .or_else(|| prelogin.get("KdfParallelism"))
+        .and_then(Value::as_u64);
+
+    // 2. Derive master key + password hash
+    let mut master_key = derive_remote_master_key(
+        trimmed_email,
+        master_password,
+        kdf_type,
+        kdf_iterations,
+        kdf_memory,
+        kdf_parallelism,
+    )?;
+    let mut pw_hash = compute_bitwarden_master_password_hash(&master_key, master_password);
+    let stretched = stretch_master_key_bitwarden(&master_key);
+    master_key.zeroize();
+
+    // 3. Token exchange (/identity/connect/token)
+    let device_id = ohos_random_uuid_v4()?;
+    let mut form_fields: Vec<(&str, String)> = vec![
+        ("grant_type", "password".to_string()),
+        ("username", trimmed_email.to_string()),
+        ("password", pw_hash.clone()),
+        ("scope", "api offline_access".to_string()),
+        ("client_id", "connector".to_string()),
+        ("deviceType", "21".to_string()),
+        ("deviceIdentifier", device_id),
+        ("deviceName", "Claviger HarmonyOS".to_string()),
+    ];
+    if let Some(code) = two_factor_token.map(str::trim).filter(|c| !c.is_empty()) {
+        form_fields.push(("twoFactorToken", code.to_string()));
+        form_fields.push(("twoFactorProvider", "0".to_string()));
+        form_fields.push(("twoFactorRemember", "0".to_string()));
+    }
+    let form_refs: Vec<(&str, &str)> = form_fields
+        .iter()
+        .map(|(k, v)| (*k, v.as_str()))
+        .collect();
+
+    let mut token_resp = agent
+        .post(&format!("{base_url}/identity/connect/token"))
+        .header("Accept", "application/json")
+        .send_form(form_refs)
+        .map_err(|_| "failed to reach remote token endpoint")?;
+    pw_hash.zeroize();
+
+    let token_status = token_resp.status().as_u16();
+    let token_body = token_resp
+        .body_mut()
+        .read_to_string()
+        .map_err(|_| "failed to read token response")?;
+    let token_json: Value = serde_json::from_str(&token_body).unwrap_or(Value::Null);
+
+    if token_status == 400
+        && (token_json.get("TwoFactorProviders").is_some()
+            || token_json.get("TwoFactorProviders2").is_some())
+    {
+        return Err("two_factor_required");
+    }
+    if !(200..300).contains(&token_status) {
+        return Err("remote sign-in rejected: invalid credentials or 2FA code");
+    }
+
+    let access_token = token_json
+        .get("access_token")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or("remote token response missing access_token")?
+        .to_string();
+    let refresh_token = token_json
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let wrapped_key = token_json
+        .get("Key")
+        .or_else(|| token_json.get("key"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or("remote token response missing wrapped user key")?;
+
+    let user_key = unwrap_bitwarden_sym_key(wrapped_key, &stretched)?;
+    drop(stretched);
+
+    // 4. Fetch and decrypt initial /api/sync
+    let (raw_ciphers_json, normalized_ciphers, folders, extra_root_fields) =
+        remote_fetch_and_decrypt_sync(&base_url, &access_token, &user_key)?;
+    let search_index = build_search_index_from_arkts(&normalized_ciphers);
+
+    if let Ok(mut guard) = SESSION.lock() {
+        *guard = Some(UnlockedSession {
+            transport: SessionTransport::Remote {
+                server_url: base_url.clone(),
+                email: trimmed_email.to_string(),
+                access_token,
+                refresh_token,
+            },
+            extra_root_fields,
+            has_wrapped_user_key: true,
+            user_key: Some(user_key),
+            raw_ciphers_json,
+            ciphers_json: normalized_ciphers,
+            folders,
+            search_index,
+        });
+    } else {
+        return Err("session lock poisoned");
+    }
+
+    Ok(serialize_remote_session_json(
+        true,
+        &base_url,
+        trimmed_email,
+        true,
+    ))
+}
+
+/// Refreshes the active remote Vaultwarden session via `GET /api/sync`.
+pub fn sync_remote_vault() -> Result<String, &'static str> {
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    let (server_url, email, access_token) = match &session.transport {
+        SessionTransport::Remote {
+            server_url,
+            email,
+            access_token,
+            ..
+        } => (server_url.clone(), email.clone(), access_token.clone()),
+        SessionTransport::Local { .. } => {
+            return Err("active session is a local vault, not a remote server");
+        }
+    };
+    let uk = session
+        .user_key
+        .as_ref()
+        .ok_or("remote session missing user key")?;
+    let (raw_ciphers_json, normalized_ciphers, folders, extra_root_fields) =
+        remote_fetch_and_decrypt_sync(&server_url, &access_token, uk)?;
+
+    for s in &mut session.ciphers_json {
+        s.zeroize();
+    }
+    for s in &mut session.raw_ciphers_json {
+        s.zeroize();
+    }
+    session.raw_ciphers_json = raw_ciphers_json;
+    session.ciphers_json = normalized_ciphers;
+    session.folders = folders;
+    session.extra_root_fields = extra_root_fields;
+    let frecency = session.search_index.frecency().clone();
+    session.search_index.clear_and_zeroize();
+    session.search_index = build_search_index_from_arkts(&session.ciphers_json);
+    session.search_index.set_frecency(frecency);
+
+    Ok(serialize_remote_session_json(true, &server_url, &email, true))
 }
 
 pub fn list_ciphers() -> String {
@@ -2017,10 +2885,27 @@ pub fn save_cipher(cipher_json: &str) -> Result<String, &'static str> {
                         login_obj.remove("totp");
                     }
                     let merged_val = Value::Object(raw_obj);
-                    let reprojected = normalize_arkts_cipher(&merged_val)?;
-                    published_str = reprojected.to_string();
-                    next_raw_ciphers[idx] = merged_val.to_string();
-                    next_ciphers[idx] = published_str.clone();
+                    if let Some(ref uk) = session.user_key {
+                        let existing_raw_val =
+                            serde_json::from_str::<Value>(&next_raw_ciphers[idx]).ok();
+                        let encrypted_val = encrypt_arkts_cipher_for_bitwarden(
+                            &normalized,
+                            existing_raw_val.as_ref(),
+                            uk,
+                        )?;
+                        published_str = normalized_str.clone();
+                        next_raw_ciphers[idx] = encrypted_val.to_string();
+                        next_ciphers[idx] = published_str.clone();
+                    } else {
+                        let reprojected = normalize_arkts_cipher(&merged_val)?;
+                        published_str = reprojected.to_string();
+                        next_raw_ciphers[idx] = merged_val.to_string();
+                        next_ciphers[idx] = published_str.clone();
+                    }
+                } else if let Some(ref uk) = session.user_key {
+                    let encrypted_val = encrypt_arkts_cipher_for_bitwarden(&normalized, None, uk)?;
+                    next_raw_ciphers[idx] = encrypted_val.to_string();
+                    next_ciphers[idx] = normalized_str.clone();
                 } else {
                     next_raw_ciphers[idx] = normalized_str.clone();
                     next_ciphers[idx] = normalized_str.clone();
@@ -2032,11 +2917,63 @@ pub fn save_cipher(cipher_json: &str) -> Result<String, &'static str> {
     }
     if !replaced {
         next_ciphers.push(normalized_str.clone());
-        next_raw_ciphers.push(normalized_str.clone());
+        if let Some(ref uk) = session.user_key {
+            let encrypted_val = encrypt_arkts_cipher_for_bitwarden(&normalized, None, uk)?;
+            next_raw_ciphers.push(encrypted_val.to_string());
+        } else {
+            next_raw_ciphers.push(normalized_str.clone());
+        }
     }
 
-    // Atomically re-encrypt and persist untouched raw records + merged update to disk BEFORE updating RAM.
-    persist_session_atomically(session, &next_raw_ciphers)?;
+    // Persist to disk (Local) or push to Vaultwarden API (Remote) BEFORE updating RAM.
+    match &session.transport {
+        SessionTransport::Local { .. } => {
+            persist_session_atomically(session, &next_raw_ciphers)?;
+        }
+        SessionTransport::Remote {
+            server_url,
+            access_token,
+            ..
+        } => {
+            let target_raw = if replaced {
+                next_raw_ciphers
+                    .iter()
+                    .find(|r| {
+                        serde_json::from_str::<Value>(r)
+                            .ok()
+                            .and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_string))
+                            .as_deref()
+                            == Some(item_id.as_str())
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| normalized_str.clone())
+            } else {
+                next_raw_ciphers
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| normalized_str.clone())
+            };
+            let body_val: Value =
+                serde_json::from_str(&target_raw).map_err(|_| "invalid remote cipher payload")?;
+            let agent = build_http_agent();
+            let resp = if replaced {
+                agent
+                    .put(&format!("{server_url}/api/ciphers/{item_id}"))
+                    .header("Authorization", &format!("Bearer {access_token}"))
+                    .send_json(&body_val)
+                    .map_err(|_| "remote cipher update failed")?
+            } else {
+                agent
+                    .post(&format!("{server_url}/api/ciphers"))
+                    .header("Authorization", &format!("Bearer {access_token}"))
+                    .send_json(&body_val)
+                    .map_err(|_| "remote cipher create failed")?
+            };
+            if !(200..300).contains(&resp.status().as_u16()) {
+                return Err("remote server rejected cipher save");
+            }
+        }
+    }
     session.ciphers_json = next_ciphers;
     session.raw_ciphers_json = next_raw_ciphers;
     let frecency = session.search_index.frecency().clone();
@@ -2046,7 +2983,150 @@ pub fn save_cipher(cipher_json: &str) -> Result<String, &'static str> {
     Ok(published_str)
 }
 
+fn rebuild_session_search_index(session: &mut UnlockedSession) {
+    let frecency = session.search_index.frecency().clone();
+    session.search_index.clear_and_zeroize();
+    session.search_index = build_search_index_from_arkts(&session.ciphers_json);
+    session.search_index.set_frecency(frecency);
+}
+
+fn mutate_cipher_lifecycle(
+    id: &str,
+    set_deleted: Option<Option<String>>,
+    set_archived: Option<Option<String>>,
+    remote_action: Option<&str>,
+) -> bool {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Ok(mut guard) = SESSION.lock() else {
+        return false;
+    };
+    let Some(session) = guard.as_mut() else {
+        return false;
+    };
+    let mut found_idx: Option<usize> = None;
+    for idx in 0..session.ciphers_json.len() {
+        let matches = serde_json::from_str::<Value>(&session.ciphers_json[idx])
+            .ok()
+            .and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_string))
+            .as_deref()
+            == Some(trimmed);
+        if matches {
+            found_idx = Some(idx);
+            break;
+        }
+    }
+    let Some(idx) = found_idx else {
+        return false;
+    };
+
+    let Ok(mut norm_val) = serde_json::from_str::<Value>(&session.ciphers_json[idx]) else {
+        return false;
+    };
+    let Ok(mut raw_val) = serde_json::from_str::<Value>(&session.raw_ciphers_json[idx]) else {
+        return false;
+    };
+
+    let apply_field = |obj: &mut serde_json::Map<String, Value>,
+                       key: &str,
+                       patch: &Option<Option<String>>| {
+        if let Some(opt_val) = patch {
+            match opt_val {
+                Some(ts) => {
+                    obj.insert(key.to_string(), Value::String(ts.clone()));
+                }
+                None => {
+                    obj.remove(key);
+                }
+            }
+        }
+    };
+    if let Some(obj) = norm_val.as_object_mut() {
+        apply_field(obj, "deletedDate", &set_deleted);
+        apply_field(obj, "archivedDate", &set_archived);
+    }
+    if let Some(obj) = raw_val.as_object_mut() {
+        apply_field(obj, "deletedDate", &set_deleted);
+        apply_field(obj, "archivedDate", &set_archived);
+    }
+
+    let mut next_ciphers = session.ciphers_json.clone();
+    let mut next_raw_ciphers = session.raw_ciphers_json.clone();
+    next_ciphers[idx] = norm_val.to_string();
+    next_raw_ciphers[idx] = raw_val.to_string();
+
+    let persist_ok = match &session.transport {
+        SessionTransport::Local { .. } => {
+            persist_session_atomically(session, &next_raw_ciphers).is_ok()
+        }
+        SessionTransport::Remote {
+            server_url,
+            access_token,
+            ..
+        } => {
+            let agent = build_http_agent();
+            if let Some(action) = remote_action {
+                agent
+                    .put(&format!("{server_url}/api/ciphers/{trimmed}/{action}"))
+                    .header("Authorization", &format!("Bearer {access_token}"))
+                    .send_empty()
+                    .map(|r| (200..300).contains(&r.status().as_u16()))
+                    .unwrap_or(false)
+            } else {
+                agent
+                    .put(&format!("{server_url}/api/ciphers/{trimmed}"))
+                    .header("Authorization", &format!("Bearer {access_token}"))
+                    .send_json(&raw_val)
+                    .map(|r| (200..300).contains(&r.status().as_u16()))
+                    .unwrap_or(false)
+            }
+        }
+    };
+    if !persist_ok {
+        return false;
+    }
+
+    for old in &mut session.ciphers_json {
+        old.zeroize();
+    }
+    for old in &mut session.raw_ciphers_json {
+        old.zeroize();
+    }
+    session.ciphers_json = next_ciphers;
+    session.raw_ciphers_json = next_raw_ciphers;
+    rebuild_session_search_index(session);
+    true
+}
+
+/// Soft-deletes a cipher by moving it to Trash (`deletedDate = now`).
+pub fn soft_delete_cipher(id: &str) -> bool {
+    mutate_cipher_lifecycle(id, Some(Some(now_iso8601_utc())), None, Some("delete"))
+}
+
+/// Backwards-compatible `delete_cipher` entry point — now performs safe Soft Delete (Trash).
 pub fn delete_cipher(id: &str) -> bool {
+    soft_delete_cipher(id)
+}
+
+/// Archives or unarchives a cipher (`archivedDate`).
+pub fn archive_cipher(id: &str, archived: bool) -> bool {
+    let patch = if archived {
+        Some(Some(now_iso8601_utc()))
+    } else {
+        Some(None)
+    };
+    mutate_cipher_lifecycle(id, None, patch, None)
+}
+
+/// Restores a cipher from Trash or Archive (clears `deletedDate` and `archivedDate`).
+pub fn restore_cipher(id: &str) -> bool {
+    mutate_cipher_lifecycle(id, Some(None), Some(None), Some("restore"))
+}
+
+/// Permanently deletes a single cipher from the vault (local or remote).
+pub fn permanent_delete_cipher(id: &str) -> bool {
     let trimmed = id.trim();
     if trimmed.is_empty() {
         return false;
@@ -2059,7 +3139,7 @@ pub fn delete_cipher(id: &str) -> bool {
             for idx in 0..session.ciphers_json.len() {
                 let matches = serde_json::from_str::<Value>(&session.ciphers_json[idx])
                     .ok()
-                    .and_then(|v| v.get("id").and_then(Value::as_str).map(|s| s.to_string()))
+                    .and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_string))
                     .as_deref()
                     == Some(trimmed);
                 if !matches {
@@ -2070,7 +3150,25 @@ pub fn delete_cipher(id: &str) -> bool {
             if next_ciphers.len() == before {
                 return false;
             }
-            if persist_session_atomically(session, &next_raw_ciphers).is_err() {
+            let persist_ok = match &session.transport {
+                SessionTransport::Local { .. } => {
+                    persist_session_atomically(session, &next_raw_ciphers).is_ok()
+                }
+                SessionTransport::Remote {
+                    server_url,
+                    access_token,
+                    ..
+                } => {
+                    let agent = build_http_agent();
+                    agent
+                        .delete(&format!("{server_url}/api/ciphers/{trimmed}"))
+                        .header("Authorization", &format!("Bearer {access_token}"))
+                        .call()
+                        .map(|r| (200..300).contains(&r.status().as_u16()))
+                        .unwrap_or(false)
+                }
+            };
+            if !persist_ok {
                 return false;
             }
             for old in &mut session.ciphers_json {
@@ -2081,14 +3179,498 @@ pub fn delete_cipher(id: &str) -> bool {
             }
             session.ciphers_json = next_ciphers;
             session.raw_ciphers_json = next_raw_ciphers;
-            let frecency = session.search_index.frecency().clone();
-            session.search_index.clear_and_zeroize();
-            session.search_index = build_search_index_from_arkts(&session.ciphers_json);
-            session.search_index.set_frecency(frecency);
+            rebuild_session_search_index(session);
             return true;
         }
     }
     false
+}
+
+/// Atomically purges all ciphers in Trash (non-empty `deletedDate`) and returns the number purged.
+pub fn empty_trash() -> Result<usize, &'static str> {
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+
+    let mut next_ciphers = Vec::with_capacity(session.ciphers_json.len());
+    let mut next_raw_ciphers = Vec::with_capacity(session.raw_ciphers_json.len());
+    let mut trashed_ids: Vec<String> = Vec::new();
+
+    for idx in 0..session.ciphers_json.len() {
+        let parsed = serde_json::from_str::<Value>(&session.ciphers_json[idx]).ok();
+        let is_trashed = parsed
+            .as_ref()
+            .and_then(|v| v.get("deletedDate"))
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty());
+        if is_trashed {
+            if let Some(id) = parsed
+                .as_ref()
+                .and_then(|v| v.get("id"))
+                .and_then(Value::as_str)
+            {
+                trashed_ids.push(id.to_string());
+            }
+        } else {
+            next_ciphers.push(session.ciphers_json[idx].clone());
+            next_raw_ciphers.push(session.raw_ciphers_json[idx].clone());
+        }
+    }
+
+    if trashed_ids.is_empty() {
+        return Ok(0);
+    }
+
+    match &session.transport {
+        SessionTransport::Local { .. } => {
+            persist_session_atomically(session, &next_raw_ciphers)?;
+        }
+        SessionTransport::Remote {
+            server_url,
+            access_token,
+            ..
+        } => {
+            let agent = build_http_agent();
+            for tid in &trashed_ids {
+                let resp = agent
+                    .delete(&format!("{server_url}/api/ciphers/{tid}"))
+                    .header("Authorization", &format!("Bearer {access_token}"))
+                    .call()
+                    .map_err(|_| "remote empty trash delete failed")?;
+                if !(200..300).contains(&resp.status().as_u16()) {
+                    return Err("remote server rejected permanent delete during empty trash");
+                }
+            }
+        }
+    }
+
+    for old in &mut session.ciphers_json {
+        old.zeroize();
+    }
+    for old in &mut session.raw_ciphers_json {
+        old.zeroize();
+    }
+    session.ciphers_json = next_ciphers;
+    session.raw_ciphers_json = next_raw_ciphers;
+    rebuild_session_search_index(session);
+    Ok(trashed_ids.len())
+}
+
+/// Lists all decrypted folders (`[{id, name}]`) in the unlocked vault.
+pub fn list_folders() -> String {
+    if let Ok(guard) = SESSION.lock() {
+        if let Some(session) = guard.as_ref() {
+            let arr: Vec<Value> = session
+                .folders
+                .iter()
+                .map(|f| json!({ "id": f.id, "name": f.name }))
+                .collect();
+            return Value::Array(arr).to_string();
+        }
+    }
+    json!([]).to_string()
+}
+
+/// Creates a new folder in the unlocked vault (local or remote) and returns `{id, name}` JSON.
+pub fn create_folder(name: &str) -> Result<String, &'static str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("folder name cannot be empty");
+    }
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+
+    let mut folder_id = ohos_random_uuid_v4()?;
+    match &session.transport {
+        SessionTransport::Local { .. } => {
+            let mut next_folders = session.folders.clone();
+            next_folders.push(VaultFolder {
+                id: folder_id.clone(),
+                name: trimmed.to_string(),
+            });
+            let prev_raw = session.extra_root_fields.get("folders").cloned();
+            let stored = serialize_folders_for_storage(&next_folders, session.user_key.as_ref())?;
+            session
+                .extra_root_fields
+                .insert("folders".to_string(), stored);
+            let raw_ciphers_clone = session.raw_ciphers_json.clone();
+            if let Err(e) = persist_session_atomically(session, &raw_ciphers_clone) {
+                match prev_raw {
+                    Some(v) => {
+                        session.extra_root_fields.insert("folders".to_string(), v);
+                    }
+                    None => {
+                        session.extra_root_fields.remove("folders");
+                    }
+                }
+                return Err(e);
+            }
+            session.folders = next_folders;
+        }
+        SessionTransport::Remote {
+            server_url,
+            access_token,
+            ..
+        } => {
+            let uk = session
+                .user_key
+                .as_ref()
+                .ok_or("remote session missing user key")?;
+            let enc_name = encrypt_bitwarden_enc_string(trimmed, uk)?;
+            let agent = build_http_agent();
+            let mut resp = agent
+                .post(&format!("{server_url}/api/folders"))
+                .header("Authorization", &format!("Bearer {access_token}"))
+                .send_json(&json!({ "name": enc_name }))
+                .map_err(|_| "remote folder creation failed")?;
+            if !(200..300).contains(&resp.status().as_u16()) {
+                return Err("remote server rejected folder creation");
+            }
+            if let Ok(body) = resp.body_mut().read_to_string() {
+                if let Ok(val) = serde_json::from_str::<Value>(&body) {
+                    if let Some(sid) = val.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        folder_id = sid.to_string();
+                    }
+                }
+            }
+            session.folders.push(VaultFolder {
+                id: folder_id.clone(),
+                name: trimmed.to_string(),
+            });
+        }
+    }
+
+    Ok(json!({ "id": folder_id, "name": trimmed }).to_string())
+}
+
+/// Renames an existing folder in the unlocked vault (local or remote).
+pub fn rename_folder(id: &str, name: &str) -> Result<String, &'static str> {
+    let trimmed_id = id.trim();
+    let trimmed_name = name.trim();
+    if trimmed_id.is_empty() || trimmed_name.is_empty() {
+        return Err("folder id and name are required");
+    }
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    let Some(pos) = session.folders.iter().position(|f| f.id == trimmed_id) else {
+        return Err("folder not found");
+    };
+
+    match &session.transport {
+        SessionTransport::Local { .. } => {
+            let mut next_folders = session.folders.clone();
+            next_folders[pos].name = trimmed_name.to_string();
+            let prev_raw = session.extra_root_fields.get("folders").cloned();
+            let stored = serialize_folders_for_storage(&next_folders, session.user_key.as_ref())?;
+            session
+                .extra_root_fields
+                .insert("folders".to_string(), stored);
+            let raw_ciphers_clone = session.raw_ciphers_json.clone();
+            if let Err(e) = persist_session_atomically(session, &raw_ciphers_clone) {
+                match prev_raw {
+                    Some(v) => {
+                        session.extra_root_fields.insert("folders".to_string(), v);
+                    }
+                    None => {
+                        session.extra_root_fields.remove("folders");
+                    }
+                }
+                return Err(e);
+            }
+            session.folders = next_folders;
+        }
+        SessionTransport::Remote {
+            server_url,
+            access_token,
+            ..
+        } => {
+            let uk = session
+                .user_key
+                .as_ref()
+                .ok_or("remote session missing user key")?;
+            let enc_name = encrypt_bitwarden_enc_string(trimmed_name, uk)?;
+            let agent = build_http_agent();
+            let resp = agent
+                .put(&format!("{server_url}/api/folders/{trimmed_id}"))
+                .header("Authorization", &format!("Bearer {access_token}"))
+                .send_json(&json!({ "name": enc_name }))
+                .map_err(|_| "remote folder rename failed")?;
+            if !(200..300).contains(&resp.status().as_u16()) {
+                return Err("remote server rejected folder rename");
+            }
+            session.folders[pos].name = trimmed_name.to_string();
+        }
+    }
+
+    Ok(json!({ "id": trimmed_id, "name": trimmed_name }).to_string())
+}
+
+/// Deletes a folder and clears `folderId` on any ciphers assigned to it.
+pub fn delete_folder(id: &str) -> bool {
+    let trimmed_id = id.trim();
+    if trimmed_id.is_empty() {
+        return false;
+    }
+    let Ok(mut guard) = SESSION.lock() else {
+        return false;
+    };
+    let Some(session) = guard.as_mut() else {
+        return false;
+    };
+    if !session.folders.iter().any(|f| f.id == trimmed_id) {
+        return false;
+    }
+    let next_folders: Vec<VaultFolder> = session
+        .folders
+        .iter()
+        .filter(|f| f.id != trimmed_id)
+        .cloned()
+        .collect();
+    let mut next_ciphers = session.ciphers_json.clone();
+    let mut next_raw_ciphers = session.raw_ciphers_json.clone();
+    for idx in 0..next_ciphers.len() {
+        if let Ok(mut v) = serde_json::from_str::<Value>(&next_ciphers[idx]) {
+            if v.get("folderId").and_then(Value::as_str) == Some(trimmed_id) {
+                if let Some(obj) = v.as_object_mut() {
+                    obj.remove("folderId");
+                }
+                next_ciphers[idx] = v.to_string();
+            }
+        }
+        if let Ok(mut rv) = serde_json::from_str::<Value>(&next_raw_ciphers[idx]) {
+            if rv.get("folderId").and_then(Value::as_str) == Some(trimmed_id) {
+                if let Some(obj) = rv.as_object_mut() {
+                    obj.insert("folderId".to_string(), Value::Null);
+                }
+                next_raw_ciphers[idx] = rv.to_string();
+            }
+        }
+    }
+
+    let ok = match &session.transport {
+        SessionTransport::Local { .. } => {
+            let prev_raw = session.extra_root_fields.get("folders").cloned();
+            let Ok(stored) =
+                serialize_folders_for_storage(&next_folders, session.user_key.as_ref())
+            else {
+                return false;
+            };
+            session
+                .extra_root_fields
+                .insert("folders".to_string(), stored);
+            if persist_session_atomically(session, &next_raw_ciphers).is_err() {
+                match prev_raw {
+                    Some(v) => {
+                        session.extra_root_fields.insert("folders".to_string(), v);
+                    }
+                    None => {
+                        session.extra_root_fields.remove("folders");
+                    }
+                }
+                false
+            } else {
+                true
+            }
+        }
+        SessionTransport::Remote {
+            server_url,
+            access_token,
+            ..
+        } => {
+            let agent = build_http_agent();
+            agent
+                .delete(&format!("{server_url}/api/folders/{trimmed_id}"))
+                .header("Authorization", &format!("Bearer {access_token}"))
+                .call()
+                .map(|r| (200..300).contains(&r.status().as_u16()))
+                .unwrap_or(false)
+        }
+    };
+    if !ok {
+        return false;
+    }
+
+    session.folders = next_folders;
+    session.ciphers_json = next_ciphers;
+    session.raw_ciphers_json = next_raw_ciphers;
+    true
+}
+
+/// Exports the currently unlocked vault as a password-encrypted `CLAVIGER_VAULT` v1
+/// (AES-256-GCM + Argon2id) JSON string.
+pub fn export_vault_encrypted(export_password: &str) -> Result<String, &'static str> {
+    if export_password.is_empty() {
+        return Err("export password is required");
+    }
+    let guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+
+    let folders_val: Vec<Value> = session
+        .folders
+        .iter()
+        .map(|f| json!({ "id": f.id, "name": f.name }))
+        .collect();
+    let ciphers_val: Vec<Value> = session
+        .ciphers_json
+        .iter()
+        .filter_map(|s| serde_json::from_str::<Value>(s).ok())
+        .collect();
+    let payload = json!({
+        "folders": folders_val,
+        "ciphers": ciphers_val,
+    });
+    let mut plaintext =
+        serde_json::to_vec(&payload).map_err(|_| "failed to serialize export payload")?;
+
+    let mut raw_salt = [0u8; 32];
+    getrandom::getrandom(&mut raw_salt).map_err(|_| "OS randomness unavailable")?;
+    let salt_b64 = base64::engine::general_purpose::STANDARD.encode(raw_salt);
+    let eff_salt = effective_salt_bytes(&salt_b64, None)?;
+    let salt_hex = hex_lower(&eff_salt);
+
+    let mut master_key = argon2id_master_key(export_password.as_bytes(), &salt_hex, 3, 64, 4)?;
+    let mut envelope_key = derive_envelope_key(&master_key);
+    master_key.zeroize();
+
+    let header = EnvelopeHeader {
+        version: 1,
+        kdf_type: 1,
+        kdf_iterations: 3,
+        kdf_memory: Some(64),
+        kdf_parallelism: Some(4),
+        salt_b64: salt_b64.clone(),
+        has_keyfile: false,
+    };
+
+    let mut iv = [0u8; 12];
+    getrandom::getrandom(&mut iv).map_err(|_| "OS randomness unavailable")?;
+    let iv_b64 = base64::engine::general_purpose::STANDARD.encode(iv);
+    let aad = header.canonical_aad(&iv_b64);
+
+    let cipher = Aes256Gcm::new_from_slice(&envelope_key).map_err(|_| "cipher init failed")?;
+    let ciphertext = cipher
+        .encrypt(
+            Nonce::from_slice(&iv),
+            Payload {
+                msg: plaintext.as_slice(),
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "export encryption failed");
+    plaintext.zeroize();
+    envelope_key.zeroize();
+    let ciphertext = ciphertext?;
+
+    let ct_b64 = base64::engine::general_purpose::STANDARD.encode(ciphertext);
+    let envelope = json!({
+        "magic": CLAVIGER_VAULT_MAGIC,
+        "version": header.version,
+        "kdf": header.kdf_json(),
+        "salt": header.salt_b64,
+        "iv": iv_b64,
+        "ciphertext": ct_b64,
+        "hasKeyfile": false,
+    });
+    serde_json::to_string_pretty(&envelope).map_err(|_| "failed to serialize encrypted export")
+}
+
+/// Exports the currently unlocked vault as a decrypted Bitwarden-compatible JSON document.
+pub fn export_vault_json() -> Result<String, &'static str> {
+    let guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+
+    let folders_val: Vec<Value> = session
+        .folders
+        .iter()
+        .map(|f| json!({ "id": f.id, "name": f.name }))
+        .collect();
+
+    let mut items_val: Vec<Value> = Vec::with_capacity(session.ciphers_json.len());
+    for raw in &session.ciphers_json {
+        let Ok(c) = serde_json::from_str::<Value>(raw) else {
+            continue;
+        };
+        let ctype = c.get("type").and_then(Value::as_u64).unwrap_or(1);
+        let mut item = json!({
+            "id": c.get("id").and_then(Value::as_str).unwrap_or(""),
+            "type": ctype,
+            "name": c.get("name").and_then(Value::as_str).unwrap_or(""),
+            "favorite": c.get("favorite").and_then(Value::as_bool).unwrap_or(false),
+            "reprompt": if c.get("reprompt").and_then(Value::as_bool).unwrap_or(false) { 1 } else { 0 },
+            "notes": c.get("notes").and_then(Value::as_str).filter(|s| !s.is_empty()),
+            "folderId": c.get("folderId").and_then(Value::as_str).filter(|s| !s.is_empty()),
+            "deletedDate": c.get("deletedDate").and_then(Value::as_str).filter(|s| !s.is_empty()),
+            "fields": c.get("fields").cloned().unwrap_or_else(|| json!([])),
+        });
+        if let Some(obj) = item.as_object_mut() {
+            match ctype {
+                1 => {
+                    let uris: Vec<Value> = c
+                        .get("uris")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .map(|u| json!({ "uri": u, "match": Value::Null }))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    obj.insert(
+                        "login".to_string(),
+                        json!({
+                            "username": c.get("username").and_then(Value::as_str).filter(|s| !s.is_empty()),
+                            "password": c.get("password").and_then(Value::as_str).filter(|s| !s.is_empty()),
+                            "totp": c.get("totpUri").and_then(Value::as_str).filter(|s| !s.is_empty()),
+                            "uris": uris,
+                        }),
+                    );
+                }
+                2 => {
+                    obj.insert("secureNote".to_string(), json!({ "type": 0 }));
+                }
+                3 => {
+                    obj.insert(
+                        "card".to_string(),
+                        json!({
+                            "cardholderName": c.get("cardHolderName").and_then(Value::as_str),
+                            "number": c.get("cardNumber").and_then(Value::as_str),
+                            "expMonth": c.get("cardExpMonth").and_then(Value::as_str),
+                            "expYear": c.get("cardExpYear").and_then(Value::as_str),
+                            "code": c.get("cardCode").and_then(Value::as_str),
+                        }),
+                    );
+                }
+                4 => {
+                    obj.insert(
+                        "identity".to_string(),
+                        json!({
+                            "firstName": c.get("identityFullName").and_then(Value::as_str),
+                            "email": c.get("identityEmail").and_then(Value::as_str),
+                            "phone": c.get("identityPhone").and_then(Value::as_str),
+                            "company": c.get("identityCompany").and_then(Value::as_str),
+                            "address1": c.get("identityAddress").and_then(Value::as_str),
+                            "ssn": c.get("identitySsn").and_then(Value::as_str),
+                            "passportNumber": c.get("identityPassportNumber").and_then(Value::as_str),
+                            "licenseNumber": c.get("identityLicenseNumber").and_then(Value::as_str),
+                        }),
+                    );
+                }
+                5 => {
+                    if let Some(ssh) = c.get("sshKey") {
+                        obj.insert("sshKey".to_string(), ssh.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        items_val.push(item);
+    }
+
+    let doc = json!({
+        "encrypted": false,
+        "folders": folders_val,
+        "items": items_val,
+    });
+    serde_json::to_string_pretty(&doc).map_err(|_| "failed to serialize JSON export")
 }
 
 fn percent_decode(input: &str) -> Result<String, &'static str> {
@@ -2369,18 +3951,42 @@ pub fn generate_totp(totp_uri_or_secret: &str, epoch_seconds: u64) -> Result<Tot
 }
 
 pub fn sync_vault() -> String {
+    let is_remote = SESSION
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|s| matches!(s.transport, SessionTransport::Remote { .. })))
+        .unwrap_or(false);
+    if is_remote {
+        return match sync_remote_vault() {
+            Ok(json_str) => json_str,
+            Err(err) => json!({
+                "unlocked": true,
+                "mode": "server",
+                "usingNativeCore": true,
+                "error": err,
+            })
+            .to_string(),
+        };
+    }
     if let Ok(guard) = SESSION.lock() {
         if let Some(session) = guard.as_ref() {
-            return serialize_local_session_json(
-                true,
-                &session.vault_path,
-                if session.keyfile_path.is_empty() {
-                    None
-                } else {
-                    Some(session.keyfile_path.as_str())
-                },
-                true,
-            );
+            if let SessionTransport::Local {
+                ref vault_path,
+                ref keyfile_path,
+                ..
+            } = session.transport
+            {
+                return serialize_local_session_json(
+                    true,
+                    vault_path,
+                    if keyfile_path.is_empty() {
+                        None
+                    } else {
+                        Some(keyfile_path.as_str())
+                    },
+                    true,
+                );
+            }
         }
     }
     json!({
@@ -2702,8 +4308,18 @@ mod tests {
         .unwrap();
         assert!(get_cipher("c-2").is_some());
 
-        // Delete c-1 -> atomically persists to disk
+        // Soft-delete c-1 -> sets deletedDate and persists to disk; permanent_delete removes it
         assert!(delete_cipher("c-1"));
+        lock_vault();
+        unlock_local_vault(
+            vault_file.to_str().unwrap(),
+            "correct-horse-battery",
+            Some(kf_file.to_str().unwrap()),
+        )
+        .unwrap();
+        let trashed_c1: Value = serde_json::from_str(&get_cipher("c-1").unwrap()).unwrap();
+        assert!(trashed_c1["deletedDate"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(permanent_delete_cipher("c-1"));
         lock_vault();
         unlock_local_vault(
             vault_file.to_str().unwrap(),
@@ -3240,10 +4856,11 @@ mod tests {
         let ssh_item = arr.iter().find(|c| c["name"] == "Deploy Key").unwrap();
         assert_eq!(ssh_item["sshKey"]["privateKey"], "SYNTH_PRIV", "SSH key must survive normalize/reopen");
 
-        // 5. Wrapped-user-key vault fails closed on import_commit
+        // 5. Wrapped-user-key vault without unwrapped user key still fails closed
         if let Ok(mut guard) = SESSION.lock() {
             if let Some(s) = guard.as_mut() {
                 s.has_wrapped_user_key = true;
+                s.user_key = None;
             }
         }
         assert!(import_commit(chrome_csv, "auto", true).is_err());
@@ -3251,5 +4868,341 @@ mod tests {
         lock_vault();
         let _ = fs::remove_file(&vault_file);
         let _ = fs::remove_file(format!("{}.lock", vault_file.display()));
+    }
+
+    #[test]
+    fn wrapped_user_key_local_vault_supports_full_write_import_edit_and_trash() {
+        let _test_guard = TEST_SESSION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        lock_vault();
+        let vault_file = temp_path("ohos-wrapped-write.claviger");
+        let _ = fs::remove_file(&vault_file);
+
+        let salt = [0x42u8; 32];
+        let salt_b64 = base64::engine::general_purpose::STANDARD.encode(salt);
+        let eff_salt = effective_salt_bytes(&salt_b64, None).unwrap();
+        let salt_hex = hex_lower(&eff_salt);
+        let master_key = pbkdf2_hmac_sha256(b"wrapped-write-pw", salt_hex.as_bytes(), 1000);
+        let stretched = stretch_master_key_bitwarden(&master_key);
+
+        let user_key = BitwardenSymKey {
+            enc: [0x33u8; 32],
+            mac: [0x77u8; 32],
+        };
+        let mut user_key_raw = [0u8; 64];
+        user_key_raw[..32].copy_from_slice(&user_key.enc);
+        user_key_raw[32..].copy_from_slice(&user_key.mac);
+        let wrapped_user_key = encrypt_bitwarden_enc_bytes(&user_key_raw, &stretched).unwrap();
+
+        let payload = json!({
+            "profile": {
+                "id": "wrapped-user-1",
+                "email": "wrapped@claviger.dev",
+                "key": wrapped_user_key
+            },
+            "folders": [],
+            "ciphers": [
+                {
+                    "id": "w-1",
+                    "type": 1,
+                    "name": encrypt_bitwarden_enc_string("Initial Item", &user_key).unwrap(),
+                    "login": {
+                        "username": encrypt_bitwarden_enc_string("alice", &user_key).unwrap(),
+                        "password": encrypt_bitwarden_enc_string("OldPass!1", &user_key).unwrap(),
+                        "uris": [
+                            { "uri": encrypt_bitwarden_enc_string("https://example.com", &user_key).unwrap() }
+                        ]
+                    }
+                }
+            ]
+        })
+        .to_string();
+
+        let encrypted = make_encrypted_local_vault("wrapped-write-pw", None, 0, &payload);
+        fs::write(&vault_file, encrypted).unwrap();
+
+        // Unlock, create folder, edit w-1, create w-2, import CSV, soft-delete + empty trash
+        unlock_local_vault(vault_file.to_str().unwrap(), "wrapped-write-pw", None).unwrap();
+        let folder: Value = serde_json::from_str(&create_folder("Work").unwrap()).unwrap();
+        let folder_id = folder["id"].as_str().unwrap().to_string();
+
+        save_cipher(
+            &json!({
+                "id": "w-1",
+                "type": 1,
+                "name": "Updated Wrapped Item",
+                "folderId": folder_id,
+                "username": "alice@work.dev",
+                "password": "NewWrappedPass!99",
+                "uris": ["https://work.example.com"],
+                "notes": "Encrypted with user key",
+                "fields": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let csv = b"name,url,username,password,note\nImportedWrapped,https://imp.dev,bob,ImpPass!42,ok\n";
+        let imp_sum: Value = serde_json::from_str(&import_commit(csv, "auto", true).unwrap()).unwrap();
+        assert_eq!(imp_sum["importedCount"], 1);
+
+        // Lock and reopen from disk — everything must decrypt cleanly from Type-2 wrapped ciphertext
+        lock_vault();
+        unlock_local_vault(vault_file.to_str().unwrap(), "wrapped-write-pw", None).unwrap();
+        let c1: Value = serde_json::from_str(&get_cipher("w-1").unwrap()).unwrap();
+        assert_eq!(c1["name"], "Updated Wrapped Item");
+        assert_eq!(c1["username"], "alice@work.dev");
+        assert_eq!(c1["password"], "NewWrappedPass!99");
+        assert_eq!(c1["folderId"], folder_id);
+        let folders: Value = serde_json::from_str(&list_folders()).unwrap();
+        assert_eq!(folders.as_array().unwrap().len(), 1);
+        assert_eq!(folders[0]["name"], "Work");
+        let all: Value = serde_json::from_str(&list_ciphers()).unwrap();
+        assert_eq!(all.as_array().unwrap().len(), 2);
+
+        // Soft delete + empty trash
+        assert!(soft_delete_cipher("w-1"));
+        assert_eq!(empty_trash().unwrap(), 1);
+        assert!(get_cipher("w-1").is_none());
+
+        lock_vault();
+        let _ = fs::remove_file(&vault_file);
+        let _ = fs::remove_file(format!("{}.lock", vault_file.display()));
+    }
+
+    #[test]
+    fn lifecycle_trash_archive_restore_empty_trash_folders_and_export() {
+        let _test_guard = TEST_SESSION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        lock_vault();
+        let vault_file = temp_path("ohos-lifecycle-export.claviger");
+        let exported_file = temp_path("ohos-exported.claviger");
+        let _ = fs::remove_file(&vault_file);
+        let _ = fs::remove_file(&exported_file);
+
+        create_local_vault_with_kdf(
+            vault_file.to_str().unwrap(),
+            "LifecyclePass!2026",
+            None,
+            0,
+            1000,
+            None,
+            None,
+        )
+        .unwrap();
+
+        // Folders CRUD
+        let f_created: Value = serde_json::from_str(&create_folder("Finance").unwrap()).unwrap();
+        let fid = f_created["id"].as_str().unwrap().to_string();
+        let f_renamed: Value = serde_json::from_str(&rename_folder(&fid, "Banking").unwrap()).unwrap();
+        assert_eq!(f_renamed["name"], "Banking");
+
+        save_cipher(
+            &json!({
+                "id": "lc-1",
+                "type": 1,
+                "name": "Bank Login",
+                "folderId": fid,
+                "username": "caesar",
+                "password": "BankSecret!2026",
+                "uris": ["https://bank.example"],
+                "fields": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+        save_cipher(
+            &json!({
+                "id": "lc-2",
+                "type": 2,
+                "name": "Archive Note",
+                "notes": "Old note",
+                "uris": [],
+                "fields": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // Archive & Restore
+        assert!(archive_cipher("lc-2", true));
+        let archived: Value = serde_json::from_str(&get_cipher("lc-2").unwrap()).unwrap();
+        assert!(archived["archivedDate"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(restore_cipher("lc-2"));
+        let restored: Value = serde_json::from_str(&get_cipher("lc-2").unwrap()).unwrap();
+        assert!(restored.get("archivedDate").is_none());
+
+        // Export decrypted JSON
+        let json_export: Value = serde_json::from_str(&export_vault_json().unwrap()).unwrap();
+        assert_eq!(json_export["encrypted"], false);
+        assert_eq!(json_export["folders"].as_array().unwrap().len(), 1);
+        assert_eq!(json_export["items"].as_array().unwrap().len(), 2);
+
+        // Export encrypted .claviger and verify it unlocks cleanly with export password
+        let enc_export = export_vault_encrypted("ExportPass!99").unwrap();
+        fs::write(&exported_file, &enc_export).unwrap();
+
+        // Soft delete lc-2 -> Empty Trash
+        assert!(soft_delete_cipher("lc-2"));
+        assert_eq!(empty_trash().unwrap(), 1);
+        assert!(get_cipher("lc-2").is_none());
+
+        // Delete folder clears folderId on lc-1
+        assert!(delete_folder(&fid));
+        let lc1_after: Value = serde_json::from_str(&get_cipher("lc-1").unwrap()).unwrap();
+        assert!(lc1_after.get("folderId").is_none());
+
+        // Verify encrypted export opens cleanly as a standalone local vault
+        lock_vault();
+        unlock_local_vault(exported_file.to_str().unwrap(), "ExportPass!99", None).unwrap();
+        let exported_ciphers: Value = serde_json::from_str(&list_ciphers()).unwrap();
+        assert_eq!(exported_ciphers.as_array().unwrap().len(), 2);
+
+        lock_vault();
+        let _ = fs::remove_file(&vault_file);
+        let _ = fs::remove_file(format!("{}.lock", vault_file.display()));
+        let _ = fs::remove_file(&exported_file);
+    }
+
+    #[test]
+    fn remote_vaultwarden_https_enforcement_2fa_signin_sync_and_trash() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let _test_guard = TEST_SESSION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        lock_vault();
+
+        // 1. Non-HTTPS remote URL must fail closed
+        assert!(unlock_remote_vault("http://vault.example.com", "a@b.com", "pw").is_err());
+
+        // 2. Spin up local mock Vaultwarden server on 127.0.0.1:0
+        let email = "caesar@claviger.dev";
+        let master_pw = "RemoteMaster!2026";
+        let master_key = pbkdf2_hmac_sha256(master_pw.as_bytes(), email.as_bytes(), 1000);
+        let stretched = stretch_master_key_bitwarden(&master_key);
+        let user_key = BitwardenSymKey {
+            enc: [0x21u8; 32],
+            mac: [0x43u8; 32],
+        };
+        let mut uk_raw = [0u8; 64];
+        uk_raw[..32].copy_from_slice(&user_key.enc);
+        uk_raw[32..].copy_from_slice(&user_key.mac);
+        let wrapped_key = encrypt_bitwarden_enc_bytes(&uk_raw, &stretched).unwrap();
+        let enc_cipher_name = encrypt_bitwarden_enc_string("Remote GitHub", &user_key).unwrap();
+        let enc_cipher_user = encrypt_bitwarden_enc_string("octocat", &user_key).unwrap();
+        let enc_cipher_pass = encrypt_bitwarden_enc_string("RemoteSecret!1", &user_key).unwrap();
+        let enc_folder_name = encrypt_bitwarden_enc_string("Cloud Ops", &user_key).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server_handle = std::thread::spawn(move || {
+            for _ in 0..8 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
+                    continue;
+                }
+                let mut content_len = 0usize;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.eq_ignore_ascii_case("content-length") {
+                            content_len = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                let mut body = vec![0u8; content_len];
+                if content_len > 0 {
+                    let _ = std::io::Read::read_exact(&mut reader, &mut body);
+                }
+                let body_str = String::from_utf8_lossy(&body).to_string();
+
+                let (status, resp_json) = if request_line.starts_with("POST /identity/accounts/prelogin") {
+                    ("200 OK", json!({ "kdf": 0, "kdfIterations": 1000 }).to_string())
+                } else if request_line.starts_with("POST /identity/connect/token") {
+                    if body_str.contains("twoFactorToken=123456") {
+                        (
+                            "200 OK",
+                            json!({
+                                "access_token": "tok-remote-1",
+                                "refresh_token": "ref-remote-1",
+                                "Key": wrapped_key
+                            })
+                            .to_string(),
+                        )
+                    } else {
+                        (
+                            "400 Bad Request",
+                            json!({ "TwoFactorProviders": ["0"], "TwoFactorProviders2": { "0": null } }).to_string(),
+                        )
+                    }
+                } else if request_line.starts_with("GET /api/sync") {
+                    (
+                        "200 OK",
+                        json!({
+                            "folders": [{ "id": "rf-1", "name": enc_folder_name }],
+                            "ciphers": [{
+                                "id": "rc-1",
+                                "type": 1,
+                                "folderId": "rf-1",
+                                "name": enc_cipher_name,
+                                "login": {
+                                    "username": enc_cipher_user,
+                                    "password": enc_cipher_pass,
+                                    "uris": []
+                                }
+                            }]
+                        })
+                        .to_string(),
+                    )
+                } else if request_line.starts_with("PUT /api/ciphers/rc-1/delete")
+                    || request_line.starts_with("DELETE /api/ciphers/rc-1")
+                {
+                    ("200 OK", "{}".to_string())
+                } else {
+                    ("404 Not Found", "{}".to_string())
+                };
+
+                let http_resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_json}",
+                    resp_json.len()
+                );
+                let _ = stream.write_all(http_resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let base_url = format!("http://{addr}");
+
+        // Without 2FA code -> returns two_factor_required
+        let err = unlock_remote_vault(&base_url, email, master_pw).unwrap_err();
+        assert_eq!(err, "two_factor_required");
+
+        // With 2FA code -> unlocks, decrypts sync payload, lists cipher & folder
+        let sess_raw =
+            unlock_remote_vault_with_2fa(&base_url, email, master_pw, Some("123456")).unwrap();
+        assert!(sess_raw.contains("\"mode\":\"server\""));
+        let c1: Value = serde_json::from_str(&get_cipher("rc-1").unwrap()).unwrap();
+        assert_eq!(c1["name"], "Remote GitHub");
+        assert_eq!(c1["username"], "octocat");
+        let folders: Value = serde_json::from_str(&list_folders()).unwrap();
+        assert_eq!(folders[0]["name"], "Cloud Ops");
+
+        // Sync remote vault works
+        let synced = sync_remote_vault().unwrap();
+        assert!(synced.contains("\"unlocked\":true"));
+
+        // Soft delete + Empty Trash over remote API
+        assert!(soft_delete_cipher("rc-1"));
+        assert_eq!(empty_trash().unwrap(), 1);
+        assert!(get_cipher("rc-1").is_none());
+
+        lock_vault();
+        let _ = server_handle.join();
     }
 }

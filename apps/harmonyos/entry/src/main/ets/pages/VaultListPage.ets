@@ -1,8 +1,23 @@
-import { deleteCipher, generateTotp, listCiphers, saveCipher, searchCiphers } from '../bridge/ClavigerCoreBridge';
+import {
+  archiveCipher,
+  createFolder,
+  deleteCipher,
+  deleteFolder,
+  emptyTrash,
+  generateTotp,
+  listCiphers,
+  listFolders,
+  permanentDeleteCipher,
+  renameFolder,
+  restoreCipher,
+  saveCipher,
+  searchCiphers
+} from '../bridge/ClavigerCoreBridge';
 import {
   copySecretWithFeedback,
   ItemBadge,
   RepromptDialog,
+  showClavigerToast,
   SymbolIconButton,
   TotpRing
 } from '../components/ClavigerComponents';
@@ -11,7 +26,8 @@ import {
   CipherItem,
   CipherType,
   STORAGE_KEY_CLIPBOARD_CLEAR_SEC,
-  TotpResult
+  TotpResult,
+  VaultFolder
 } from '../model/VaultTypes';
 import {
   computeBookDualSplit,
@@ -34,27 +50,35 @@ import {
 } from '../theme/ClavigerTokens';
 import { CipherDetailPage } from './CipherDetailPage';
 import { CipherEditPage } from './CipherEditPage';
+import { GeneratorPage } from './GeneratorPage';
+import { SecurityHealthPage } from './SecurityHealthPage';
 import { SettingsPage } from './SettingsPage';
 
 interface CategoryOption {
   key: CipherCategory;
-  label: string;
+  label: Resource;
 }
 
 const CATEGORIES: CategoryOption[] = [
-  { key: 'all', label: 'All' },
-  { key: 'login', label: 'Logins' },
-  { key: 'card', label: 'Cards' },
-  { key: 'note', label: 'Notes' },
-  { key: 'identity', label: 'Identities' },
-  { key: 'favorites', label: 'Favorites' }
+  { key: 'all', label: $r('app.string.cat_all') },
+  { key: 'login', label: $r('app.string.cat_logins') },
+  { key: 'card', label: $r('app.string.cat_cards') },
+  { key: 'note', label: $r('app.string.cat_notes') },
+  { key: 'identity', label: $r('app.string.cat_identities') },
+  { key: 'favorites', label: $r('app.string.cat_favorites') },
+  { key: 'archive', label: $r('app.string.cat_archive') },
+  { key: 'trash', label: $r('app.string.cat_trash') }
 ];
 
 @Entry
 @Component
 export struct VaultListPage {
   @Link darkMode: boolean;
+  @Prop @Watch('onExternalRefresh') externalRefreshSeq: number = 0;
+  @Prop @Watch('onJumpCipherChanged') jumpCipherId: string = '';
+  @Prop embeddedInTabs: boolean = false;
   onLocked?: () => void;
+  onRequestSettingsTab?: () => void;
 
   @StorageProp(STORAGE_KEY_FOLD_POSTURE) foldPosture: string = 'compactCover';
   @StorageProp(STORAGE_KEY_CREASE_RECTS) creaseRectsJson: string = '[]';
@@ -62,11 +86,20 @@ export struct VaultListPage {
   @StorageProp(STORAGE_KEY_CLIPBOARD_CLEAR_SEC) clipboardClearSec: number = ClavigerFoldable.clipboardAutoClearSec;
 
   @State ciphers: CipherItem[] = listCiphers();
+  @State folders: VaultFolder[] = listFolders();
+  @State selectedFolderId: string = '';
   @State searchQuery: string = '';
   @State selectedCategory: CipherCategory = 'all';
   @State selectedCipherId: string = '';
   @State editingCipher: CipherItem | null = null;
   @State showSettings: boolean = false;
+  @State showGeneratorPane: boolean = false;
+  @State showHealthPane: boolean = false;
+  @State showEmptyTrashConfirm: boolean = false;
+  @State showFolderManager: boolean = false;
+  @State newFolderName: string = '';
+  @State renamingFolderId: string = '';
+  @State renamingFolderName: string = '';
   @State viewportWidthVp: number = 390;
   @State viewportHeightVp: number = 844;
   @State tabletopRevealPassword: boolean = false;
@@ -97,6 +130,28 @@ export struct VaultListPage {
       clearTimeout(this.revealTimerId);
       this.revealTimerId = -1;
     }
+  }
+
+  private onExternalRefresh(): void {
+    this.refreshCiphers();
+  }
+
+  private onJumpCipherChanged(): void {
+    if (this.jumpCipherId && this.jumpCipherId.length > 0) {
+      this.selectedCategory = 'all';
+      this.selectedFolderId = '';
+      this.searchQuery = '';
+      this.selectedCipherId = this.jumpCipherId;
+      this.editingCipher = null;
+      this.showSettings = false;
+      this.showGeneratorPane = false;
+      this.showHealthPane = false;
+    }
+  }
+
+  private refreshCiphers(): void {
+    this.ciphers = listCiphers();
+    this.folders = listFolders();
   }
 
   private onMaskSecrets(): void {
@@ -189,6 +244,23 @@ export struct VaultListPage {
   private filteredCiphers(): CipherItem[] {
     const q = this.searchQuery.trim().toLowerCase();
     const matchesCategory = (item: CipherItem): boolean => {
+      const isTrashed = !!(item.deletedDate && item.deletedDate.trim().length > 0);
+      const isArchived = !!(item.archivedDate && item.archivedDate.trim().length > 0);
+      if (this.selectedCategory === 'trash') {
+        return isTrashed;
+      }
+      if (isTrashed) {
+        return false;
+      }
+      if (this.selectedCategory === 'archive') {
+        return isArchived;
+      }
+      if (isArchived) {
+        return false;
+      }
+      if (this.selectedFolderId.length > 0 && item.folderId !== this.selectedFolderId) {
+        return false;
+      }
       if (this.selectedCategory === 'favorites' && !item.favorite) {
         return false;
       }
@@ -275,17 +347,86 @@ export struct VaultListPage {
 
   private handleSaveCipher(updated: CipherItem): void {
     const saved = saveCipher(updated);
-    this.ciphers = listCiphers();
+    this.refreshCiphers();
     this.selectedCipherId = saved.id;
     this.editingCipher = null;
   }
 
   private handleDeleteCipher(id: string): void {
     deleteCipher(id);
-    this.ciphers = listCiphers();
+    this.refreshCiphers();
     if (this.selectedCipherId === id) {
       this.selectedCipherId = '';
     }
+  }
+
+  private handleArchiveCipher(id: string, archived: boolean): void {
+    archiveCipher(id, archived);
+    this.refreshCiphers();
+    if (this.selectedCipherId === id) {
+      this.selectedCipherId = '';
+    }
+  }
+
+  private handleRestoreCipher(id: string): void {
+    restoreCipher(id);
+    this.refreshCiphers();
+    if (this.selectedCipherId === id) {
+      this.selectedCipherId = '';
+    }
+  }
+
+  private handlePermanentDeleteCipher(id: string): void {
+    permanentDeleteCipher(id);
+    this.refreshCiphers();
+    if (this.selectedCipherId === id) {
+      this.selectedCipherId = '';
+    }
+  }
+
+  private handleEmptyTrash(): void {
+    const purged = emptyTrash();
+    this.showEmptyTrashConfirm = false;
+    this.selectedCipherId = '';
+    this.refreshCiphers();
+    showClavigerToast(`Permanently deleted ${purged} trashed item(s)`);
+  }
+
+  private handleCreateFolder(): void {
+    const trimmed = this.newFolderName.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    try {
+      createFolder(trimmed);
+      this.newFolderName = '';
+      this.refreshCiphers();
+    } catch {
+      showClavigerToast('Unable to create folder');
+    }
+  }
+
+  private handleConfirmRenameFolder(): void {
+    const trimmed = this.renamingFolderName.trim();
+    if (this.renamingFolderId.length === 0 || trimmed.length === 0) {
+      return;
+    }
+    try {
+      renameFolder(this.renamingFolderId, trimmed);
+      this.renamingFolderId = '';
+      this.renamingFolderName = '';
+      this.refreshCiphers();
+    } catch {
+      showClavigerToast('Unable to rename folder');
+    }
+  }
+
+  private handleDeleteFolder(id: string): void {
+    deleteFolder(id);
+    if (this.selectedFolderId === id) {
+      this.selectedFolderId = '';
+    }
+    this.refreshCiphers();
   }
 
   private openNewCipher(): void {
@@ -333,33 +474,122 @@ export struct VaultListPage {
 
   @Builder
   CategorySidebar(sidebarWidth: number) {
-    Column({ space: ClavigerSpacing.xs }) {
-      Text('VAULT')
-        .fontSize(ClavigerTypography.micro)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(getClavigerColors(this.darkMode).textTertiary)
-        .margin({ bottom: ClavigerSpacing.sm })
+    Scroll() {
+      Column({ space: ClavigerSpacing.xs }) {
+        Text($r('app.string.tab_vault'))
+          .fontSize(ClavigerTypography.micro)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(getClavigerColors(this.darkMode).textTertiary)
+          .margin({ bottom: ClavigerSpacing.sm })
 
-      ForEach(CATEGORIES, (cat: CategoryOption) => {
-        Button(cat.label)
+        ForEach(CATEGORIES, (cat: CategoryOption) => {
+          Button(cat.label)
+            .width('100%')
+            .height(ClavigerLayout.controlHeight)
+            .borderRadius(ClavigerRadius.control)
+            .backgroundColor(
+              this.selectedCategory === cat.key && this.selectedFolderId.length === 0
+                ? getClavigerColors(this.darkMode).bgChipSelected
+                : getClavigerColors(this.darkMode).bgSidebar
+            )
+            .fontColor(
+              this.selectedCategory === cat.key && this.selectedFolderId.length === 0
+                ? getClavigerColors(this.darkMode).textOnAccent
+                : getClavigerColors(this.darkMode).textPrimary
+            )
+            .onClick(() => {
+              this.selectedCategory = cat.key;
+              this.selectedFolderId = '';
+              this.showSettings = false;
+              this.showGeneratorPane = false;
+              this.showHealthPane = false;
+            })
+        }, (cat: CategoryOption) => cat.key)
+
+        Row() {
+          Text($r('app.string.folders_section_title'))
+            .fontSize(ClavigerTypography.micro)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(getClavigerColors(this.darkMode).textTertiary)
+            .layoutWeight(1)
+          SymbolIconButton({
+            darkMode: this.darkMode,
+            symbol: $r('sys.symbol.folder_badge_plus'),
+            labelText: 'Manage folders',
+            onAction: () => {
+              this.showFolderManager = true;
+            }
+          })
+        }
+        .width('100%')
+        .margin({ top: ClavigerSpacing.sm })
+
+        ForEach(this.folders, (f: VaultFolder) => {
+          Button(f.name)
+            .width('100%')
+            .height(ClavigerLayout.controlHeight)
+            .borderRadius(ClavigerRadius.control)
+            .backgroundColor(
+              this.selectedFolderId === f.id
+                ? getClavigerColors(this.darkMode).bgChipSelected
+                : getClavigerColors(this.darkMode).bgSidebar
+            )
+            .fontColor(
+              this.selectedFolderId === f.id
+                ? getClavigerColors(this.darkMode).textOnAccent
+                : getClavigerColors(this.darkMode).textPrimary
+            )
+            .onClick(() => {
+              this.selectedCategory = 'all';
+              this.selectedFolderId = f.id;
+              this.showSettings = false;
+              this.showGeneratorPane = false;
+              this.showHealthPane = false;
+            })
+        }, (f: VaultFolder) => f.id)
+
+        Button($r('app.string.tab_generator'))
           .width('100%')
           .height(ClavigerLayout.controlHeight)
           .borderRadius(ClavigerRadius.control)
+          .margin({ top: ClavigerSpacing.sm })
           .backgroundColor(
-            this.selectedCategory === cat.key
-              ? getClavigerColors(this.darkMode).bgChipSelected
-              : getClavigerColors(this.darkMode).bgSidebar
+            this.showGeneratorPane
+              ? getClavigerColors(this.darkMode).accentPrimary
+              : getClavigerColors(this.darkMode).bgChip
           )
           .fontColor(
-            this.selectedCategory === cat.key
+            this.showGeneratorPane
               ? getClavigerColors(this.darkMode).textOnAccent
               : getClavigerColors(this.darkMode).textPrimary
           )
           .onClick(() => {
-            this.selectedCategory = cat.key;
+            this.showGeneratorPane = true;
+            this.showHealthPane = false;
             this.showSettings = false;
           })
-      }, (cat: CategoryOption) => cat.key)
+
+        Button($r('app.string.tab_health'))
+          .width('100%')
+          .height(ClavigerLayout.controlHeight)
+          .borderRadius(ClavigerRadius.control)
+          .backgroundColor(
+            this.showHealthPane
+              ? getClavigerColors(this.darkMode).accentPrimary
+              : getClavigerColors(this.darkMode).bgChip
+          )
+          .fontColor(
+            this.showHealthPane
+              ? getClavigerColors(this.darkMode).textOnAccent
+              : getClavigerColors(this.darkMode).textPrimary
+          )
+          .onClick(() => {
+            this.showHealthPane = true;
+            this.showGeneratorPane = false;
+            this.showSettings = false;
+          })
+      }
+      .width('100%')
     }
     .width(sidebarWidth)
     .height('100%')
@@ -381,19 +611,51 @@ export struct VaultListPage {
             .fontSize(ClavigerTypography.chip)
             .borderRadius(ClavigerRadius.pill)
             .backgroundColor(
-              this.selectedCategory === cat.key
+              this.selectedCategory === cat.key && this.selectedFolderId.length === 0
                 ? getClavigerColors(this.darkMode).bgChipSelected
                 : getClavigerColors(this.darkMode).bgChip
             )
             .fontColor(
-              this.selectedCategory === cat.key
+              this.selectedCategory === cat.key && this.selectedFolderId.length === 0
                 ? getClavigerColors(this.darkMode).textOnAccent
                 : getClavigerColors(this.darkMode).textPrimary
             )
             .onClick(() => {
               this.selectedCategory = cat.key;
+              this.selectedFolderId = '';
             })
         }, (cat: CategoryOption) => cat.key)
+
+        ForEach(this.folders, (f: VaultFolder) => {
+          Button(f.name)
+            .height(32)
+            .fontSize(ClavigerTypography.chip)
+            .borderRadius(ClavigerRadius.pill)
+            .backgroundColor(
+              this.selectedFolderId === f.id
+                ? getClavigerColors(this.darkMode).bgChipSelected
+                : getClavigerColors(this.darkMode).bgChip
+            )
+            .fontColor(
+              this.selectedFolderId === f.id
+                ? getClavigerColors(this.darkMode).textOnAccent
+                : getClavigerColors(this.darkMode).textPrimary
+            )
+            .onClick(() => {
+              this.selectedCategory = 'all';
+              this.selectedFolderId = this.selectedFolderId === f.id ? '' : f.id;
+            })
+        }, (f: VaultFolder) => f.id)
+
+        Button($r('app.string.folders_manage'))
+          .height(32)
+          .fontSize(ClavigerTypography.chip)
+          .borderRadius(ClavigerRadius.pill)
+          .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+          .fontColor(getClavigerColors(this.darkMode).accentPrimary)
+          .onClick(() => {
+            this.showFolderManager = true;
+          })
       }
     }
     .scrollable(ScrollDirection.Horizontal)
@@ -403,7 +665,7 @@ export struct VaultListPage {
   @Builder
   SearchAndActionBar() {
     Row({ space: ClavigerSpacing.sm }) {
-      TextInput({ placeholder: 'Search logins, cards, notes...', text: this.searchQuery })
+      TextInput({ placeholder: $r('app.string.vault_search_placeholder'), text: this.searchQuery })
         .layoutWeight(1)
         .height(ClavigerLayout.minTouchTarget)
         .backgroundColor(getClavigerColors(this.darkMode).bgInput)
@@ -422,14 +684,18 @@ export struct VaultListPage {
         onAction: () => this.openNewCipher()
       })
 
-      SymbolIconButton({
-        darkMode: this.darkMode,
-        symbol: $r('sys.symbol.gearshape'),
-        labelText: 'Open settings',
-        onAction: () => {
-          this.showSettings = !this.showSettings;
-        }
-      })
+      if (!this.embeddedInTabs) {
+        SymbolIconButton({
+          darkMode: this.darkMode,
+          symbol: $r('sys.symbol.gearshape'),
+          labelText: 'Open settings',
+          onAction: () => {
+            this.showSettings = !this.showSettings;
+            this.showGeneratorPane = false;
+            this.showHealthPane = false;
+          }
+        })
+      }
     }
     .width('100%')
   }
@@ -458,7 +724,11 @@ export struct VaultListPage {
               .fontColor(getClavigerColors(this.darkMode).textOnAccent)
               .borderRadius(ClavigerRadius.control)
               .onClick(() => {
-                this.showSettings = true;
+                if (this.onRequestSettingsTab) {
+                  this.onRequestSettingsTab();
+                } else {
+                  this.showSettings = true;
+                }
               })
 
             Button($r('app.string.vault_new_item'))
@@ -480,11 +750,15 @@ export struct VaultListPage {
           SymbolGlyph($r('sys.symbol.magnifyingglass'))
             .fontSize(ClavigerIconSize.hero)
             .fontColor([getClavigerColors(this.darkMode).textTertiary])
-          Text(this.searchQuery.trim().length > 0 ? 'No matching items' : 'No items in this category')
+          Text(
+            this.searchQuery.trim().length > 0
+              ? $r('app.string.vault_no_matches')
+              : $r('app.string.vault_empty_category')
+          )
             .fontSize(ClavigerTypography.body)
             .fontWeight(FontWeight.Medium)
             .fontColor(getClavigerColors(this.darkMode).textSecondary)
-          Text('Try a different search or tap + to add a new item.')
+          Text($r('app.string.vault_empty_hint'))
             .fontSize(ClavigerTypography.rowSubtitle)
             .fontColor(getClavigerColors(this.darkMode).textTertiary)
         }
@@ -579,6 +853,28 @@ export struct VaultListPage {
         }
       }
 
+      if (this.selectedCategory === 'trash' && this.filteredCiphers().length > 0) {
+        Row({ space: ClavigerSpacing.sm }) {
+          Text($r('app.string.trash_banner'))
+            .fontSize(ClavigerTypography.rowSubtitle)
+            .fontColor(getClavigerColors(this.darkMode).textSecondary)
+            .layoutWeight(1)
+          Button($r('app.string.trash_empty_action'))
+            .height(36)
+            .fontSize(ClavigerTypography.chip)
+            .borderRadius(ClavigerRadius.control)
+            .backgroundColor(getClavigerColors(this.darkMode).statusDanger)
+            .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+            .onClick(() => {
+              this.showEmptyTrashConfirm = true;
+            })
+        }
+        .width('100%')
+        .padding(ClavigerSpacing.sm)
+        .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+        .borderRadius(ClavigerRadius.control)
+      }
+
       this.CipherListBody()
 
       if (bottomThumbBar) {
@@ -601,13 +897,35 @@ export struct VaultListPage {
       if (this.showSettings) {
         SettingsPage({
           darkMode: $darkMode,
-          onLockVault: this.onLocked
+          onLockVault: this.onLocked,
+          onImported: () => {
+            this.refreshCiphers();
+          }
+        })
+      } else if (this.showGeneratorPane) {
+        GeneratorPage({
+          darkMode: this.darkMode,
+          onClose: () => {
+            this.showGeneratorPane = false;
+          }
+        })
+      } else if (this.showHealthPane) {
+        SecurityHealthPage({
+          darkMode: this.darkMode,
+          onSelectCipher: (item: CipherItem) => {
+            this.selectedCipherId = item.id;
+            this.showHealthPane = false;
+          },
+          onClose: () => {
+            this.showHealthPane = false;
+          }
         })
       } else if (this.editingCipher !== null) {
         CipherEditPage({
           darkMode: this.darkMode,
           initialCipher: this.editingCipher,
           repromptVerified: this.editingCipher.id.length > 0,
+          folders: this.folders,
           onSave: (saved: CipherItem) => this.handleSaveCipher(saved),
           onCancel: () => {
             this.editingCipher = null;
@@ -620,10 +938,13 @@ export struct VaultListPage {
           onEdit: (target: CipherItem) => {
             this.editingCipher = target;
           },
-          onDelete: (id: string) => this.handleDeleteCipher(id)
+          onDelete: (id: string) => this.handleDeleteCipher(id),
+          onArchive: (id: string, archived: boolean) => this.handleArchiveCipher(id, archived),
+          onRestore: (id: string) => this.handleRestoreCipher(id),
+          onPermanentDelete: (id: string) => this.handlePermanentDeleteCipher(id)
         })
       } else {
-        Text('Select an Item')
+        Text($r('app.string.vault_select_item'))
           .fontSize(ClavigerTypography.body)
           .fontColor(getClavigerColors(this.darkMode).textSecondary)
       }
@@ -893,6 +1214,7 @@ export struct VaultListPage {
               darkMode: this.darkMode,
               initialCipher: this.editingCipher,
               repromptVerified: this.editingCipher.id.length > 0,
+              folders: this.folders,
               onSave: (saved: CipherItem) => this.handleSaveCipher(saved),
               onCancel: () => {
                 this.editingCipher = null;
@@ -908,7 +1230,10 @@ export struct VaultListPage {
               onEdit: (target: CipherItem) => {
                 this.editingCipher = target;
               },
-              onDelete: (id: string) => this.handleDeleteCipher(id)
+              onDelete: (id: string) => this.handleDeleteCipher(id),
+              onArchive: (id: string, archived: boolean) => this.handleArchiveCipher(id, archived),
+              onRestore: (id: string) => this.handleRestoreCipher(id),
+              onPermanentDelete: (id: string) => this.handlePermanentDeleteCipher(id)
             })
           } else {
             this.CipherListPane(true)
@@ -934,6 +1259,155 @@ export struct VaultListPage {
             this.pendingProtectedAction = null;
           }
         })
+      }
+
+      if (this.showEmptyTrashConfirm) {
+        Column() {
+          Column({ space: ClavigerSpacing.md }) {
+            Text($r('app.string.trash_empty_confirm_title'))
+              .fontSize(ClavigerTypography.sectionTitle)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+            Text($r('app.string.trash_empty_confirm_body'))
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).textSecondary)
+            Row({ space: ClavigerSpacing.sm }) {
+              Button($r('app.string.common_cancel'))
+                .layoutWeight(1)
+                .height(ClavigerLayout.minTouchTarget)
+                .borderRadius(ClavigerRadius.control)
+                .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                .onClick(() => {
+                  this.showEmptyTrashConfirm = false;
+                })
+              Button($r('app.string.trash_empty_action'))
+                .layoutWeight(1)
+                .height(ClavigerLayout.minTouchTarget)
+                .borderRadius(ClavigerRadius.control)
+                .backgroundColor(getClavigerColors(this.darkMode).statusDanger)
+                .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+                .onClick(() => this.handleEmptyTrash())
+            }
+            .width('100%')
+          }
+          .width('90%')
+          .constraintSize({ maxWidth: 420 })
+          .padding(ClavigerSpacing.lg)
+          .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+          .borderRadius(ClavigerRadius.panel)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor($r('sys.color.mask_fourth'))
+      }
+
+      if (this.showFolderManager) {
+        Column() {
+          Column({ space: ClavigerSpacing.md }) {
+            Row() {
+              Text($r('app.string.folders_manage'))
+                .fontSize(ClavigerTypography.sectionTitle)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                .layoutWeight(1)
+              SymbolIconButton({
+                darkMode: this.darkMode,
+                symbol: $r('sys.symbol.xmark'),
+                labelText: 'Close folders',
+                onAction: () => {
+                  this.showFolderManager = false;
+                  this.renamingFolderId = '';
+                }
+              })
+            }
+            .width('100%')
+
+            Row({ space: ClavigerSpacing.sm }) {
+              TextInput({ placeholder: $r('app.string.folders_new_placeholder'), text: this.newFolderName })
+                .layoutWeight(1)
+                .backgroundColor(getClavigerColors(this.darkMode).bgInput)
+                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                .borderRadius(ClavigerRadius.control)
+                .onChange((val: string) => {
+                  this.newFolderName = val;
+                })
+              Button($r('app.string.folders_add'))
+                .height(ClavigerLayout.compactTouchTarget)
+                .borderRadius(ClavigerRadius.control)
+                .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+                .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+                .onClick(() => this.handleCreateFolder())
+            }
+            .width('100%')
+
+            Scroll() {
+              Column({ space: ClavigerSpacing.xs }) {
+                ForEach(this.folders, (f: VaultFolder) => {
+                  Row({ space: ClavigerSpacing.xs }) {
+                    if (this.renamingFolderId === f.id) {
+                      TextInput({ text: this.renamingFolderName })
+                        .layoutWeight(1)
+                        .backgroundColor(getClavigerColors(this.darkMode).bgInput)
+                        .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                        .borderRadius(ClavigerRadius.control)
+                        .onChange((val: string) => {
+                          this.renamingFolderName = val;
+                        })
+                      SymbolIconButton({
+                        darkMode: this.darkMode,
+                        symbol: $r('sys.symbol.checkmark'),
+                        tintColor: getClavigerColors(this.darkMode).textOnAccent,
+                        bgColor: getClavigerColors(this.darkMode).accentPrimary,
+                        labelText: 'Save folder name',
+                        onAction: () => this.handleConfirmRenameFolder()
+                      })
+                    } else {
+                      Text(f.name)
+                        .fontSize(ClavigerTypography.body)
+                        .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                        .layoutWeight(1)
+                      SymbolIconButton({
+                        darkMode: this.darkMode,
+                        symbol: $r('sys.symbol.square_and_pencil'),
+                        labelText: 'Rename folder',
+                        onAction: () => {
+                          this.renamingFolderId = f.id;
+                          this.renamingFolderName = f.name;
+                        }
+                      })
+                      SymbolIconButton({
+                        darkMode: this.darkMode,
+                        symbol: $r('sys.symbol.trash'),
+                        tintColor: getClavigerColors(this.darkMode).statusDanger,
+                        labelText: 'Delete folder',
+                        onAction: () => this.handleDeleteFolder(f.id)
+                      })
+                    }
+                  }
+                  .width('100%')
+                  .padding(ClavigerSpacing.xs)
+                  .backgroundColor(getClavigerColors(this.darkMode).bgCanvas)
+                  .borderRadius(ClavigerRadius.control)
+                }, (f: VaultFolder) => f.id)
+              }
+              .width('100%')
+            }
+            .constraintSize({ maxHeight: 280 })
+          }
+          .width('92%')
+          .constraintSize({ maxWidth: 460 })
+          .padding(ClavigerSpacing.lg)
+          .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+          .borderRadius(ClavigerRadius.panel)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor($r('sys.color.mask_fourth'))
       }
     }
     .width('100%')

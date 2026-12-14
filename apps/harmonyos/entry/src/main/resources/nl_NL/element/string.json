@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Nieuw item"
+    },
+    {
+      "name": "cat_all",
+      "value": "Alles"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Archief"
+    },
+    {
+      "name": "cat_card",
+      "value": "Kaart"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Kaarten"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Favorieten"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Identiteiten"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Identiteit"
+    },
+    {
+      "name": "cat_login",
+      "value": "Inlog"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Inloggegevens"
+    },
+    {
+      "name": "cat_note",
+      "value": "Notitie"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Notities"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Prullenbak"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Beveiligd"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Bevestig uw hoofdwachtwoord om dit beveiligde item te bekijken of te kopiëren."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Hoofdwachtwoord vereist"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Beveiligd item ontgrendelen"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Favoriet"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Itemnaam"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Item bewerken"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Hoofdwachtwoord opnieuw vragen"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Versleuteld exporteren (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Onversleutelde JSON exporteren"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Waarschuwing: onversleutelde JSON bevat alle geheimen in platte tekst."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Export-wachtwoord"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Maak een back-up van uw kluis als versleuteld .claviger-bestand of JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Kluisgegevens exporteren"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Beveiligingscode (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Kaartnummer"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Identiteitsbewijzen"
+    },
+    {
+      "name": "field_password",
+      "value": "Wachtwoord"
+    },
+    {
+      "name": "field_totp",
+      "value": "Verificatiecode (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Map"
+    },
+    {
+      "name": "folder_none",
+      "value": "Geen map"
+    },
+    {
+      "name": "folders_add",
+      "value": "Toevoegen"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Mappen beheren"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Nieuwe mapnaam"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "MAPPEN"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Hoofdletters"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Wissen"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Kopiëren"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Cijfers (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Verwarrende tekens uitsluiten"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Nog geen gegenereerde wachtwoorden gekopieerd."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Recente kopieergeschiedenis"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Cijfer toevoegen"
+    },
+    {
+      "name": "gen_length",
+      "value": "Lengte"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Kleine letters (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Wachtwoordzin"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Wachtwoord"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "Pincode"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Pincodecijfers"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Opnieuw genereren"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Scheidingsteken"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Symbolen (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Hoofdletters (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Dit wachtwoord gebruiken"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Aantal woorden"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Geschikt voor 2FA (geen TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Verlopen of bijna verlopen kaarten"
+    },
+    {
+      "name": "health_http",
+      "value": "Onversleutelde HTTP-websites"
+    },
+    {
+      "name": "health_reused",
+      "value": "Hergebruikte wachtwoorden"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Beveiligingsscore kluis"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Lokale zero-knowledge controle van uw actieve items."
+    },
+    {
+      "name": "health_short",
+      "value": "Korte wachtwoorden (<12 tekens)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Zwakke wachtwoorden"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "2FA-code (6 cijfers)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "E-mailadres"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "2FA-code invoeren"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Hoofdwachtwoord"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "Server-URL (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Generator"
+    },
+    {
+      "name": "tab_health",
+      "value": "Veiligheid"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Instellingen"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Kluis"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Items in de prullenbak kunnen worden hersteld of definitief verwijderd."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Prullenbak legen"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Alle items in de prullenbak worden definitief gewist."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Prullenbak legen?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Herstellen"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Geen items in deze categorie"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Probeer een andere zoekopdracht of tik op + om een item toe te voegen."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Geen overeenkomende items"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Zoek inloggegevens, kaarten, notities..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Selecteer een item"
     }
   ]
 }

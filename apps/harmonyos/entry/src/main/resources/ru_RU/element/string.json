@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Новая запись"
+    },
+    {
+      "name": "cat_all",
+      "value": "Все"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Архив"
+    },
+    {
+      "name": "cat_card",
+      "value": "Карта"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Карты"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Избранное"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Личные данные"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Личность"
+    },
+    {
+      "name": "cat_login",
+      "value": "Логин"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Логины"
+    },
+    {
+      "name": "cat_note",
+      "value": "Заметка"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Заметки"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Корзина"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Защищено"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Подтвердите мастер-пароль, чтобы просмотреть или скопировать защищённый элемент."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Требуется мастер-пароль"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Разблокировать элемент"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Избранное"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Название элемента"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Редактировать элемент"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Повторно запрашивать мастер-пароль"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Экспорт с шифрованием (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Экспорт открытого JSON"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Внимание: открытый JSON хранит все секреты без шифрования. Удалите его после использования."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Пароль шифрования экспорта"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Создайте резервную копию хранилища в .claviger или JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Экспорт данных хранилища"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Код безопасности (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Номер карты"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Документы"
+    },
+    {
+      "name": "field_password",
+      "value": "Пароль"
+    },
+    {
+      "name": "field_totp",
+      "value": "Код подтверждения (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Папка"
+    },
+    {
+      "name": "folder_none",
+      "value": "Без папки"
+    },
+    {
+      "name": "folders_add",
+      "value": "Добавить"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Управление папками"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Название новой папки"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "ПАПКИ"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "С заглавной буквы"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Очистить"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Копировать"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Цифры (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Исключить похожие символы"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Скопированных паролей пока нет."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "История копирования"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Добавить цифру"
+    },
+    {
+      "name": "gen_length",
+      "value": "Длина"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Строчные (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Парольная фраза"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Пароль"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Цифр в PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Сгенерировать"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Разделитель"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Символы (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Заглавные (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Использовать пароль"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Количество слов"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Поддерживает 2FA (нет TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Истекшие или истекающие карты"
+    },
+    {
+      "name": "health_http",
+      "value": "Незащищённые HTTP-сайты"
+    },
+    {
+      "name": "health_reused",
+      "value": "Повторяющиеся пароли"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Оценка безопасности"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Локальная проверка активных записей без передачи данных."
+    },
+    {
+      "name": "health_short",
+      "value": "Короткие пароли (<12 симв.)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Слабые пароли"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "Код 2FA (6 цифр)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Электронная почта"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Ввести код 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Мастер-пароль"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "URL сервера (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Генератор"
+    },
+    {
+      "name": "tab_health",
+      "value": "Безопасность"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Настройки"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Хранилище"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Элементы в корзине можно восстановить или удалить навсегда."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Очистить корзину"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Все элементы в корзине будут удалены без возможности восстановления."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Очистить корзину?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Восстановить"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "В этой категории нет записей"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Измените запрос или нажмите +, чтобы добавить элемент."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Совпадений не найдено"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Поиск логинов, карт, заметок..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Выберите элемент"
     }
   ]
 }

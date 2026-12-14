@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Nouvel élément"
+    },
+    {
+      "name": "cat_all",
+      "value": "Tout"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Archive"
+    },
+    {
+      "name": "cat_card",
+      "value": "Carte"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Cartes"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Favoris"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Identités"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Identité"
+    },
+    {
+      "name": "cat_login",
+      "value": "Connexion"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Connexions"
+    },
+    {
+      "name": "cat_note",
+      "value": "Note"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Notes"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Corbeille"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Protégé"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Vérifiez votre mot de passe maître pour afficher ou copier cet élément protégé."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Mot de passe maître requis"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Déverrouiller l'élément protégé"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Favori"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Nom de l'élément"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Modifier l'élément"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Redemander le mot de passe maître"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Exporter chiffré (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Exporter en JSON déchiffré"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Attention : le JSON déchiffré stocke tous les secrets en clair. Manipulez-le avec précaution."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Mot de passe de chiffrement"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Sauvegardez votre coffre en archive .claviger chiffrée ou en JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Exporter le coffre"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Code de sécurité (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Numéro de carte"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Pièces d'identité"
+    },
+    {
+      "name": "field_password",
+      "value": "Mot de passe"
+    },
+    {
+      "name": "field_totp",
+      "value": "Code de vérification (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Dossier"
+    },
+    {
+      "name": "folder_none",
+      "value": "Aucun dossier"
+    },
+    {
+      "name": "folders_add",
+      "value": "Ajouter"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Gérer les dossiers"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Nom du nouveau dossier"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "DOSSIERS"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Majuscule initiale"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Effacer"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Copier"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Chiffres (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Exclure les caractères ambigus"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Aucun mot de passe généré copié pour le moment."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Historique récent"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Inclure un chiffre"
+    },
+    {
+      "name": "gen_length",
+      "value": "Longueur"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Minuscules (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Phrase secrète"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Mot de passe"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "Code PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Chiffres du PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Régénérer"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Séparateur"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Symboles (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Majuscules (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Utiliser ce mot de passe"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Nombre de mots"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Éligible 2FA (TOTP manquant)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Cartes expirées ou bientôt expirées"
+    },
+    {
+      "name": "health_http",
+      "value": "Sites HTTP non chiffrés"
+    },
+    {
+      "name": "health_reused",
+      "value": "Mots de passe réutilisés"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Score de sécurité du coffre"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Audit local zéro-connaissance de vos éléments actifs."
+    },
+    {
+      "name": "health_short",
+      "value": "Mots de passe courts (<12 car.)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Mots de passe faibles"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "Code 2FA (6 chiffres)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "E-mail du compte"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Saisir le code 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Mot de passe maître"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "URL du serveur (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Générateur"
+    },
+    {
+      "name": "tab_health",
+      "value": "Santé"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Réglages"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Coffre"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Les éléments de la corbeille peuvent être restaurés ou supprimés définitivement."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Vider la corbeille"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Tous les éléments de la corbeille seront définitivement effacés."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Vider la corbeille ?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Restaurer"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Aucun élément dans cette catégorie"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Essayez une autre recherche ou appuyez sur + pour ajouter un élément."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Aucun élément correspondant"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Rechercher connexions, cartes, notes..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Sélectionner un élément"
     }
   ]
 }

@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "New Item"
+    },
+    {
+      "name": "cat_all",
+      "value": "All"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Archive"
+    },
+    {
+      "name": "cat_card",
+      "value": "Card"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Cards"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Favorites"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Identities"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Identity"
+    },
+    {
+      "name": "cat_login",
+      "value": "Login"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Logins"
+    },
+    {
+      "name": "cat_note",
+      "value": "Note"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Notes"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Trash"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Protected"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Verify your master password to view or copy details of this protected item."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Master Password Required"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Unlock Protected Item"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Favorite"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Item Name"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Edit Item"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Master Password Reprompt"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Export Encrypted (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Export Decrypted JSON"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Warning: Decrypted JSON stores all secrets in plain text. Handle and delete carefully."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Export encryption password"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Back up your vault as an encrypted .claviger archive or decrypted JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Export Vault Data"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Security Code (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Card Number"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Government IDs"
+    },
+    {
+      "name": "field_password",
+      "value": "Password"
+    },
+    {
+      "name": "field_totp",
+      "value": "Verification Code (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Folder"
+    },
+    {
+      "name": "folder_none",
+      "value": "No Folder"
+    },
+    {
+      "name": "folders_add",
+      "value": "Add"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Manage Folders"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "New folder name"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "FOLDERS"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Capitalize Words"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Clear"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Copy"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Digits (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Exclude Ambiguous Characters"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "No generated passwords copied yet."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Recent Copy History"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Include Number"
+    },
+    {
+      "name": "gen_length",
+      "value": "Length"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Lowercase (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Passphrase"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Password"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "PIN Digits"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Regenerate"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Separator"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Symbols (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Uppercase (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Use This Password"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Word Count"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "2FA Eligible (Missing TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Expiring or Expired Cards"
+    },
+    {
+      "name": "health_http",
+      "value": "Unencrypted HTTP Websites"
+    },
+    {
+      "name": "health_reused",
+      "value": "Reused Passwords"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Vault Security Score"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Local zero-knowledge audit of your active vault items."
+    },
+    {
+      "name": "health_short",
+      "value": "Short Passwords (<12 chars)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Weak Passwords"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "2FA Authenticator Code (6 digits)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Account Email"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Enter 2FA Code"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Master Password"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "Server URL (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Generator"
+    },
+    {
+      "name": "tab_health",
+      "value": "Health"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Settings"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Vault"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Items in Trash can be restored or permanently deleted."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Empty Trash"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "All items currently in Trash will be permanently erased and cannot be recovered."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Empty Trash?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Restore"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "No items in this category"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Try a different search or tap + to add a new item."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "No matching items"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Search logins, cards, notes..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Select an Item"
     }
   ]
 }

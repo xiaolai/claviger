@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "새 항목"
+    },
+    {
+      "name": "cat_all",
+      "value": "전체"
+    },
+    {
+      "name": "cat_archive",
+      "value": "보관함"
+    },
+    {
+      "name": "cat_card",
+      "value": "카드"
+    },
+    {
+      "name": "cat_cards",
+      "value": "카드"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "즐겨찾기"
+    },
+    {
+      "name": "cat_identities",
+      "value": "신원 정보"
+    },
+    {
+      "name": "cat_identity",
+      "value": "신원"
+    },
+    {
+      "name": "cat_login",
+      "value": "로그인"
+    },
+    {
+      "name": "cat_logins",
+      "value": "로그인"
+    },
+    {
+      "name": "cat_note",
+      "value": "메모"
+    },
+    {
+      "name": "cat_notes",
+      "value": "보안 메모"
+    },
+    {
+      "name": "cat_trash",
+      "value": "휴지통"
+    },
+    {
+      "name": "detail_protected",
+      "value": "보호됨"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "이 보호된 항목의 세부 정보를 보거나 복사하려면 마스터 비밀번호를 확인하세요."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "마스터 비밀번호 필요"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "보호된 항목 잠금 해제"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "즐겨찾기"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "항목 이름"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "항목 편집"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "마스터 비밀번호 재확인"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "암호화 내보내기 (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "복호화 JSON 내보내기"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "경고: 복호화된 JSON은 모든 비밀 정보를 평문으로 저장합니다. 주의해서 관리하세요."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "내보내기 암호화 비밀번호"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "보관함을 암호화된 .claviger 또는 평문 JSON으로 백업합니다."
+    },
+    {
+      "name": "export_title",
+      "value": "보관함 데이터 내보내기"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "보안 코드 (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "카드 번호"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "신분증 번호"
+    },
+    {
+      "name": "field_password",
+      "value": "비밀번호"
+    },
+    {
+      "name": "field_totp",
+      "value": "인증 코드 (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "폴더"
+    },
+    {
+      "name": "folder_none",
+      "value": "폴더 없음"
+    },
+    {
+      "name": "folders_add",
+      "value": "추가"
+    },
+    {
+      "name": "folders_manage",
+      "value": "폴더 관리"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "새 폴더 이름"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "폴더"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "첫 글자 대문자"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "지우기"
+    },
+    {
+      "name": "gen_copy",
+      "value": "복사"
+    },
+    {
+      "name": "gen_digits",
+      "value": "숫자 (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "혼동되는 문자 제외"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "아직 복사된 생성 비밀번호가 없습니다."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "최근 복사 기록"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "숫자 포함"
+    },
+    {
+      "name": "gen_length",
+      "value": "길이"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "소문자 (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "암호 구문"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "비밀번호"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "PIN 자릿수"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "다시 생성"
+    },
+    {
+      "name": "gen_separator",
+      "value": "구분자"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "기호 (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "대문자 (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "이 비밀번호 사용"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "단어 수"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "2단계 인증 가능 (미설정)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "만료되었거나 곧 만료되는 카드"
+    },
+    {
+      "name": "health_http",
+      "value": "암호화되지 않은 HTTP 웹사이트"
+    },
+    {
+      "name": "health_reused",
+      "value": "재사용된 비밀번호"
+    },
+    {
+      "name": "health_score_label",
+      "value": "보관함 보안 점수"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "활성 보관함 항목에 대한 로컬 영지식 보안 점검."
+    },
+    {
+      "name": "health_short",
+      "value": "짧은 비밀번호 (12자 미만)"
+    },
+    {
+      "name": "health_weak",
+      "value": "취약한 비밀번호"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "2FA 인증 코드 (6자리)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "계정 이메일"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "2FA 코드 입력"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "마스터 비밀번호"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "서버 URL (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "생성기"
+    },
+    {
+      "name": "tab_health",
+      "value": "보안 상태"
+    },
+    {
+      "name": "tab_settings",
+      "value": "설정"
+    },
+    {
+      "name": "tab_vault",
+      "value": "보관함"
+    },
+    {
+      "name": "trash_banner",
+      "value": "휴지통의 항목은 복원하거나 영구 삭제할 수 있습니다."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "휴지통 비우기"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "휴지통의 모든 항목이 영구적으로 삭제되며 복구할 수 없습니다."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "휴지통을 비우시겠습니까?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "복원"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "이 카테고리에 항목이 없습니다"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "다른 검색어를 입력하거나 +를 눌러 새 항목을 추가하세요."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "일치하는 항목이 없습니다"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "로그인, 카드, 메모 검색..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "항목 선택"
     }
   ]
 }

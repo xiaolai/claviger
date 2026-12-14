@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Neues Objekt"
+    },
+    {
+      "name": "cat_all",
+      "value": "Alle"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Archiv"
+    },
+    {
+      "name": "cat_card",
+      "value": "Karte"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Karten"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Favoriten"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Identitäten"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Identität"
+    },
+    {
+      "name": "cat_login",
+      "value": "Login"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Logins"
+    },
+    {
+      "name": "cat_note",
+      "value": "Notiz"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Notizen"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Papierkorb"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Geschützt"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Bestätigen Sie Ihr Master-Passwort, um Details dieses geschützten Eintrags anzuzeigen."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Master-Passwort erforderlich"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Geschützten Eintrag entsperren"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Favorit"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Eintragsname"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Eintrag bearbeiten"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Master-Passwort erneut abfragen"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Verschlüsselt exportieren (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Unverschlüsseltes JSON exportieren"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Warnung: Entschlüsseltes JSON speichert alle Geheimnisse im Klartext. Sicher aufbewahren."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Export-Verschlüsselungspasswort"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Sichern Sie Ihren Tresor als verschlüsselte .claviger-Datei oder JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Tresordaten exportieren"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Sicherheitscode (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Kartennummer"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Ausweisnummern"
+    },
+    {
+      "name": "field_password",
+      "value": "Passwort"
+    },
+    {
+      "name": "field_totp",
+      "value": "Bestätigungscode (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Ordner"
+    },
+    {
+      "name": "folder_none",
+      "value": "Kein Ordner"
+    },
+    {
+      "name": "folders_add",
+      "value": "Hinzufügen"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Ordner verwalten"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Neuer Ordnername"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "ORDNER"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Großbuchstaben am Wortanfang"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Leeren"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Kopieren"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Ziffern (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Verwechselbare Zeichen ausschließen"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Noch keine generierten Passwörter kopiert."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Letzte Kopien"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Zahl einschließen"
+    },
+    {
+      "name": "gen_length",
+      "value": "Länge"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Kleinbuchstaben (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Passphrase"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Passwort"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "PIN-Stellen"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Neu generieren"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Trennzeichen"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Symbole (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Großbuchstaben (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Dieses Passwort verwenden"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Wortanzahl"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "2FA möglich (TOTP fehlt)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Abgelaufene oder bald ablaufende Karten"
+    },
+    {
+      "name": "health_http",
+      "value": "Unverschlüsselte HTTP-Websites"
+    },
+    {
+      "name": "health_reused",
+      "value": "Wiederverwendete Passwörter"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Tresor-Sicherheitswert"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Lokale Zero-Knowledge-Prüfung Ihrer aktiven Einträge."
+    },
+    {
+      "name": "health_short",
+      "value": "Kurze Passwörter (<12 Zeichen)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Schwache Passwörter"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "2FA-Authenticator-Code (6 Ziffern)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Konto-E-Mail"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "2FA-Code eingeben"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Master-Passwort"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "Server-URL (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Generator"
+    },
+    {
+      "name": "tab_health",
+      "value": "Sicherheit"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Einstellungen"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Tresor"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Einträge im Papierkorb können wiederhergestellt oder dauerhaft gelöscht werden."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Papierkorb leeren"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Alle Einträge im Papierkorb werden unwiderruflich gelöscht."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Papierkorb leeren?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Wiederherstellen"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Keine Einträge in dieser Kategorie"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Andere Suche versuchen oder + tippen, um einen Eintrag hinzuzufügen."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Keine passenden Einträge"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Logins, Karten, Notizen suchen..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Eintrag auswählen"
     }
   ]
 }

@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Yeni öğe"
+    },
+    {
+      "name": "cat_all",
+      "value": "Tümü"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Arşiv"
+    },
+    {
+      "name": "cat_card",
+      "value": "Kart"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Kartlar"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Favoriler"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Kimlikler"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Kimlik"
+    },
+    {
+      "name": "cat_login",
+      "value": "Giriş"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Girişler"
+    },
+    {
+      "name": "cat_note",
+      "value": "Not"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Notlar"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Çöp Kutusu"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Korumalı"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Bu korumalı öğenin ayrıntılarını görmek veya kopyalamak için ana parolanızı doğrulayın."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Ana Parola Gerekli"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Korumalı Öğeyi Aç"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Favori"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Öğe Adı"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Öğeyi Düzenle"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Ana Parolayı Yeniden Sor"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Şifreli Dışa Aktar (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Şifresiz JSON Dışa Aktar"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Uyarı: Şifresiz JSON tüm sırları düz metin olarak saklar. Dikkatli olun."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Dışa aktarma şifresi"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Kasanızı şifreli .claviger veya şifresiz JSON olarak yedekleyin."
+    },
+    {
+      "name": "export_title",
+      "value": "Kasa Verilerini Dışa Aktar"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Güvenlik Kodu (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Kart Numarası"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Resmi Kimlikler"
+    },
+    {
+      "name": "field_password",
+      "value": "Parola"
+    },
+    {
+      "name": "field_totp",
+      "value": "Doğrulama Kodu (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Klasör"
+    },
+    {
+      "name": "folder_none",
+      "value": "Klasör Yok"
+    },
+    {
+      "name": "folders_add",
+      "value": "Ekle"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Klasörleri Yönet"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Yeni klasör adı"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "KLASÖRLER"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Baş Harfleri Büyüt"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Temizle"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Kopyala"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Rakamlar (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Karışabilecek Karakterleri Hariç Tut"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Henüz kopyalanan parola yok."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Son Kopyalama Geçmişi"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Rakam Ekle"
+    },
+    {
+      "name": "gen_length",
+      "value": "Uzunluk"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Küçük Harf (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Parola Cümlesi"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Parola"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "PIN Basamağı"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Yeniden Oluştur"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Ayırıcı"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Semboller (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Büyük Harf (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Bu Parolayı Kullan"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Kelime Sayısı"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "2FA Destekli (TOTP Eksik)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Süresi Dolmuş veya Dolacak Kartlar"
+    },
+    {
+      "name": "health_http",
+      "value": "Şifresiz HTTP Siteleri"
+    },
+    {
+      "name": "health_reused",
+      "value": "Tekrar Kullanılan Parolalar"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Kasa Güvenlik Puanı"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Aktif öğelerinizin yerel sıfır-bilgi güvenlik denetimi."
+    },
+    {
+      "name": "health_short",
+      "value": "Kısa Parolalar (<12 karakter)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Zayıf Parolalar"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "2FA Doğrulama Kodu (6 hane)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Hesap E-postası"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "2FA Kodu Gir"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Ana Parola"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "Sunucu URL (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Üreteç"
+    },
+    {
+      "name": "tab_health",
+      "value": "Sağlık"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Ayarlar"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Kasa"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Çöp kutusundaki öğeler geri yüklenebilir veya kalıcı olarak silinebilir."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Çöp Kutusunu Boşalt"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Çöp kutusundaki tüm öğeler kalıcı olarak silinecektir."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Çöp Kutusu Boşaltılsın mı?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Geri Yükle"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Bu kategoride öğe yok"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Farklı bir arama deneyin veya yeni öğe eklemek için + simgesine dokunun."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Eşleşen öğe yok"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Giriş, kart, not ara..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Bir Öğe Seçin"
     }
   ]
 }

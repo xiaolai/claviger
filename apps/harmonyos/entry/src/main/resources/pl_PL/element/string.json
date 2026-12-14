@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Nowa rzecz"
+    },
+    {
+      "name": "cat_all",
+      "value": "Wszystkie"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Archiwum"
+    },
+    {
+      "name": "cat_card",
+      "value": "Karta"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Karty"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Ulubione"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Tożsamości"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Tożsamość"
+    },
+    {
+      "name": "cat_login",
+      "value": "Login"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Loginy"
+    },
+    {
+      "name": "cat_note",
+      "value": "Notatka"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Notatki"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Kosz"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Chroniony"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Potwierdź hasło główne, aby wyświetlić lub skopiować ten chroniony element."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Wymagane hasło główne"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Odblokuj chroniony element"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Ulubione"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Nazwa elementu"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Edytuj element"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Ponowne pytanie o hasło główne"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Eksport zaszyfrowany (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Eksport odszyfrowanego JSON"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Uwaga: odszyfrowany JSON przechowuje wszystkie sekrety jako zwykły tekst."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Hasło szyfrowania eksportu"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Utwórz kopię zapasową sejfu jako zaszyfrowany plik .claviger lub JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Eksport danych sejfu"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Kod bezpieczeństwa (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Numer karty"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "Dokumenty urzędowe"
+    },
+    {
+      "name": "field_password",
+      "value": "Hasło"
+    },
+    {
+      "name": "field_totp",
+      "value": "Kod weryfikacyjny (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Folder"
+    },
+    {
+      "name": "folder_none",
+      "value": "Brak folderu"
+    },
+    {
+      "name": "folders_add",
+      "value": "Dodaj"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Zarządzaj folderami"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Nazwa nowego folderu"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "FOLDERY"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Wielkie litery"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Wyczyść"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Kopiuj"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Cyfry (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Wyklucz mylące znaki"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Nie skopiowano jeszcze wygenerowanych haseł."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Historia kopiowania"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Dodaj cyfrę"
+    },
+    {
+      "name": "gen_length",
+      "value": "Długość"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Małe litery (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Fraza hasła"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Hasło"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "Cyfry PIN"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Wygeneruj ponownie"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Separator"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Symbole (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Wielkie litery (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Użyj tego hasła"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Liczba słów"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "Obsługuje 2FA (brak TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Wygasłe lub wygasające karty"
+    },
+    {
+      "name": "health_http",
+      "value": "Nieszyfrowane strony HTTP"
+    },
+    {
+      "name": "health_reused",
+      "value": "Powtórzone hasła"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Ocena bezpieczeństwa sejfu"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Lokalny audyt zero-knowledge aktywnych elementów."
+    },
+    {
+      "name": "health_short",
+      "value": "Krótkie hasła (<12 znaków)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Słabe hasła"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "Kod 2FA (6 cyfr)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Adres e-mail konta"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Wpisz kod 2FA"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Hasło główne"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "Adres URL serwera (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Generator"
+    },
+    {
+      "name": "tab_health",
+      "value": "Zdrowie"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Ustawienia"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Sejf"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Elementy w koszu można przywrócić lub trwale usunąć."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Opróżnij kosz"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Wszystkie elementy w koszu zostaną trwale usunięte."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Opróżnić kosz?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Przywróć"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Brak elementów w tej kategorii"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Spróbuj innego wyszukiwania lub kliknij +, aby dodać element."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Brak pasujących elementów"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Szukaj loginów, kart, notatek..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Wybierz element"
     }
   ]
 }

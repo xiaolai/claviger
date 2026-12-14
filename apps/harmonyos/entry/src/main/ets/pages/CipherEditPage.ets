@@ -6,8 +6,9 @@ import {
   showClavigerToast,
   SymbolIconButton
 } from '../components/ClavigerComponents';
-import { CipherItem, CipherType } from '../model/VaultTypes';
+import { CipherItem, CipherType, VaultFolder } from '../model/VaultTypes';
 import { TotpScannerService } from '../services/TotpScannerService';
+import { GeneratorPage } from './GeneratorPage';
 import {
   ClavigerLayout,
   ClavigerRadius,
@@ -22,13 +23,16 @@ export struct CipherEditPage {
   @Prop darkMode: boolean = false;
   @Prop initialCipher: CipherItem;
   @Prop repromptVerified: boolean = false;
+  @Prop folders: VaultFolder[] = [];
   onSave?: (item: CipherItem) => void;
   onCancel?: () => void;
 
   @State editUnlocked: boolean = true;
   @State itemType: CipherType = CipherType.Login;
   @State name: string = '';
+  @State folderId: string = '';
   @State favorite: boolean = false;
+  @State showGeneratorModal: boolean = false;
   @State reprompt: boolean = false;
   @State username: string = '';
   @State password: string = '';
@@ -67,6 +71,7 @@ export struct CipherEditPage {
     if (this.initialCipher) {
       this.itemType = this.initialCipher.type;
       this.name = this.initialCipher.name || '';
+      this.folderId = this.initialCipher.folderId || '';
       this.favorite = this.initialCipher.favorite === true;
       this.reprompt = this.initialCipher.reprompt === true;
       this.username = this.initialCipher.username || '';
@@ -147,6 +152,7 @@ export struct CipherEditPage {
       id: this.initialCipher?.id || '',
       type: this.itemType,
       name: this.name.trim(),
+      folderId: this.folderId.length > 0 ? this.folderId : undefined,
       favorite: this.favorite,
       reprompt: this.reprompt,
       username: this.itemType === CipherType.Login ? this.username : undefined,
@@ -176,7 +182,7 @@ export struct CipherEditPage {
   }
 
   @Builder
-  TypeChip(label: string, targetType: CipherType) {
+  TypeChip(label: Resource, targetType: CipherType) {
     Button(label)
       .height(ClavigerLayout.controlHeight)
       .fontSize(ClavigerTypography.chip)
@@ -228,7 +234,7 @@ export struct CipherEditPage {
             }
           })
 
-          Text(this.initialCipher?.id ? 'Edit Item' : 'New Item')
+          Text(this.initialCipher?.id ? $r('app.string.edit_item_title') : $r('app.string.vault_new_item'))
             .fontSize(ClavigerTypography.sectionTitle)
             .fontWeight(FontWeight.Bold)
             .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -248,10 +254,10 @@ export struct CipherEditPage {
         // Type Selector
         Scroll() {
           Row({ space: ClavigerSpacing.xs }) {
-            this.TypeChip('Login', CipherType.Login)
-            this.TypeChip('Card', CipherType.Card)
-            this.TypeChip('Identity', CipherType.Identity)
-            this.TypeChip('Note', CipherType.SecureNote)
+            this.TypeChip($r('app.string.cat_login'), CipherType.Login)
+            this.TypeChip($r('app.string.cat_card'), CipherType.Card)
+            this.TypeChip($r('app.string.cat_identity'), CipherType.Identity)
+            this.TypeChip($r('app.string.cat_note'), CipherType.SecureNote)
           }
         }
         .scrollable(ScrollDirection.Horizontal)
@@ -259,7 +265,7 @@ export struct CipherEditPage {
 
         // Core Metadata Card
         Column({ space: ClavigerSpacing.sm }) {
-          TextInput({ placeholder: 'Item Name', text: this.name })
+          TextInput({ placeholder: $r('app.string.edit_item_name'), text: this.name })
             .backgroundColor(getClavigerColors(this.darkMode).bgInput)
             .fontColor(getClavigerColors(this.darkMode).textPrimary)
             .borderRadius(ClavigerRadius.control)
@@ -267,8 +273,60 @@ export struct CipherEditPage {
               this.name = val;
             })
 
+          if (this.folders.length > 0) {
+            Column({ space: ClavigerSpacing.xs }) {
+              Text($r('app.string.folder_label'))
+                .fontSize(ClavigerTypography.captionCompact)
+                .fontColor(getClavigerColors(this.darkMode).textSecondary)
+              Scroll() {
+                Row({ space: ClavigerSpacing.xs }) {
+                  Button($r('app.string.folder_none'))
+                    .height(32)
+                    .fontSize(ClavigerTypography.chip)
+                    .borderRadius(ClavigerRadius.pill)
+                    .backgroundColor(
+                      this.folderId.length === 0
+                        ? getClavigerColors(this.darkMode).accentPrimary
+                        : getClavigerColors(this.darkMode).bgChip
+                    )
+                    .fontColor(
+                      this.folderId.length === 0
+                        ? getClavigerColors(this.darkMode).textOnAccent
+                        : getClavigerColors(this.darkMode).textPrimary
+                    )
+                    .onClick(() => {
+                      this.folderId = '';
+                    })
+                  ForEach(this.folders, (f: VaultFolder) => {
+                    Button(f.name)
+                      .height(32)
+                      .fontSize(ClavigerTypography.chip)
+                      .borderRadius(ClavigerRadius.pill)
+                      .backgroundColor(
+                        this.folderId === f.id
+                          ? getClavigerColors(this.darkMode).accentPrimary
+                          : getClavigerColors(this.darkMode).bgChip
+                      )
+                      .fontColor(
+                        this.folderId === f.id
+                          ? getClavigerColors(this.darkMode).textOnAccent
+                          : getClavigerColors(this.darkMode).textPrimary
+                      )
+                      .onClick(() => {
+                        this.folderId = f.id;
+                      })
+                  }, (f: VaultFolder) => f.id)
+                }
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+
           Row() {
-            Text('Favorite')
+            Text($r('app.string.edit_favorite'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .layoutWeight(1)
@@ -280,7 +338,7 @@ export struct CipherEditPage {
           .width('100%')
 
           Row() {
-            Text('Master Password Reprompt')
+            Text($r('app.string.edit_reprompt'))
               .fontSize(ClavigerTypography.body)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)
               .layoutWeight(1)
@@ -329,11 +387,13 @@ export struct CipherEditPage {
 
               SymbolIconButton({
                 darkMode: this.darkMode,
-                symbol: $r('sys.symbol.arrow_clockwise'),
+                symbol: $r('sys.symbol.key'),
                 tintColor: getClavigerColors(this.darkMode).textOnAccent,
                 bgColor: getClavigerColors(this.darkMode).accentPrimary,
-                labelText: 'Generate strong password',
-                onAction: () => this.generateStrongPassword(20)
+                labelText: 'Open password generator',
+                onAction: () => {
+                  this.showGeneratorModal = true;
+                }
               })
             }
             .width('100%')
@@ -548,7 +608,7 @@ export struct CipherEditPage {
         }
 
         // Notes Card
-        TextArea({ placeholder: 'Notes', text: this.notes })
+        TextArea({ placeholder: $r('app.string.detail_notes'), text: this.notes })
           .height(120)
           .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
           .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -561,6 +621,19 @@ export struct CipherEditPage {
         }
         .width('100%')
         .height('100%')
+      }
+
+      if (this.showGeneratorModal) {
+        GeneratorPage({
+          darkMode: this.darkMode,
+          onUsePassword: (val: string) => {
+            this.password = val;
+            this.showGeneratorModal = false;
+          },
+          onClose: () => {
+            this.showGeneratorModal = false;
+          }
+        })
       }
     }
     .width('100%')

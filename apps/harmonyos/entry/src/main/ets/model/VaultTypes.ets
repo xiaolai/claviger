@@ -4,7 +4,20 @@
 
 export type VaultMode = 'server' | 'local';
 
-export type CipherCategory = 'all' | 'login' | 'card' | 'note' | 'identity' | 'favorites';
+export type CipherCategory =
+  | 'all'
+  | 'login'
+  | 'card'
+  | 'note'
+  | 'identity'
+  | 'favorites'
+  | 'archive'
+  | 'trash';
+
+export interface VaultFolder {
+  id: string;
+  name: string;
+}
 
 export enum CipherType {
   Login = 1,
@@ -30,6 +43,7 @@ export interface CipherItem {
   id: string;
   type: CipherType;
   name: string;
+  folderId?: string;
   favorite: boolean;
   username?: string;
   password?: string;

@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "新規項目"
+    },
+    {
+      "name": "cat_all",
+      "value": "すべて"
+    },
+    {
+      "name": "cat_archive",
+      "value": "アーカイブ"
+    },
+    {
+      "name": "cat_card",
+      "value": "カード"
+    },
+    {
+      "name": "cat_cards",
+      "value": "カード"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "お気に入り"
+    },
+    {
+      "name": "cat_identities",
+      "value": "個人情報"
+    },
+    {
+      "name": "cat_identity",
+      "value": "個人情報"
+    },
+    {
+      "name": "cat_login",
+      "value": "ログイン"
+    },
+    {
+      "name": "cat_logins",
+      "value": "ログイン"
+    },
+    {
+      "name": "cat_note",
+      "value": "メモ"
+    },
+    {
+      "name": "cat_notes",
+      "value": "セキュアメモ"
+    },
+    {
+      "name": "cat_trash",
+      "value": "ゴミ箱"
+    },
+    {
+      "name": "detail_protected",
+      "value": "保護済み"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "保護された項目の詳細を表示またはコピーするにはマスターパスワードを確認してください。"
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "マスターパスワードが必要です"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "保護項目をロック解除"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "お気に入り"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "項目名"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "項目を編集"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "マスターパスワード再確認"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "暗号化エクスポート (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "平文 JSON をエクスポート"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "警告：平文 JSON にはすべての機密情報が暗号化されずに保存されます。慎重に取り扱ってください。"
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "エクスポート用暗号化パスワード"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "保管庫を暗号化 .claviger または平文 JSON としてバックアップします。"
+    },
+    {
+      "name": "export_title",
+      "value": "保管庫データをエクスポート"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "セキュリティコード (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "カード番号"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "公的証明書番号"
+    },
+    {
+      "name": "field_password",
+      "value": "パスワード"
+    },
+    {
+      "name": "field_totp",
+      "value": "認証コード (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "フォルダ"
+    },
+    {
+      "name": "folder_none",
+      "value": "フォルダなし"
+    },
+    {
+      "name": "folders_add",
+      "value": "追加"
+    },
+    {
+      "name": "folders_manage",
+      "value": "フォルダ管理"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "新しいフォルダ名"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "フォルダ"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "先頭を大文字にする"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "クリア"
+    },
+    {
+      "name": "gen_copy",
+      "value": "コピー"
+    },
+    {
+      "name": "gen_digits",
+      "value": "数字 (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "紛らわしい文字を除外"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "コピーされた生成パスワードはまだありません。"
+    },
+    {
+      "name": "gen_history_title",
+      "value": "最近のコピー履歴"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "数字を含める"
+    },
+    {
+      "name": "gen_length",
+      "value": "文字数"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "小文字 (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "パスフレーズ"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "パスワード"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "PIN 桁数"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "再生成"
+    },
+    {
+      "name": "gen_separator",
+      "value": "区切り文字"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "記号 (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "大文字 (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "このパスワードを使用"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "単語数"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "2段階認証対応（未設定）"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "期限切れ・間近のカード"
+    },
+    {
+      "name": "health_http",
+      "value": "暗号化されていない HTTP サイト"
+    },
+    {
+      "name": "health_reused",
+      "value": "使い回しパスワード"
+    },
+    {
+      "name": "health_score_label",
+      "value": "保管庫セキュリティスコア"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "有効な項目のローカルゼロ知識セキュリティ監査結果。"
+    },
+    {
+      "name": "health_short",
+      "value": "短いパスワード（12文字未満）"
+    },
+    {
+      "name": "health_weak",
+      "value": "弱いパスワード"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "2FA 認証コード（6桁）"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "アカウントのメールアドレス"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "2FA コードを入力"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "マスターパスワード"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "サーバー URL (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "ジェネレーター"
+    },
+    {
+      "name": "tab_health",
+      "value": "ヘルス"
+    },
+    {
+      "name": "tab_settings",
+      "value": "設定"
+    },
+    {
+      "name": "tab_vault",
+      "value": "保管庫"
+    },
+    {
+      "name": "trash_banner",
+      "value": "ゴミ箱の項目は復元または完全削除できます。"
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "ゴミ箱を空にする"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "ゴミ箱内のすべての項目が完全に消去され、復元できなくなります。"
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "ゴミ箱を空にしますか？"
+    },
+    {
+      "name": "trash_restore",
+      "value": "復元"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "このカテゴリには項目がありません"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "別の検索語を試すか、+ をタップして新しい項目を追加してください。"
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "一致する項目がありません"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "ログイン、カード、メモを検索..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "項目を選択"
     }
   ]
 }

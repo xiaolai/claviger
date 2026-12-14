@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "Nytt objekt"
+    },
+    {
+      "name": "cat_all",
+      "value": "Alla"
+    },
+    {
+      "name": "cat_archive",
+      "value": "Arkiv"
+    },
+    {
+      "name": "cat_card",
+      "value": "Kort"
+    },
+    {
+      "name": "cat_cards",
+      "value": "Kort"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "Favoriter"
+    },
+    {
+      "name": "cat_identities",
+      "value": "Identiteter"
+    },
+    {
+      "name": "cat_identity",
+      "value": "Identitet"
+    },
+    {
+      "name": "cat_login",
+      "value": "Inloggning"
+    },
+    {
+      "name": "cat_logins",
+      "value": "Inloggningar"
+    },
+    {
+      "name": "cat_note",
+      "value": "Anteckning"
+    },
+    {
+      "name": "cat_notes",
+      "value": "Anteckningar"
+    },
+    {
+      "name": "cat_trash",
+      "value": "Papperskorg"
+    },
+    {
+      "name": "detail_protected",
+      "value": "Skyddad"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "Verifiera ditt huvudlösenord för att visa eller kopiera detta skyddade objekt."
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "Huvudlösenord krävs"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "Lås upp skyddat objekt"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "Favorit"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "Objektnamn"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "Redigera objekt"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "Fråga efter huvudlösenord igen"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "Exportera krypterat (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "Exportera okrypterad JSON"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "Varning: Okrypterad JSON lagrar alla hemligheter i klartext. Hantera försiktigt."
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "Krypteringslösenord för export"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "Säkerhetskopiera valvet som krypterad .claviger eller JSON."
+    },
+    {
+      "name": "export_title",
+      "value": "Exportera valvdata"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "Säkerhetskod (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "Kortnummer"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "ID-handlingar"
+    },
+    {
+      "name": "field_password",
+      "value": "Lösenord"
+    },
+    {
+      "name": "field_totp",
+      "value": "Verifieringskod (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "Mapp"
+    },
+    {
+      "name": "folder_none",
+      "value": "Ingen mapp"
+    },
+    {
+      "name": "folders_add",
+      "value": "Lägg till"
+    },
+    {
+      "name": "folders_manage",
+      "value": "Hantera mappar"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "Nytt mappnamn"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "MAPPAR"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "Stor begynnelsebokstav"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "Rensa"
+    },
+    {
+      "name": "gen_copy",
+      "value": "Kopiera"
+    },
+    {
+      "name": "gen_digits",
+      "value": "Siffror (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "Uteslut förväxlingsbara tecken"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "Inga genererade lösenord kopierade ännu."
+    },
+    {
+      "name": "gen_history_title",
+      "value": "Senaste kopieringar"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "Inkludera siffra"
+    },
+    {
+      "name": "gen_length",
+      "value": "Längd"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "Gemener (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "Lösenfras"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "Lösenord"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "PIN"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "PIN-siffror"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "Generera igen"
+    },
+    {
+      "name": "gen_separator",
+      "value": "Avgränsare"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "Symboler (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "Versaler (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "Använd detta lösenord"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "Antal ord"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "2FA-stöd (saknar TOTP)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "Utgångna eller snart utgående kort"
+    },
+    {
+      "name": "health_http",
+      "value": "Okrypterade HTTP-webbplatser"
+    },
+    {
+      "name": "health_reused",
+      "value": "Återanvända lösenord"
+    },
+    {
+      "name": "health_score_label",
+      "value": "Valvets säkerhetspoäng"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "Lokal zero-knowledge-granskning av dina aktiva objekt."
+    },
+    {
+      "name": "health_short",
+      "value": "Korta lösenord (<12 tecken)"
+    },
+    {
+      "name": "health_weak",
+      "value": "Svaga lösenord"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "2FA-kod (6 siffror)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "Kontots e-post"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "Ange 2FA-kod"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "Huvudlösenord"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "Server-URL (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "Generator"
+    },
+    {
+      "name": "tab_health",
+      "value": "Säkerhet"
+    },
+    {
+      "name": "tab_settings",
+      "value": "Inställningar"
+    },
+    {
+      "name": "tab_vault",
+      "value": "Valv"
+    },
+    {
+      "name": "trash_banner",
+      "value": "Objekt i papperskorgen kan återställas eller raderas permanent."
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "Töm papperskorg"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "Alla objekt i papperskorgen kommer att raderas permanent."
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "Tömma papperskorgen?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "Återställ"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "Inga objekt i denna kategori"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "Prova en annan sökning eller tryck på + för att lägga till ett objekt."
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "Inga matchande objekt"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "Sök inloggningar, kort, anteckningar..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "Välj ett objekt"
     }
   ]
 }

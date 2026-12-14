@@ -275,6 +275,342 @@
     {
       "name": "vault_new_item",
       "value": "नया आइटम"
+    },
+    {
+      "name": "cat_all",
+      "value": "सभी"
+    },
+    {
+      "name": "cat_archive",
+      "value": "संग्रह"
+    },
+    {
+      "name": "cat_card",
+      "value": "कार्ड"
+    },
+    {
+      "name": "cat_cards",
+      "value": "कार्ड"
+    },
+    {
+      "name": "cat_favorites",
+      "value": "पसंदीदा"
+    },
+    {
+      "name": "cat_identities",
+      "value": "पहचान"
+    },
+    {
+      "name": "cat_identity",
+      "value": "पहचान"
+    },
+    {
+      "name": "cat_login",
+      "value": "लॉगिन"
+    },
+    {
+      "name": "cat_logins",
+      "value": "लॉगिन"
+    },
+    {
+      "name": "cat_note",
+      "value": "नोट"
+    },
+    {
+      "name": "cat_notes",
+      "value": "सुरक्षित नोट्स"
+    },
+    {
+      "name": "cat_trash",
+      "value": "ट्रैश"
+    },
+    {
+      "name": "detail_protected",
+      "value": "सुरक्षित"
+    },
+    {
+      "name": "detail_reprompt_subtitle",
+      "value": "इस सुरक्षित आइटम का विवरण देखने या कॉपी करने के लिए मास्टर पासवर्ड सत्यापित करें।"
+    },
+    {
+      "name": "detail_reprompt_title",
+      "value": "मास्टर पासवर्ड आवश्यक"
+    },
+    {
+      "name": "detail_unlock_protected",
+      "value": "सुरक्षित आइटम अनलॉक करें"
+    },
+    {
+      "name": "edit_favorite",
+      "value": "पसंदीदा"
+    },
+    {
+      "name": "edit_item_name",
+      "value": "आइटम का नाम"
+    },
+    {
+      "name": "edit_item_title",
+      "value": "आइटम संपादित करें"
+    },
+    {
+      "name": "edit_reprompt",
+      "value": "मास्टर पासवर्ड पुनः पूछें"
+    },
+    {
+      "name": "export_encrypted_btn",
+      "value": "एन्क्रिप्टेड निर्यात (.claviger)"
+    },
+    {
+      "name": "export_json_btn",
+      "value": "डिक्रिप्टेड JSON निर्यात"
+    },
+    {
+      "name": "export_json_warning",
+      "value": "चेतावनी: डिक्रिप्टेड JSON में सभी रहस्य सादे टेक्स्ट में होते हैं। सावधानी से संभालें।"
+    },
+    {
+      "name": "export_password_placeholder",
+      "value": "निर्यात एन्क्रिप्शन पासवर्ड"
+    },
+    {
+      "name": "export_subtitle",
+      "value": "वॉल्ट को एन्क्रिप्टेड .claviger या JSON के रूप में बैकअप करें।"
+    },
+    {
+      "name": "export_title",
+      "value": "वॉल्ट डेटा निर्यात करें"
+    },
+    {
+      "name": "field_card_cvv",
+      "value": "सुरक्षा कोड (CVV)"
+    },
+    {
+      "name": "field_card_number",
+      "value": "कार्ड नंबर"
+    },
+    {
+      "name": "field_gov_ids",
+      "value": "सरकारी आईडी"
+    },
+    {
+      "name": "field_password",
+      "value": "पासवर्ड"
+    },
+    {
+      "name": "field_totp",
+      "value": "सत्यापन कोड (TOTP)"
+    },
+    {
+      "name": "folder_label",
+      "value": "फ़ोल्डर"
+    },
+    {
+      "name": "folder_none",
+      "value": "कोई फ़ोल्डर नहीं"
+    },
+    {
+      "name": "folders_add",
+      "value": "जोड़ें"
+    },
+    {
+      "name": "folders_manage",
+      "value": "फ़ोल्डर प्रबंधित करें"
+    },
+    {
+      "name": "folders_new_placeholder",
+      "value": "नया फ़ोल्डर नाम"
+    },
+    {
+      "name": "folders_section_title",
+      "value": "फ़ोल्डर"
+    },
+    {
+      "name": "gen_capitalize",
+      "value": "पहला अक्षर बड़ा करें"
+    },
+    {
+      "name": "gen_clear_history",
+      "value": "साफ़ करें"
+    },
+    {
+      "name": "gen_copy",
+      "value": "कॉपी करें"
+    },
+    {
+      "name": "gen_digits",
+      "value": "अंक (0-9)"
+    },
+    {
+      "name": "gen_exclude_ambiguous",
+      "value": "भ्रामक अक्षर हटाएं"
+    },
+    {
+      "name": "gen_history_empty",
+      "value": "अभी तक कोई पासवर्ड कॉपी नहीं किया गया।"
+    },
+    {
+      "name": "gen_history_title",
+      "value": "हाल का कॉपी इतिहास"
+    },
+    {
+      "name": "gen_include_number",
+      "value": "संख्या शामिल करें"
+    },
+    {
+      "name": "gen_length",
+      "value": "लंबाई"
+    },
+    {
+      "name": "gen_lowercase",
+      "value": "छोटे अक्षर (a-z)"
+    },
+    {
+      "name": "gen_mode_passphrase",
+      "value": "पासफ़्रेज़"
+    },
+    {
+      "name": "gen_mode_password",
+      "value": "पासवर्ड"
+    },
+    {
+      "name": "gen_mode_pin",
+      "value": "पिन"
+    },
+    {
+      "name": "gen_pin_digits",
+      "value": "पिन अंक"
+    },
+    {
+      "name": "gen_regenerate",
+      "value": "पुनः बनाएं"
+    },
+    {
+      "name": "gen_separator",
+      "value": "विभाजक"
+    },
+    {
+      "name": "gen_symbols",
+      "value": "प्रतीक (!@#$)"
+    },
+    {
+      "name": "gen_uppercase",
+      "value": "बड़े अक्षर (A-Z)"
+    },
+    {
+      "name": "gen_use_password",
+      "value": "इस पासवर्ड का उपयोग करें"
+    },
+    {
+      "name": "gen_word_count",
+      "value": "शब्द संख्या"
+    },
+    {
+      "name": "health_2fa_eligible",
+      "value": "2FA सक्षम (TOTP नहीं)"
+    },
+    {
+      "name": "health_expiring_cards",
+      "value": "समाप्त या जल्द समाप्त होने वाले कार्ड"
+    },
+    {
+      "name": "health_http",
+      "value": "असुरक्षित HTTP वेबसाइटें"
+    },
+    {
+      "name": "health_reused",
+      "value": "पुनः उपयोग किए गए पासवर्ड"
+    },
+    {
+      "name": "health_score_label",
+      "value": "वॉल्ट सुरक्षा स्कोर"
+    },
+    {
+      "name": "health_score_subtitle",
+      "value": "सक्रिय वॉल्ट आइटम का स्थानीय ज़ीरो-नॉलेज ऑडिट।"
+    },
+    {
+      "name": "health_short",
+      "value": "छोटे पासवर्ड (<12 अक्षर)"
+    },
+    {
+      "name": "health_weak",
+      "value": "कमज़ोर पासवर्ड"
+    },
+    {
+      "name": "signin_2fa_code_placeholder",
+      "value": "2FA कोड (6 अंक)"
+    },
+    {
+      "name": "signin_email_placeholder",
+      "value": "खाता ईमेल"
+    },
+    {
+      "name": "signin_have_2fa_code",
+      "value": "2FA कोड दर्ज करें"
+    },
+    {
+      "name": "signin_master_password_placeholder",
+      "value": "मास्टर पासवर्ड"
+    },
+    {
+      "name": "signin_server_url_placeholder",
+      "value": "सर्वर URL (https://...)"
+    },
+    {
+      "name": "tab_generator",
+      "value": "जनरेटर"
+    },
+    {
+      "name": "tab_health",
+      "value": "सुरक्षा"
+    },
+    {
+      "name": "tab_settings",
+      "value": "सेटिंग्स"
+    },
+    {
+      "name": "tab_vault",
+      "value": "वॉल्ट"
+    },
+    {
+      "name": "trash_banner",
+      "value": "ट्रैश के आइटम पुनर्स्थापित या स्थायी रूप से हटाए जा सकते हैं।"
+    },
+    {
+      "name": "trash_empty_action",
+      "value": "ट्रैश खाली करें"
+    },
+    {
+      "name": "trash_empty_confirm_body",
+      "value": "ट्रैश के सभी आइटम स्थायी रूप से मिट जाएंगे और पुनर्प्राप्त नहीं किए जा सकेंगे।"
+    },
+    {
+      "name": "trash_empty_confirm_title",
+      "value": "ट्रैश खाली करें?"
+    },
+    {
+      "name": "trash_restore",
+      "value": "पुनर्स्थापित करें"
+    },
+    {
+      "name": "vault_empty_category",
+      "value": "इस श्रेणी में कोई आइटम नहीं"
+    },
+    {
+      "name": "vault_empty_hint",
+      "value": "कोई अन्य खोज आज़माएं या नया आइटम जोड़ने के लिए + टैप करें।"
+    },
+    {
+      "name": "vault_no_matches",
+      "value": "कोई मिलान आइटम नहीं"
+    },
+    {
+      "name": "vault_search_placeholder",
+      "value": "लॉगिन, कार्ड, नोट्स खोजें..."
+    },
+    {
+      "name": "vault_select_item",
+      "value": "एक आइटम चुनें"
     }
   ]
 }

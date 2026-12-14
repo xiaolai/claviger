@@ -41,6 +41,9 @@ export struct CipherDetailPage {
   onBack?: () => void;
   onEdit?: (item: CipherItem) => void;
   onDelete?: (id: string) => void;
+  onArchive?: (id: string, archived: boolean) => void;
+  onRestore?: (id: string) => void;
+  onPermanentDelete?: (id: string) => void;
 
   @StorageProp(STORAGE_KEY_MASK_SECRETS_SEQ) @Watch('onMaskSecrets') maskSecretsSeq: number = 0;
   @StorageProp(STORAGE_KEY_CLIPBOARD_CLEAR_SEC) clipboardClearSec: number = ClavigerFoldable.clipboardAutoClearSec;
@@ -102,6 +105,13 @@ export struct CipherDetailPage {
     this.revealedCustomFields = [];
     this.showLargeType = false;
     this.repromptVerifiedCipherId = '';
+  }
+
+  private toggleArchive(): void {
+    if (this.onArchive) {
+      const isArchived = !!(this.cipher.archivedDate && this.cipher.archivedDate.length > 0);
+      this.onArchive(this.cipher.id, !isArchived);
+    }
   }
 
   private isRepromptVerifiedForCurrent(): boolean {
@@ -327,35 +337,76 @@ export struct CipherDetailPage {
 
             Blank().layoutWeight(1)
 
-            SymbolIconButton({
-              darkMode: this.darkMode,
-              symbol: $r('sys.symbol.square_and_pencil'),
-              tintColor: getClavigerColors(this.darkMode).textOnAccent,
-              bgColor: getClavigerColors(this.darkMode).accentPrimary,
-              labelText: 'Edit item',
-              onAction: () => {
-                if (this.onEdit) {
-                  this.runWithRepromptGuard('edit this protected item', () => {
-                    if (this.onEdit) {
-                      this.onEdit(this.cipher);
-                    }
+            if (this.cipher.deletedDate && this.cipher.deletedDate.length > 0) {
+              Button($r('app.string.trash_restore'))
+                .height(ClavigerLayout.compactTouchTarget)
+                .borderRadius(ClavigerRadius.control)
+                .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+                .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+                .onClick(() => {
+                  if (this.onRestore) {
+                    this.onRestore(this.cipher.id);
+                  }
+                })
+
+              SymbolIconButton({
+                darkMode: this.darkMode,
+                symbol: $r('sys.symbol.trash'),
+                tintColor: getClavigerColors(this.darkMode).textOnAccent,
+                bgColor: getClavigerColors(this.darkMode).statusDanger,
+                labelText: 'Delete permanently',
+                onAction: () => {
+                  this.runWithRepromptGuard('permanently delete this item', () => {
+                    this.showDeleteConfirm = true;
                   });
                 }
+              })
+            } else {
+              if (this.onArchive) {
+                SymbolIconButton({
+                  darkMode: this.darkMode,
+                  symbol: this.cipher.archivedDate && this.cipher.archivedDate.length > 0
+                    ? $r('sys.symbol.arrow_uturn_left')
+                    : $r('sys.symbol.archivebox'),
+                  labelText: this.cipher.archivedDate && this.cipher.archivedDate.length > 0
+                    ? 'Unarchive item'
+                    : 'Archive item',
+                  onAction: () => {
+                    this.toggleArchive();
+                  }
+                })
               }
-            })
 
-            SymbolIconButton({
-              darkMode: this.darkMode,
-              symbol: $r('sys.symbol.trash'),
-              tintColor: getClavigerColors(this.darkMode).textOnAccent,
-              bgColor: getClavigerColors(this.darkMode).statusDanger,
-              labelText: 'Delete item',
-              onAction: () => {
-                this.runWithRepromptGuard('delete this protected item', () => {
-                  this.showDeleteConfirm = true;
-                });
-              }
-            })
+              SymbolIconButton({
+                darkMode: this.darkMode,
+                symbol: $r('sys.symbol.square_and_pencil'),
+                tintColor: getClavigerColors(this.darkMode).textOnAccent,
+                bgColor: getClavigerColors(this.darkMode).accentPrimary,
+                labelText: 'Edit item',
+                onAction: () => {
+                  if (this.onEdit) {
+                    this.runWithRepromptGuard('edit this protected item', () => {
+                      if (this.onEdit) {
+                        this.onEdit(this.cipher);
+                      }
+                    });
+                  }
+                }
+              })
+
+              SymbolIconButton({
+                darkMode: this.darkMode,
+                symbol: $r('sys.symbol.trash'),
+                tintColor: getClavigerColors(this.darkMode).textOnAccent,
+                bgColor: getClavigerColors(this.darkMode).statusDanger,
+                labelText: 'Move to trash',
+                onAction: () => {
+                  this.runWithRepromptGuard('move this protected item to trash', () => {
+                    this.showDeleteConfirm = true;
+                  });
+                }
+              })
+            }
           }
           .width('100%')
 
@@ -399,7 +450,7 @@ export struct CipherDetailPage {
                     SymbolGlyph($r('sys.symbol.lock_shield_fill'))
                       .fontSize(ClavigerIconSize.xs)
                       .fontColor([getClavigerColors(this.darkMode).accentPrimary])
-                    Text('Protected')
+                    Text($r('app.string.detail_protected'))
                       .fontSize(ClavigerTypography.micro)
                       .fontWeight(FontWeight.Medium)
                       .fontColor(getClavigerColors(this.darkMode).accentPrimary)
@@ -423,15 +474,15 @@ export struct CipherDetailPage {
               SymbolGlyph($r('sys.symbol.lock_shield_fill'))
                 .fontSize(ClavigerIconSize.xl)
                 .fontColor([getClavigerColors(this.darkMode).accentPrimary])
-              Text('Master Password Required')
+              Text($r('app.string.detail_reprompt_title'))
                 .fontSize(ClavigerTypography.sectionTitle)
                 .fontWeight(FontWeight.SemiBold)
                 .fontColor(getClavigerColors(this.darkMode).textPrimary)
-              Text('Verify your master password to view or copy details of this protected item.')
+              Text($r('app.string.detail_reprompt_subtitle'))
                 .fontSize(ClavigerTypography.rowSubtitle)
                 .fontColor(getClavigerColors(this.darkMode).textSecondary)
                 .textAlign(TextAlign.Center)
-              Button('Unlock Protected Item')
+              Button($r('app.string.detail_unlock_protected'))
                 .height(ClavigerLayout.controlHeight)
                 .borderRadius(ClavigerRadius.pill)
                 .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
@@ -473,7 +524,7 @@ export struct CipherDetailPage {
             Column({ space: ClavigerSpacing.sm }) {
               Row({ space: ClavigerSpacing.xs }) {
                 Column({ space: ClavigerSpacing.xxs }) {
-                  Text('Password')
+                  Text($r('app.string.field_password'))
                     .fontSize(ClavigerTypography.captionCompact)
                     .fontColor(getClavigerColors(this.darkMode).textSecondary)
                   if (this.revealPassword) {
@@ -547,7 +598,7 @@ export struct CipherDetailPage {
           if (this.cipher.totpUri) {
             Row({ space: ClavigerSpacing.md }) {
               Column({ space: ClavigerSpacing.xxs }) {
-                Text('Verification Code (TOTP)')
+                Text($r('app.string.field_totp'))
                   .fontSize(ClavigerTypography.captionCompact)
                   .fontColor(getClavigerColors(this.darkMode).textSecondary)
                 Text(
@@ -613,7 +664,7 @@ export struct CipherDetailPage {
               if (this.cipher.cardNumber) {
                 Row({ space: ClavigerSpacing.xs }) {
                   Column({ space: ClavigerSpacing.xxs }) {
-                    Text('Card Number')
+                    Text($r('app.string.field_card_number'))
                       .fontSize(ClavigerTypography.captionCompact)
                       .fontColor(getClavigerColors(this.darkMode).textSecondary)
                     Text(
@@ -671,7 +722,7 @@ export struct CipherDetailPage {
               if (this.cipher.cardCode) {
                 Row({ space: ClavigerSpacing.xs }) {
                   Column({ space: ClavigerSpacing.xxs }) {
-                    Text('Security Code (CVV)')
+                    Text($r('app.string.field_card_cvv'))
                       .fontSize(ClavigerTypography.captionCompact)
                       .fontColor(getClavigerColors(this.darkMode).textSecondary)
                     Text(this.revealCardCode ? this.cipher.cardCode : '•••')
@@ -743,7 +794,7 @@ export struct CipherDetailPage {
               if (this.cipher.identitySsn || this.cipher.identityPassportNumber || this.cipher.identityLicenseNumber) {
                 Row({ space: ClavigerSpacing.xs }) {
                   Column({ space: ClavigerSpacing.xxs }) {
-                    Text('Government IDs')
+                    Text($r('app.string.field_gov_ids'))
                       .fontSize(ClavigerTypography.captionCompact)
                       .fontColor(getClavigerColors(this.darkMode).textSecondary)
                     Text(
@@ -987,7 +1038,11 @@ export struct CipherDetailPage {
           itemName: this.cipher.name,
           onConfirm: () => {
             this.showDeleteConfirm = false;
-            if (this.onDelete) {
+            if (this.cipher.deletedDate && this.cipher.deletedDate.length > 0) {
+              if (this.onPermanentDelete) {
+                this.onPermanentDelete(this.cipher.id);
+              }
+            } else if (this.onDelete) {
               this.onDelete(this.cipher.id);
             }
           },
