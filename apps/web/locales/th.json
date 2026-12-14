@@ -152,5 +152,13 @@
   "import.errorEmpty": "ไฟล์ที่เลือกไม่มีข้อมูล",
   "import.errorEncryptedUnsupported": "ไม่รองรับการนำเข้าไฟล์ JSON แบบเข้ารหัสจาก Bitwarden ให้ส่งออกเป็น JSON ที่ไม่ได้เข้ารหัส หรือเปิดไฟล์ตู้นิรภัย .claviger แทน",
   "import.errorNoItems": "ไม่พบรายการที่นำเข้าตู้นิรภัยได้ในไฟล์ที่เลือก",
-  "import.errorUnsupported": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple"
+  "import.errorUnsupported": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple",
+  "security.revealOnHover": "แสดงรหัสผ่านเมื่อวางเมาส์เหนือ",
+  "item.cueClickToCopy": "คลิกเพื่อคัดลอก",
+  "item.cueVerifyToCopy": "คลิกเพื่อยืนยันและคัดลอก",
+  "item.cueCopied": "คัดลอกแล้ว",
+  "item.contextReveal": "แสดง",
+  "item.contextHide": "ซ่อน",
+  "item.contextLargeType": "แสดงด้วยตัวอักษรขนาดใหญ่",
+  "item.contextOpenUrl": "เปิด URL"
 }

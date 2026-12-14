@@ -152,5 +152,13 @@
   "import.errorEmpty": "所選檔案為空。",
   "import.errorEncryptedUnsupported": "此處不支援加密的 Bitwarden JSON 匯出。請改為匯出未加密 JSON 或直接開啟 .claviger 密碼庫檔案。",
   "import.errorNoItems": "在所選檔案中未找到可匯入的密碼庫項目。",
-  "import.errorUnsupported": "無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。"
+  "import.errorUnsupported": "無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。",
+  "security.revealOnHover": "懸停時顯示密碼",
+  "item.cueClickToCopy": "點擊複製",
+  "item.cueVerifyToCopy": "點擊驗證並複製",
+  "item.cueCopied": "已複製",
+  "item.contextReveal": "顯示",
+  "item.contextHide": "隱藏",
+  "item.contextLargeType": "以大字體顯示",
+  "item.contextOpenUrl": "開啟連結"
 }

@@ -152,5 +152,13 @@
   "import.errorEmpty": "الملف المحدد فارغ.",
   "import.errorEncryptedUnsupported": "لا يمكن استيراد ملفات JSON المشفّرة من Bitwarden هنا. صدّر ملف JSON غير مشفّر أو افتح ملف خزنة بتنسيق .claviger.",
   "import.errorNoItems": "لا يحتوي الملف المحدد على عناصر خزنة قابلة للاستيراد.",
-  "import.errorUnsupported": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple."
+  "import.errorUnsupported": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.",
+  "security.revealOnHover": "إظهار كلمات المرور عند التمرير",
+  "item.cueClickToCopy": "انقر للنسخ",
+  "item.cueVerifyToCopy": "انقر للتحقق والنسخ",
+  "item.cueCopied": "تم النسخ",
+  "item.contextReveal": "إظهار",
+  "item.contextHide": "إخفاء",
+  "item.contextLargeType": "عرض بخط كبير",
+  "item.contextOpenUrl": "فتح الرابط"
 }

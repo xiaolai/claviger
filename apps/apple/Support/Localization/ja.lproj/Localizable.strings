@@ -923,3 +923,8 @@
 "watchtower.title" = "セキュリティ監査";
 "watchtower.two_factor.all_protected" = "2要素認証対応のログインはすべて保護されています。";
 "watchtower.two_factor_hint_fmt" = "%@は2要素認証 (TOTP) に対応しています";
+"settings.privacy.reveal_on_hover" = "ホバー時にパスワードを表示";
+"item.cue.click_to_copy" = "クリックしてコピー";
+"item.cue.verify_to_copy" = "クリックして認証・コピー";
+"item.cue.copied" = "コピーしました";
+"item.action.open_url" = "URLを開く";

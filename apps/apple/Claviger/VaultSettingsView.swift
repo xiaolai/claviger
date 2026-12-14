@@ -420,6 +420,8 @@ struct SettingsDetailView: View {
                 Text(L10n("settings.autolock.2m")).tag(120)
                 Text(L10n("settings.autolock.never")).tag(0)
             }
+            Toggle(L10n("settings.privacy.reveal_on_hover"), isOn: $prefs.revealSecretsOnHover)
+                .accessibilityIdentifier("settings-reveal-on-hover")
         }
     }
 

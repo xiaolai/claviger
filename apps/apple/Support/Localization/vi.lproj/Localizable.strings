@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "2FA đã được bật cho mọi mục đăng nhập có hỗ trợ.";
 "watchtower.two_factor_hint_fmt" = "%@ hỗ trợ xác thực hai yếu tố (TOTP)";
+"settings.privacy.reveal_on_hover" = "Hiện mật khẩu khi di chuột";
+"item.cue.click_to_copy" = "Nhấp để sao chép";
+"item.cue.verify_to_copy" = "Nhấp để xác minh và sao chép";
+"item.cue.copied" = "Đã sao chép";
+"item.action.open_url" = "Mở URL";

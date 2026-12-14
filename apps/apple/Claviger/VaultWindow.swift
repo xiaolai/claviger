@@ -1786,13 +1786,18 @@ private struct ItemInspectorView: View {
                             ForEach(scopedDetailRows) { entry in
                                 switch entry.row {
                                 case .field(let field):
-                                    InspectorFieldRow(field: field, itemID: detail.summary.id, model: model)
-                                        .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
-                                        .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
+                                    InspectorFieldRow(
+                                        field: field,
+                                        itemID: detail.summary.id,
+                                        reprompt: detail.summary.reprompt,
+                                        model: model
+                                    )
                                 case .totp:
-                                    TOTPRow(itemID: detail.summary.id, reprompt: detail.summary.reprompt, model: model)
-                                        .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
-                                        .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
+                                    TOTPRow(
+                                        itemID: detail.summary.id,
+                                        reprompt: detail.summary.reprompt,
+                                        model: model
+                                    )
                                 }
                                 if !entry.isLast {
                                     Divider()
@@ -1879,9 +1884,33 @@ private struct ItemInspectorView: View {
 private struct InspectorFieldRow: View {
     let field: ItemField
     let itemID: UUID
+    let reprompt: Bool
     let model: VaultModel
 
+    @State private var isHovered = false
+    @State private var hoverTask: Task<Void, Never>?
+    @State private var copiedTask: Task<Void, Never>?
+    @State private var pinnedRevealed = false
+    @State private var justCopied = false
+    @State private var pushedCursor = false
+
+    private let prefs = ClavigerPreferences.shared
+
     private var shown: String? { model.revealed[field.id] }
+    private var isNotesField: Bool { field.id == "notes" }
+
+    private var isLongSecret: Bool {
+        guard field.secret else { return false }
+        if field.id == "privateKey" { return true }
+        if let s = shown, s.contains("\n") || s.count > 120 { return true }
+        if let v = field.value, v.contains("\n") || v.count > 120 { return true }
+        return false
+    }
+
+    private var isDisplayedRevealed: Bool {
+        guard let shown, !shown.isEmpty else { return false }
+        return !isLongSecret || pinnedRevealed
+    }
 
     private var clickableURL: URL? {
         guard !field.secret, field.id.hasPrefix("uri-"),
@@ -1893,8 +1922,13 @@ private struct InspectorFieldRow: View {
         return nil
     }
 
+    private var hoverBackgroundColor: Color {
+        guard !isNotesField && (isHovered || justCopied) else { return .clear }
+        return Color.primary.opacity(ClavigerMetrics.Opacity.rowHover)
+    }
+
     var body: some View {
-        HStack(alignment: field.id == "notes" ? .top : .center, spacing: ClavigerMetrics.Spacing.md) {
+        HStack(alignment: isNotesField ? .top : .center, spacing: ClavigerMetrics.Spacing.md) {
             Text(field.localizedLabel)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -1903,77 +1937,92 @@ private struct InspectorFieldRow: View {
 
             Spacer(minLength: ClavigerMetrics.Spacing.md)
 
-            HStack(alignment: field.id == "notes" ? .top : .center, spacing: ClavigerMetrics.Spacing.sm) {
-                if let url = clickableURL {
+            HStack(alignment: isNotesField ? .top : .center, spacing: ClavigerMetrics.Spacing.sm) {
+                valueContent
+
+                if justCopied {
+                    copiedCueView
+                        .transition(.opacity)
+                } else if isHovered && !isNotesField {
+                    hoverCueView
+                        .transition(.opacity)
+                }
+
+                if let url = clickableURL, isHovered {
                     Button {
                         NSWorkspace.shared.open(url)
                     } label: {
-                        Text(url.absoluteString)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .multilineTextAlignment(.trailing)
-                            .clavigerLTRData()
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: ClavigerMetrics.Icon.sm.size, weight: ClavigerMetrics.Icon.sm.weight))
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.link)
-                    .help(url.absoluteString)
-                    .accessibilityIdentifier("field-\(field.id)")
-                } else if field.id == "notes" {
-                    if let noteText = shown ?? field.value, !noteText.isEmpty {
-                        MarkdownNoteView(text: noteText)
-                            .accessibilityIdentifier("field-\(field.id)")
-                    } else {
-                        Text("••••••••")
-                            .font(.body)
-                            .multilineTextAlignment(.leading)
-                            .textSelection(.enabled)
-                            .clavigerLTRData()
-                            .accessibilityIdentifier("field-\(field.id)")
-                    }
-                } else {
-                    Text(shown ?? field.value ?? "••••••••")
-                        .font(field.secret ? .body.monospaced() : .body)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .multilineTextAlignment(.trailing)
-                        .textSelection(.enabled)
-                        .clavigerLTRData()
-                        .help(field.secret ? "" : (shown ?? field.value ?? ""))
-                        .accessibilityIdentifier("field-\(field.id)")
+                    .buttonStyle(.plain)
+                    .help(L10n("item.action.open_url"))
+                    .accessibilityLabel(L10n("item.action.open_url"))
+                    .accessibilityIdentifier("open-url-\(field.id)")
+                    .transition(.opacity)
                 }
-
-                HStack(spacing: ClavigerMetrics.Spacing.xs) {
-                    if field.secret {
-                        ClavigerIconButton(
-                            title: shown == nil ? L10n("item.action.reveal_field_fmt", field.localizedLabel) : L10n("item.action.hide_field_fmt", field.localizedLabel),
-                            systemName: shown == nil ? "eye" : "eye.slash",
-                            accessibilityID: "reveal-field-\(field.id)",
-                            isEmphasized: shown != nil
-                        ) {
-                            if shown == nil { model.request(.reveal(field: field.id), item: itemID) }
-                            else { model.hide(field.id) }
-                        }
-                    }
-                    ClavigerIconButton(
-                        title: L10n("item.action.copy_field_fmt", field.localizedLabel),
-                        systemName: "doc.on.doc",
-                        accessibilityID: "copy-field-\(field.id)"
-                    ) {
-                        model.request(.copy(field: field.id), item: itemID)
-                    }
-                }
-                .fixedSize()
             }
         }
+        .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
+        .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(hoverBackgroundColor)
+        .contentShape(Rectangle())
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .animation(.easeOut(duration: 0.12), value: justCopied)
+        .animation(.easeOut(duration: 0.12), value: isDisplayedRevealed)
+        .onHover { hovering in
+            handleHover(hovering)
+        }
+        .onTapGesture {
+            guard !isNotesField else { return }
+            triggerCopy()
+        }
+        .focusable(!isNotesField)
+        .focusEffectDisabled()
+        .onKeyPress(.return) {
+            guard !isNotesField else { return .ignored }
+            triggerCopy()
+            return .handled
+        }
+        .onKeyPress(.space) {
+            guard !isNotesField else { return .ignored }
+            triggerCopy()
+            return .handled
+        }
+        .onChange(of: itemID) {
+            resetTransientState(hideField: true)
+        }
+        .onChange(of: prefs.revealSecretsOnHover) { _, enabled in
+            if !enabled && field.secret && !pinnedRevealed && shown != nil {
+                hoverTask?.cancel()
+                hoverTask = nil
+                model.hide(field.id)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            resetTransientState(hideField: true)
+        }
+        .onDisappear {
+            resetTransientState(hideField: false)
+        }
+        .accessibilityElement(children: isNotesField ? .contain : .combine)
+        .accessibilityAction(named: L10n("item.action.copy_field_fmt", field.localizedLabel)) {
+            triggerCopy()
+        }
         .contextMenu {
             Button(L10n("item.action.copy_field_fmt", field.localizedLabel), systemImage: "doc.on.doc") {
-                model.request(.copy(field: field.id), item: itemID)
+                triggerCopy()
             }
             if field.secret {
-                Button(shown == nil ? L10n("item.action.reveal_field_fmt", field.localizedLabel) : L10n("item.action.hide_field_fmt", field.localizedLabel),
-                       systemImage: shown == nil ? "eye" : "eye.slash") {
-                    if shown == nil { model.request(.reveal(field: field.id), item: itemID) }
-                    else { model.hide(field.id) }
+                Button(
+                    isDisplayedRevealed
+                        ? L10n("item.action.hide_field_fmt", field.localizedLabel)
+                        : L10n("item.action.reveal_field_fmt", field.localizedLabel),
+                    systemImage: isDisplayedRevealed ? "eye.slash" : "eye"
+                ) {
+                    togglePinnedReveal()
                 }
             }
             if field.id == "password" {
@@ -1982,6 +2031,199 @@ private struct InspectorFieldRow: View {
                     model.largeTypeItemTarget = itemID
                 }
             }
+            if let url = clickableURL {
+                Button(L10n("item.action.open_url"), systemImage: "arrow.up.right.square") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var valueContent: some View {
+        if let url = clickableURL {
+            Text(url.absoluteString)
+                .foregroundStyle(Color.accentColor)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.trailing)
+                .clavigerLTRData()
+                .help(url.absoluteString)
+                .accessibilityIdentifier("field-\(field.id)")
+        } else if isNotesField {
+            if let noteText = shown ?? field.value, !noteText.isEmpty {
+                MarkdownNoteView(text: noteText)
+                    .accessibilityIdentifier("field-\(field.id)")
+            } else {
+                Text("••••••••••••")
+                    .font(.body.monospaced())
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .clavigerLTRData()
+                    .accessibilityIdentifier("field-\(field.id)")
+            }
+        } else if field.secret {
+            if isDisplayedRevealed, let revealedText = shown {
+                coloredSecretText(revealedText)
+                    .font(.body.monospaced())
+                    .lineLimit(pinnedRevealed && isLongSecret ? 4 : 1)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.trailing)
+                    .clavigerLTRData()
+                    .accessibilityIdentifier("field-\(field.id)")
+            } else {
+                Text("••••••••••••")
+                    .font(.body.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .multilineTextAlignment(.trailing)
+                    .clavigerLTRData()
+                    .accessibilityIdentifier("field-\(field.id)")
+            }
+        } else {
+            Text(shown ?? field.value ?? "••••••••••••")
+                .font(.body)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.trailing)
+                .clavigerLTRData()
+                .help(shown ?? field.value ?? "")
+                .accessibilityIdentifier("field-\(field.id)")
+        }
+    }
+
+    private var copiedCueView: some View {
+        HStack(spacing: ClavigerMetrics.Spacing.xs) {
+            Image(systemName: "checkmark")
+                .font(.caption2.weight(.semibold))
+            Text(L10n("item.cue.copied"))
+                .font(.caption2.weight(.medium))
+        }
+        .foregroundStyle(Color.green)
+        .padding(.horizontal, ClavigerMetrics.Spacing.tight)
+        .padding(.vertical, ClavigerMetrics.Spacing.xxs)
+        .background(Capsule().fill(Color.green.opacity(ClavigerMetrics.Opacity.badgeTint)))
+        .fixedSize()
+        .accessibilityIdentifier("copied-cue-\(field.id)")
+    }
+
+    @ViewBuilder
+    private var hoverCueView: some View {
+        if reprompt && field.secret {
+            HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                Image(systemName: "lock.fill")
+                    .font(.caption2)
+                Text(L10n("item.cue.verify_to_copy"))
+                    .font(.caption2)
+            }
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .accessibilityIdentifier("verify-cue-\(field.id)")
+        } else {
+            Text(L10n("item.cue.click_to_copy"))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .fixedSize()
+                .accessibilityIdentifier("copy-cue-\(field.id)")
+        }
+    }
+
+    private func coloredSecretText(_ secret: String) -> Text {
+        guard field.id == "password" else {
+            return Text(secret).foregroundStyle(.primary)
+        }
+        var attributed = AttributedString()
+        for ch in secret {
+            var part = AttributedString(String(ch))
+            if ch.isNumber {
+                part.foregroundColor = .blue
+            } else if ch.isLetter {
+                part.foregroundColor = .primary
+            } else {
+                part.foregroundColor = .orange
+            }
+            attributed.append(part)
+        }
+        return Text(attributed)
+    }
+
+    private func handleHover(_ hovering: Bool) {
+        isHovered = hovering
+        hoverTask?.cancel()
+        hoverTask = nil
+
+        if !isNotesField {
+            if hovering && !pushedCursor {
+                NSCursor.pointingHand.push()
+                pushedCursor = true
+            } else if !hovering && pushedCursor {
+                NSCursor.pop()
+                pushedCursor = false
+            }
+        }
+
+        guard field.secret, !isNotesField else { return }
+
+        if hovering {
+            // Security invariant: reprompt == 1 NEVER reveals on hover; privacy toggle & long-secret guard enforced.
+            guard !reprompt, prefs.revealSecretsOnHover, !isLongSecret, shown == nil else { return }
+            hoverTask = Task {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard isHovered, !reprompt, prefs.revealSecretsOnHover, !isLongSecret else { return }
+                    model.request(.reveal(field: field.id), item: itemID)
+                }
+            }
+        } else {
+            if !pinnedRevealed && shown != nil {
+                model.hide(field.id)
+            }
+        }
+    }
+
+    private func triggerCopy() {
+        model.request(.copy(field: field.id), item: itemID)
+        guard !reprompt else { return }
+        copiedTask?.cancel()
+        justCopied = true
+        copiedTask = Task {
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                justCopied = false
+            }
+        }
+    }
+
+    private func togglePinnedReveal() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        if isDisplayedRevealed {
+            pinnedRevealed = false
+            model.hide(field.id)
+        } else {
+            pinnedRevealed = true
+            if shown == nil {
+                model.request(.reveal(field: field.id), item: itemID)
+            }
+        }
+    }
+
+    private func resetTransientState(hideField: Bool) {
+        hoverTask?.cancel()
+        hoverTask = nil
+        copiedTask?.cancel()
+        copiedTask = nil
+        isHovered = false
+        pinnedRevealed = false
+        justCopied = false
+        if pushedCursor {
+            NSCursor.pop()
+            pushedCursor = false
+        }
+        if hideField && field.secret && shown != nil {
+            model.hide(field.id)
         }
     }
 }
@@ -2118,7 +2360,24 @@ private struct InspectorPasskeyRow: View {
 private struct PasswordHistoryRow: View {
     let entry: PasswordHistoryEntry
     let onCopy: (String) -> Void
-    @State private var revealed = false
+
+    @State private var isHovered = false
+    @State private var hoverRevealed = false
+    @State private var pinnedRevealed = false
+    @State private var justCopied = false
+    @State private var hoverTask: Task<Void, Never>?
+    @State private var copiedTask: Task<Void, Never>?
+    @State private var pushedCursor = false
+
+    private let prefs = ClavigerPreferences.shared
+
+    private var isLongSecret: Bool {
+        entry.password.contains("\n") || entry.password.count > 120
+    }
+
+    private var isDisplayedRevealed: Bool {
+        (hoverRevealed && !isLongSecret) || pinnedRevealed
+    }
 
     private var formattedDate: String {
         guard let raw = entry.lastUsedDate else { return L10n("item.field.previous_password") }
@@ -2141,32 +2400,141 @@ private struct PasswordHistoryRow: View {
             Spacer(minLength: ClavigerMetrics.Spacing.md)
 
             HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                Text(revealed ? entry.password : "••••••••")
+                Text(isDisplayedRevealed ? entry.password : "••••••••••••")
                     .font(.body.monospaced())
+                    .foregroundStyle(isDisplayedRevealed ? .primary : .secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .textSelection(.enabled)
                     .clavigerLTRData()
 
-                HStack(spacing: ClavigerMetrics.Spacing.xs) {
-                    ClavigerIconButton(
-                        title: revealed ? L10n("item.action.hide_prev_password") : L10n("item.action.reveal_prev_password"),
-                        systemName: revealed ? "eye.slash" : "eye",
-                        isEmphasized: revealed
-                    ) {
-                        revealed.toggle()
+                if justCopied {
+                    HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                        Image(systemName: "checkmark")
+                            .font(.caption2.weight(.semibold))
+                        Text(L10n("item.cue.copied"))
+                            .font(.caption2.weight(.medium))
                     }
-                    ClavigerIconButton(
-                        title: L10n("item.action.copy_prev_password"),
-                        systemName: "doc.on.doc"
-                    ) {
-                        onCopy(entry.password)
-                    }
+                    .foregroundStyle(Color.green)
+                    .padding(.horizontal, ClavigerMetrics.Spacing.tight)
+                    .padding(.vertical, ClavigerMetrics.Spacing.xxs)
+                    .background(Capsule().fill(Color.green.opacity(ClavigerMetrics.Opacity.badgeTint)))
+                    .fixedSize()
+                    .transition(.opacity)
+                } else if isHovered {
+                    Text(L10n("item.cue.click_to_copy"))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize()
+                        .transition(.opacity)
                 }
-                .fixedSize()
             }
         }
+        .padding(.horizontal, ClavigerMetrics.Spacing.xs)
+        .padding(.vertical, ClavigerMetrics.Spacing.xxs)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: ClavigerMetrics.Radius.subtle, style: .continuous)
+                .fill((isHovered || justCopied) ? Color.primary.opacity(ClavigerMetrics.Opacity.rowHover) : .clear)
+        )
+        .contentShape(Rectangle())
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .animation(.easeOut(duration: 0.12), value: justCopied)
+        .animation(.easeOut(duration: 0.12), value: isDisplayedRevealed)
+        .onHover { hovering in
+            isHovered = hovering
+            hoverTask?.cancel()
+            hoverTask = nil
+            if hovering && !pushedCursor {
+                NSCursor.pointingHand.push()
+                pushedCursor = true
+            } else if !hovering && pushedCursor {
+                NSCursor.pop()
+                pushedCursor = false
+            }
+            if hovering {
+                guard prefs.revealSecretsOnHover, !isLongSecret else { return }
+                hoverTask = Task {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        guard isHovered, prefs.revealSecretsOnHover, !isLongSecret else { return }
+                        hoverRevealed = true
+                    }
+                }
+            } else {
+                hoverRevealed = false
+            }
+        }
+        .onTapGesture {
+            triggerCopy()
+        }
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress(.return) {
+            triggerCopy()
+            return .handled
+        }
+        .onKeyPress(.space) {
+            triggerCopy()
+            return .handled
+        }
+        .onChange(of: prefs.revealSecretsOnHover) { _, enabled in
+            if !enabled {
+                hoverTask?.cancel()
+                hoverTask = nil
+                hoverRevealed = false
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            resetState()
+        }
+        .onDisappear {
+            resetState()
+        }
+        .contextMenu {
+            Button(L10n("item.action.copy_prev_password"), systemImage: "doc.on.doc") {
+                triggerCopy()
+            }
+            Button(
+                isDisplayedRevealed ? L10n("item.action.hide_prev_password") : L10n("item.action.reveal_prev_password"),
+                systemImage: isDisplayedRevealed ? "eye.slash" : "eye"
+            ) {
+                if isDisplayedRevealed {
+                    pinnedRevealed = false
+                    hoverRevealed = false
+                } else {
+                    pinnedRevealed = true
+                }
+            }
+        }
+    }
+
+    private func triggerCopy() {
+        onCopy(entry.password)
+        copiedTask?.cancel()
+        justCopied = true
+        copiedTask = Task {
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                justCopied = false
+            }
+        }
+    }
+
+    private func resetState() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        copiedTask?.cancel()
+        copiedTask = nil
+        isHovered = false
+        hoverRevealed = false
+        pinnedRevealed = false
+        justCopied = false
+        if pushedCursor {
+            NSCursor.pop()
+            pushedCursor = false
+        }
     }
 }
 
@@ -2174,6 +2542,11 @@ private struct TOTPRow: View {
     let itemID: UUID
     let reprompt: Bool
     let model: VaultModel
+
+    @State private var isHovered = false
+    @State private var justCopied = false
+    @State private var copiedTask: Task<Void, Never>?
+    @State private var pushedCursor = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -2211,34 +2584,110 @@ private struct TOTPRow: View {
                         .accessibilityValue(L10nPlural("otp.seconds_remaining.count", count: remaining))
                     }
 
-                    Text(model.code?.code ?? "••••••")
+                    Text(model.code?.code ?? "••• •••")
                         .font(.title3.weight(.medium).monospacedDigit())
-                        .textSelection(.enabled)
+                        .foregroundStyle(model.code != nil ? .primary : .secondary)
                         .clavigerLTRData()
                         .accessibilityIdentifier("item-totp")
 
-                    HStack(spacing: ClavigerMetrics.Spacing.xs) {
-                        if reprompt && model.code == nil {
-                            ClavigerIconButton(
-                                title: L10n("item.action.reveal_otp"),
-                                systemName: "eye",
-                                accessibilityID: "reveal-totp"
-                            ) {
-                                model.request(.showTOTP, item: itemID)
-                            }
+                    if justCopied {
+                        HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                            Image(systemName: "checkmark")
+                                .font(.caption2.weight(.semibold))
+                            Text(L10n("item.cue.copied"))
+                                .font(.caption2.weight(.medium))
                         }
-                        ClavigerIconButton(
-                            title: L10n("item.action.copy_otp"),
-                            systemName: "doc.on.doc",
-                            accessibilityID: "copy-totp"
-                        ) {
-                            model.request(.copyTOTP, item: itemID)
+                        .foregroundStyle(Color.green)
+                        .padding(.horizontal, ClavigerMetrics.Spacing.tight)
+                        .padding(.vertical, ClavigerMetrics.Spacing.xxs)
+                        .background(Capsule().fill(Color.green.opacity(ClavigerMetrics.Opacity.badgeTint)))
+                        .fixedSize()
+                        .transition(.opacity)
+                    } else if isHovered {
+                        if reprompt && model.code == nil {
+                            HStack(spacing: ClavigerMetrics.Spacing.xs) {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption2)
+                                Text(L10n("item.cue.verify_to_copy"))
+                                    .font(.caption2)
+                            }
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .transition(.opacity)
+                        } else {
+                            Text(L10n("item.cue.click_to_copy"))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize()
+                                .transition(.opacity)
                         }
                     }
-                    .fixedSize()
                 }
             }
+            .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
+            .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background((isHovered || justCopied) ? Color.primary.opacity(ClavigerMetrics.Opacity.rowHover) : .clear)
+            .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.12), value: isHovered)
+            .animation(.easeOut(duration: 0.12), value: justCopied)
+            .onHover { hovering in
+                isHovered = hovering
+                if hovering && !pushedCursor {
+                    NSCursor.pointingHand.push()
+                    pushedCursor = true
+                } else if !hovering && pushedCursor {
+                    NSCursor.pop()
+                    pushedCursor = false
+                }
+            }
+            .onTapGesture {
+                triggerCopy()
+            }
+            .focusable()
+            .focusEffectDisabled()
+            .onKeyPress(.return) {
+                triggerCopy()
+                return .handled
+            }
+            .onKeyPress(.space) {
+                triggerCopy()
+                return .handled
+            }
+            .onDisappear {
+                copiedTask?.cancel()
+                copiedTask = nil
+                isHovered = false
+                justCopied = false
+                if pushedCursor {
+                    NSCursor.pop()
+                    pushedCursor = false
+                }
+            }
+            .contextMenu {
+                Button(L10n("item.action.copy_otp"), systemImage: "doc.on.doc") {
+                    triggerCopy()
+                }
+                if reprompt && model.code == nil {
+                    Button(L10n("item.action.reveal_otp"), systemImage: "eye") {
+                        model.request(.showTOTP, item: itemID)
+                    }
+                }
+            }
+        }
+    }
+
+    private func triggerCopy() {
+        model.request(.copyTOTP, item: itemID)
+        guard !(reprompt && model.code == nil) else { return }
+        copiedTask?.cancel()
+        justCopied = true
+        copiedTask = Task {
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                justCopied = false
+            }
         }
     }
 }

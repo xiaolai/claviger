@@ -152,5 +152,13 @@
   "import.errorEmpty": "The selected file is empty.",
   "import.errorEncryptedUnsupported": "Encrypted Bitwarden JSON exports are not supported here. Export an unencrypted JSON or open a .claviger vault file instead.",
   "import.errorNoItems": "No importable vault items were found in the selected file.",
-  "import.errorUnsupported": "Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV."
+  "import.errorUnsupported": "Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.",
+  "security.revealOnHover": "Reveal passwords on hover",
+  "item.cueClickToCopy": "Click to copy",
+  "item.cueVerifyToCopy": "Click to verify & copy",
+  "item.cueCopied": "Copied",
+  "item.contextReveal": "Reveal",
+  "item.contextHide": "Hide",
+  "item.contextLargeType": "Show in Large Type",
+  "item.contextOpenUrl": "Open URL"
 }

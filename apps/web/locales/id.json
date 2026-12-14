@@ -152,5 +152,13 @@
   "import.errorEmpty": "File yang dipilih kosong.",
   "import.errorEncryptedUnsupported": "File ekspor JSON Bitwarden yang dienkripsi tidak didukung di sini. Ekspor file JSON tanpa enkripsi atau buka file brankas .claviger.",
   "import.errorNoItems": "File yang dipilih tidak berisi item brankas yang dapat diimpor.",
-  "import.errorUnsupported": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV)."
+  "import.errorUnsupported": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).",
+  "security.revealOnHover": "Tampilkan kata sandi saat diarahkan",
+  "item.cueClickToCopy": "Klik untuk menyalin",
+  "item.cueVerifyToCopy": "Klik untuk verifikasi & salin",
+  "item.cueCopied": "Disalin",
+  "item.contextReveal": "Tampilkan",
+  "item.contextHide": "Sembunyikan",
+  "item.contextLargeType": "Tampilkan dalam Huruf Besar",
+  "item.contextOpenUrl": "Buka URL"
 }

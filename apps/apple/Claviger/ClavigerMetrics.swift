@@ -56,6 +56,7 @@ enum ClavigerMetrics {
 
     enum Opacity {
         static let hidden: Double = 0
+        static let rowHover: Double = 0.045
         static let surfaceSubtle: Double = 0.08
         static let chipSelected: Double = 0.09
         static let keycapBorder: Double = 0.10

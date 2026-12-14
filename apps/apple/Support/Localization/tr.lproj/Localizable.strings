@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "2FA’yı destekleyen tüm girişler korunuyor.";
 "watchtower.two_factor_hint_fmt" = "%@ iki faktörlü kimlik doğrulamayı (TOTP) destekliyor";
+"settings.privacy.reveal_on_hover" = "Üzerine gelindiğinde parolaları göster";
+"item.cue.click_to_copy" = "Kopyalamak için tıklayın";
+"item.cue.verify_to_copy" = "Doğrulayıp kopyalamak için tıklayın";
+"item.cue.copied" = "Kopyalandı";
+"item.action.open_url" = "URL'yi aç";

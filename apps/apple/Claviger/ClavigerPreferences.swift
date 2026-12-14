@@ -148,6 +148,10 @@ final class ClavigerPreferences {
     var clipboardClearSeconds: Int {
         didSet { defaults.set(clipboardClearSeconds, forKey: "pref.clipboardClearSeconds") }
     }
+    /// Reveal masked secret fields on pointer hover (after 120 ms intent delay). Default true.
+    var revealSecretsOnHover: Bool {
+        didSet { defaults.set(revealSecretsOnHover, forKey: "pref.revealSecretsOnHover") }
+    }
     /// Bitwarden URI match detection: 0 = Base Domain, 1 = Host, 3 = Exact.
     var defaultURIMatch: Int {
         didSet { defaults.set(defaultURIMatch, forKey: "pref.defaultURIMatch") }
@@ -204,6 +208,7 @@ final class ClavigerPreferences {
         lockOnScreenLock = defaults.object(forKey: "pref.lockOnScreenLock") as? Bool ?? true
         lockOnFold = defaults.object(forKey: "pref.lockOnFold") as? Bool ?? true
         clipboardClearSeconds = defaults.object(forKey: "pref.clipboardClearSeconds") as? Int ?? 30
+        revealSecretsOnHover = defaults.object(forKey: "pref.revealSecretsOnHover") as? Bool ?? true
         defaultURIMatch = defaults.object(forKey: "pref.defaultURIMatch") as? Int ?? 0
 
         let savedLen = defaults.integer(forKey: "pref.genLength")

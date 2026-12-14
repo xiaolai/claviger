@@ -152,5 +152,13 @@
   "import.errorEmpty": "Den valda filen är tom.",
   "import.errorEncryptedUnsupported": "Krypterade JSON-exporter från Bitwarden stöds inte här. Exportera en okrypterad JSON-fil eller öppna en .claviger-valvfil.",
   "import.errorNoItems": "Den valda filen innehåller inga valvobjekt som kan importeras.",
-  "import.errorUnsupported": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV)."
+  "import.errorUnsupported": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).",
+  "security.revealOnHover": "Visa lösenord vid hovring",
+  "item.cueClickToCopy": "Klicka för att kopiera",
+  "item.cueVerifyToCopy": "Klicka för att verifiera och kopiera",
+  "item.cueCopied": "Kopierad",
+  "item.contextReveal": "Visa",
+  "item.contextHide": "Dölj",
+  "item.contextLargeType": "Visa med stor stil",
+  "item.contextOpenUrl": "Öppna URL"
 }

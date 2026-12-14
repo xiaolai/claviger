@@ -923,3 +923,8 @@
 "watchtower.title" = "보안 점검";
 "watchtower.two_factor.all_protected" = "2단계 인증을 지원하는 모든 로그인이 보호되고 있습니다.";
 "watchtower.two_factor_hint_fmt" = "%@은(는) 2단계 인증(TOTP)을 지원합니다";
+"settings.privacy.reveal_on_hover" = "마우스를 올리면 비밀번호 표시";
+"item.cue.click_to_copy" = "클릭하여 복사";
+"item.cue.verify_to_copy" = "클릭하여 인증 및 복사";
+"item.cue.copied" = "복사됨";
+"item.action.open_url" = "URL 열기";

@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "ข้อมูลเข้าสู่ระบบที่รองรับ 2FA ได้รับการป้องกันด้วย 2FA ครบทุกรายการแล้ว";
 "watchtower.two_factor_hint_fmt" = "%@ รองรับการยืนยันตัวตนสองปัจจัย (TOTP)";
+"settings.privacy.reveal_on_hover" = "แสดงรหัสผ่านเมื่อวางเมาส์เหนือ";
+"item.cue.click_to_copy" = "คลิกเพื่อคัดลอก";
+"item.cue.verify_to_copy" = "คลิกเพื่อยืนยันและคัดลอก";
+"item.cue.copied" = "คัดลอกแล้ว";
+"item.action.open_url" = "เปิด URL";

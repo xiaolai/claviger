@@ -33,6 +33,7 @@ const vault = document.querySelector("#vault");
 const securitySettingsButton = document.querySelector("#security-settings");
 const securityDialog = document.querySelector("#security-dialog");
 const autoLockSelect = document.querySelector("#auto-lock-timeout");
+const revealOnHoverCheckbox = document.querySelector("#reveal-on-hover");
 const headerLanguageSelect = document.querySelector("#header-language-select");
 const securityLanguageSelect = document.querySelector("#security-language-select");
 const appVersionLabel = document.querySelector("#app-version");
@@ -226,6 +227,11 @@ const ICON_PATHS = {
   refresh: [
     ["path", { d: "M21 12a9 9 0 1 1-2.64-6.36L21 8" }],
     ["path", { d: "M21 3v5h-5" }],
+  ],
+  "external-link": [
+    ["path", { d: "M15 3h6v6" }],
+    ["path", { d: "M10 14 21 3" }],
+    ["path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }],
   ],
 };
 
@@ -443,12 +449,80 @@ dismissExtensionBanner?.addEventListener("click", () => {
   try { sessionStorage.setItem("claviger-ext-banner-dismissed", "1"); } catch {}
 });
 
+let revealOnHover = true;
+const activeHoverResetters = new Set();
+let activeContextMenu = null;
+
+function closeRowContextMenu() {
+  if (!activeContextMenu) return;
+  activeContextMenu.remove();
+  activeContextMenu = null;
+}
+
+function showRowContextMenu(clientX, clientY, items) {
+  closeRowContextMenu();
+  if (!items.length) return;
+  const menu = document.createElement("div");
+  menu.className = "claviger-context-menu";
+  menu.setAttribute("role", "menu");
+  for (const item of items) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("role", "menuitem");
+    btn.textContent = item.label;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeRowContextMenu();
+      item.action();
+    });
+    menu.append(btn);
+  }
+  document.body.append(menu);
+  const rect = menu.getBoundingClientRect();
+  const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+  const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+  menu.style.left = `${Math.min(Math.max(8, clientX), maxX)}px`;
+  menu.style.top = `${Math.min(Math.max(8, clientY), maxY)}px`;
+  activeContextMenu = menu;
+}
+
+function resetAllHoverReveals() {
+  closeRowContextMenu();
+  for (const reset of [...activeHoverResetters]) {
+    try { reset(); } catch {}
+  }
+}
+
+window.addEventListener("blur", resetAllHoverReveals);
+document.addEventListener("click", (e) => {
+  if (activeContextMenu && !activeContextMenu.contains(e.target)) closeRowContextMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeRowContextMenu();
+});
+
+try {
+  revealOnHover = readRevealOnHoverPref(window.localStorage);
+} catch {
+  revealOnHover = true;
+}
+if (revealOnHoverCheckbox) revealOnHoverCheckbox.checked = revealOnHover;
+
 securitySettingsButton?.addEventListener("click", () => {
   if (!openVault || request || securityDialog?.open) return;
   if (autoLockSelect) autoLockSelect.value = String(autoLockMs);
+  if (revealOnHoverCheckbox) revealOnHoverCheckbox.checked = revealOnHover;
   populateLanguageSelect(securityLanguageSelect);
   if (appVersionLabel) appVersionLabel.textContent = t("security.versionLabel", { version: APP_VERSION });
   securityDialog?.showModal();
+});
+
+revealOnHoverCheckbox?.addEventListener("change", () => {
+  revealOnHover = Boolean(revealOnHoverCheckbox.checked);
+  try {
+    writeRevealOnHoverPref(window.localStorage, revealOnHover);
+  } catch {}
+  if (!revealOnHover) resetAllHoverReveals();
 });
 
 autoLockSelect?.addEventListener("change", () => {
@@ -1045,6 +1119,39 @@ function applyStandardCipherEdit(baseCipher, encryptedChange, nowIso = new Date(
     delete updated[key];
   }
   return updated;
+}
+
+const REVEAL_ON_HOVER_STORAGE_KEY = "claviger.revealOnHover";
+const HOVER_REVEAL_DELAY_MS = 120;
+const COPIED_CUE_MS = 1200;
+
+function readRevealOnHoverPref(storage) {
+  try {
+    const raw = storage?.getItem?.(REVEAL_ON_HOVER_STORAGE_KEY);
+    if (raw === "false" || raw === "0") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function writeRevealOnHoverPref(storage, enabled) {
+  try {
+    storage?.setItem?.(REVEAL_ON_HOVER_STORAGE_KEY, enabled ? "true" : "false");
+  } catch {}
+}
+
+function isLongOrMultilineSecret(field, revealedValue = "") {
+  if (!field) return false;
+  if (field.id === "privateKey") return true;
+  const candidate = typeof revealedValue === "string" && revealedValue.length > 0
+    ? revealedValue
+    : (typeof field.value === "string" ? field.value : "");
+  return candidate.includes("\n") || candidate.length > 120;
+}
+
+function shouldRevealSecretOnHover({ hidden, protectedItem, revealOnHover: allowHover, isLongSecret, pinnedRevealed }) {
+  return Boolean(hidden && !protectedItem && allowHover && !isLongSecret && !pinnedRevealed);
 }
 // === CLAVIGER_WEB_PURE_HELPERS_END ===
 
@@ -2217,22 +2324,42 @@ function renderGeneratorHistory() {
   }
   for (const entry of generatorHistory) {
     const row = add(generatorHistoryList, "li", "");
-    row.className = "generator-history-item";
+    row.className = "generator-history-item is-copyable";
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    row.setAttribute("aria-label", `${t("common.copy")} ${t("generator.history")}`);
     const valueEl = add(row, "span", "");
     valueEl.className = "generator-history-value";
     renderColoredText(valueEl, entry);
     const actions = add(row, "span", "");
     actions.className = "detail-row-actions";
-    iconButton(actions, "copy", "Copy previous password", async () => {
+    const cue = add(actions, "span", t("item.cueClickToCopy"));
+    cue.className = "detail-row-cue";
+    let copiedTimer;
+    const doCopy = async () => {
       try {
         await navigator.clipboard.writeText(entry);
         scheduleClipboardClear(entry);
         showCopyToast();
+        row.classList.add("is-copied");
+        cue.textContent = `✓ ${t("item.cueCopied")}`;
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => {
+          row.classList.remove("is-copied");
+          cue.textContent = t("item.cueClickToCopy");
+        }, COPIED_CUE_MS);
         if (generatorStatus) generatorStatus.textContent = "Copied from history.";
       } catch {
         if (generatorStatus) generatorStatus.textContent = "Couldn’t copy from history.";
       }
-    }, "Copy");
+    };
+    row.addEventListener("click", doCopy);
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        void doCopy();
+      }
+    });
   }
 }
 
@@ -2498,16 +2625,21 @@ function renderDetail(item) {
     tagBtn.title = "Filter by #" + tag;
   }
 
+  resetAllHoverReveals();
+  activeHoverResetters.clear();
+
   const appendDetailFieldRow = (card, field) => {
     const row = add(card, "div", "");
     row.className = "detail-row";
+    row.dataset.fieldId = field.id || "";
     const body = add(row, "div", "");
     body.className = "detail-row-body";
     const labelEl = add(body, "span", field.label);
     labelEl.className = "detail-row-label";
 
-    const isPasswordField = /password/i.test(field.label);
+    const isPasswordField = /password/i.test(field.label) || field.id === "password";
     const isNotesField = !field.hidden && (field.id === "notes" || /^notes$/i.test(field.label));
+    const isUrlField = !field.hidden && isHttpUrl(field.value);
     let text;
     let strengthMeter;
     let rawToggleBtn;
@@ -2522,7 +2654,8 @@ function renderDetail(item) {
       let showingRaw = false;
       rawToggleBtn = {
         attach(actionsEl) {
-          const btn = button(actionsEl, "Raw", () => {
+          const btn = button(actionsEl, "Raw", (e) => {
+            e.stopPropagation();
             showingRaw = !showingRaw;
             mdBox.hidden = showingRaw;
             rawBox.hidden = !showingRaw;
@@ -2531,12 +2664,9 @@ function renderDetail(item) {
           btn.className = "text-btn";
         },
       };
-    } else if (!field.hidden && isHttpUrl(field.value)) {
-      text = add(body, "a", field.value);
-      text.className = "field-link";
-      text.href = field.value.trim();
-      text.target = "_blank";
-      text.rel = "noopener noreferrer";
+    } else if (isUrlField) {
+      text = add(body, "span", field.value);
+      text.className = "detail-row-value field-link";
     } else {
       text = add(body, "span", field.hidden ? "••••••••••••" : field.value);
       text.className = field.hidden
@@ -2552,62 +2682,193 @@ function renderDetail(item) {
     actions.className = "detail-row-actions";
     if (rawToggleBtn) rawToggleBtn.attach(actions);
 
-    if (field.hidden) {
-      let hideTimer;
-      let revealed = false;
-      const hideValue = () => {
-        clearTimeout(hideTimer);
-        hideTimer = undefined;
-        revealed = false;
+    let hoverTimer;
+    let hideTimer;
+    let copiedTimer;
+    let hoverRevealed = false;
+    let pinnedRevealed = false;
+    let knownLongSecret = isLongOrMultilineSecret(field);
+
+    const renderRevealedSecret = (secret) => {
+      text.classList.remove("masked");
+      if (isPasswordField) {
+        renderColoredText(text, secret);
+        updateStrengthMeter(strengthMeter, secret);
+      } else {
+        text.textContent = secret;
+      }
+    };
+
+    const maskSecret = () => {
+      clearTimeout(hoverTimer);
+      hoverTimer = undefined;
+      clearTimeout(hideTimer);
+      hideTimer = undefined;
+      hoverRevealed = false;
+      pinnedRevealed = false;
+      if (field.hidden) {
         text.textContent = "••••••••••••";
         text.classList.add("masked");
         if (strengthMeter) strengthMeter.hidden = true;
-        toggleBtn.setAttribute("aria-pressed", "false");
-        toggleBtn.setAttribute("aria-label", "Show " + field.label);
-        toggleBtn.title = "Show " + field.label;
-        setButtonIcon(toggleBtn, "eye");
-      };
-      const toggleBtn = iconButton(actions, "eye", "Show " + field.label, async () => {
-        if (revealed) {
-          hideValue();
-          return;
-        }
-        await disclose(item.id, information.protected, (password) => {
-          const secret = openVault.reveal(item.id, field.id, password);
-          revealed = true;
-          text.classList.remove("masked");
-          if (isPasswordField) {
-            renderColoredText(text, secret);
-            updateStrengthMeter(strengthMeter, secret);
-          } else {
-            text.textContent = secret;
-          }
-          toggleBtn.setAttribute("aria-pressed", "true");
-          toggleBtn.setAttribute("aria-label", "Hide " + field.label);
-          toggleBtn.title = "Hide " + field.label;
-          setButtonIcon(toggleBtn, "eye-off");
-          clearTimeout(hideTimer);
-          hideTimer = setTimeout(() => {
-            if (text.isConnected) hideValue();
-          }, 15_000);
-        });
-      }, "Show " + field.label);
-      toggleBtn.setAttribute("aria-pressed", "false");
+      }
+    };
+
+    const resetHoverOnly = () => {
+      clearTimeout(hoverTimer);
+      hoverTimer = undefined;
+      if (hoverRevealed && !pinnedRevealed && field.hidden) {
+        hoverRevealed = false;
+        text.textContent = "••••••••••••";
+        text.classList.add("masked");
+        if (strengthMeter) strengthMeter.hidden = true;
+      }
+    };
+
+    if (field.hidden) {
+      activeHoverResetters.add(maskSecret);
     }
 
-    iconButton(actions, "copy", "Copy " + field.label, () => copyItemValue(item.id, information.protected, row,
-      (password) => openVault.reveal(item.id, field.id, password)), "Copy " + field.label);
-
-    iconButton(actions, "large-type", `Show ${field.label} in Large Type`, async () => {
-      if (!field.hidden) {
-        openLargeType(field.label, field.value);
+    const togglePinnedReveal = async () => {
+      if (!field.hidden) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = undefined;
+      if (pinnedRevealed) {
+        maskSecret();
         return;
       }
       await disclose(item.id, information.protected, (password) => {
         const secret = openVault.reveal(item.id, field.id, password);
-        openLargeType(field.label, secret);
+        pinnedRevealed = true;
+        hoverRevealed = false;
+        renderRevealedSecret(secret);
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          if (text.isConnected) maskSecret();
+        }, 15_000);
       });
-    }, "Show in Large Type");
+    };
+
+    const defaultCueText = (field.hidden && information.protected)
+      ? `🔒 ${t("item.cueVerifyToCopy")}`
+      : t("item.cueClickToCopy");
+
+    let cueEl = null;
+    if (!isNotesField) {
+      row.classList.add("is-copyable");
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
+      row.setAttribute("aria-label", `${t("common.copy")} ${field.label}`);
+      cueEl = add(actions, "span", defaultCueText);
+      cueEl.className = "detail-row-cue";
+    }
+
+    if (isUrlField) {
+      const openBtn = iconButton(actions, "external-link", t("item.contextOpenUrl"), (e) => {
+        e.stopPropagation();
+        window.open(field.value.trim(), "_blank", "noopener,noreferrer");
+      }, t("item.contextOpenUrl"));
+      openBtn.classList.add("detail-row-link-btn");
+    }
+
+    const triggerCopy = () => {
+      copyItemValue(item.id, information.protected, row, (password) => openVault.reveal(item.id, field.id, password));
+      if (!information.protected && cueEl) {
+        row.classList.add("is-copied");
+        cueEl.textContent = `✓ ${t("item.cueCopied")}`;
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => {
+          row.classList.remove("is-copied");
+          cueEl.textContent = defaultCueText;
+        }, COPIED_CUE_MS);
+      }
+    };
+
+    if (!isNotesField) {
+      row.addEventListener("pointerenter", () => {
+        if (!field.hidden) return;
+        clearTimeout(hoverTimer);
+        if (!shouldRevealSecretOnHover({
+          hidden: field.hidden,
+          protectedItem: information.protected,
+          revealOnHover,
+          isLongSecret: knownLongSecret,
+          pinnedRevealed,
+        })) return;
+        hoverTimer = setTimeout(() => {
+          if (!openVault || !row.isConnected || detailGeneration !== lockGeneration) return;
+          if (!shouldRevealSecretOnHover({
+            hidden: field.hidden,
+            protectedItem: information.protected,
+            revealOnHover,
+            isLongSecret: knownLongSecret,
+            pinnedRevealed,
+          })) return;
+          try {
+            const secret = openVault.reveal(item.id, field.id, "");
+            if (isLongOrMultilineSecret(field, secret)) {
+              knownLongSecret = true;
+              return;
+            }
+            hoverRevealed = true;
+            renderRevealedSecret(secret);
+          } catch {}
+        }, HOVER_REVEAL_DELAY_MS);
+      });
+
+      row.addEventListener("pointerleave", () => {
+        resetHoverOnly();
+      });
+
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button, a")) return;
+        triggerCopy();
+      });
+
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.shiftKey && field.hidden) {
+          e.preventDefault();
+          void togglePinnedReveal();
+        } else if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          triggerCopy();
+        }
+      });
+    }
+
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const menuItems = [
+        { label: `${t("common.copy")} ${field.label}`, action: triggerCopy },
+      ];
+      if (field.hidden) {
+        menuItems.push({
+          label: pinnedRevealed ? t("item.contextHide") : t("item.contextReveal"),
+          action: () => { void togglePinnedReveal(); },
+        });
+      }
+      if (!isNotesField) {
+        menuItems.push({
+          label: t("item.contextLargeType"),
+          action: async () => {
+            if (!field.hidden) {
+              openLargeType(field.label, field.value);
+              return;
+            }
+            await disclose(item.id, information.protected, (password) => {
+              const secret = openVault.reveal(item.id, field.id, password);
+              openLargeType(field.label, secret);
+            });
+          },
+        });
+      }
+      if (isUrlField) {
+        menuItems.push({
+          label: t("item.contextOpenUrl"),
+          action: () => window.open(field.value.trim(), "_blank", "noopener,noreferrer"),
+        });
+      }
+      showRowContextMenu(e.clientX, e.clientY, menuItems);
+    });
   };
 
   const { primaryFields, secondaryFields } = partitionDetailFields(information.fields);
@@ -2660,8 +2921,20 @@ function renderDetail(item) {
       const totpActions = add(totpRow, "div", "");
       totpActions.className = "detail-row-actions";
 
+      totpRow.className = "totp-row is-copyable";
+      totpRow.tabIndex = 0;
+      totpRow.setAttribute("role", "button");
+      totpRow.setAttribute("aria-label", `${t("common.copy")} One-Time Code`);
+
+      let totpUnlocked = !information.protected;
+      const totpCue = add(totpActions, "span", information.protected ? `🔒 ${t("item.cueVerifyToCopy")}` : t("item.cueClickToCopy"));
+      totpCue.className = "detail-row-cue";
+      let totpCopiedTimer;
+
       let totpTimer;
       const startTotpLoop = (password) => {
+        totpUnlocked = true;
+        totpCue.textContent = t("item.cueClickToCopy");
         clearInterval(totpTimer);
         let currentWindow = -1;
         let period = 30;
@@ -2693,25 +2966,60 @@ function renderDetail(item) {
         totpTimer = setInterval(tick, 1000);
       };
 
-      if (information.protected) {
-        iconButton(totpActions, "eye", "Show one-time code", async () => {
-          await disclose(item.id, information.protected, (password) => {
-            startTotpLoop(password);
-          });
-        }, "Show one-time code");
-      } else {
+      if (!information.protected) {
         startTotpLoop("");
       }
 
-      iconButton(totpActions, "copy", "Copy one-time code", () => copyItemValue(item.id, information.protected, code,
-        (password) => JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password)).code), "Copy one-time code");
+      const triggerTotpCopy = () => {
+        copyItemValue(item.id, information.protected, code,
+          (password) => {
+            if (information.protected && !totpUnlocked) startTotpLoop(password);
+            return JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password)).code;
+          });
+        if (!information.protected) {
+          totpRow.classList.add("is-copied");
+          totpCue.textContent = `✓ ${t("item.cueCopied")}`;
+          clearTimeout(totpCopiedTimer);
+          totpCopiedTimer = setTimeout(() => {
+            totpRow.classList.remove("is-copied");
+            totpCue.textContent = t("item.cueClickToCopy");
+          }, COPIED_CUE_MS);
+        }
+      };
 
-      iconButton(totpActions, "large-type", "Show one-time code in Large Type", async () => {
-        await disclose(item.id, information.protected, (password) => {
-          const result = JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password));
-          openLargeType("One-Time Code", result.code);
+      totpRow.addEventListener("click", triggerTotpCopy);
+      totpRow.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          triggerTotpCopy();
+        }
+      });
+      totpRow.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        const menuItems = [
+          { label: `${t("common.copy")} One-Time Code`, action: triggerTotpCopy },
+        ];
+        if (information.protected && !totpUnlocked) {
+          menuItems.push({
+            label: t("item.contextReveal"),
+            action: async () => {
+              await disclose(item.id, information.protected, (password) => {
+                startTotpLoop(password);
+              });
+            },
+          });
+        }
+        menuItems.push({
+          label: t("item.contextLargeType"),
+          action: async () => {
+            await disclose(item.id, information.protected, (password) => {
+              const result = JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password));
+              openLargeType("One-Time Code", result.code);
+            });
+          },
         });
-      }, "Show in Large Type");
+        showRowContextMenu(e.clientX, e.clientY, menuItems);
+      });
     }
   }
 

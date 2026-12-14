@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "Todos os logins compatíveis com 2FA estão protegidos.";
 "watchtower.two_factor_hint_fmt" = "%@ é compatível com autenticação de dois fatores (TOTP)";
+"settings.privacy.reveal_on_hover" = "Revelar senhas ao passar o mouse";
+"item.cue.click_to_copy" = "Clique para copiar";
+"item.cue.verify_to_copy" = "Clique para verificar e copiar";
+"item.cue.copied" = "Copiado";
+"item.action.open_url" = "Abrir URL";

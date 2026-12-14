@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "Voor alle logins die 2FA ondersteunen, is 2FA ingeschakeld.";
 "watchtower.two_factor_hint_fmt" = "%@ ondersteunt twee-factor-authenticatie (TOTP)";
+"settings.privacy.reveal_on_hover" = "Wachtwoorden tonen bij aanwijzen";
+"item.cue.click_to_copy" = "Klik om te kopiëren";
+"item.cue.verify_to_copy" = "Klik om te verifiëren en kopiëren";
+"item.cue.copied" = "Gekopieerd";
+"item.action.open_url" = "URL openen";

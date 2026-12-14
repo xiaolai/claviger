@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "जिन लॉगिन में 2FA उपलब्ध है, वे सभी इससे सुरक्षित हैं।";
 "watchtower.two_factor_hint_fmt" = "%@ में दो-कारक प्रमाणीकरण (TOTP) उपलब्ध है";
+"settings.privacy.reveal_on_hover" = "होवर करने पर पासवर्ड दिखाएं";
+"item.cue.click_to_copy" = "कॉपी करने के लिए क्लिक करें";
+"item.cue.verify_to_copy" = "सत्यापित कर कॉपी करने के लिए क्लिक करें";
+"item.cue.copied" = "कॉपी किया गया";
+"item.action.open_url" = "URL खोलें";

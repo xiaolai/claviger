@@ -152,5 +152,13 @@
   "import.errorEmpty": "Вибраний файл порожній.",
   "import.errorEncryptedUnsupported": "Імпорт зашифрованих файлів JSON із Bitwarden не підтримується. Експортуйте дані в незашифрований файл JSON або відкрийте файл сховища .claviger.",
   "import.errorNoItems": "У вибраному файлі немає записів сховища, які можна імпортувати.",
-  "import.errorUnsupported": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV)."
+  "import.errorUnsupported": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).",
+  "security.revealOnHover": "Показувати паролі при наведенні",
+  "item.cueClickToCopy": "Натисніть, щоб скопіювати",
+  "item.cueVerifyToCopy": "Натисніть для перевірки та копіювання",
+  "item.cueCopied": "Скопійовано",
+  "item.contextReveal": "Показати",
+  "item.contextHide": "Сховати",
+  "item.contextLargeType": "Показати великим шрифтом",
+  "item.contextOpenUrl": "Відкрити URL"
 }

@@ -152,5 +152,13 @@
   "import.errorEmpty": "Seçilen dosya boş.",
   "import.errorEncryptedUnsupported": "Şifrelenmiş Bitwarden JSON dosyaları burada desteklenmiyor. Şifrelenmemiş bir JSON dosyası dışa aktarın veya bir .claviger kasa dosyası açın.",
   "import.errorNoItems": "Seçilen dosyada içe aktarılabilecek kasa öğesi bulunamadı.",
-  "import.errorUnsupported": "İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin."
+  "import.errorUnsupported": "İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin.",
+  "security.revealOnHover": "Üzerine gelindiğinde parolaları göster",
+  "item.cueClickToCopy": "Kopyalamak için tıklayın",
+  "item.cueVerifyToCopy": "Doğrulayıp kopyalamak için tıklayın",
+  "item.cueCopied": "Kopyalandı",
+  "item.contextReveal": "Göster",
+  "item.contextHide": "Gizle",
+  "item.contextLargeType": "Büyük Yazı Tipinde Göster",
+  "item.contextOpenUrl": "URL'yi aç"
 }

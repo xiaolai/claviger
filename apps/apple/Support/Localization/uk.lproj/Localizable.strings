@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "Усі облікові записи, що підтримують 2FA, захищено.";
 "watchtower.two_factor_hint_fmt" = "%@ підтримує двофакторну автентифікацію (TOTP)";
+"settings.privacy.reveal_on_hover" = "Показувати паролі при наведенні";
+"item.cue.click_to_copy" = "Натисніть, щоб скопіювати";
+"item.cue.verify_to_copy" = "Натисніть для перевірки та копіювання";
+"item.cue.copied" = "Скопійовано";
+"item.action.open_url" = "Відкрити URL";

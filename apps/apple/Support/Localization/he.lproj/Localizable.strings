@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "כל החשבונות שתומכים ב‑2FA מוגנים באמצעותו.";
 "watchtower.two_factor_hint_fmt" = "אפשר להפעיל אימות דו־שלבי (TOTP) עבור %@";
+"settings.privacy.reveal_on_hover" = "הצג סיסמאות בריחוף עכבר";
+"item.cue.click_to_copy" = "לחץ להעתקה";
+"item.cue.verify_to_copy" = "לחץ לאימות והעתקה";
+"item.cue.copied" = "הועתק";
+"item.action.open_url" = "פתח כתובת";

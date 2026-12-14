@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "Все записи для входа с поддержкой 2FA защищены.";
 "watchtower.two_factor_hint_fmt" = "%@ поддерживает двухфакторную аутентификацию (TOTP)";
+"settings.privacy.reveal_on_hover" = "Показывать пароли при наведении";
+"item.cue.click_to_copy" = "Нажмите, чтобы скопировать";
+"item.cue.verify_to_copy" = "Нажмите для проверки и копирования";
+"item.cue.copied" = "Скопировано";
+"item.action.open_url" = "Открыть URL";

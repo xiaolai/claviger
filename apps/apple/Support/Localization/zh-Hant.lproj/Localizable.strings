@@ -923,3 +923,8 @@
 "watchtower.title" = "安全監測";
 "watchtower.two_factor.all_protected" = "所有支援雙重驗證的登入資訊皆已受保護。";
 "watchtower.two_factor_hint_fmt" = "%@ 支援雙重驗證 (TOTP)";
+"settings.privacy.reveal_on_hover" = "懸停時顯示密碼";
+"item.cue.click_to_copy" = "點擊複製";
+"item.cue.verify_to_copy" = "點擊驗證並複製";
+"item.cue.copied" = "已複製";
+"item.action.open_url" = "開啟連結";

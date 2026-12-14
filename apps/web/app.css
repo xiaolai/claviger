@@ -477,6 +477,27 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   gap: .75rem;
   padding: .75rem .9rem;
   background: var(--surface);
+  transition: background 120ms ease;
+}
+.detail-row.is-copyable,
+.totp-row.is-copyable,
+.generator-history-item.is-copyable {
+  cursor: pointer;
+  user-select: none;
+}
+.detail-row.is-copyable:hover,
+.detail-row.is-copyable:focus-visible,
+.totp-row.is-copyable:hover,
+.totp-row.is-copyable:focus-visible,
+.generator-history-item.is-copyable:hover,
+.generator-history-item.is-copyable:focus-visible {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  outline: none;
+}
+.detail-row.is-copyable:focus-visible,
+.totp-row.is-copyable:focus-visible,
+.generator-history-item.is-copyable:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .detail-row + .detail-row { border-top: 1px solid var(--line); }
 .detail-row-body { min-width: 0; flex: 1 1 auto; }
@@ -492,6 +513,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);
+  transition: opacity 120ms ease-out;
 }
 .detail-row-value.mono {
   font-family: ui-monospace, monospace;
@@ -510,8 +532,86 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .detail-row-actions {
   display: flex;
   align-items: center;
-  gap: .3rem;
+  gap: .4rem;
   flex-shrink: 0;
+}
+.detail-row-cue {
+  font-size: .74rem;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 120ms ease-out, color 120ms ease-out, background 120ms ease-out;
+  pointer-events: none;
+  padding: .14rem .45rem;
+  border-radius: 999px;
+}
+.detail-row.is-copyable:hover .detail-row-cue,
+.detail-row.is-copyable:focus-visible .detail-row-cue,
+.totp-row.is-copyable:hover .detail-row-cue,
+.totp-row.is-copyable:focus-visible .detail-row-cue,
+.generator-history-item.is-copyable:hover .detail-row-cue,
+.generator-history-item.is-copyable:focus-visible .detail-row-cue,
+.detail-row.is-copied .detail-row-cue,
+.totp-row.is-copied .detail-row-cue,
+.generator-history-item.is-copied .detail-row-cue {
+  opacity: 1;
+}
+.detail-row.is-copied .detail-row-cue,
+.totp-row.is-copied .detail-row-cue,
+.generator-history-item.is-copied .detail-row-cue {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  font-weight: 600;
+}
+.detail-row-link-btn {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.detail-row:hover .detail-row-link-btn,
+.detail-row:focus-within .detail-row-link-btn {
+  opacity: 1;
+}
+.security-checkbox-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .55rem;
+  margin-top: .35rem;
+  cursor: pointer;
+}
+.security-checkbox-row input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.claviger-context-menu {
+  position: fixed;
+  z-index: 2000;
+  min-width: 11.5rem;
+  padding: .3rem;
+  border-radius: .65rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .18);
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+}
+.claviger-context-menu button {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  padding: .42rem .65rem;
+  border-radius: .42rem;
+  font-size: .85rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.claviger-context-menu button:hover,
+.claviger-context-menu button:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
 }
 .field-link {
   color: var(--accent);

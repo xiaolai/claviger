@@ -923,3 +923,8 @@
 "watchtower.title" = "安全监测";
 "watchtower.two_factor.all_protected" = "所有支持双重验证的登录凭据均已受保护。";
 "watchtower.two_factor_hint_fmt" = "%@ 支持双重验证 (TOTP)";
+"settings.privacy.reveal_on_hover" = "悬停时显示密码";
+"item.cue.click_to_copy" = "点击复制";
+"item.cue.verify_to_copy" = "点击验证并复制";
+"item.cue.copied" = "已复制";
+"item.action.open_url" = "打开链接";

@@ -152,5 +152,13 @@
   "import.errorEmpty": "चुनी गई फ़ाइल खाली है।",
   "import.errorEncryptedUnsupported": "एन्क्रिप्ट की गई Bitwarden JSON फ़ाइलें यहाँ इंपोर्ट नहीं की जा सकतीं। बिना एन्क्रिप्शन वाली JSON फ़ाइल एक्सपोर्ट करें या .claviger वॉल्ट फ़ाइल खोलें।",
   "import.errorNoItems": "चुनी गई फ़ाइल में इंपोर्ट करने लायक कोई वॉल्ट आइटम नहीं मिला।",
-  "import.errorUnsupported": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।"
+  "import.errorUnsupported": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।",
+  "security.revealOnHover": "होवर करने पर पासवर्ड दिखाएं",
+  "item.cueClickToCopy": "कॉपी करने के लिए क्लिक करें",
+  "item.cueVerifyToCopy": "सत्यापित कर कॉपी करने के लिए क्लिक करें",
+  "item.cueCopied": "कॉपी किया गया",
+  "item.contextReveal": "दिखाएं",
+  "item.contextHide": "छिपाएं",
+  "item.contextLargeType": "बड़े अक्षरों में दिखाएं",
+  "item.contextOpenUrl": "URL खोलें"
 }

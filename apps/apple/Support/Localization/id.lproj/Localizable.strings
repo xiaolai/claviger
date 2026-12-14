@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "Semua akun yang mendukung 2FA sudah dilindungi.";
 "watchtower.two_factor_hint_fmt" = "%@ mendukung autentikasi dua faktor (TOTP)";
+"settings.privacy.reveal_on_hover" = "Tampilkan kata sandi saat diarahkan";
+"item.cue.click_to_copy" = "Klik untuk menyalin";
+"item.cue.verify_to_copy" = "Klik untuk verifikasi & salin";
+"item.cue.copied" = "Disalin";
+"item.action.open_url" = "Buka URL";

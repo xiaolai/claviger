@@ -152,5 +152,13 @@
   "import.errorEmpty": "Het geselecteerde bestand is leeg.",
   "import.errorEncryptedUnsupported": "Versleutelde JSON-exports van Bitwarden worden hier niet ondersteund. Exporteer een onversleuteld JSON-bestand of open een .claviger-kluisbestand.",
   "import.errorNoItems": "Het geselecteerde bestand bevat geen kluisitems die kunnen worden geïmporteerd.",
-  "import.errorUnsupported": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV)."
+  "import.errorUnsupported": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV).",
+  "security.revealOnHover": "Wachtwoorden tonen bij aanwijzen",
+  "item.cueClickToCopy": "Klik om te kopiëren",
+  "item.cueVerifyToCopy": "Klik om te verifiëren en kopiëren",
+  "item.cueCopied": "Gekopieerd",
+  "item.contextReveal": "Tonen",
+  "item.contextHide": "Verbergen",
+  "item.contextLargeType": "In grote letters tonen",
+  "item.contextOpenUrl": "URL openen"
 }

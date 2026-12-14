@@ -152,5 +152,13 @@
   "import.errorEmpty": "Wybrany plik jest pusty.",
   "import.errorEncryptedUnsupported": "Import zaszyfrowanych plików JSON z Bitwarden jest niedostępny. Wyeksportuj niezaszyfrowany plik JSON lub otwórz plik sejfu .claviger.",
   "import.errorNoItems": "Wybrany plik nie zawiera żadnych rzeczy, które można zaimportować do sejfu.",
-  "import.errorUnsupported": "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV)."
+  "import.errorUnsupported": "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV).",
+  "security.revealOnHover": "Pokaż hasła po najechaniu kursorem",
+  "item.cueClickToCopy": "Kliknij, aby skopiować",
+  "item.cueVerifyToCopy": "Kliknij, aby zweryfikować i skopiować",
+  "item.cueCopied": "Skopiowano",
+  "item.contextReveal": "Pokaż",
+  "item.contextHide": "Ukryj",
+  "item.contextLargeType": "Pokaż dużą czcionką",
+  "item.contextOpenUrl": "Otwórz URL"
 }

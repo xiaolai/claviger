@@ -152,5 +152,13 @@
   "import.errorEmpty": "선택한 파일이 비어 있습니다.",
   "import.errorEncryptedUnsupported": "암호화된 Bitwarden JSON 내보내기는 여기에서 지원되지 않습니다. 대신 암호화되지 않은 JSON을 내보내거나 .claviger 금고 파일을 여세요.",
   "import.errorNoItems": "선택한 파일에서 가져올 수 있는 금고 항목을 찾을 수 없습니다.",
-  "import.errorUnsupported": "가져오기 형식을 인식할 수 없습니다. 1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요."
+  "import.errorUnsupported": "가져오기 형식을 인식할 수 없습니다. 1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요.",
+  "security.revealOnHover": "마우스를 올리면 비밀번호 표시",
+  "item.cueClickToCopy": "클릭하여 복사",
+  "item.cueVerifyToCopy": "클릭하여 인증 및 복사",
+  "item.cueCopied": "복사됨",
+  "item.contextReveal": "표시",
+  "item.contextHide": "숨기기",
+  "item.contextLargeType": "큰 글자로 보기",
+  "item.contextOpenUrl": "URL 열기"
 }

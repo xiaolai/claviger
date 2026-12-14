@@ -152,5 +152,13 @@
   "import.errorEmpty": "Tệp đã chọn không có nội dung.",
   "import.errorEncryptedUnsupported": "Tính năng nhập này không hỗ trợ tệp JSON mã hóa của Bitwarden. Hãy xuất tệp JSON không mã hóa hoặc mở tệp kho .claviger.",
   "import.errorNoItems": "Không tìm thấy mục nào có thể nhập vào kho trong tệp đã chọn.",
-  "import.errorUnsupported": "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV)."
+  "import.errorUnsupported": "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).",
+  "security.revealOnHover": "Hiện mật khẩu khi di chuột",
+  "item.cueClickToCopy": "Nhấp để sao chép",
+  "item.cueVerifyToCopy": "Nhấp để xác minh và sao chép",
+  "item.cueCopied": "Đã sao chép",
+  "item.contextReveal": "Hiện",
+  "item.contextHide": "Ẩn",
+  "item.contextLargeType": "Hiển thị chữ lớn",
+  "item.contextOpenUrl": "Mở URL"
 }

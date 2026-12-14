@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "Alla inloggningar med stöd för 2FA är skyddade.";
 "watchtower.two_factor_hint_fmt" = "%@ har stöd för tvåfaktorsautentisering (TOTP)";
+"settings.privacy.reveal_on_hover" = "Visa lösenord vid hovring";
+"item.cue.click_to_copy" = "Klicka för att kopiera";
+"item.cue.verify_to_copy" = "Klicka för att verifiera och kopiera";
+"item.cue.copied" = "Kopierad";
+"item.action.open_url" = "Öppna URL";

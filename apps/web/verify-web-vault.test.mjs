@@ -41,7 +41,11 @@ exports.renderSafeMarkdownNodes = renderSafeMarkdownNodes;
 exports.isCardExpiringOrExpired = isCardExpiringOrExpired;
 exports.analyzeWatchtowerLite = analyzeWatchtowerLite;
 exports.toStandardCipherCreatePayload = toStandardCipherCreatePayload;
-exports.applyStandardCipherEdit = applyStandardCipherEdit;`,
+exports.applyStandardCipherEdit = applyStandardCipherEdit;
+exports.readRevealOnHoverPref = readRevealOnHoverPref;
+exports.writeRevealOnHoverPref = writeRevealOnHoverPref;
+exports.isLongOrMultilineSecret = isLongOrMultilineSecret;
+exports.shouldRevealSecretOnHover = shouldRevealSecretOnHover;`,
     sandbox,
     { filename: 'apps/web/app.js#pure-helpers' },
   );
@@ -357,4 +361,84 @@ test('Web Vault Create & Open Local Vault produces canonical CLAVIGER_VAULT v1 A
     }),
     /wrong master password|corrupted/i,
   );
+});
+
+test('Hover-to-reveal policy enforces reprompt guard, privacy toggle, and long-secret invariants', () => {
+  // 1. Default preference is ON, persists OFF/ON cleanly
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+  assert.equal(helpers.readRevealOnHoverPref(mockStorage), true);
+  helpers.writeRevealOnHoverPref(mockStorage, false);
+  assert.equal(helpers.readRevealOnHoverPref(mockStorage), false);
+  helpers.writeRevealOnHoverPref(mockStorage, true);
+  assert.equal(helpers.readRevealOnHoverPref(mockStorage), true);
+
+  // 2. Non-reprompt standard secret reveals on hover when toggle is ON
+  assert.equal(helpers.shouldRevealSecretOnHover({
+    hidden: true,
+    protectedItem: false,
+    revealOnHover: true,
+    isLongSecret: false,
+    pinnedRevealed: false,
+  }), true);
+
+  // 3. Reprompt-protected item NEVER reveals on hover
+  assert.equal(helpers.shouldRevealSecretOnHover({
+    hidden: true,
+    protectedItem: true,
+    revealOnHover: true,
+    isLongSecret: false,
+    pinnedRevealed: false,
+  }), false);
+
+  // 4. Privacy toggle OFF blocks hover reveal
+  assert.equal(helpers.shouldRevealSecretOnHover({
+    hidden: true,
+    protectedItem: false,
+    revealOnHover: false,
+    isLongSecret: false,
+    pinnedRevealed: false,
+  }), false);
+
+  // 5. Long / multiline secrets & SSH private keys NEVER expand on hover
+  assert.equal(helpers.isLongOrMultilineSecret({ id: 'privateKey', value: 'short' }), true);
+  assert.equal(helpers.isLongOrMultilineSecret({ id: 'custom-1', value: 'line1\nline2' }), true);
+  assert.equal(helpers.isLongOrMultilineSecret({ id: 'custom-2', value: 'x'.repeat(121) }), true);
+  assert.equal(helpers.isLongOrMultilineSecret({ id: 'password', value: 'CorrectHorseBatteryStaple!99' }), false);
+  assert.equal(helpers.shouldRevealSecretOnHover({
+    hidden: true,
+    protectedItem: false,
+    revealOnHover: true,
+    isLongSecret: true,
+    pinnedRevealed: false,
+  }), false);
+
+  // 6. Pinned manual reveal does not re-trigger hover reveal
+  assert.equal(helpers.shouldRevealSecretOnHover({
+    hidden: true,
+    protectedItem: false,
+    revealOnHover: true,
+    isLongSecret: false,
+    pinnedRevealed: true,
+  }), false);
+});
+
+test('Web Vault UI strips redundant trailing detail-row icon buttons and wires hover-reveal setting', () => {
+  assert.match(indexHtml, /id="reveal-on-hover"[^>]*type="checkbox"[^>]*checked/);
+  assert.match(indexHtml, /data-i18n="security\.revealOnHover"/);
+  assert.match(appJs, /HOVER_REVEAL_DELAY_MS\s*=\s*120/);
+  assert.match(appJs, /COPIED_CUE_MS\s*=\s*1200/);
+  assert.match(appJs, /addEventListener\("pointerenter"/);
+  assert.match(appJs, /addEventListener\("contextmenu"/);
+  // Ensure old trailing eye/copy/large-type buttons are removed from appendDetailFieldRow
+  const fnStart = appJs.indexOf('const appendDetailFieldRow = (card, field) => {');
+  const fnEnd = appJs.indexOf('const { primaryFields, secondaryFields } = partitionDetailFields');
+  assert.ok(fnStart !== -1 && fnEnd > fnStart);
+  const fnBody = appJs.slice(fnStart, fnEnd);
+  assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"eye"/);
+  assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"copy"/);
+  assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"large-type"/);
 });

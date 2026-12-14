@@ -152,5 +152,13 @@
   "import.errorEmpty": "הקובץ שנבחר ריק.",
   "import.errorEncryptedUnsupported": "אי אפשר לייבא כאן קובצי JSON מוצפנים של Bitwarden. אפשר לייצא קובץ JSON ללא הצפנה או לפתוח קובץ כספת מסוג ⁦.claviger⁩.",
   "import.errorNoItems": "בקובץ שנבחר לא נמצאו פריטי כספת שניתן לייבא.",
-  "import.errorUnsupported": "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV)."
+  "import.errorUnsupported": "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).",
+  "security.revealOnHover": "הצג סיסמאות בריחוף עכבר",
+  "item.cueClickToCopy": "לחץ להעתקה",
+  "item.cueVerifyToCopy": "לחץ לאימות והעתקה",
+  "item.cueCopied": "הועתק",
+  "item.contextReveal": "הצג",
+  "item.contextHide": "הסתר",
+  "item.contextLargeType": "הצג בכתב גדול",
+  "item.contextOpenUrl": "פתח כתובת"
 }

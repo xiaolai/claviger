@@ -152,5 +152,13 @@
   "import.errorEmpty": "O arquivo selecionado está vazio.",
   "import.errorEncryptedUnsupported": "A importação não aceita arquivos JSON criptografados do Bitwarden. Exporte um JSON sem criptografia ou abra um arquivo de cofre .claviger.",
   "import.errorNoItems": "O arquivo selecionado não contém itens que possam ser importados para o cofre.",
-  "import.errorUnsupported": "Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV)."
+  "import.errorUnsupported": "Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV).",
+  "security.revealOnHover": "Revelar senhas ao passar o mouse",
+  "item.cueClickToCopy": "Clique para copiar",
+  "item.cueVerifyToCopy": "Clique para verificar e copiar",
+  "item.cueCopied": "Copiado",
+  "item.contextReveal": "Revelar",
+  "item.contextHide": "Ocultar",
+  "item.contextLargeType": "Mostrar em letras grandes",
+  "item.contextOpenUrl": "Abrir URL"
 }

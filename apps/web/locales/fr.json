@@ -152,5 +152,13 @@
   "import.errorEmpty": "Le fichier sélectionné est vide.",
   "import.errorEncryptedUnsupported": "Les exports Bitwarden JSON chiffrés ne sont pas pris en charge ici. Exportez en JSON non chiffré ou ouvrez un fichier .claviger.",
   "import.errorNoItems": "Aucun élément importable trouvé dans le fichier sélectionné.",
-  "import.errorUnsupported": "Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV."
+  "import.errorUnsupported": "Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.",
+  "security.revealOnHover": "Afficher les mots de passe au survol",
+  "item.cueClickToCopy": "Cliquer pour copier",
+  "item.cueVerifyToCopy": "Cliquer pour vérifier et copier",
+  "item.cueCopied": "Copié",
+  "item.contextReveal": "Afficher",
+  "item.contextHide": "Masquer",
+  "item.contextLargeType": "Afficher en gros caractères",
+  "item.contextOpenUrl": "Ouvrir l’URL"
 }

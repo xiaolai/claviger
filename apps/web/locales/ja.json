@@ -152,5 +152,13 @@
   "import.errorEmpty": "選択されたファイルは空です。",
   "import.errorEncryptedUnsupported": "暗号化されたBitwarden JSONエクスポートには対応していません。非暗号化JSONをエクスポートするか、.clavigerファイルを開いてください。",
   "import.errorNoItems": "選択されたファイルにインポート可能な項目が見つかりませんでした。",
-  "import.errorUnsupported": "インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。"
+  "import.errorUnsupported": "インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。",
+  "security.revealOnHover": "ホバー時にパスワードを表示",
+  "item.cueClickToCopy": "クリックしてコピー",
+  "item.cueVerifyToCopy": "クリックして認証・コピー",
+  "item.cueCopied": "コピーしました",
+  "item.contextReveal": "表示",
+  "item.contextHide": "隠す",
+  "item.contextLargeType": "大きな文字で表示",
+  "item.contextOpenUrl": "URLを開く"
 }

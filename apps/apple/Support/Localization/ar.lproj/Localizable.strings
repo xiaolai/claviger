@@ -923,3 +923,8 @@
 "watchtower.title" = "Watchtower";
 "watchtower.two_factor.all_protected" = "جميع بيانات الدخول التي تدعم المصادقة بخطوتين (2FA) محمية.";
 "watchtower.two_factor_hint_fmt" = "يدعم %@ المصادقة بخطوتين (TOTP)";
+"settings.privacy.reveal_on_hover" = "إظهار كلمات المرور عند التمرير";
+"item.cue.click_to_copy" = "انقر للنسخ";
+"item.cue.verify_to_copy" = "انقر للتحقق والنسخ";
+"item.cue.copied" = "تم النسخ";
+"item.action.open_url" = "فتح الرابط";
