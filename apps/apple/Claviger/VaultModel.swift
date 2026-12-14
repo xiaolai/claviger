@@ -1732,6 +1732,7 @@ final class VaultModel {
     ) async -> Result<NativeMessagingPasskeyAssertionResult, NativeMessagingError> {
         guard phase == .open else { return .failure(.locked) }
         let initialRevision = revision
+        let deadline = ContinuousClock.now + .seconds(14)
         do {
             let req = WebsitePasskeyRequest(
                 relyingPartyID: rpId,
@@ -1753,6 +1754,10 @@ final class VaultModel {
             guard verified else {
                 await session.cancelWebsitePasskeyOffer()
                 return .failure(.failed("User verification was cancelled."))
+            }
+            guard ContinuousClock.now < deadline else {
+                await session.cancelWebsitePasskeyOffer()
+                return .failure(.failed("Passkey request timed out."))
             }
             guard phase == .open, revision == initialRevision else {
                 await session.cancelWebsitePasskeyOffer()
@@ -1793,12 +1798,16 @@ final class VaultModel {
     ) async -> Result<NativeMessagingPasskeyCreateResult, NativeMessagingError> {
         guard phase == .open else { return .failure(.locked) }
         let initialRevision = revision
+        let deadline = ContinuousClock.now + .seconds(14)
         do {
             let verified = await verifyPasskeyUserPresence(
                 reason: "Verify your identity to create a passkey for \(rpId)."
             )
             guard verified else {
                 return .failure(.failed("User verification was cancelled."))
+            }
+            guard ContinuousClock.now < deadline else {
+                return .failure(.failed("Passkey request timed out."))
             }
             guard phase == .open, revision == initialRevision else {
                 return .failure(.locked)

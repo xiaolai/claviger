@@ -1597,7 +1597,30 @@ pub(crate) fn export_encrypted_claviger(
         let (header, payload) = open_envelope_with_key(&local.vault_path, &local.envelope_key)?;
         return write_envelope_atomic(dest_path, &header, &local.envelope_key, &payload);
     }
-    // Server vault: create a fresh encrypted .claviger envelope populated with the decrypted items & folders.
+    // Server vault: fail closed if the projection contains passkeys, attachments, or inactive
+    // records that cannot be losslessly reconstructed from the active projection alone.
+    if projection
+        .get("inactive")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| !arr.is_empty())
+    {
+        return Err(Failure::Input);
+    }
+    if let Some(items) = projection.get("items").and_then(Value::as_array) {
+        for item in items {
+            if item
+                .get("fido2Credentials")
+                .and_then(Value::as_array)
+                .is_some_and(|arr| !arr.is_empty())
+                || item
+                    .get("attachments")
+                    .and_then(Value::as_array)
+                    .is_some_and(|arr| !arr.is_empty())
+            {
+                return Err(Failure::Input);
+            }
+        }
+    }
     let (_proj, _ver, new_ctx) = create_local_vault(dest_path, password, None)?;
     let expected_items = projection
         .get("items")
@@ -1752,7 +1775,7 @@ pub(crate) fn export_encrypted_claviger(
         Ok(())
     });
     match mutate_res {
-        Ok((reopened, _ver)) => {
+        Ok((reopened, _ver, _ctx, ())) => {
             let actual_items = reopened
                 .get("items")
                 .and_then(Value::as_array)

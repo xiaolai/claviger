@@ -251,7 +251,15 @@ if [[ $ON_TEST_HOST -eq 0 && ( $IS_TEST_HOST -eq 0 || -n "$HOST" ) ]]; then
     fi
 
     # 4. Sync repo checkout + signed Fixture app + APK to remote test Mac
-    REMOTE_ABS="$(ssh -o BatchMode=yes "$HOST" "python3 -c 'import os, sys; p = sys.argv[1]; print(p if os.path.isabs(p) else os.path.join(os.path.expanduser(\"~\"), p))' $(printf '%q' "$REMOTE_DIR")")"
+    if [[ -z "$REMOTE_DIR" || "$REMOTE_DIR" == "." || "$REMOTE_DIR" == ".." || "$REMOTE_DIR" == "/" || "$REMOTE_DIR" == "~" || "$REMOTE_DIR" == *".."* ]]; then
+        log "FAIL: Refusing unsafe REMOTE_DIR='$REMOTE_DIR' for rsync --delete."
+        exit 2
+    fi
+    REMOTE_ABS="$(ssh -o BatchMode=yes "$HOST" "python3 -c 'import os, sys; home = os.path.realpath(os.path.expanduser(\"~\")); p = sys.argv[1]; abs_p = os.path.realpath(p if os.path.isabs(p) else os.path.join(home, p)); sys.exit(2) if (abs_p == home or abs_p == \"/\" or not abs_p.startswith(home + os.sep)) else print(abs_p)' $(printf '%q' "$REMOTE_DIR")")"
+    if [[ -z "$REMOTE_ABS" ]]; then
+        log "FAIL: Resolved REMOTE_ABS is outside remote \$HOME or equals \$HOME."
+        exit 2
+    fi
     log "Syncing checkout to ${HOST}:${REMOTE_ABS} (preserving clean git/HEAD)..."
     ssh -o BatchMode=yes "$HOST" "mkdir -p $(printf '%q' "$REMOTE_ABS/.native-build") $(printf '%q' "$REMOTE_ABS/apps/android/app/build/outputs/apk/debug")"
 

@@ -352,13 +352,16 @@ pub fn parse_bitwarden_csv(data: &[u8]) -> Result<ParsedPayload, ImportError> {
             Some("identity") | Some("4") => 4,
             Some("sshkey") | Some("ssh_key") | Some("5") => 5,
             Some(other) => {
-                warnings.push(ImportWarning {
-                    line: Some(line_num),
-                    code: "unknown_csv_type".to_owned(),
-                    message: format!(
-                        "line {line_num}: unknown type '{other}', defaulting to login"
-                    ),
-                });
+                push_capped_warning(
+                    &mut warnings,
+                    ImportWarning {
+                        line: Some(line_num),
+                        code: "unknown_csv_type".to_owned(),
+                        message: format!(
+                            "line {line_num}: unknown type '{other}', defaulting to login"
+                        ),
+                    },
+                );
                 1
             }
         };

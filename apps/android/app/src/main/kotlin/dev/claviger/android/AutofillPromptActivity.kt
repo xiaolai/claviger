@@ -332,6 +332,9 @@ class AutofillPromptActivity : FragmentActivity() {
                                                     expectedLockGen = unlockedLockGen,
                                                     expectedContentVer = unlockedContentVer,
                                                     expectedSnapshotDigest = unlockedSnapshotDigest,
+                                                    liveWebDomain = webDomain,
+                                                    livePackageName = targetPackage,
+                                                    liveWebScheme = webScheme,
                                                 )
                                             },
                                             modifier = Modifier.fillMaxWidth(),

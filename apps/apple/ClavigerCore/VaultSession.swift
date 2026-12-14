@@ -871,6 +871,22 @@ public actor VaultSession {
             guard var rootObj = try JSONSerialization.jsonObject(with: stored.snapshot.payload) as? [String: Any] else {
                 throw PilotError.invalidSnapshot
             }
+            // Fail closed if a remote vault snapshot contains uncached attachment pointers
+            // that lack binary contents in localAttachments, so exported backups never reopen
+            // with broken/unreadable attachment entries.
+            if !stored.snapshot.account.isLocal {
+                let localAttachments = (rootObj["localAttachments"] as? [String: Any]) ?? [:]
+                let rawCiphers = (rootObj["ciphers"] as? [[String: Any]]) ?? (rootObj["Ciphers"] as? [[String: Any]]) ?? []
+                for cipher in rawCiphers {
+                    let atts = (cipher["attachments"] as? [[String: Any]]) ?? (cipher["Attachments"] as? [[String: Any]]) ?? []
+                    for att in atts {
+                        let attID = (att["id"] as? String) ?? (att["Id"] as? String) ?? ""
+                        if !attID.isEmpty && localAttachments[attID] == nil {
+                            throw PilotError.invalidSnapshot
+                        }
+                    }
+                }
+            }
             if var profileObj = rootObj["profile"] as? [String: Any] {
                 profileObj["key"] = rewrapped.wrappedKey
                 if profileObj["Key"] != nil { profileObj["Key"] = rewrapped.wrappedKey }
@@ -1260,6 +1276,12 @@ public actor VaultSession {
             guard typeInt == 1 || typeInt == 2 else {
                 throw PilotError.invalidSnapshot
             }
+            if let deleted = raw["deletedDate"] as? String, !deleted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw PilotError.invalidSnapshot
+            }
+            if let archived = raw["archivedDate"] as? String, !archived.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw PilotError.invalidSnapshot
+            }
             if let fields = raw["fields"] as? [[String: Any]], !fields.isEmpty {
                 throw PilotError.invalidSnapshot
             }
@@ -1272,11 +1294,15 @@ public actor VaultSession {
                 if let uris = raw["uris"] as? [Any], uris.count > 1 {
                     throw PilotError.invalidSnapshot
                 }
-                if let uriRules = raw["uriRules"] as? [Any], uriRules.count > 1 {
-                    throw PilotError.invalidSnapshot
+                if let uriRules = raw["uriRules"] as? [[String: Any]] {
+                    if uriRules.count > 1 || uriRules.contains(where: { $0["match"] != nil && !($0["match"] is NSNull) }) {
+                        throw PilotError.invalidSnapshot
+                    }
                 }
-                if let loginUris = loginObj?["uris"] as? [Any], loginUris.count > 1 {
-                    throw PilotError.invalidSnapshot
+                if let loginUris = loginObj?["uris"] as? [[String: Any]] {
+                    if loginUris.count > 1 || loginUris.contains(where: { $0["match"] != nil && !($0["match"] is NSNull) }) {
+                        throw PilotError.invalidSnapshot
+                    }
                 }
                 if let fido2 = (raw["fido2Credentials"] as? [Any]) ?? (loginObj?["fido2Credentials"] as? [Any]), !fido2.isEmpty {
                     throw PilotError.invalidSnapshot

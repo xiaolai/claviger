@@ -2257,33 +2257,79 @@ pub fn import_commit(
         .extra_root_fields
         .insert("folders".to_string(), stored_folders_val);
 
-    let persist_res = match &session.transport {
-        SessionTransport::Local { .. } => persist_session_atomically(session, &next_raw_ciphers),
-        SessionTransport::Remote { .. } => {
-            // For remote vaults, push newly added folders and ciphers via Vaultwarden API.
-            remote_commit_imported_items(
-                session,
-                &next_folders[prev_folders.len()..],
-                &next_raw_ciphers[session.raw_ciphers_json.len()..],
-            )
+    let persist_res: Result<std::collections::HashMap<String, String>, &'static str> =
+        match &session.transport {
+            SessionTransport::Local { .. } => {
+                persist_session_atomically(session, &next_raw_ciphers).map(|()| Default::default())
+            }
+            SessionTransport::Remote { .. } => {
+                // For remote vaults, push newly added folders and ciphers via Vaultwarden API
+                // and capture server-assigned folder IDs.
+                remote_commit_imported_items(
+                    session,
+                    &next_folders[prev_folders.len()..],
+                    &next_raw_ciphers[session.raw_ciphers_json.len()..],
+                )
+            }
+        };
+    let folder_id_remap = match persist_res {
+        Ok(remap) => remap,
+        Err(err) => {
+            match prev_folders_raw {
+                Some(v) => {
+                    session.extra_root_fields.insert("folders".to_string(), v);
+                }
+                None => {
+                    session.extra_root_fields.remove("folders");
+                }
+            }
+            for s in &mut next_ciphers {
+                s.zeroize();
+            }
+            for s in &mut next_raw_ciphers {
+                s.zeroize();
+            }
+            return Err(err);
         }
     };
-    if let Err(err) = persist_res {
-        match prev_folders_raw {
-            Some(v) => {
-                session.extra_root_fields.insert("folders".to_string(), v);
-            }
-            None => {
-                session.extra_root_fields.remove("folders");
+    if !folder_id_remap.is_empty() {
+        for f in &mut next_folders[prev_folders.len()..] {
+            if let Some(server_id) = folder_id_remap.get(&f.id) {
+                f.id = server_id.clone();
             }
         }
-        for s in &mut next_ciphers {
-            s.zeroize();
+        let start_idx = session.raw_ciphers_json.len();
+        for raw in &mut next_raw_ciphers[start_idx..] {
+            if let Ok(mut v) = serde_json::from_str::<Value>(raw) {
+                if let Some(obj) = v.as_object_mut() {
+                    if let Some(local_fid) = obj.get("folderId").and_then(Value::as_str).map(str::to_string) {
+                        if let Some(server_fid) = folder_id_remap.get(&local_fid) {
+                            obj.insert("folderId".to_string(), json!(server_fid));
+                            *raw = v.to_string();
+                        }
+                    }
+                }
+            }
         }
-        for s in &mut next_raw_ciphers {
-            s.zeroize();
+        for norm in &mut next_ciphers[start_idx..] {
+            if let Ok(mut v) = serde_json::from_str::<Value>(norm) {
+                if let Some(obj) = v.as_object_mut() {
+                    if let Some(local_fid) = obj.get("folderId").and_then(Value::as_str).map(str::to_string) {
+                        if let Some(server_fid) = folder_id_remap.get(&local_fid) {
+                            obj.insert("folderId".to_string(), json!(server_fid));
+                            *norm = v.to_string();
+                        }
+                    }
+                }
+            }
         }
-        return Err(err);
+        if let Ok(updated_folders_val) =
+            serialize_folders_for_storage(&next_folders, session.user_key.as_ref())
+        {
+            session
+                .extra_root_fields
+                .insert("folders".to_string(), updated_folders_val);
+        }
     }
 
     for s in &mut session.ciphers_json {
@@ -2451,7 +2497,7 @@ fn remote_commit_imported_items(
     session: &UnlockedSession,
     new_folders: &[VaultFolder],
     new_raw_ciphers: &[String],
-) -> Result<(), &'static str> {
+) -> Result<std::collections::HashMap<String, String>, &'static str> {
     let SessionTransport::Remote {
         ref server_url,
         ref access_token,
@@ -2514,7 +2560,7 @@ fn remote_commit_imported_items(
             return Err("remote server rejected imported cipher");
         }
     }
-    Ok(())
+    Ok(folder_id_remap)
 }
 
 pub fn unlock_remote_vault(
@@ -3275,49 +3321,11 @@ pub fn empty_trash() -> Result<usize, &'static str> {
         SessionTransport::Local { .. } => {
             persist_session_atomically(session, &next_raw_ciphers)?;
         }
-        SessionTransport::Remote {
-            server_url,
-            access_token,
-            ..
-        } => {
-            let agent = build_http_agent();
-            // Fail-closed live trash-state check before hard-deleting any item:
-            // if another device restored an item since our last sync, refuse to
-            // permanently delete it.
-            for tid in &trashed_ids {
-                let mut check = agent
-                    .get(&format!("{server_url}/api/ciphers/{tid}"))
-                    .header("Authorization", &format!("Bearer {access_token}"))
-                    .call()
-                    .map_err(|_| "remote empty trash verification failed")?;
-                if !(200..300).contains(&check.status().as_u16()) {
-                    return Err("remote empty trash verification rejected");
-                }
-                let live_body = check
-                    .body_mut()
-                    .read_to_string()
-                    .map_err(|_| "remote empty trash verification unreadable")?;
-                let live_json: Value = serde_json::from_str(&live_body)
-                    .map_err(|_| "remote empty trash verification invalid JSON")?;
-                let still_trashed = live_json
-                    .get("deletedDate")
-                    .or_else(|| live_json.get("DeletedDate"))
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| !s.trim().is_empty());
-                if !still_trashed {
-                    return Err("remote item was restored on another device; sync before emptying trash");
-                }
-            }
-            for tid in &trashed_ids {
-                let resp = agent
-                    .delete(&format!("{server_url}/api/ciphers/{tid}"))
-                    .header("Authorization", &format!("Bearer {access_token}"))
-                    .call()
-                    .map_err(|_| "remote empty trash delete failed")?;
-                if !(200..300).contains(&resp.status().as_u16()) {
-                    return Err("remote server rejected permanent delete during empty trash");
-                }
-            }
+        SessionTransport::Remote { .. } => {
+            // Fail closed: Vaultwarden's DELETE /api/ciphers/{id} does not support atomic
+            // trash-state or revision preconditions, so remote bulk purge cannot guarantee
+            // another device did not restore an item concurrently.
+            return Err("remote empty trash is disabled because server cannot atomically verify trash state");
         }
     }
 
