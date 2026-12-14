@@ -2039,10 +2039,10 @@ static GtkWidget *entry(const char *prompt, gboolean secret) {
     return field;
 }
 
-static GtkWidget *button(GtkWidget *box, const char *label, GCallback event, App *app) {
+static GtkWidget *button(GtkWidget *box, const char *label, GCallback event, gpointer data) {
     GtkWidget *control = gtk_button_new_with_label(label);
     gtk_box_append(GTK_BOX(box), control);
-    g_signal_connect(control, "clicked", event, app);
+    g_signal_connect(control, "clicked", event, data);
     return control;
 }
 
@@ -3227,7 +3227,9 @@ static void export_picker_response(GtkNativeDialog *dialog, int response, gpoint
     App *app = data;
     app->export_picker = NULL;
     if (response == GTK_RESPONSE_ACCEPT && app->vault) {
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
         GFile *file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dialog));
+G_GNUC_END_IGNORE_DEPRECATIONS
         char *dest = file ? g_file_get_path(file) : NULL;
         if (file) g_object_unref(file);
         char *proof = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
@@ -3252,11 +3254,13 @@ static void start_export_format(GtkWidget *widget, gpointer data) {
     if (dlg) gtk_window_destroy(GTK_WINDOW(dlg));
     if (!app->vault) return;
     app->pending_export_format = fmt;
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     GtkFileChooserNative *picker = gtk_file_chooser_native_new(
         claviger_tr(CLAVIGER_STR_EXPORT_VAULT), GTK_WINDOW(app->window),
         GTK_FILE_CHOOSER_ACTION_SAVE, claviger_tr(CLAVIGER_STR_SAVE), claviger_tr(CLAVIGER_STR_CANCEL));
     gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(picker),
         fmt == VAULT_EXPORT_ENCRYPTED ? "vault-export.claviger" : "vault-export.json");
+G_GNUC_END_IGNORE_DEPRECATIONS
     app->export_picker = picker;
     g_signal_connect(picker, "response", G_CALLBACK(export_picker_response), app);
     gtk_native_dialog_show(GTK_NATIVE_DIALOG(picker));
