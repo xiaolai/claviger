@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Odblokuj sejf";
 "auth.touch_id.enable_failed" = "Nie udało się włączyć Touch ID.";
 "auth.touch_id.setup_footer" = "Potwierdź hasło główne, aby odblokowywać sejf za pomocą Touch ID na tym Macu bez połączenia z Internetem.";
+"auth.touch_id.return_hint" = "Naciśnij Return lub kliknij Touch ID, aby odblokować";
 "auth.unlock" = "Odblokuj";
 "auth.unlock_offline" = "Odblokuj bez połączenia";
 "auth.unlock_with_biometric_fmt" = "Odblokuj za pomocą %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Blokada automatyczna";
 "settings.autolock.sleep" = "Blokuj po uśpieniu Maca";
 "settings.biometrics.section" = "Biometria";
+"settings.biometrics.auto_prompt" = "Automatycznie proś o Touch ID";
+"settings.biometrics.auto_prompt_help" = "Automatycznie proś o Touch ID, gdy Claviger jest zablokowany i na pierwszym planie.";
 "settings.biometrics.unavailable_mac" = "Niedostępne na tym Macu";
 "settings.biometrics.unavailable_offline" = "Niedostępne. Najpierw włącz odblokowywanie offline.";
 "settings.browser_ext.bridge" = "Łącznik rozszerzenia";

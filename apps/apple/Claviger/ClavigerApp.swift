@@ -294,6 +294,10 @@ struct ClavigerApp: App {
                        qaCaptureIdx + 1 < CommandLine.arguments.count {
                         let outPath = CommandLine.arguments[qaCaptureIdx + 1]
                         await FixtureLocalSoak.captureQuickAccessLocked(model: model, outputPath: outPath)
+                    } else if let lockCaptureIdx = CommandLine.arguments.firstIndex(of: "--fixture-capture-touchid-lock"),
+                       lockCaptureIdx + 1 < CommandLine.arguments.count {
+                        let outDir = CommandLine.arguments[lockCaptureIdx + 1]
+                        await FixtureLocalSoak.captureTouchIDLockScreenProof(model: model, outputDir: outDir)
                     } else if let fixtureAutoSignIn, model.phase == .signedOut {
                         model.signIn(fixtureAutoSignIn.password, code: "")
                     } else if let soakURL = fixtureSoakVaultURL {

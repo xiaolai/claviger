@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Desbloquea tu bóveda";
 "auth.touch_id.enable_failed" = "No se pudo activar Touch ID.";
 "auth.touch_id.setup_footer" = "Confirma tu contraseña maestra para usar Touch ID para el desbloqueo sin conexión en este Mac.";
+"auth.touch_id.return_hint" = "Pulsa Intro o haz clic en Touch ID para desbloquear";
 "auth.unlock" = "Desbloquear";
 "auth.unlock_offline" = "Desbloquear sin conexión";
 "auth.unlock_with_biometric_fmt" = "Desbloquear con %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Bloqueo automático";
 "settings.autolock.sleep" = "Bloquear cuando el Mac entra en reposo";
 "settings.biometrics.section" = "Biometría";
+"settings.biometrics.auto_prompt" = "Solicitar Touch ID automáticamente";
+"settings.biometrics.auto_prompt_help" = "Solicitar Touch ID automáticamente cuando Claviger esté bloqueado y en primer plano.";
 "settings.biometrics.unavailable_mac" = "No disponible en este Mac";
 "settings.biometrics.unavailable_offline" = "No disponible (activa primero el desbloqueo sin conexión)";
 "settings.browser_ext.bridge" = "Puente de extensión";

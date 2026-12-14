@@ -57,7 +57,9 @@ import Testing
     let vaultWindow = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultWindow.swift"), encoding: .utf8)
     #expect(vaultWindow.contains(".onChange(of: model.pending)"))
     #expect(vaultWindow.contains("triggerBiometricAutoPromptIfReady(online: online)"))
-    #expect(vaultWindow.contains("guard NSApp.isActive, NSApp.keyWindow != nil else { return }"))
+    #expect(vaultWindow.contains("VaultLockScreenPolicy.shouldAutoPromptTouchID("))
+    #expect(vaultWindow.contains("ClavigerAppDelegate.isMainVaultWindow($0)"))
+    #expect(vaultWindow.contains("NSApp.isActive"))
     #expect(vaultWindow.contains("NSApplication.didBecomeActiveNotification"))
     #expect(vaultWindow.contains("NSWindow.didBecomeKeyNotification"))
 

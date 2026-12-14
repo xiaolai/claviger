@@ -139,6 +139,7 @@
 "auth.title.unlock" = "ปลดล็อกตู้นิรภัยของคุณ";
 "auth.touch_id.enable_failed" = "ไม่สามารถเปิดใช้ Touch ID ได้";
 "auth.touch_id.setup_footer" = "ยืนยันรหัสผ่านหลักเพื่อใช้ Touch ID ปลดล็อกแบบออฟไลน์บน Mac เครื่องนี้";
+"auth.touch_id.return_hint" = "กด Return หรือคลิก Touch ID เพื่อปลดล็อก";
 "auth.unlock" = "ปลดล็อก";
 "auth.unlock_offline" = "ปลดล็อกแบบออฟไลน์";
 "auth.unlock_with_biometric_fmt" = "ปลดล็อกด้วย %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "ล็อกอัตโนมัติ";
 "settings.autolock.sleep" = "ล็อกเมื่อ Mac เข้าสู่โหมดพัก";
 "settings.biometrics.section" = "การยืนยันตัวตนด้วยไบโอเมตริก";
+"settings.biometrics.auto_prompt" = "ขอใช้ Touch ID อัตโนมัติ";
+"settings.biometrics.auto_prompt_help" = "ขอใช้ Touch ID โดยอัตโนมัติเมื่อ Claviger ถูกล็อกและอยู่ด้านหน้าสุด";
 "settings.biometrics.unavailable_mac" = "ใช้ไม่ได้บน Mac เครื่องนี้";
 "settings.biometrics.unavailable_offline" = "ใช้ไม่ได้ (เปิดใช้การปลดล็อกแบบออฟไลน์ก่อน)";
 "settings.browser_ext.bridge" = "การเชื่อมต่อส่วนขยาย";

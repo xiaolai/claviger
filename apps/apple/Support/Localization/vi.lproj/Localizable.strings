@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Mở khóa kho của bạn";
 "auth.touch_id.enable_failed" = "Không thể bật Touch ID.";
 "auth.touch_id.setup_footer" = "Xác nhận mật khẩu chính để dùng Touch ID mở khóa ngoại tuyến trên máy Mac này.";
+"auth.touch_id.return_hint" = "Nhấn Return hoặc nhấp Touch ID để mở khóa";
 "auth.unlock" = "Mở khóa";
 "auth.unlock_offline" = "Mở khóa ngoại tuyến";
 "auth.unlock_with_biometric_fmt" = "Mở khóa bằng %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Tự động khóa";
 "settings.autolock.sleep" = "Khóa khi máy Mac chuyển sang chế độ ngủ";
 "settings.biometrics.section" = "Sinh trắc học";
+"settings.biometrics.auto_prompt" = "Tự động yêu cầu Touch ID";
+"settings.biometrics.auto_prompt_help" = "Tự động yêu cầu Touch ID khi Claviger đang khóa và ở cửa sổ trên cùng.";
 "settings.biometrics.unavailable_mac" = "Không khả dụng trên máy Mac này";
 "settings.biometrics.unavailable_offline" = "Không khả dụng (hãy bật mở khóa ngoại tuyến trước)";
 "settings.browser_ext.bridge" = "Cầu nối tiện ích mở rộng";

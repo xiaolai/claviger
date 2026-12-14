@@ -165,6 +165,58 @@ public struct QuickAccessTouchIDAutoPromptPolicy: Equatable, Sendable {
     }
 }
 
+/// Pure, deterministic Touch ID interaction policy for the main macOS VaultWindow lock screen.
+/// - Auto-prompting is strictly opt-in (`autoPromptEnabled == true`) and requires the main
+///   Claviger window to be active, visible, key, and without an attached sheet.
+/// - Pressing Return on an empty master password field invokes Touch ID on demand whenever
+///   locked offline with Touch ID enrolled and available.
+public enum VaultLockScreenPolicy {
+    public static func shouldAutoPromptTouchID(
+        autoPromptEnabled: Bool,
+        phaseIsLocked: Bool,
+        isOnlineSignIn: Bool,
+        touchIDEnrolled: Bool,
+        touchIDHardwareAvailable: Bool,
+        pending: Bool,
+        didAutoTrigger: Bool,
+        appIsActive: Bool,
+        mainWindowIsKey: Bool,
+        mainWindowIsVisible: Bool,
+        hasAttachedSheet: Bool
+    ) -> Bool {
+        guard autoPromptEnabled,
+              phaseIsLocked,
+              !isOnlineSignIn,
+              touchIDEnrolled,
+              touchIDHardwareAvailable,
+              !pending,
+              !didAutoTrigger,
+              appIsActive,
+              mainWindowIsKey,
+              mainWindowIsVisible,
+              !hasAttachedSheet else {
+            return false
+        }
+        return true
+    }
+
+    public static func shouldInvokeTouchIDOnEmptyPasswordSubmit(
+        passwordIsEmpty: Bool,
+        phaseIsLocked: Bool,
+        isOnlineSignIn: Bool,
+        touchIDEnrolled: Bool,
+        touchIDHardwareAvailable: Bool,
+        pending: Bool
+    ) -> Bool {
+        passwordIsEmpty
+            && phaseIsLocked
+            && !isOnlineSignIn
+            && touchIDEnrolled
+            && touchIDHardwareAvailable
+            && !pending
+    }
+}
+
 public struct QuickAccessSessionState: Equatable, Sendable {
     public private(set) var isPresented: Bool = false
     public private(set) var openToken: Int = 0

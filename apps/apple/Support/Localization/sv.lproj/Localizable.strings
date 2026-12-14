@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Lås upp ditt valv";
 "auth.touch_id.enable_failed" = "Det gick inte att aktivera Touch ID.";
 "auth.touch_id.setup_footer" = "Bekräfta ditt huvudlösenord för att kunna låsa upp offline med Touch ID på den här datorn.";
+"auth.touch_id.return_hint" = "Tryck på Retur eller klicka på Touch ID för att låsa upp";
 "auth.unlock" = "Lås upp";
 "auth.unlock_offline" = "Lås upp offline";
 "auth.unlock_with_biometric_fmt" = "Lås upp med %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Automatisk låsning";
 "settings.autolock.sleep" = "Lås när datorn försätts i vila";
 "settings.biometrics.section" = "Biometri";
+"settings.biometrics.auto_prompt" = "Fråga efter Touch ID automatiskt";
+"settings.biometrics.auto_prompt_help" = "Begär Touch ID automatiskt när Claviger är låst och ligger längst fram.";
 "settings.biometrics.unavailable_mac" = "Ej tillgängligt på den här Macen";
 "settings.biometrics.unavailable_offline" = "Ej tillgängligt (aktivera upplåsning offline först)";
 "settings.browser_ext.bridge" = "Anslutning till webbläsartillägg";

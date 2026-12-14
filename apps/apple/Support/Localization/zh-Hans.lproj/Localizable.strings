@@ -139,6 +139,7 @@
 "auth.title.unlock" = "解锁密码库";
 "auth.touch_id.enable_failed" = "无法启用触控 ID。";
 "auth.touch_id.setup_footer" = "确认你的主密码，以便在这台 Mac 上使用触控 ID 进行离线解锁。";
+"auth.touch_id.return_hint" = "按 Return 键或点击触控 ID 解锁";
 "auth.unlock" = "解锁";
 "auth.unlock_offline" = "离线解锁";
 "auth.unlock_with_biometric_fmt" = "使用 %@ 解锁";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "自动锁定";
 "settings.autolock.sleep" = "Mac 睡眠时锁定";
 "settings.biometrics.section" = "生物识别";
+"settings.biometrics.auto_prompt" = "自动弹出触控 ID";
+"settings.biometrics.auto_prompt_help" = "当 Claviger 处于锁定状态且位于最前时自动请求触控 ID。";
 "settings.biometrics.unavailable_mac" = "此 Mac 不可用";
 "settings.biometrics.unavailable_offline" = "不可用（请先启用离线解锁）";
 "settings.browser_ext.bridge" = "扩展通信桥";

@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Tresor entsperren";
 "auth.touch_id.enable_failed" = "Touch ID konnte nicht aktiviert werden.";
 "auth.touch_id.setup_footer" = "Bestätige dein Master-Passwort, um Touch ID zum Offline-Entsperren auf diesem Mac zu verwenden.";
+"auth.touch_id.return_hint" = "Zum Entsperren Eingabetaste drücken oder auf Touch ID klicken";
 "auth.unlock" = "Entsperren";
 "auth.unlock_offline" = "Offline entsperren";
 "auth.unlock_with_biometric_fmt" = "Mit %@ entsperren";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Automatische Sperre";
 "settings.autolock.sleep" = "Sperren bei Mac-Ruhezustand";
 "settings.biometrics.section" = "Biometrie";
+"settings.biometrics.auto_prompt" = "Touch ID automatisch anfordern";
+"settings.biometrics.auto_prompt_help" = "Touch ID automatisch anfordern, wenn Claviger gesperrt und im Vordergrund ist.";
 "settings.biometrics.unavailable_mac" = "Auf diesem Mac nicht verfügbar";
 "settings.biometrics.unavailable_offline" = "Nicht verfügbar (zuerst Offline-Entsperrung aktivieren)";
 "settings.browser_ext.bridge" = "Erweiterungsbrücke";

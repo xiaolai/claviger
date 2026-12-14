@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Ontgrendel je kluis";
 "auth.touch_id.enable_failed" = "Touch ID kon niet worden ingeschakeld.";
 "auth.touch_id.setup_footer" = "Bevestig je hoofdwachtwoord om je kluis op deze Mac offline te ontgrendelen met Touch ID.";
+"auth.touch_id.return_hint" = "Druk op Return of klik op Touch ID om te ontgrendelen";
 "auth.unlock" = "Ontgrendel";
 "auth.unlock_offline" = "Ontgrendel offline";
 "auth.unlock_with_biometric_fmt" = "Ontgrendel met %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Automatische vergrendeling";
 "settings.autolock.sleep" = "Vergrendel als de Mac in sluimerstand gaat";
 "settings.biometrics.section" = "Biometrie";
+"settings.biometrics.auto_prompt" = "Touch ID automatisch vragen";
+"settings.biometrics.auto_prompt_help" = "Vraag automatisch om Touch ID wanneer Claviger vergrendeld is en op de voorgrond staat.";
 "settings.biometrics.unavailable_mac" = "Niet beschikbaar op deze Mac";
 "settings.biometrics.unavailable_offline" = "Niet beschikbaar (schakel eerst offline ontgrendeling in)";
 "settings.browser_ext.bridge" = "Verbinding met browserextensie";

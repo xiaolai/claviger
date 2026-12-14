@@ -139,6 +139,7 @@
 "auth.title.unlock" = "ألغِ قفل خزنتك";
 "auth.touch_id.enable_failed" = "تعذّر تمكين Touch ID.";
 "auth.touch_id.setup_footer" = "أكّد كلمة السر الرئيسية لاستخدام Touch ID لإلغاء القفل دون اتصال على جهاز Mac هذا.";
+"auth.touch_id.return_hint" = "اضغط على Return أو انقر على Touch ID لفتح القفل";
 "auth.unlock" = "إلغاء القفل";
 "auth.unlock_offline" = "إلغاء القفل دون اتصال";
 "auth.unlock_with_biometric_fmt" = "إلغاء القفل باستخدام %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "القفل التلقائي";
 "settings.autolock.sleep" = "القفل عند دخول Mac في وضع السكون";
 "settings.biometrics.section" = "المصادقة البيومترية";
+"settings.biometrics.auto_prompt" = "طلب Touch ID تلقائيًا";
+"settings.biometrics.auto_prompt_help" = "طلب Touch ID تلقائيًا عندما يكون Claviger مقفلًا وفي المقدمة.";
 "settings.biometrics.unavailable_mac" = "غير متاحة على هذا الـ Mac";
 "settings.biometrics.unavailable_offline" = "غير متاحة (فعّل فتح القفل دون اتصال أولًا)";
 "settings.browser_ext.bridge" = "جسر اتصال الإضافة";

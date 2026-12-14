@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Buka kunci brankas Anda";
 "auth.touch_id.enable_failed" = "Touch ID tidak dapat diaktifkan.";
 "auth.touch_id.setup_footer" = "Konfirmasi kata sandi utama Anda agar dapat membuka kunci dengan Touch ID saat luring di Mac ini.";
+"auth.touch_id.return_hint" = "Tekan Return atau klik Touch ID untuk membuka kunci";
 "auth.unlock" = "Buka Kunci";
 "auth.unlock_offline" = "Buka kunci saat luring";
 "auth.unlock_with_biometric_fmt" = "Buka Kunci dengan %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Kunci Otomatis";
 "settings.autolock.sleep" = "Kunci saat Mac tidur";
 "settings.biometrics.section" = "Biometrik";
+"settings.biometrics.auto_prompt" = "Minta Touch ID secara otomatis";
+"settings.biometrics.auto_prompt_help" = "Minta Touch ID secara otomatis saat Claviger terkunci dan berada di paling depan.";
 "settings.biometrics.unavailable_mac" = "Tidak tersedia di Mac ini";
 "settings.biometrics.unavailable_offline" = "Tidak tersedia (aktifkan buka kunci luring terlebih dahulu)";
 "settings.browser_ext.bridge" = "Penghubung Ekstensi";

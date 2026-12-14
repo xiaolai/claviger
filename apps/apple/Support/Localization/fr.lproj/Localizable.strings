@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Déverrouiller votre coffre";
 "auth.touch_id.enable_failed" = "Impossible d’activer Touch ID.";
 "auth.touch_id.setup_footer" = "Confirmez votre mot de passe principal pour utiliser Touch ID hors ligne sur ce Mac.";
+"auth.touch_id.return_hint" = "Appuyez sur Entrée ou cliquez sur Touch ID pour déverrouiller";
 "auth.unlock" = "Déverrouiller";
 "auth.unlock_offline" = "Déverrouiller hors ligne";
 "auth.unlock_with_biometric_fmt" = "Déverrouiller avec %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Verrouillage automatique";
 "settings.autolock.sleep" = "Verrouiller lors de la mise en veille du Mac";
 "settings.biometrics.section" = "Biométrie";
+"settings.biometrics.auto_prompt" = "Demander Touch ID automatiquement";
+"settings.biometrics.auto_prompt_help" = "Demander automatiquement Touch ID lorsque Claviger est verrouillé et au premier plan.";
 "settings.biometrics.unavailable_mac" = "Indisponible sur ce Mac";
 "settings.biometrics.unavailable_offline" = "Indisponible (activez d’abord le déverrouillage hors ligne)";
 "settings.browser_ext.bridge" = "Pont d’extension";

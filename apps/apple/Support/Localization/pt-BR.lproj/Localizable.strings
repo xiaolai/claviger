@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Desbloqueie seu cofre";
 "auth.touch_id.enable_failed" = "Não foi possível ativar o Touch ID.";
 "auth.touch_id.setup_footer" = "Confirme sua senha mestra para usar o Touch ID no desbloqueio offline neste Mac.";
+"auth.touch_id.return_hint" = "Pressione Return ou clique em Touch ID para desbloquear";
 "auth.unlock" = "Desbloquear";
 "auth.unlock_offline" = "Desbloquear offline";
 "auth.unlock_with_biometric_fmt" = "Desbloquear com %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Bloqueio automático";
 "settings.autolock.sleep" = "Bloquear quando o Mac entrar em repouso";
 "settings.biometrics.section" = "Biometria";
+"settings.biometrics.auto_prompt" = "Solicitar Touch ID automaticamente";
+"settings.biometrics.auto_prompt_help" = "Solicitar o Touch ID automaticamente quando o Claviger estiver bloqueado e em primeiro plano.";
 "settings.biometrics.unavailable_mac" = "Indisponível neste Mac";
 "settings.biometrics.unavailable_offline" = "Indisponível (ative primeiro o desbloqueio offline)";
 "settings.browser_ext.bridge" = "Conexão com a extensão";

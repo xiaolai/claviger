@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Kasanızın kilidini açın";
 "auth.touch_id.enable_failed" = "Touch ID etkinleştirilemedi.";
 "auth.touch_id.setup_footer" = "Bu Mac’te çevrimdışıyken kasanın kilidini Touch ID ile açmak için ana parolanızı doğrulayın.";
+"auth.touch_id.return_hint" = "Kilidi açmak için Return tuşuna basın veya Touch ID’ye tıklayın";
 "auth.unlock" = "Kilidi Aç";
 "auth.unlock_offline" = "Kilidi çevrimdışı aç";
 "auth.unlock_with_biometric_fmt" = "%@ ile Kilidi Aç";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Otomatik kilitleme";
 "settings.autolock.sleep" = "Mac uyku moduna geçtiğinde kilitle";
 "settings.biometrics.section" = "Biyometri";
+"settings.biometrics.auto_prompt" = "Touch ID’yi otomatik iste";
+"settings.biometrics.auto_prompt_help" = "Claviger kilitli ve ön plandayken otomatik olarak Touch ID iste.";
 "settings.biometrics.unavailable_mac" = "Bu Mac’te kullanılamıyor";
 "settings.biometrics.unavailable_offline" = "Kullanılamıyor (önce çevrimdışı kilit açmayı etkinleştirin)";
 "settings.browser_ext.bridge" = "Uzantı köprüsü";

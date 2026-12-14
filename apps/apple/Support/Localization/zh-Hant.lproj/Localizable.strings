@@ -139,6 +139,7 @@
 "auth.title.unlock" = "解鎖密碼庫";
 "auth.touch_id.enable_failed" = "無法啟用 Touch ID。";
 "auth.touch_id.setup_footer" = "確認你的主密碼，以便在這台 Mac 上使用 Touch ID 進行離線解鎖。";
+"auth.touch_id.return_hint" = "按 Return 鍵或按一下 Touch ID 解鎖";
 "auth.unlock" = "解鎖";
 "auth.unlock_offline" = "離線解鎖";
 "auth.unlock_with_biometric_fmt" = "使用 %@ 解鎖";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "自動鎖定";
 "settings.autolock.sleep" = "Mac 睡眠時鎖定";
 "settings.biometrics.section" = "生物辨識";
+"settings.biometrics.auto_prompt" = "自動提示 Touch ID";
+"settings.biometrics.auto_prompt_help" = "當 Claviger 已鎖定且位於最前方時，自動要求使用 Touch ID。";
 "settings.biometrics.unavailable_mac" = "此 Mac 無法使用";
 "settings.biometrics.unavailable_offline" = "無法使用（請先啟用離線解鎖）";
 "settings.browser_ext.bridge" = "擴充功能通訊橋";

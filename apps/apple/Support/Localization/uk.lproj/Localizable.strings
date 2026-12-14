@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Відімкніть своє сховище";
 "auth.touch_id.enable_failed" = "Не вдалося увімкнути Touch ID.";
 "auth.touch_id.setup_footer" = "Підтвердьте майстер-пароль, щоб відмикати сховище офлайн за допомогою Touch ID на цьому Mac.";
+"auth.touch_id.return_hint" = "Натисніть Return або клацніть Touch ID, щоб розблокувати";
 "auth.unlock" = "Відімкнути";
 "auth.unlock_offline" = "Відімкнути офлайн";
 "auth.unlock_with_biometric_fmt" = "Відімкнути за допомогою %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Автозамикання";
 "settings.autolock.sleep" = "Замикати, коли Mac переходить у режим сну";
 "settings.biometrics.section" = "Біометрія";
+"settings.biometrics.auto_prompt" = "Автоматично запитувати Touch ID";
+"settings.biometrics.auto_prompt_help" = "Автоматично запитувати Touch ID, коли Claviger заблоковано й вікно на передньому плані.";
 "settings.biometrics.unavailable_mac" = "Недоступно на цьому Mac";
 "settings.biometrics.unavailable_offline" = "Недоступно. Спочатку ввімкніть відмикання офлайн.";
 "settings.browser_ext.bridge" = "Зв’язок із розширенням";

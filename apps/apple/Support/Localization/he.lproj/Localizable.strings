@@ -139,6 +139,7 @@
 "auth.title.unlock" = "פתיחת הנעילה של הכספת שלך";
 "auth.touch_id.enable_failed" = "לא ניתן להפעיל את Touch ID.";
 "auth.touch_id.setup_footer" = "יש לאמת את הסיסמה הראשית כדי לפתוח את הכספת ב־Mac הזה באמצעות Touch ID גם ללא חיבור לרשת.";
+"auth.touch_id.return_hint" = "לחץ על Return או על Touch ID כדי לבטל את הנעילה";
 "auth.unlock" = "פתיחת נעילה";
 "auth.unlock_offline" = "פתיחת נעילה ללא חיבור לרשת";
 "auth.unlock_with_biometric_fmt" = "פתיחת נעילה באמצעות %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "נעילה אוטומטית";
 "settings.autolock.sleep" = "נעילה כשה‑Mac עובר למצב שינה";
 "settings.biometrics.section" = "אימות ביומטרי";
+"settings.biometrics.auto_prompt" = "בקש Touch ID אוטומטית";
+"settings.biometrics.auto_prompt_help" = "בקש Touch ID באופן אוטומטי כאשר Claviger נעול ונמצא בחזית.";
 "settings.biometrics.unavailable_mac" = "לא זמין ב‑Mac זה";
 "settings.biometrics.unavailable_offline" = "לא זמין (יש להפעיל תחילה ביטול נעילה ללא חיבור)";
 "settings.browser_ext.bridge" = "חיבור לתוסף";

@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Unlock your vault";
 "auth.touch_id.enable_failed" = "Could not enable Touch ID.";
 "auth.touch_id.setup_footer" = "Confirm your master password to use Touch ID for offline unlock on this Mac.";
+"auth.touch_id.return_hint" = "Press Return or click Touch ID to unlock";
 "auth.unlock" = "Unlock";
 "auth.unlock_offline" = "Unlock offline";
 "auth.unlock_with_biometric_fmt" = "Unlock with %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Auto-Lock";
 "settings.autolock.sleep" = "Lock when Mac sleeps";
 "settings.biometrics.section" = "Biometrics";
+"settings.biometrics.auto_prompt" = "Auto-prompt Touch ID";
+"settings.biometrics.auto_prompt_help" = "Automatically request Touch ID when Claviger is locked and frontmost.";
 "settings.biometrics.unavailable_mac" = "Unavailable on this Mac";
 "settings.biometrics.unavailable_offline" = "Unavailable (enable offline unlock first)";
 "settings.browser_ext.bridge" = "Extension Bridge";

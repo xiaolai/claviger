@@ -139,6 +139,7 @@
 "auth.title.unlock" = "Разблокируйте хранилище";
 "auth.touch_id.enable_failed" = "Не удалось включить Touch ID.";
 "auth.touch_id.setup_footer" = "Подтвердите мастер-пароль, чтобы разблокировать хранилище на этом Mac с помощью Touch ID без интернета.";
+"auth.touch_id.return_hint" = "Нажмите Return или значок Touch ID для разблокировки";
 "auth.unlock" = "Разблокировать";
 "auth.unlock_offline" = "Разблокировать без интернета";
 "auth.unlock_with_biometric_fmt" = "Разблокировать с помощью %@";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "Автоблокировка";
 "settings.autolock.sleep" = "Блокировать при переходе Mac в режим сна";
 "settings.biometrics.section" = "Биометрия";
+"settings.biometrics.auto_prompt" = "Автозапрос Touch ID";
+"settings.biometrics.auto_prompt_help" = "Автоматически запрашивать Touch ID, когда Claviger заблокирован и активен на переднем плане.";
 "settings.biometrics.unavailable_mac" = "Недоступно на этом Mac";
 "settings.biometrics.unavailable_offline" = "Недоступно. Сначала включите разблокировку без сети.";
 "settings.browser_ext.bridge" = "Связь с расширением";

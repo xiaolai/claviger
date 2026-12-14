@@ -144,6 +144,10 @@ final class ClavigerPreferences {
     var lockOnFold: Bool {
         didSet { defaults.set(lockOnFold, forKey: "pref.lockOnFold") }
     }
+    /// Whether Claviger automatically prompts Touch ID when locked and frontmost. Default false.
+    var autoPromptTouchID: Bool {
+        didSet { defaults.set(autoPromptTouchID, forKey: "pref.autoPromptTouchID") }
+    }
     /// Seconds before clipboard auto-clear. 0 = Never, default 30.
     var clipboardClearSeconds: Int {
         didSet { defaults.set(clipboardClearSeconds, forKey: "pref.clipboardClearSeconds") }
@@ -207,6 +211,7 @@ final class ClavigerPreferences {
         lockOnSleep = defaults.object(forKey: "pref.lockOnSleep") as? Bool ?? true
         lockOnScreenLock = defaults.object(forKey: "pref.lockOnScreenLock") as? Bool ?? true
         lockOnFold = defaults.object(forKey: "pref.lockOnFold") as? Bool ?? true
+        autoPromptTouchID = defaults.object(forKey: "pref.autoPromptTouchID") as? Bool ?? false
         clipboardClearSeconds = defaults.object(forKey: "pref.clipboardClearSeconds") as? Int ?? 30
         revealSecretsOnHover = defaults.object(forKey: "pref.revealSecretsOnHover") as? Bool ?? true
         defaultURIMatch = defaults.object(forKey: "pref.defaultURIMatch") as? Int ?? 0

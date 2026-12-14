@@ -59,6 +59,7 @@ struct VaultWindow: View {
     @State private var permanentDeleteTarget: InactiveVaultItem?
     @State private var confirmEmptyTrash = false
     @State private var didAutoTriggerTouchID = false
+    @AppStorage("pref.autoPromptTouchID") private var autoPromptTouchID = false
     @State private var syncStatusPopover = false
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @FocusState private var passwordFocused: Bool
@@ -157,6 +158,14 @@ struct VaultWindow: View {
                 case "notes": sidebar = .kind(.note); sidebarSelection = .kind(.note)
                 case "archive": sidebar = .archive; sidebarSelection = .archive
                 case "trash": sidebar = .trash; sidebarSelection = .trash
+                case "settings": sidebar = .settings; sidebarSelection = .settings
+                default: break
+                }
+            }
+            if let settingsCat = note.userInfo?["settingsCategory"] as? String {
+                switch settingsCat {
+                case "general": settingsCategory = .general
+                case "security": settingsCategory = .security
                 default: break
                 }
             }
@@ -329,6 +338,23 @@ struct VaultWindow: View {
                         showPassword.toggle()
                         passwordFocused = true
                     }
+                    if !online && model.touchIDEnrolled {
+                        Button(action: model.unlockWithTouchID) {
+                            Image(systemName: "touchid")
+                        }
+                        .buttonStyle(.bordered)
+                        .keyboardShortcut("t", modifiers: [.command])
+                        .accessibilityLabel(L10n("auth.unlock_with_touch_id"))
+                        .accessibilityIdentifier("unlock-touch-id")
+                        .help(L10n("qa.touch_id_help"))
+                        .disabled(model.pending || !model.touchIDHardwareAvailable)
+                    }
+                }
+                if !online && model.touchIDEnrolled && model.touchIDHardwareAvailable {
+                    Text(model.isTouchIDPromptActive ? L10n("qa.footer.listening_touch_id") : L10n("auth.touch_id.return_hint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("unlock-touch-id-hint")
                 }
                 if isLocalFlow && localCreating {
                     SecureField(L10n("auth.confirm_master_password"), text: $confirmPassword)
@@ -378,12 +404,6 @@ struct VaultWindow: View {
                     .disabled(model.pending || !PINUnlockCrypto.isValidPIN(pinEntry, length: model.pinLength))
                 }
                 .controlSize(.large)
-            }
-            if !online && model.touchIDEnrolled {
-                Button(L10n("auth.unlock_with_touch_id"), systemImage: "touchid", action: model.unlockWithTouchID)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("unlock-touch-id")
-                    .disabled(model.pending)
             }
             if let alert = model.alert { message(alert) }
             HStack {
@@ -460,10 +480,33 @@ struct VaultWindow: View {
     }
 
     private func triggerBiometricAutoPromptIfReady(online: Bool) {
-        guard model.phase == .locked, !online, model.touchIDEnrolled, model.touchIDHardwareAvailable, !model.pending, !didAutoTriggerTouchID else { return }
         #if os(macOS)
-        guard NSApp.isActive, NSApp.keyWindow != nil else { return }
+        let keyWindow = NSApp.keyWindow
+        let mainWindowIsKey = keyWindow.map { ClavigerAppDelegate.isMainVaultWindow($0) } ?? false
+        let mainWindowIsVisible = keyWindow?.isVisible ?? false
+        let hasAttachedSheet = keyWindow?.attachedSheet != nil
+        let appIsActive = NSApp.isActive
+        #else
+        let mainWindowIsKey = true
+        let mainWindowIsVisible = true
+        let hasAttachedSheet = false
+        let appIsActive = true
         #endif
+        guard VaultLockScreenPolicy.shouldAutoPromptTouchID(
+            autoPromptEnabled: autoPromptTouchID,
+            phaseIsLocked: model.phase == .locked,
+            isOnlineSignIn: online,
+            touchIDEnrolled: model.touchIDEnrolled,
+            touchIDHardwareAvailable: model.touchIDHardwareAvailable,
+            pending: model.pending,
+            didAutoTrigger: didAutoTriggerTouchID,
+            appIsActive: appIsActive,
+            mainWindowIsKey: mainWindowIsKey,
+            mainWindowIsVisible: mainWindowIsVisible,
+            hasAttachedSheet: hasAttachedSheet
+        ) else {
+            return
+        }
         didAutoTriggerTouchID = true
         model.unlockWithTouchID()
     }
@@ -1489,7 +1532,19 @@ struct VaultWindow: View {
     }
 
     private func submit(online: Bool) {
-        guard !password.isEmpty, !model.pending else { return }
+        guard !model.pending else { return }
+        if VaultLockScreenPolicy.shouldInvokeTouchIDOnEmptyPasswordSubmit(
+            passwordIsEmpty: password.isEmpty,
+            phaseIsLocked: model.phase == .locked,
+            isOnlineSignIn: online,
+            touchIDEnrolled: model.touchIDEnrolled,
+            touchIDHardwareAvailable: model.touchIDHardwareAvailable,
+            pending: model.pending
+        ) {
+            model.unlockWithTouchID()
+            return
+        }
+        guard !password.isEmpty else { return }
         if online && model.phase == .signedOut && localMode {
             guard let url = selectedLocalURL else { return }
             if localCreating {

@@ -139,6 +139,7 @@
 "auth.title.unlock" = "अपना वॉल्ट अनलॉक करें";
 "auth.touch_id.enable_failed" = "Touch ID चालू नहीं हो सका।";
 "auth.touch_id.setup_footer" = "इस Mac पर ऑफ़लाइन अनलॉक के लिए Touch ID इस्तेमाल करने हेतु अपने मुख्य पासवर्ड की पुष्टि करें।";
+"auth.touch_id.return_hint" = "अनलॉक करने के लिए Return दबाएं या Touch ID पर क्लिक करें";
 "auth.unlock" = "अनलॉक करें";
 "auth.unlock_offline" = "ऑफ़लाइन अनलॉक करें";
 "auth.unlock_with_biometric_fmt" = "%@ से अनलॉक करें";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "अपने आप लॉक करें";
 "settings.autolock.sleep" = "Mac के स्लीप में जाने पर लॉक करें";
 "settings.biometrics.section" = "बायोमेट्रिक्स";
+"settings.biometrics.auto_prompt" = "Touch ID अपने-आप मांगें";
+"settings.biometrics.auto_prompt_help" = "जब Claviger लॉक और सबसे आगे हो, तो अपने-आप Touch ID का अनुरोध करें।";
 "settings.biometrics.unavailable_mac" = "इस Mac पर उपलब्ध नहीं है";
 "settings.biometrics.unavailable_offline" = "उपलब्ध नहीं है (पहले ऑफ़लाइन अनलॉक चालू करें)";
 "settings.browser_ext.bridge" = "एक्सटेंशन ब्रिज";

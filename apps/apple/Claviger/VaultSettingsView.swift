@@ -294,6 +294,16 @@ struct SettingsDetailView: View {
                     }
                 ))
                 .disabled(model.pending)
+                Toggle(isOn: $prefs.autoPromptTouchID) {
+                    VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
+                        Text(L10n("settings.biometrics.auto_prompt"))
+                        Text(L10n("settings.biometrics.auto_prompt_help"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("settings-auto-prompt-touch-id")
+                .disabled(model.pending || !model.touchIDEnrolled)
             } else {
                 LabeledContent("Touch ID", value: model.isLocalVault ? L10n("settings.biometrics.unavailable_mac") : L10n("settings.biometrics.unavailable_offline"))
                     .foregroundStyle(.secondary)

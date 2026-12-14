@@ -240,3 +240,151 @@ private final class FillUsernameAndQuickAccessMockDelegate: NativeMessagingVault
     #expect(qaResultResp.acknowledged == true)
 }
 #endif
+
+@Test func vaultLockScreenTouchIDPolicyGuardsAutoPromptAndEmptyReturnInvoke() {
+    // 1. Never auto-prompt when opt-in toggle is OFF (default)
+    #expect(!VaultLockScreenPolicy.shouldAutoPromptTouchID(
+        autoPromptEnabled: false,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false,
+        didAutoTrigger: false,
+        appIsActive: true,
+        mainWindowIsKey: true,
+        mainWindowIsVisible: true,
+        hasAttachedSheet: false
+    ))
+
+    // 2. When ON, only auto-prompt when app is active, main window is key & visible, and no sheet is attached
+    #expect(VaultLockScreenPolicy.shouldAutoPromptTouchID(
+        autoPromptEnabled: true,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false,
+        didAutoTrigger: false,
+        appIsActive: true,
+        mainWindowIsKey: true,
+        mainWindowIsVisible: true,
+        hasAttachedSheet: false
+    ))
+
+    #expect(!VaultLockScreenPolicy.shouldAutoPromptTouchID(
+        autoPromptEnabled: true,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false,
+        didAutoTrigger: false,
+        appIsActive: false,
+        mainWindowIsKey: true,
+        mainWindowIsVisible: true,
+        hasAttachedSheet: false
+    ))
+
+    #expect(!VaultLockScreenPolicy.shouldAutoPromptTouchID(
+        autoPromptEnabled: true,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false,
+        didAutoTrigger: false,
+        appIsActive: true,
+        mainWindowIsKey: false,
+        mainWindowIsVisible: true,
+        hasAttachedSheet: false
+    ))
+
+    #expect(!VaultLockScreenPolicy.shouldAutoPromptTouchID(
+        autoPromptEnabled: true,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false,
+        didAutoTrigger: false,
+        appIsActive: true,
+        mainWindowIsKey: true,
+        mainWindowIsVisible: true,
+        hasAttachedSheet: true
+    ))
+
+    #expect(!VaultLockScreenPolicy.shouldAutoPromptTouchID(
+        autoPromptEnabled: true,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false,
+        didAutoTrigger: true,
+        appIsActive: true,
+        mainWindowIsKey: true,
+        mainWindowIsVisible: true,
+        hasAttachedSheet: false
+    ))
+
+    // 3. Pressing Return on empty master password field invokes Touch ID on demand when locked + enrolled
+    #expect(VaultLockScreenPolicy.shouldInvokeTouchIDOnEmptyPasswordSubmit(
+        passwordIsEmpty: true,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false
+    ))
+
+    #expect(!VaultLockScreenPolicy.shouldInvokeTouchIDOnEmptyPasswordSubmit(
+        passwordIsEmpty: false,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false
+    ))
+
+    #expect(!VaultLockScreenPolicy.shouldInvokeTouchIDOnEmptyPasswordSubmit(
+        passwordIsEmpty: true,
+        phaseIsLocked: true,
+        isOnlineSignIn: false,
+        touchIDEnrolled: false,
+        touchIDHardwareAvailable: true,
+        pending: false
+    ))
+
+    #expect(!VaultLockScreenPolicy.shouldInvokeTouchIDOnEmptyPasswordSubmit(
+        passwordIsEmpty: true,
+        phaseIsLocked: true,
+        isOnlineSignIn: true,
+        touchIDEnrolled: true,
+        touchIDHardwareAvailable: true,
+        pending: false
+    ))
+}
+
+@Test func vaultWindowAndSettingsWireAutoPromptToggleAndInlineTouchID() throws {
+    let thisFile = URL(fileURLWithPath: #filePath)
+    let appleDir = thisFile.deletingLastPathComponent().deletingLastPathComponent()
+
+    let windowSrc = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultWindow.swift"), encoding: .utf8)
+    let settingsSrc = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultSettingsView.swift"), encoding: .utf8)
+    let prefsSrc = try String(contentsOf: appleDir.appendingPathComponent("Claviger/ClavigerPreferences.swift"), encoding: .utf8)
+    let panelSrc = try String(contentsOf: appleDir.appendingPathComponent("Claviger/QuickAccessPanel.swift"), encoding: .utf8)
+
+    #expect(windowSrc.contains("@AppStorage(\"pref.autoPromptTouchID\")"))
+    #expect(windowSrc.contains("VaultLockScreenPolicy.shouldAutoPromptTouchID("))
+    #expect(windowSrc.contains("VaultLockScreenPolicy.shouldInvokeTouchIDOnEmptyPasswordSubmit("))
+    #expect(windowSrc.contains("ClavigerAppDelegate.isMainVaultWindow($0)"))
+    #expect(windowSrc.contains("Image(systemName: \"touchid\")"))
+    #expect(windowSrc.contains("L10n(\"auth.touch_id.return_hint\")"))
+
+    #expect(settingsSrc.contains("settings.biometrics.auto_prompt"))
+    #expect(settingsSrc.contains("$prefs.autoPromptTouchID"))
+    #expect(prefsSrc.contains("pref.autoPromptTouchID"))
+    #expect(prefsSrc.contains("as? Bool ?? false"))
+    #expect(panelSrc.contains("ClavigerPreferences.shared.autoPromptTouchID"))
+}

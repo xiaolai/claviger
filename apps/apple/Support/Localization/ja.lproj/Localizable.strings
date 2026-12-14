@@ -139,6 +139,7 @@
 "auth.title.unlock" = "保管庫をロック解除";
 "auth.touch_id.enable_failed" = "Touch IDを有効にできませんでした。";
 "auth.touch_id.setup_footer" = "このMacでTouch IDによるオフラインロック解除を使用するにはマスターパスワードを確認してください。";
+"auth.touch_id.return_hint" = "Returnキーを押すかTouch IDをクリックしてロック解除";
 "auth.unlock" = "ロック解除";
 "auth.unlock_offline" = "オフラインでロック解除";
 "auth.unlock_with_biometric_fmt" = "%@でロック解除";
@@ -646,6 +647,8 @@
 "settings.autolock.section" = "自動ロック";
 "settings.autolock.sleep" = "Macのスリープ時にロック";
 "settings.biometrics.section" = "生体認証";
+"settings.biometrics.auto_prompt" = "Touch IDを自動で表示";
+"settings.biometrics.auto_prompt_help" = "Clavigerがロック中で最前面にあるときに自動でTouch IDを要求します。";
 "settings.biometrics.unavailable_mac" = "このMacでは利用できません";
 "settings.biometrics.unavailable_offline" = "利用不可（先にオフラインロック解除を有効にしてください）";
 "settings.browser_ext.bridge" = "拡張機能ブリッジ";

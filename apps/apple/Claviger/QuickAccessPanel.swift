@@ -348,6 +348,7 @@ final class QuickAccessController: NSObject, NSWindowDelegate {
     }
 
     func maybeAutoTriggerBiometricUnlock() {
+        guard ClavigerPreferences.shared.autoPromptTouchID else { return }
         guard let model, let panel, sessionState.isPresented else { return }
         let canAccept = canAcceptPanelFocus && (panel.isKeyWindow || activeActivationMode == .nonActivatingOverSecureInput)
         guard touchIDAutoPromptPolicy.shouldAutoTrigger(
