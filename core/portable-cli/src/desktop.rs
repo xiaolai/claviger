@@ -92,7 +92,7 @@ pub unsafe extern "C" fn claviger_desktop_health_free(report: *mut DesktopHealth
 
 fn status(failure: Failure) -> c_int {
     match failure {
-        Failure::Input => 1,
+        Failure::Input | Failure::VaultNotFound | Failure::ImportInvalid => 1,
         Failure::Credentials => 2,
         Failure::AuthenticatorRequired => 3,
         Failure::Network => 4,
@@ -424,7 +424,15 @@ pub unsafe extern "C" fn claviger_desktop_import_commit(
             let fmt_str = unsafe { limited_argument(format, 64)? };
             ImportFormat::parse_str(fmt_str).ok_or(Failure::Input)?
         };
-        vault.desktop_import_commit(Path::new(path_str), fmt, skip_duplicates != 0)
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.desktop_import_commit(
+            Path::new(path_str),
+            fmt,
+            skip_duplicates != 0,
+        ))
     }));
     match result {
         Ok(Ok((updated, summary_json))) => {
@@ -882,6 +890,7 @@ pub unsafe extern "C" fn claviger_desktop_change_lifecycle(
             2 => LifecycleAction::Unarchive,
             3 => LifecycleAction::Trash,
             4 => LifecycleAction::Restore,
+            5 => LifecycleAction::PermanentDelete,
             _ => return Err(Failure::Input),
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -891,6 +900,41 @@ pub unsafe extern "C" fn claviger_desktop_change_lifecycle(
         runtime.block_on(vault.change_desktop_lifecycle(index, action, password))
     }));
     publish(result, result_status)
+}
+
+#[cfg(feature = "lifecycle")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_empty_trash(
+    vault: *const ConnectedVault,
+    password: *const c_char,
+    deleted_count_out: *mut usize,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if !deleted_count_out.is_null() {
+        unsafe { *deleted_count_out = 0 };
+    }
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let password = unsafe { argument(password)? };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.empty_desktop_trash(password))
+    }));
+    match result {
+        Ok(Ok((updated, count))) => {
+            if !deleted_count_out.is_null() {
+                unsafe { *deleted_count_out = count };
+            }
+            publish(Ok(Ok(updated)), result_status)
+        }
+        Ok(Err(err)) => publish(Ok(Err(err)), result_status),
+        Err(p) => publish(Err(p), result_status),
+    }
 }
 
 #[cfg(feature = "edit")]
@@ -1011,6 +1055,26 @@ pub unsafe extern "C" fn claviger_desktop_edit(
                 EditChange::MoveFolder(folder.to_owned())
             }
             5 => EditChange::ChangePassword(value.to_owned()),
+            6 => EditChange::Username(value.to_owned()),
+            7 => EditChange::Website(value.to_owned()),
+            8 => EditChange::Totp(value.to_owned()),
+            9 => EditChange::CardField("cardholderName".to_owned(), value.to_owned()),
+            10 => EditChange::CardField("brand".to_owned(), value.to_owned()),
+            11 => EditChange::CardField("number".to_owned(), value.to_owned()),
+            12 => EditChange::CardField("expMonth".to_owned(), value.to_owned()),
+            13 => EditChange::CardField("expYear".to_owned(), value.to_owned()),
+            14 => EditChange::CardField("code".to_owned(), value.to_owned()),
+            15 => EditChange::IdentityField("firstName".to_owned(), value.to_owned()),
+            16 => EditChange::IdentityField("lastName".to_owned(), value.to_owned()),
+            17 => EditChange::IdentityField("email".to_owned(), value.to_owned()),
+            18 => EditChange::IdentityField("phone".to_owned(), value.to_owned()),
+            19 => EditChange::IdentityField("company".to_owned(), value.to_owned()),
+            20 => EditChange::IdentityField("address1".to_owned(), value.to_owned()),
+            21 => EditChange::IdentityField("city".to_owned(), value.to_owned()),
+            22 => EditChange::IdentityField("country".to_owned(), value.to_owned()),
+            23 => EditChange::SshKeyField("publicKey".to_owned(), value.to_owned()),
+            24 => EditChange::SshKeyField("privateKey".to_owned(), value.to_owned()),
+            25 => EditChange::SshKeyField("keyFingerprint".to_owned(), value.to_owned()),
             _ => return Err(Failure::Input),
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -1154,7 +1218,7 @@ pub unsafe extern "C" fn claviger_desktop_detail_layout(
 }
 
 /// Runs unified RAM-only OmniSearch v2 (`claviger-search`) over active vault items
-/// and returns ranked item indices matching `query`.
+/// using a per-vault-generation cached index and returns ranked item indices matching `query`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claviger_desktop_search(
     vault: *const ConnectedVault,
@@ -1163,48 +1227,142 @@ pub unsafe extern "C" fn claviger_desktop_search(
     let run = || -> Option<DesktopSearch> {
         let vault = unsafe { vault.as_ref() }?;
         let query_str = unsafe { argument(query) }.ok()?;
-        let items = vault.items().ok()?;
-        let id_to_index: HashMap<&str, usize> = items
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, item)| Some((item["id"].as_str()?, idx)))
-            .collect();
-        let mut folder_map = HashMap::new();
-        for f in vault.desktop_folders() {
-            if let (Some(id), Some(name)) = (f["id"].as_str(), f["name"].as_str()) {
-                folder_map.insert(id, name);
-            }
-        }
-        let raw_items: Vec<claviger_native_sdk::claviger_search::RawVaultItem> = items
-            .iter()
-            .map(|item| {
-                claviger_native_sdk::search_ffi::raw_vault_item_from_decrypted_json(
-                    item,
-                    &folder_map,
-                    claviger_native_sdk::claviger_search::LifecycleState::Active,
-                )
-            })
-            .collect();
-        let mut index = claviger_native_sdk::claviger_search::SearchIndex::new();
-        index.rebuild_raw(&raw_items);
-        let req = claviger_native_sdk::claviger_search::SearchRequest {
-            query: query_str.to_owned(),
-            limit: items.len().max(50),
-            ..Default::default()
-        };
-        let resp = index.search(&req);
-        let indices: Vec<usize> = resp
-            .hits
-            .iter()
-            .filter_map(|hit| id_to_index.get(hit.id.as_str()).copied())
-            .collect();
-        index.clear_and_zeroize();
+        let indices = vault.desktop_search_cached(query_str)?;
         Some(DesktopSearch { indices })
     };
     catch_unwind(AssertUnwindSafe(run))
         .ok()
         .flatten()
         .map_or(ptr::null_mut(), |res| Box::into_raw(Box::new(res)))
+}
+
+/// Generates a cryptographically secure random password. Free with `claviger_desktop_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_generate_password(
+    length: usize,
+    uppercase: c_int,
+    lowercase: c_int,
+    digits: c_int,
+    symbols: c_int,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let len = length.clamp(8, 128);
+        let up = uppercase != 0;
+        let lo = lowercase != 0;
+        let di = digits != 0;
+        let sy = symbols != 0;
+        let (up, lo) = if !up && !lo && !di && !sy {
+            (true, true)
+        } else {
+            (up, lo)
+        };
+        claviger_native_sdk::generate_password(len, up, lo, di, sy)
+            .ok()
+            .map_or(ptr::null_mut(), text)
+    })
+}
+
+/// Generates a cryptographically secure random EFF Diceware passphrase. Free with `claviger_desktop_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_generate_passphrase(word_count: usize) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let count = word_count.clamp(3, 12) as u64;
+        claviger_native_sdk::generate_passphrase(count)
+            .ok()
+            .map_or(ptr::null_mut(), text)
+    })
+}
+
+/// Exports the unlocked vault to `destination` as format `1` (encrypted `.claviger`) or `2` (decrypted JSON).
+/// Returns `0` on success or a non-zero desktop status code on error.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_export_vault(
+    vault: *const ConnectedVault,
+    format: c_int,
+    destination: *const c_char,
+    password: *const c_char,
+) -> c_int {
+    ffi_guard(6, || {
+        let run = || -> Result<(), Failure> {
+            let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+            let dest = unsafe { attachment_path(destination)? };
+            let password = unsafe { argument(password)? };
+            vault.desktop_export_vault(format, dest, password)
+        };
+        match run() {
+            Ok(()) => 0,
+            Err(err) => status(err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_folder_create(
+    vault: *const ConnectedVault,
+    name: *const c_char,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let name = unsafe { argument(name)? };
+        let password = unsafe { argument(password)? };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.desktop_folder_create(name, password))
+    }));
+    publish(result, result_status)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_folder_rename(
+    vault: *const ConnectedVault,
+    folder_index: usize,
+    name: *const c_char,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let name = unsafe { argument(name)? };
+        let password = unsafe { argument(password)? };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.desktop_folder_rename(folder_index, name, password))
+    }));
+    publish(result, result_status)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_folder_delete(
+    vault: *const ConnectedVault,
+    folder_index: usize,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let password = unsafe { argument(password)? };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        runtime.block_on(vault.desktop_folder_delete(folder_index, password))
+    }));
+    publish(result, result_status)
 }
 
 #[unsafe(no_mangle)]
@@ -1422,5 +1580,234 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_generator_password_and_passphrase_ffi() {
+        unsafe {
+            let pw_ptr = claviger_desktop_generate_password(24, 1, 1, 1, 1);
+            assert!(!pw_ptr.is_null());
+            let pw = CStr::from_ptr(pw_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(pw_ptr);
+            assert_eq!(pw.len(), 24);
+
+            // All-false flags fall back to uppercase + lowercase and clamp length >= 8
+            let pw2_ptr = claviger_desktop_generate_password(4, 0, 0, 0, 0);
+            assert!(!pw2_ptr.is_null());
+            let pw2 = CStr::from_ptr(pw2_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(pw2_ptr);
+            assert_eq!(pw2.len(), 8);
+
+            let pp_ptr = claviger_desktop_generate_passphrase(5);
+            assert!(!pp_ptr.is_null());
+            let pp = CStr::from_ptr(pp_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(pp_ptr);
+            assert_eq!(pp.split('-').count(), 5);
+        }
+    }
+
+    #[test]
+    fn desktop_local_vault_export_folders_and_cached_search() {
+        let dir = std::env::temp_dir().join(format!("claviger-desktop-wave1-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("Wave1.claviger");
+        let csv_path = dir.join("items.csv");
+        let export_enc = dir.join("exported.claviger");
+        let export_json = dir.join("exported.json");
+
+        std::fs::write(
+            &csv_path,
+            b"name,url,username,password,note\nAlpha Bank,https://alpha.example,alice,Pass!1234,finance\nBeta Mail,https://beta.example,bob,Pass!5678,mail\n",
+        )
+        .unwrap();
+
+        let v_c = CString::new(vault_path.to_str().unwrap()).unwrap();
+        let pw_c = CString::new("Wave1Master!2026").unwrap();
+        let csv_c = CString::new(csv_path.to_str().unwrap()).unwrap();
+        let enc_c = CString::new(export_enc.to_str().unwrap()).unwrap();
+        let json_c = CString::new(export_json.to_str().unwrap()).unwrap();
+        let folder1_c = CString::new("Work").unwrap();
+        let folder2_c = CString::new("Engineering").unwrap();
+        let q1_c = CString::new("alpha").unwrap();
+        let q2_c = CString::new("beta").unwrap();
+
+        unsafe {
+            let mut st: c_int = -1;
+            let v0 = claviger_desktop_create_local_vault(v_c.as_ptr(), pw_c.as_ptr(), ptr::null(), &mut st);
+            assert_eq!(st, 0);
+            assert!(!v0.is_null());
+
+            // Import 2 items
+            let v1 = claviger_desktop_import_commit(v0, csv_c.as_ptr(), ptr::null(), 1, ptr::null_mut(), &mut st);
+            assert_eq!(st, 0);
+            claviger_desktop_close(v0);
+            assert_eq!(claviger_desktop_count(v1), 2);
+
+            // Cached OmniSearch across multiple queries on the same vault generation
+            let s1 = claviger_desktop_search(v1, q1_c.as_ptr());
+            assert!(!s1.is_null());
+            assert_eq!(claviger_desktop_search_count(s1), 1);
+            claviger_desktop_search_free(s1);
+
+            let s2 = claviger_desktop_search(v1, q2_c.as_ptr());
+            assert!(!s2.is_null());
+            assert_eq!(claviger_desktop_search_count(s2), 1);
+            claviger_desktop_search_free(s2);
+
+            // Folder CRUD: create -> rename -> delete
+            let v2 = claviger_desktop_folder_create(v1, folder1_c.as_ptr(), pw_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            assert_eq!(claviger_desktop_folder_count(v2), 1);
+            let fn_ptr = claviger_desktop_folder_name(v2, 0);
+            assert_eq!(CStr::from_ptr(fn_ptr).to_str().unwrap(), "Work");
+            claviger_desktop_free(fn_ptr);
+            claviger_desktop_close(v1);
+
+            let v3 = claviger_desktop_folder_rename(v2, 0, folder2_c.as_ptr(), pw_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            let fn2_ptr = claviger_desktop_folder_name(v3, 0);
+            assert_eq!(CStr::from_ptr(fn2_ptr).to_str().unwrap(), "Engineering");
+            claviger_desktop_free(fn2_ptr);
+            claviger_desktop_close(v2);
+
+            // Export Encrypted .claviger & Decrypted JSON
+            assert_eq!(claviger_desktop_export_vault(v3, 1, enc_c.as_ptr(), pw_c.as_ptr()), 0);
+            assert_eq!(claviger_desktop_export_vault(v3, 2, json_c.as_ptr(), pw_c.as_ptr()), 0);
+
+            // Verify encrypted export re-opens with the same password and has 2 items + 1 folder
+            let reopened = claviger_desktop_open_local_vault(enc_c.as_ptr(), pw_c.as_ptr(), ptr::null(), &mut st);
+            assert_eq!(st, 0);
+            assert_eq!(claviger_desktop_count(reopened), 2);
+            assert_eq!(claviger_desktop_folder_count(reopened), 1);
+            claviger_desktop_close(reopened);
+
+            // Verify decrypted JSON export is valid Bitwarden JSON
+            let exported_doc: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&export_json).unwrap()).unwrap();
+            assert_eq!(exported_doc["encrypted"], false);
+            assert_eq!(exported_doc["items"].as_array().unwrap().len(), 2);
+            assert_eq!(exported_doc["folders"].as_array().unwrap().len(), 1);
+
+            // Delete folder
+            let v4 = claviger_desktop_folder_delete(v3, 0, pw_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            assert_eq!(claviger_desktop_folder_count(v4), 0);
+            claviger_desktop_close(v3);
+            claviger_desktop_close(v4);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(all(feature = "create", feature = "edit", feature = "lifecycle"))]
+    #[test]
+    fn desktop_local_vault_full_crud_ssh_key_and_empty_trash() {
+        let dir = std::env::temp_dir().join(format!("claviger-desktop-crud-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("Crud.claviger");
+        let v_c = CString::new(vault_path.to_str().unwrap()).unwrap();
+        let pw_c = CString::new("CrudMaster!2026").unwrap();
+
+        unsafe {
+            let mut st: c_int = -1;
+            let v0 = claviger_desktop_create_local_vault(v_c.as_ptr(), pw_c.as_ptr(), ptr::null(), &mut st);
+            assert_eq!(st, 0);
+            assert_eq!(claviger_desktop_can_create(v0), 1);
+
+            // Create a Login item
+            let name1 = CString::new("GitHub").unwrap();
+            let k_user = CString::new("username").unwrap();
+            let v_user = CString::new("octocat").unwrap();
+            let k_pass = CString::new("password").unwrap();
+            let v_pass = CString::new("OldPass!123").unwrap();
+            let fields = [
+                CreateField { name: k_user.as_ptr(), value: v_user.as_ptr() },
+                CreateField { name: k_pass.as_ptr(), value: v_pass.as_ptr() },
+            ];
+            let plan1 = claviger_desktop_prepare_create(v0, 1, name1.as_ptr(), fields.as_ptr(), 2, pw_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            assert!(!plan1.is_null());
+            let id1 = claviger_desktop_submit_create(v0, plan1, pw_c.as_ptr(), &mut st);
+            claviger_desktop_free(plan1);
+            assert_eq!(st, 0);
+            assert!(!id1.is_null());
+            claviger_desktop_free(id1);
+
+            // Create an SSH Key item (VAULT_TYPE_SSH_KEY = 5)
+            let name2 = CString::new("Prod Deploy Key").unwrap();
+            let k_pub = CString::new("publicKey").unwrap();
+            let v_pub = CString::new("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest").unwrap();
+            let k_fp = CString::new("keyFingerprint").unwrap();
+            let v_fp = CString::new("SHA256:testfingerprint").unwrap();
+            let ssh_fields = [
+                CreateField { name: k_pub.as_ptr(), value: v_pub.as_ptr() },
+                CreateField { name: k_fp.as_ptr(), value: v_fp.as_ptr() },
+            ];
+            let plan2 = claviger_desktop_prepare_create(v0, 5, name2.as_ptr(), ssh_fields.as_ptr(), 2, pw_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            let id2 = claviger_desktop_submit_create(v0, plan2, pw_c.as_ptr(), &mut st);
+            claviger_desktop_free(plan2);
+            assert_eq!(st, 0);
+            claviger_desktop_free(id2);
+
+            // Sync reloads local vault from disk
+            let v1 = claviger_desktop_sync(v0, &mut st);
+            assert_eq!(st, 0);
+            claviger_desktop_close(v0);
+            assert_eq!(claviger_desktop_count(v1), 2);
+            assert_eq!(claviger_desktop_editable(v1, 0), 1);
+            assert_eq!(claviger_desktop_password_editable(v1, 0), 1);
+            assert_eq!(claviger_desktop_matches_type(v1, 0, 1), 1);
+            assert_eq!(claviger_desktop_matches_type(v1, 1, 5), 1);
+
+            // Edit Username (field 6) & Password (field 5) on Login
+            let new_user = CString::new("octocat-new").unwrap();
+            let v2 = claviger_desktop_edit(v1, 0, 6, new_user.as_ptr(), pw_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            claviger_desktop_close(v1);
+            let desc_ptr = claviger_desktop_describe(v2, 0, pw_c.as_ptr());
+            let desc = CStr::from_ptr(desc_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(desc_ptr);
+            assert!(desc.contains("octocat-new"));
+
+            // Trash both items, then Empty Trash
+            let v3 = claviger_desktop_change_lifecycle(v2, 0, 3, pw_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            claviger_desktop_close(v2);
+            assert_eq!(claviger_desktop_count(v3), 1);
+
+            let v4 = claviger_desktop_change_lifecycle(v3, 0, 3, pw_c.as_ptr(), &mut st);
+            assert_eq!(st, 0);
+            claviger_desktop_close(v3);
+            assert_eq!(claviger_desktop_count(v4), 0);
+            assert_eq!(claviger_desktop_lifecycle_count(v4), 2);
+
+            let mut emptied: usize = 0;
+            let v5 = claviger_desktop_empty_trash(v4, pw_c.as_ptr(), &mut emptied, &mut st);
+            assert_eq!(st, 0);
+            assert_eq!(emptied, 2);
+            assert_eq!(claviger_desktop_lifecycle_count(v5), 0);
+            claviger_desktop_close(v4);
+            claviger_desktop_close(v5);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_failure_splits_vault_not_found_and_import_invalid() {
+        let missing = Path::new("/tmp/claviger-nonexistent-vault-1449.claviger");
+        let err = ConnectedVault::open_local(missing, "pass", None).err().unwrap();
+        assert!(matches!(err, Failure::VaultNotFound));
+
+        let bad_imp = Path::new("/tmp/claviger-nonexistent-import-1449.csv");
+        let imp_err = crate::local_vault::preview_import_file_against_items(
+            bad_imp,
+            claviger_native_sdk::claviger_import::ImportFormat::Auto,
+            &[],
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(imp_err, Failure::ImportInvalid));
     }
 }

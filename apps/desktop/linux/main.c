@@ -18,7 +18,9 @@ typedef struct {
     GtkWidget *window, *login, *content, *status, *lock, *sync;
     GtkWidget *health, *health_window;
     GtkWidget *import_btn, *import_dialog, *empty_import_box;
-    GtkFileChooserNative *import_picker;
+    GtkWidget *generator_btn, *export_btn, *generator_window, *export_dialog, *folder_bar;
+    GtkFileChooserNative *import_picker, *export_picker;
+    int pending_export_format;
     GtkWidget *qa_window, *qa_search, *qa_rows, *qa_hint;
     ClavigerQuickAccessState qa;
     gboolean start_quick_access;
@@ -30,8 +32,8 @@ typedef struct {
     char *detail_text;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     GtkWidget *edit_choice;
-    GtkWidget *states, *change_state, *trash_item, *reveal, *code;
-    GtkWidget *edit_panel, *edit_scroll, *edit_text, *edit_password, *edit_save, *edit_kinds[6];
+    GtkWidget *states, *change_state, *trash_item, *perm_delete, *empty_trash, *reveal, *code;
+    GtkWidget *edit_panel, *edit_scroll, *edit_text, *edit_password, *edit_save, *edit_kinds[10];
     GtkWidget *create, *create_dialog;
     GtkWidget *attachment_actions, *attachment_add, *attachment_remove, *attachment_retry, *attachment_discard;
     GtkWidget *attachment_confirmation;
@@ -44,7 +46,7 @@ typedef struct {
     ClavigerDesktopVault *vault;
     guint generation, hidden_fields, idle, clipboard_clear;
     char *clipboard_secret;
-    gboolean pending, smoke, offline, keep_cache, locked;
+    gboolean pending, smoke, offline, local_vault, keep_cache, locked;
     int smoke_result;
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     DesktopFixture *fixture;
@@ -359,7 +361,12 @@ static void refresh_filters(App *app, const ClavigerDesktopVault *next) {
     guint retained = selected < VAULT_FILTER_FOLDER ? selected : VAULT_FILTER_ALL;
     char *old_id = selected != GTK_INVALID_LIST_POSITION && selected >= VAULT_FILTER_FOLDER ?
         claviger_desktop_folder_id(app->vault, selected - VAULT_FILTER_FOLDER) : NULL;
-    const char *base[] = {"All items", "Favorites", "No folder", NULL};
+    const char *base[] = {
+        claviger_tr(CLAVIGER_STR_ALL_ITEMS),
+        claviger_tr(CLAVIGER_STR_FAVORITES),
+        claviger_tr(CLAVIGER_STR_UNFILED),
+        NULL
+    };
     GtkStringList *options = gtk_string_list_new(next ? base : NULL);
     for (size_t i = 0, count = claviger_desktop_folder_count(next); i < count; ++i) {
         char *name = claviger_desktop_folder_name(next, i);
@@ -385,6 +392,15 @@ static void visibility(App *app) {
     gtk_widget_set_visible(app->content, active);
     gtk_widget_set_visible(app->lock, active);
     gtk_widget_set_visible(app->health, active);
+    if (app->generator_btn) gtk_widget_set_visible(app->generator_btn, active);
+    if (app->export_btn) {
+        gtk_widget_set_visible(app->export_btn, active);
+        gtk_widget_set_sensitive(app->export_btn, active && !app->pending);
+    }
+    if (app->folder_bar) {
+        gtk_widget_set_visible(app->folder_bar, active && !app->offline);
+        gtk_widget_set_sensitive(app->folder_bar, active && !app->offline && !app->pending);
+    }
     gtk_widget_set_visible(app->sync, active && !app->offline);
     gtk_widget_set_sensitive(app->sync, !app->pending);
     gboolean can_import = active && claviger_desktop_can_import(app->vault);
@@ -418,6 +434,11 @@ static void lock(App *app) {
     if (health_window) gtk_window_destroy(GTK_WINDOW(health_window));
     GtkWidget *local_dialog = g_steal_pointer(&app->local_dialog);
     if (local_dialog) gtk_window_destroy(GTK_WINDOW(local_dialog));
+    GtkWidget *gen_win = g_steal_pointer(&app->generator_window);
+    if (gen_win) gtk_window_destroy(GTK_WINDOW(gen_win));
+    GtkWidget *exp_dlg = g_steal_pointer(&app->export_dialog);
+    if (exp_dlg) gtk_window_destroy(GTK_WINDOW(exp_dlg));
+    app->local_vault = FALSE;
     GtkWidget *import_dialog = g_steal_pointer(&app->import_dialog);
     if (import_dialog) gtk_window_destroy(GTK_WINDOW(import_dialog));
     if (app->import_picker) {
@@ -527,14 +548,21 @@ static void describe(App *app) {
     claviger_desktop_free(value);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     int state = claviger_desktop_lifecycle_state(app->vault, index);
+    int view_state = (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(app->states)) + VAULT_ACTIVE;
     gboolean editable = state && claviger_desktop_lifecycle_editable(app->vault, index);
     gboolean enabled = editable && !app->pending && !app->writes_need_sync;
-    gtk_button_set_label(GTK_BUTTON(app->change_state), state == VAULT_TRASHED ? "Restore" :
-                         state == VAULT_ARCHIVED ? "Unarchive" : "Archive");
+    gtk_button_set_label(GTK_BUTTON(app->change_state),
+                         state == VAULT_TRASHED ? claviger_tr(CLAVIGER_STR_RESTORE) :
+                         state == VAULT_ARCHIVED ? claviger_tr(CLAVIGER_STR_UNARCHIVE) :
+                                                   claviger_tr(CLAVIGER_STR_ARCHIVE));
     gtk_widget_set_visible(app->change_state, editable);
     gtk_widget_set_visible(app->trash_item, editable && state != VAULT_TRASHED);
+    gtk_widget_set_visible(app->perm_delete, editable && state == VAULT_TRASHED);
+    gtk_widget_set_visible(app->empty_trash, view_state == VAULT_TRASHED && !app->offline);
     gtk_widget_set_sensitive(app->change_state, enabled);
     gtk_widget_set_sensitive(app->trash_item, enabled);
+    gtk_widget_set_sensitive(app->perm_delete, enabled);
+    gtk_widget_set_sensitive(app->empty_trash, !app->pending && !app->writes_need_sync && !app->offline);
     gboolean can_edit = state == VAULT_ACTIVE && claviger_desktop_editable(app->vault, index);
     gtk_widget_set_visible(app->edit_kinds[5],
                            can_edit && claviger_desktop_password_editable(app->vault, index));
@@ -543,7 +571,7 @@ static void describe(App *app) {
     gtk_widget_set_sensitive(app->reveal, state == VAULT_ACTIVE);
     gtk_widget_set_sensitive(app->code, state == VAULT_ACTIVE);
     if (state == VAULT_ARCHIVED || state == VAULT_TRASHED)
-        output(app, state == VAULT_ARCHIVED ? "Archived item" : "Item in Trash");
+        output(app, state == VAULT_ARCHIVED ? claviger_tr(CLAVIGER_STR_ARCHIVE) : claviger_tr(CLAVIGER_STR_TRASH));
 #endif
 }
 
@@ -687,7 +715,8 @@ static void login_finished(GObject *source, GAsyncResult *result, gpointer data)
     if (login->local_mode) {
         refresh_filters(app, vault);
         app->vault = vault;
-        app->offline = TRUE;
+        app->offline = FALSE;
+        app->local_vault = TRUE;
         app->keep_cache = FALSE;
         gtk_label_set_text(GTK_LABEL(app->status), login->local_path ? login->local_path : "");
         visibility(app);
@@ -715,8 +744,14 @@ typedef struct {
     ClavigerDesktopVault *current;
     guint generation;
     int status;
+    int folder_op; /* 1=create, 2=rename, 3=delete */
+    size_t folder_index;
+    char *folder_name;
+    char *folder_proof;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     int action;
+    gboolean empty_trash;
+    size_t emptied_count;
     size_t item;
     char *proof, *edit_value;
     int edit_field;
@@ -726,6 +761,8 @@ typedef struct {
 
 static void free_sync(gpointer data) {
     Sync *sync = data;
+    shred(sync->folder_name);
+    shred(sync->folder_proof);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     shred(sync->proof);
     shred(sync->edit_value);
@@ -739,8 +776,29 @@ static void sync_worker(GTask *task, gpointer source, gpointer data, GCancellabl
     (void)cancel;
     Sync *sync = data;
     ClavigerDesktopVault *updated;
+    if (sync->folder_op == 1) {
+        updated = claviger_desktop_folder_create(sync->current, sync->folder_name, sync->folder_proof, &sync->status);
+        shred(sync->folder_proof);
+        shred(sync->folder_name);
+        sync->folder_proof = NULL;
+        sync->folder_name = NULL;
+    } else if (sync->folder_op == 2) {
+        updated = claviger_desktop_folder_rename(sync->current, sync->folder_index, sync->folder_name, sync->folder_proof, &sync->status);
+        shred(sync->folder_proof);
+        shred(sync->folder_name);
+        sync->folder_proof = NULL;
+        sync->folder_name = NULL;
+    } else if (sync->folder_op == 3) {
+        updated = claviger_desktop_folder_delete(sync->current, sync->folder_index, sync->folder_proof, &sync->status);
+        shred(sync->folder_proof);
+        sync->folder_proof = NULL;
+    } else
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    if (sync->edit_field) {
+    if (sync->empty_trash) {
+        updated = claviger_desktop_empty_trash(sync->current, sync->proof, &sync->emptied_count, &sync->status);
+        shred(sync->proof);
+        sync->proof = NULL;
+    } else if (sync->edit_field) {
         updated = claviger_desktop_edit(sync->current, sync->item, sync->edit_field, sync->edit_value,
                                         sync->proof, &sync->status);
         shred(sync->proof);
@@ -829,7 +887,11 @@ static void sync_finished(GObject *source, GAsyncResult *result, gpointer data) 
         gtk_editable_get_text(GTK_EDITABLE(app->email)), app->vault);
     populate(app);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    if (sync->attachment_saved)
+    if (sync->empty_trash) {
+        char *msg = g_strdup_printf(claviger_tr(CLAVIGER_STR_TRASH_EMPTIED_FMT), (int)sync->emptied_count);
+        gtk_label_set_text(GTK_LABEL(app->status), msg);
+        g_free(msg);
+    } else if (sync->attachment_saved)
         gtk_label_set_text(GTK_LABEL(app->status), saved ? "Attachment change confirmed." :
             "Attachment change confirmed. The offline snapshot could not be saved.");
     else if (sync->created || sync->edit_field)
@@ -908,7 +970,7 @@ static void edit_kind_changed(GtkCheckButton *button, gpointer data) {
     guint kind = selected_edit_kind(app);
     gtk_text_buffer_set_text(edit_buffer(app), "", -1);
     gtk_editable_set_text(GTK_EDITABLE(app->edit_password), "");
-    gtk_widget_set_visible(app->edit_scroll, kind < 2);
+    gtk_widget_set_visible(app->edit_scroll, kind < 2 || kind >= 6);
     gtk_widget_set_visible(app->edit_password, kind == 5);
     GtkStringList *names = GTK_STRING_LIST(gtk_drop_down_get_model(GTK_DROP_DOWN(app->edit_choice)));
     gtk_string_list_splice(names, 0, g_list_model_get_n_items(G_LIST_MODEL(names)), NULL);
@@ -943,13 +1005,17 @@ static void begin_edit(GtkWidget *button, gpointer data) {
     if (!claviger_desktop_editable(app->vault, item)) return;
     guint kind = selected_edit_kind(app);
     if (kind >= G_N_ELEMENTS(app->edit_kinds)) return;
-    int field = kind == 0 ? ITEM_EDIT_NAME : ITEM_EDIT_NOTES;
+    int field = kind == 0 ? ITEM_EDIT_NAME :
+                kind == 6 ? ITEM_EDIT_USERNAME :
+                kind == 7 ? ITEM_EDIT_WEBSITE :
+                kind == 8 ? ITEM_EDIT_TOTP :
+                kind == 9 ? ITEM_EDIT_SSH_PUBLIC_KEY : ITEM_EDIT_NOTES;
     char *value;
     if (kind == 5) {
         if (!claviger_desktop_password_editable(app->vault, item)) return;
         field = ITEM_EDIT_PASSWORD;
         value = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->edit_password)));
-    } else if (kind >= 3) {
+    } else if (kind == 3 || kind == 4) {
         guint choice = gtk_drop_down_get_selected(GTK_DROP_DOWN(app->edit_choice));
         if (choice == 0 || choice == GTK_INVALID_LIST_POSITION) {
             gtk_label_set_text(GTK_LABEL(app->status), kind == 3 ?
@@ -965,7 +1031,7 @@ static void begin_edit(GtkWidget *button, gpointer data) {
         gtk_text_buffer_get_bounds(edit_buffer(app), &first, &last);
         value = kind == 2 ? g_strdup("") : gtk_text_buffer_get_text(edit_buffer(app), &first, &last, FALSE);
     }
-    if (kind == 0) g_strstrip(value);
+    if (kind == 0 || kind >= 6) g_strstrip(value);
     if (kind == 5 && (!value[0] || strlen(value) > 4096)) {
         shred(value);
         gtk_label_set_text(GTK_LABEL(app->status), "Enter a new password of at most 4096 UTF-8 bytes.");
@@ -2127,10 +2193,13 @@ static const CreateInput create_inputs[] = {
     {VAULT_TYPE_IDENTITY, "ssn", "Social security number", TRUE},
     {VAULT_TYPE_IDENTITY, "passportNumber", "Passport number", TRUE},
     {VAULT_TYPE_IDENTITY, "licenseNumber", "License number", TRUE},
+    {VAULT_TYPE_SSH_KEY, "publicKey", "Public key", FALSE},
+    {VAULT_TYPE_SSH_KEY, "privateKey", "Private key", TRUE},
+    {VAULT_TYPE_SSH_KEY, "keyFingerprint", "Fingerprint", FALSE},
 };
 
 typedef struct {
-    GtkWidget *kinds[4], *name, *proof, *message, *rows[G_N_ELEMENTS(create_inputs)];
+    GtkWidget *kinds[5], *name, *proof, *message, *rows[G_N_ELEMENTS(create_inputs)];
     GtkWidget *inputs[G_N_ELEMENTS(create_inputs)];
     int kind;
     gboolean retry;
@@ -2290,11 +2359,14 @@ static void begin_create(GtkWidget *control, gpointer data) {
     App *app = data;
     if (app->pending || app->downloading || app->attachment_picker || app->create_dialog ||
         !claviger_desktop_can_create(app->vault)) return;
-    int pending = desktop_create_pending(gtk_editable_get_text(GTK_EDITABLE(app->server)),
+    int pending = 0;
+    if (!app->local_vault) {
+        pending = desktop_create_pending(gtk_editable_get_text(GTK_EDITABLE(app->server)),
                                          gtk_editable_get_text(GTK_EDITABLE(app->email)));
-    if (pending < 0) {
-        gtk_label_set_text(GTK_LABEL(app->status), "The local create journal is unavailable.");
-        return;
+        if (pending < 0) {
+            gtk_label_set_text(GTK_LABEL(app->status), "The local create journal is unavailable.");
+            return;
+        }
     }
     activity(app);
     GtkWidget *dialog = gtk_window_new();
@@ -2315,7 +2387,13 @@ static void begin_create(GtkWidget *control, gpointer data) {
     gtk_widget_set_margin_bottom(body, 10);
     gtk_window_set_child(GTK_WINDOW(dialog), body);
     if (!pending) {
-        const char *kinds[] = {"Login", "Secure note", "Card", "Identity"};
+        const char *kinds[] = {
+            claviger_tr(CLAVIGER_STR_LOGINS),
+            claviger_tr(CLAVIGER_STR_SECURE_NOTES),
+            claviger_tr(CLAVIGER_STR_CARDS),
+            claviger_tr(CLAVIGER_STR_IDENTITIES),
+            claviger_tr(CLAVIGER_STR_SSH_KEYS),
+        };
         GtkWidget *choices = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
         gtk_accessible_update_property(GTK_ACCESSIBLE(choices), GTK_ACCESSIBLE_PROPERTY_LABEL, "Item type", -1);
         gtk_box_append(GTK_BOX(body), choices);
@@ -3046,6 +3124,370 @@ static void show_quick_access(App *app) {
     gtk_widget_grab_focus(app->qa_search);
 }
 
+typedef struct {
+    App *app;
+    GtkWidget *output, *chk_passphrase, *chk_upper, *chk_lower, *chk_digits, *chk_symbols;
+} GtkGeneratorState;
+
+static void gtk_generator_refresh(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    GtkGeneratorState *st = data;
+    gboolean pp = gtk_check_button_get_active(GTK_CHECK_BUTTON(st->chk_passphrase));
+    char *gen = pp
+        ? claviger_desktop_generate_passphrase(5)
+        : claviger_desktop_generate_password(
+              20,
+              gtk_check_button_get_active(GTK_CHECK_BUTTON(st->chk_upper)),
+              gtk_check_button_get_active(GTK_CHECK_BUTTON(st->chk_lower)),
+              gtk_check_button_get_active(GTK_CHECK_BUTTON(st->chk_digits)),
+              gtk_check_button_get_active(GTK_CHECK_BUTTON(st->chk_symbols)));
+    if (gen) {
+        gtk_editable_set_text(GTK_EDITABLE(st->output), gen);
+        claviger_desktop_free(gen);
+    }
+}
+
+static void gtk_generator_copy(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    GtkGeneratorState *st = data;
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(st->output));
+    if (text && *text) {
+        copy_qa_secret_to_clipboard(st->app, text, claviger_tr(CLAVIGER_STR_GENERATOR_PASSWORD));
+    }
+    if (st->app->generator_window) {
+        GtkWidget *w = g_steal_pointer(&st->app->generator_window);
+        gtk_window_destroy(GTK_WINDOW(w));
+    }
+}
+
+static gboolean gtk_generator_close(GtkWindow *win, gpointer data) {
+    (void)win;
+    App *app = data;
+    app->generator_window = NULL;
+    return FALSE;
+}
+
+static void show_generator(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    App *app = data;
+    if (!app->vault || app->smoke) return;
+    if (app->generator_window) { gtk_window_present(GTK_WINDOW(app->generator_window)); return; }
+    GtkWidget *win = gtk_window_new();
+    app->generator_window = win;
+    gtk_window_set_title(GTK_WINDOW(win), claviger_tr(CLAVIGER_STR_GENERATOR_TITLE));
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(win), 400, 230);
+    GtkGeneratorState *st = g_new0(GtkGeneratorState, 1);
+    st->app = app;
+    g_object_set_data_full(G_OBJECT(win), "gen-state", st, g_free);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 14);
+    gtk_widget_set_margin_end(box, 14);
+    gtk_widget_set_margin_top(box, 12);
+    gtk_widget_set_margin_bottom(box, 12);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+    st->output = gtk_entry_new();
+    gtk_editable_set_editable(GTK_EDITABLE(st->output), FALSE);
+    gtk_box_append(GTK_BOX(box), st->output);
+    st->chk_passphrase = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_GENERATOR_PASSPHRASE));
+    st->chk_upper = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_GENERATOR_UPPERCASE));
+    st->chk_lower = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_GENERATOR_LOWERCASE));
+    st->chk_digits = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_GENERATOR_DIGITS));
+    st->chk_symbols = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_GENERATOR_SYMBOLS));
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(st->chk_upper), TRUE);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(st->chk_lower), TRUE);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(st->chk_digits), TRUE);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(st->chk_symbols), TRUE);
+    gtk_box_append(GTK_BOX(box), st->chk_passphrase);
+    GtkWidget *opts = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(opts), st->chk_upper);
+    gtk_box_append(GTK_BOX(opts), st->chk_lower);
+    gtk_box_append(GTK_BOX(box), opts);
+    GtkWidget *opts2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(opts2), st->chk_digits);
+    gtk_box_append(GTK_BOX(opts2), st->chk_symbols);
+    gtk_box_append(GTK_BOX(box), opts2);
+    g_signal_connect(st->chk_passphrase, "toggled", G_CALLBACK(gtk_generator_refresh), st);
+    g_signal_connect(st->chk_upper, "toggled", G_CALLBACK(gtk_generator_refresh), st);
+    g_signal_connect(st->chk_lower, "toggled", G_CALLBACK(gtk_generator_refresh), st);
+    g_signal_connect(st->chk_digits, "toggled", G_CALLBACK(gtk_generator_refresh), st);
+    g_signal_connect(st->chk_symbols, "toggled", G_CALLBACK(gtk_generator_refresh), st);
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(box), bar);
+    button(bar, claviger_tr(CLAVIGER_STR_GENERATOR_REGENERATE), G_CALLBACK(gtk_generator_refresh), st);
+    GtkWidget *copy_btn = button(bar, claviger_tr(CLAVIGER_STR_GENERATOR_COPY), G_CALLBACK(gtk_generator_copy), st);
+    gtk_widget_add_css_class(copy_btn, "suggested-action");
+    g_signal_connect(win, "close-request", G_CALLBACK(gtk_generator_close), app);
+    gtk_generator_refresh(NULL, st);
+    gtk_window_present(GTK_WINDOW(win));
+}
+
+static void export_picker_response(GtkNativeDialog *dialog, int response, gpointer data) {
+    App *app = data;
+    app->export_picker = NULL;
+    if (response == GTK_RESPONSE_ACCEPT && app->vault) {
+        GFile *file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dialog));
+        char *dest = file ? g_file_get_path(file) : NULL;
+        if (file) g_object_unref(file);
+        char *proof = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
+        gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
+        if (dest && proof && *proof) {
+            int st = claviger_desktop_export_vault(app->vault, app->pending_export_format, dest, proof);
+            gtk_label_set_text(GTK_LABEL(app->status),
+                st == 0 ? claviger_tr(CLAVIGER_STR_EXPORT_SUCCESS) : claviger_tr(CLAVIGER_STR_EXPORT_FAILED));
+        } else {
+            gtk_label_set_text(GTK_LABEL(app->status), "Enter the master password to confirm this change.");
+        }
+        shred(proof);
+        g_free(dest);
+    }
+    g_object_unref(dialog);
+}
+
+static void start_export_format(GtkWidget *widget, gpointer data) {
+    App *app = data;
+    int fmt = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "export-fmt"));
+    GtkWidget *dlg = g_steal_pointer(&app->export_dialog);
+    if (dlg) gtk_window_destroy(GTK_WINDOW(dlg));
+    if (!app->vault) return;
+    app->pending_export_format = fmt;
+    GtkFileChooserNative *picker = gtk_file_chooser_native_new(
+        claviger_tr(CLAVIGER_STR_EXPORT_VAULT), GTK_WINDOW(app->window),
+        GTK_FILE_CHOOSER_ACTION_SAVE, claviger_tr(CLAVIGER_STR_SAVE), claviger_tr(CLAVIGER_STR_CANCEL));
+    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(picker),
+        fmt == VAULT_EXPORT_ENCRYPTED ? "vault-export.claviger" : "vault-export.json");
+    app->export_picker = picker;
+    g_signal_connect(picker, "response", G_CALLBACK(export_picker_response), app);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(picker));
+}
+
+static void begin_export_vault(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    App *app = data;
+    if (!app->vault || app->pending || app->smoke) return;
+    if (!*gtk_editable_get_text(GTK_EDITABLE(app->proof))) {
+        gtk_label_set_text(GTK_LABEL(app->status), "Enter the master password to confirm this change.");
+        gtk_widget_grab_focus(app->proof);
+        return;
+    }
+    if (app->export_dialog) { gtk_window_present(GTK_WINDOW(app->export_dialog)); return; }
+    GtkWidget *win = gtk_window_new();
+    app->export_dialog = win;
+    gtk_window_set_title(GTK_WINDOW(win), claviger_tr(CLAVIGER_STR_EXPORT_VAULT));
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+    GtkWidget *b_enc = button(box, claviger_tr(CLAVIGER_STR_EXPORT_ENCRYPTED), G_CALLBACK(start_export_format), app);
+    g_object_set_data(G_OBJECT(b_enc), "export-fmt", GINT_TO_POINTER(VAULT_EXPORT_ENCRYPTED));
+    gtk_widget_add_css_class(b_enc, "suggested-action");
+    GtkWidget *b_json = button(box, claviger_tr(CLAVIGER_STR_EXPORT_JSON), G_CALLBACK(start_export_format), app);
+    g_object_set_data(G_OBJECT(b_json), "export-fmt", GINT_TO_POINTER(VAULT_EXPORT_JSON));
+    gtk_window_present(GTK_WINDOW(win));
+}
+
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+typedef struct {
+    App *app;
+    int mode; /* 1=perm_delete, 2=empty_trash, 3=delete_folder */
+    size_t index;
+    GtkWidget *dialog;
+} ConfirmActionCtx;
+
+static void confirm_action_yes(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    ConfirmActionCtx *ctx = data;
+    App *app = ctx->app;
+    int mode = ctx->mode;
+    size_t idx = ctx->index;
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+    if (!app->vault || app->offline || app->pending) return;
+    char *proof = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
+    gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
+    if (!*proof) {
+        shred(proof);
+        gtk_label_set_text(GTK_LABEL(app->status), "Enter the master password to confirm this change.");
+        gtk_widget_grab_focus(app->proof);
+        return;
+    }
+    Sync *sync = g_new0(Sync, 1);
+    if (mode == 1) {
+        sync->item = idx;
+        sync->proof = proof;
+        sync->action = ITEM_PERMANENT_DELETE;
+        start_sync(app, sync, claviger_tr(CLAVIGER_STR_PERMANENT_DELETE));
+    } else if (mode == 2) {
+        sync->proof = proof;
+        sync->empty_trash = TRUE;
+        start_sync(app, sync, claviger_tr(CLAVIGER_STR_EMPTY_TRASH));
+    } else if (mode == 3) {
+        sync->folder_op = 3;
+        sync->folder_index = idx;
+        sync->folder_proof = proof;
+        start_sync(app, sync, claviger_tr(CLAVIGER_STR_DELETE_FOLDER));
+    } else {
+        shred(proof);
+        g_free(sync);
+    }
+}
+
+static void confirm_action_no(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    GtkWidget *dlg = data;
+    gtk_window_destroy(GTK_WINDOW(dlg));
+}
+
+static void show_confirm_dialog(App *app, const char *title, const char *body_text, int mode, size_t idx) {
+    GtkWidget *win = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(win), title);
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+    GtkWidget *lbl = gtk_label_new(body_text);
+    gtk_label_set_wrap(GTK_LABEL(lbl), TRUE);
+    gtk_box_append(GTK_BOX(box), lbl);
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(bar, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(box), bar);
+    button(bar, claviger_tr(CLAVIGER_STR_CANCEL), G_CALLBACK(confirm_action_no), win);
+    ConfirmActionCtx *ctx = g_new0(ConfirmActionCtx, 1);
+    ctx->app = app;
+    ctx->mode = mode;
+    ctx->index = idx;
+    ctx->dialog = win;
+    g_object_set_data_full(G_OBJECT(win), "confirm-ctx", ctx, g_free);
+    GtkWidget *ok = button(bar, title, G_CALLBACK(confirm_action_yes), ctx);
+    gtk_widget_add_css_class(ok, "destructive-action");
+    gtk_window_present(GTK_WINDOW(win));
+}
+
+static void begin_perm_delete(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    if (!app->vault || app->offline || app->pending) return;
+    size_t item = selection(app);
+    if (claviger_desktop_lifecycle_state(app->vault, item) != VAULT_TRASHED) return;
+    show_confirm_dialog(app, claviger_tr(CLAVIGER_STR_PERMANENT_DELETE),
+                        claviger_tr(CLAVIGER_STR_PERMANENT_DELETE_CONFIRM), 1, item);
+}
+
+static void begin_empty_trash(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    if (!app->vault || app->offline || app->pending) return;
+    show_confirm_dialog(app, claviger_tr(CLAVIGER_STR_EMPTY_TRASH),
+                        claviger_tr(CLAVIGER_STR_EMPTY_TRASH_CONFIRM), 2, 0);
+}
+#endif
+
+typedef struct {
+    App *app;
+    int op; /* 1=create, 2=rename */
+    size_t index;
+    GtkWidget *dialog, *input;
+} FolderPromptCtx;
+
+static void folder_prompt_save(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    FolderPromptCtx *ctx = data;
+    App *app = ctx->app;
+    int op = ctx->op;
+    size_t idx = ctx->index;
+    char *name = g_strdup(gtk_editable_get_text(GTK_EDITABLE(ctx->input)));
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+    g_strstrip(name);
+    if (!name[0] || !app->vault || app->offline || app->pending) { g_free(name); return; }
+    char *proof = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
+    gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
+    if (!*proof) {
+        shred(proof);
+        g_free(name);
+        gtk_label_set_text(GTK_LABEL(app->status), "Enter the master password to confirm this change.");
+        gtk_widget_grab_focus(app->proof);
+        return;
+    }
+    Sync *sync = g_new0(Sync, 1);
+    sync->folder_op = op;
+    sync->folder_index = idx;
+    sync->folder_name = name;
+    sync->folder_proof = proof;
+    start_sync(app, sync, claviger_tr(CLAVIGER_STR_FOLDERS));
+}
+
+static void folder_prompt_cancel(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    gtk_window_destroy(GTK_WINDOW(data));
+}
+
+static void begin_folder_prompt(App *app, int op) {
+    if (!app->vault || app->offline || app->pending) return;
+    guint cur = gtk_drop_down_get_selected(GTK_DROP_DOWN(app->filter));
+    size_t idx = 0;
+    if (op == 2) {
+        if (cur == GTK_INVALID_LIST_POSITION || cur < VAULT_FILTER_FOLDER) return;
+        idx = cur - VAULT_FILTER_FOLDER;
+    }
+    GtkWidget *win = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(win), op == 1 ? claviger_tr(CLAVIGER_STR_NEW_FOLDER) : claviger_tr(CLAVIGER_STR_RENAME_FOLDER));
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 14);
+    gtk_widget_set_margin_end(box, 14);
+    gtk_widget_set_margin_top(box, 12);
+    gtk_widget_set_margin_bottom(box, 12);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+    GtkWidget *inp = entry(claviger_tr(CLAVIGER_STR_FOLDER_NAME_LABEL), FALSE);
+    if (op == 2) {
+        char *existing = claviger_desktop_folder_name(app->vault, idx);
+        if (existing) { gtk_editable_set_text(GTK_EDITABLE(inp), existing); claviger_desktop_free(existing); }
+    }
+    gtk_box_append(GTK_BOX(box), inp);
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(bar, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(box), bar);
+    FolderPromptCtx *ctx = g_new0(FolderPromptCtx, 1);
+    ctx->app = app; ctx->op = op; ctx->index = idx; ctx->dialog = win; ctx->input = inp;
+    g_object_set_data_full(G_OBJECT(win), "folder-ctx", ctx, g_free);
+    button(bar, claviger_tr(CLAVIGER_STR_CANCEL), G_CALLBACK(folder_prompt_cancel), win);
+    GtkWidget *save = button(bar, claviger_tr(CLAVIGER_STR_SAVE), G_CALLBACK(folder_prompt_save), ctx);
+    gtk_widget_add_css_class(save, "suggested-action");
+    gtk_window_present(GTK_WINDOW(win));
+    gtk_widget_grab_focus(inp);
+}
+
+static void on_folder_new(GtkWidget *btn, gpointer data) { (void)btn; begin_folder_prompt((App *)data, 1); }
+static void on_folder_rename(GtkWidget *btn, gpointer data) { (void)btn; begin_folder_prompt((App *)data, 2); }
+static void on_folder_delete(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    if (!app->vault || app->offline || app->pending) return;
+    guint cur = gtk_drop_down_get_selected(GTK_DROP_DOWN(app->filter));
+    if (cur == GTK_INVALID_LIST_POSITION || cur < VAULT_FILTER_FOLDER) return;
+    size_t idx = cur - VAULT_FILTER_FOLDER;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    show_confirm_dialog(app, claviger_tr(CLAVIGER_STR_DELETE_FOLDER),
+                        claviger_tr(CLAVIGER_STR_DELETE_FOLDER_CONFIRM), 3, idx);
+#else
+    char *proof = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
+    gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
+    if (!*proof) { shred(proof); return; }
+    Sync *sync = g_new0(Sync, 1);
+    sync->folder_op = 3; sync->folder_index = idx; sync->folder_proof = proof;
+    start_sync(app, sync, claviger_tr(CLAVIGER_STR_DELETE_FOLDER));
+#endif
+}
+
 static gboolean on_main_key_pressed(GtkEventControllerKey *controller, guint keyval, guint keycode, GdkModifierType state, gpointer data) {
     (void)controller;
     (void)keycode;
@@ -3053,6 +3495,50 @@ static gboolean on_main_key_pressed(GtkEventControllerKey *controller, guint key
     if ((state & GDK_CONTROL_MASK) && keyval == GDK_KEY_backslash) {
         show_quick_access(app);
         return TRUE;
+    }
+    if (app->vault && (state & GDK_CONTROL_MASK)) {
+        gboolean shift = (state & GDK_SHIFT_MASK) != 0;
+        if (!shift && (keyval == GDK_KEY_f || keyval == GDK_KEY_F)) {
+            gtk_widget_grab_focus(app->search);
+            return TRUE;
+        }
+        if (!shift && (keyval == GDK_KEY_g || keyval == GDK_KEY_G)) {
+            show_generator(NULL, app);
+            return TRUE;
+        }
+        if (!shift && (keyval == GDK_KEY_l || keyval == GDK_KEY_L)) {
+            lock(app);
+            return TRUE;
+        }
+        if (shift && (keyval == GDK_KEY_c || keyval == GDK_KEY_C)) {
+            size_t item = selection(app);
+            if (item != SIZE_MAX) {
+                char *text = claviger_desktop_detail_layout(app->vault, item, NULL);
+                if (text) {
+                    char *pw = claviger_qa_extract_field(text, "Password");
+                    if (pw) {
+                        copy_qa_secret_to_clipboard(app, pw, claviger_tr(CLAVIGER_STR_GENERATOR_PASSWORD));
+                        claviger_qa_shred_bytes(pw, strlen(pw));
+                        free(pw);
+                    }
+                    claviger_desktop_free(text);
+                }
+            }
+            return TRUE;
+        }
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        if (!shift && (keyval == GDK_KEY_n || keyval == GDK_KEY_N)) {
+            begin_create(NULL, app);
+            return TRUE;
+        }
+        if (!shift && (keyval == GDK_KEY_e || keyval == GDK_KEY_E)) {
+            if (gtk_widget_get_visible(app->edit_panel)) {
+                gtk_expander_set_expanded(GTK_EXPANDER(app->edit_panel),
+                    !gtk_expander_get_expanded(GTK_EXPANDER(app->edit_panel)));
+            }
+            return TRUE;
+        }
+#endif
     }
     return FALSE;
 }
@@ -3084,11 +3570,14 @@ static void show_about(GtkWidget *widget, gpointer data) {
 
 static void activate(GtkApplication *application, gpointer data) {
     App *app = data;
+    if (claviger_i18n_is_rtl(claviger_i18n_get_locale())) {
+        gtk_widget_set_default_direction(GTK_TEXT_DIR_RTL);
+    }
     install_css();
     app->window = gtk_application_window_new(application);
-    gtk_window_set_title(GTK_WINDOW(app->window), "Claviger");
+    gtk_window_set_title(GTK_WINDOW(app->window), claviger_tr(CLAVIGER_STR_APP_TITLE));
     gtk_window_set_icon_name(GTK_WINDOW(app->window), CLAVIGER_APPLICATION_ID);
-    gtk_window_set_default_size(GTK_WINDOW(app->window), 840, 560);
+    gtk_window_set_default_size(GTK_WINDOW(app->window), 920, 600);
     g_signal_connect(app->window, "close-request", G_CALLBACK(close_requested), app);
     GtkEventController *main_keys = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(main_keys, GTK_PHASE_CAPTURE);
@@ -3108,8 +3597,10 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_label_set_xalign(GTK_LABEL(app->title), 0);
     gtk_box_append(GTK_BOX(top), app->title);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    app->create = button(top, "New item", G_CALLBACK(begin_create), app);
+    app->create = button(top, claviger_tr(CLAVIGER_STR_NEW_ITEM), G_CALLBACK(begin_create), app);
 #endif
+    app->generator_btn = button(top, claviger_tr(CLAVIGER_STR_GENERATE_PASSWORD), G_CALLBACK(show_generator), app);
+    app->export_btn = button(top, claviger_tr(CLAVIGER_STR_EXPORT_VAULT), G_CALLBACK(begin_export_vault), app);
     app->sync = button(top, claviger_tr(CLAVIGER_STR_SYNC), G_CALLBACK(begin_sync), app);
     app->health = button(top, claviger_tr(CLAVIGER_STR_VAULT_HEALTH), G_CALLBACK(show_health), app);
     app->import_btn = button(top, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
@@ -3145,7 +3636,12 @@ static void activate(GtkApplication *application, gpointer data) {
     g_signal_connect(app->search, "changed", G_CALLBACK(search_changed), app);
     gtk_box_append(GTK_BOX(sidebar), app->search);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    const char *states[] = {"Active items", "Archive", "Trash", NULL};
+    const char *states[] = {
+        claviger_tr(CLAVIGER_STR_ALL_ITEMS),
+        claviger_tr(CLAVIGER_STR_ARCHIVE),
+        claviger_tr(CLAVIGER_STR_TRASH),
+        NULL
+    };
     app->states = gtk_drop_down_new_from_strings(states);
     gtk_accessible_update_property(GTK_ACCESSIBLE(app->states), GTK_ACCESSIBLE_PROPERTY_LABEL, "Vault view", -1);
     gtk_box_append(GTK_BOX(sidebar), app->states);
@@ -3156,12 +3652,18 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(app->filter), GTK_ACCESSIBLE_PROPERTY_LABEL, "Vault filter", -1);
     g_signal_connect(app->filter, "notify::selected", G_CALLBACK(list_scope_changed), app);
     gtk_box_append(GTK_BOX(sidebar), app->filter);
+    app->folder_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    button(app->folder_bar, claviger_tr(CLAVIGER_STR_NEW_FOLDER), G_CALLBACK(on_folder_new), app);
+    button(app->folder_bar, claviger_tr(CLAVIGER_STR_RENAME_FOLDER), G_CALLBACK(on_folder_rename), app);
+    button(app->folder_bar, claviger_tr(CLAVIGER_STR_DELETE_FOLDER), G_CALLBACK(on_folder_delete), app);
+    gtk_box_append(GTK_BOX(sidebar), app->folder_bar);
     const char *types[] = {
         claviger_tr(CLAVIGER_STR_ALL_TYPES),
         claviger_tr(CLAVIGER_STR_LOGINS),
         claviger_tr(CLAVIGER_STR_SECURE_NOTES),
         claviger_tr(CLAVIGER_STR_CARDS),
         claviger_tr(CLAVIGER_STR_IDENTITIES),
+        claviger_tr(CLAVIGER_STR_SSH_KEYS),
         NULL
     };
     app->types = gtk_drop_down_new_from_strings(types);
@@ -3208,26 +3710,39 @@ static void activate(GtkApplication *application, gpointer data) {
     app->code = code;
     GtkWidget *moves = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(panel), moves);
-    app->change_state = button(moves, "Archive", G_CALLBACK(begin_lifecycle), app);
-    app->trash_item = button(moves, "Move to Trash", G_CALLBACK(begin_lifecycle), app);
+    app->change_state = button(moves, claviger_tr(CLAVIGER_STR_ARCHIVE), G_CALLBACK(begin_lifecycle), app);
+    app->trash_item = button(moves, claviger_tr(CLAVIGER_STR_DELETE_TRASH), G_CALLBACK(begin_lifecycle), app);
+    app->perm_delete = button(moves, claviger_tr(CLAVIGER_STR_PERMANENT_DELETE), G_CALLBACK(begin_perm_delete), app);
+    gtk_widget_add_css_class(app->perm_delete, "destructive-action");
+    app->empty_trash = button(moves, claviger_tr(CLAVIGER_STR_EMPTY_TRASH), G_CALLBACK(begin_empty_trash), app);
+    gtk_widget_add_css_class(app->empty_trash, "destructive-action");
     gtk_widget_set_visible(app->change_state, FALSE);
     gtk_widget_set_visible(app->trash_item, FALSE);
-    app->edit_panel = gtk_expander_new("Edit item");
+    gtk_widget_set_visible(app->perm_delete, FALSE);
+    gtk_widget_set_visible(app->empty_trash, FALSE);
+    app->edit_panel = gtk_expander_new(claviger_tr(CLAVIGER_STR_EDIT_ITEM));
     gtk_box_append(GTK_BOX(panel), app->edit_panel);
     GtkWidget *editor = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_expander_set_child(GTK_EXPANDER(app->edit_panel), editor);
-    const char *edit_kinds[] = {"Rename", "Replace notes", "Clear notes", "Favorites", "Folder", "Password"};
+    const char *edit_kinds[] = {
+        "Rename", "Replace notes", "Clear notes",
+        claviger_tr(CLAVIGER_STR_FAVORITES), claviger_tr(CLAVIGER_STR_FOLDERS), claviger_tr(CLAVIGER_STR_GENERATOR_PASSWORD),
+        claviger_tr(CLAVIGER_STR_USERNAME_LABEL), claviger_tr(CLAVIGER_STR_WEBSITE_LABEL),
+        claviger_tr(CLAVIGER_STR_TOTP_LABEL), claviger_tr(CLAVIGER_STR_PUBLIC_KEY_LABEL)
+    };
     GtkWidget *choices = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *metadata = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *extended = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(editor), choices);
     gtk_box_append(GTK_BOX(editor), metadata);
+    gtk_box_append(GTK_BOX(editor), extended);
     gtk_accessible_update_property(GTK_ACCESSIBLE(choices), GTK_ACCESSIBLE_PROPERTY_LABEL, "Field to edit", -1);
     for (guint index = 0; index < G_N_ELEMENTS(app->edit_kinds); ++index) {
         app->edit_kinds[index] = gtk_check_button_new_with_label(edit_kinds[index]);
         if (index)
             gtk_check_button_set_group(GTK_CHECK_BUTTON(app->edit_kinds[index]),
                                        GTK_CHECK_BUTTON(app->edit_kinds[0]));
-        gtk_box_append(GTK_BOX(index < 3 ? choices : metadata), app->edit_kinds[index]);
+        gtk_box_append(GTK_BOX(index < 3 ? choices : index < 6 ? metadata : extended), app->edit_kinds[index]);
     }
     app->edit_text = gtk_text_view_new();
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(app->edit_text), GTK_WRAP_WORD_CHAR);

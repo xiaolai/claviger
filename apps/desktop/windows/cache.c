@@ -204,6 +204,15 @@ int desktop_create_pending(const char *server, const char *email) {
 
 int desktop_create_item(const char *server, const char *email, const ClavigerDesktopVault *vault,
     int kind, const char *name, const ClavigerDesktopCreateField *fields, size_t count, const char *proof) {
+    if ((!server || !*server) && (!email || !*email)) {
+        int status = 1;
+        char *plan = claviger_desktop_prepare_create(vault, kind, name, fields, count, proof, &status);
+        if (!plan) return status;
+        char *created_id = claviger_desktop_submit_create(vault, plan, proof, &status);
+        claviger_desktop_free(plan);
+        claviger_desktop_free(created_id);
+        return created_id ? 0 : status;
+    }
     wchar_t directory[MAX_PATH], path[MAX_PATH];
     HANDLE owner = journal_lock(server, email, directory, path, NULL);
     if (owner == INVALID_HANDLE_VALUE) return CREATE_JOURNAL_ERROR;

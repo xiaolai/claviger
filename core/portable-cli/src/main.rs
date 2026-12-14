@@ -717,25 +717,26 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
         dry_run,
     } = &options.command
     {
-        let meta = fs::metadata(file).map_err(|_| Failure::Input)?;
+        let meta = fs::metadata(file).map_err(|_| Failure::ImportInvalid)?;
         if !meta.is_file() || meta.len() as usize > MAX_INPUT_BYTES {
-            return Err(Failure::Input);
+            return Err(Failure::ImportInvalid);
         }
         let mut raw = Vec::with_capacity((meta.len() as usize).min(1024 * 1024));
         fs::File::open(file)
-            .map_err(|_| Failure::Input)?
+            .map_err(|_| Failure::ImportInvalid)?
             .take((MAX_INPUT_BYTES + 1) as u64)
             .read_to_end(&mut raw)
-            .map_err(|_| Failure::Input)?;
+            .map_err(|_| Failure::ImportInvalid)?;
         if raw.len() > MAX_INPUT_BYTES {
-            return Err(Failure::Input);
+            return Err(Failure::ImportInvalid);
         }
         let import_options = ImportOptions {
             format: *format,
             existing_keys: Vec::new(),
         };
         let output = if *dry_run {
-            let preview = preview_import(&raw, &import_options).map_err(|_| Failure::Input)?;
+            let preview =
+                preview_import(&raw, &import_options).map_err(|_| Failure::ImportInvalid)?;
             serde_json::to_string_pretty(&preview).map_err(|_| Failure::Schema)?
         } else {
             match &options.target {
@@ -753,7 +754,7 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
                 }
                 VaultTarget::None => {
                     let parsed =
-                        parse_import(&raw, &import_options).map_err(|_| Failure::Input)?;
+                        parse_import(&raw, &import_options).map_err(|_| Failure::ImportInvalid)?;
                     serde_json::to_string_pretty(&parsed).map_err(|_| Failure::Schema)?
                 }
                 VaultTarget::Remote { .. } => return Err(Failure::Input),
@@ -1231,6 +1232,14 @@ fn main() -> ExitCode {
                 Failure::Input => (
                     65,
                     "Use a terminal or provide JSON with --credentials-stdin.",
+                ),
+                Failure::VaultNotFound => (
+                    66,
+                    "The vault or keyfile path does not exist or cannot be read.",
+                ),
+                Failure::ImportInvalid => (
+                    65,
+                    "The import file is missing, unreadable, encrypted, or in an unsupported format.",
                 ),
                 Failure::AuthenticatorRequired => {
                     (77, "Enter the code from your authenticator app.")

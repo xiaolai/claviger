@@ -33,11 +33,22 @@ char *claviger_desktop_folder_name(const ClavigerDesktopVault *vault, size_t ind
 char *claviger_desktop_folder_id(const ClavigerDesktopVault *vault, size_t index);
 enum { VAULT_FILTER_ALL, VAULT_FILTER_FAVORITES, VAULT_FILTER_UNFILED, VAULT_FILTER_FOLDER };
 int claviger_desktop_matches_filter(const ClavigerDesktopVault *vault, size_t item, int filter, size_t folder);
-enum { VAULT_TYPE_ALL, VAULT_TYPE_LOGIN, VAULT_TYPE_NOTE, VAULT_TYPE_CARD, VAULT_TYPE_IDENTITY };
+enum { VAULT_TYPE_ALL, VAULT_TYPE_LOGIN, VAULT_TYPE_NOTE, VAULT_TYPE_CARD, VAULT_TYPE_IDENTITY, VAULT_TYPE_SSH_KEY };
 int claviger_desktop_matches_type(const ClavigerDesktopVault *vault, size_t item, int kind);
+char *claviger_desktop_generate_password(size_t length, int uppercase, int lowercase, int digits, int symbols);
+char *claviger_desktop_generate_passphrase(size_t word_count);
+enum { VAULT_EXPORT_ENCRYPTED = 1, VAULT_EXPORT_JSON = 2 };
+int claviger_desktop_export_vault(
+    const ClavigerDesktopVault *vault, int format, const char *destination, const char *password);
+ClavigerDesktopVault *claviger_desktop_folder_create(
+    const ClavigerDesktopVault *vault, const char *name, const char *password, int *status);
+ClavigerDesktopVault *claviger_desktop_folder_rename(
+    const ClavigerDesktopVault *vault, size_t folder_index, const char *name, const char *password, int *status);
+ClavigerDesktopVault *claviger_desktop_folder_delete(
+    const ClavigerDesktopVault *vault, size_t folder_index, const char *password, int *status);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
 enum { VAULT_ACTIVE = 1, VAULT_ARCHIVED, VAULT_TRASHED };
-enum { ITEM_ARCHIVE = 1, ITEM_UNARCHIVE, ITEM_TRASH, ITEM_RESTORE };
+enum { ITEM_ARCHIVE = 1, ITEM_UNARCHIVE, ITEM_TRASH, ITEM_RESTORE, ITEM_PERMANENT_DELETE };
 enum { LIFECYCLE_UNAVAILABLE = 8, LIFECYCLE_CONFLICT, LIFECYCLE_UNCERTAIN, LIFECYCLE_SYNC_NEEDED };
 size_t claviger_desktop_lifecycle_count(const ClavigerDesktopVault *vault);
 char *claviger_desktop_lifecycle_title(const ClavigerDesktopVault *vault, size_t index);
@@ -46,7 +57,35 @@ int claviger_desktop_lifecycle_editable(const ClavigerDesktopVault *vault, size_
 void claviger_desktop_revoke_writes(const ClavigerDesktopVault *vault);
 ClavigerDesktopVault *claviger_desktop_change_lifecycle(
     const ClavigerDesktopVault *vault, size_t index, int action, const char *password, int *status);
-enum { ITEM_EDIT_NAME = 1, ITEM_EDIT_NOTES, ITEM_EDIT_FAVORITE, ITEM_EDIT_FOLDER, ITEM_EDIT_PASSWORD };
+ClavigerDesktopVault *claviger_desktop_empty_trash(
+    const ClavigerDesktopVault *vault, const char *password, size_t *deleted_count_out, int *status);
+enum {
+    ITEM_EDIT_NAME = 1,
+    ITEM_EDIT_NOTES = 2,
+    ITEM_EDIT_FAVORITE = 3,
+    ITEM_EDIT_FOLDER = 4,
+    ITEM_EDIT_PASSWORD = 5,
+    ITEM_EDIT_USERNAME = 6,
+    ITEM_EDIT_WEBSITE = 7,
+    ITEM_EDIT_TOTP = 8,
+    ITEM_EDIT_CARD_HOLDER = 9,
+    ITEM_EDIT_CARD_BRAND = 10,
+    ITEM_EDIT_CARD_NUMBER = 11,
+    ITEM_EDIT_CARD_EXP_MONTH = 12,
+    ITEM_EDIT_CARD_EXP_YEAR = 13,
+    ITEM_EDIT_CARD_CODE = 14,
+    ITEM_EDIT_ID_FIRST_NAME = 15,
+    ITEM_EDIT_ID_LAST_NAME = 16,
+    ITEM_EDIT_ID_EMAIL = 17,
+    ITEM_EDIT_ID_PHONE = 18,
+    ITEM_EDIT_ID_COMPANY = 19,
+    ITEM_EDIT_ID_ADDRESS1 = 20,
+    ITEM_EDIT_ID_CITY = 21,
+    ITEM_EDIT_ID_COUNTRY = 22,
+    ITEM_EDIT_SSH_PUBLIC_KEY = 23,
+    ITEM_EDIT_SSH_PRIVATE_KEY = 24,
+    ITEM_EDIT_SSH_FINGERPRINT = 25
+};
 int claviger_desktop_editable(const ClavigerDesktopVault *vault, size_t index);
 int claviger_desktop_password_editable(const ClavigerDesktopVault *vault, size_t index);
 /* Favorite accepts "true" or "false". Folder accepts a folder index or an empty string to remove it. */

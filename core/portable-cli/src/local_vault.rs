@@ -117,20 +117,49 @@ impl LocalVaultVerifier {
     }
 }
 
-fn read_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, Failure> {
-    let meta = fs::metadata(path).map_err(|_| Failure::Input)?;
+fn read_bounded_with_err(path: &Path, max_bytes: usize, err: Failure) -> Result<Vec<u8>, Failure> {
+    let meta = fs::metadata(path).map_err(|_| err)?;
     if !meta.is_file() || meta.len() as usize > max_bytes {
-        return Err(Failure::Input);
+        return Err(err);
     }
-    let file = fs::File::open(path).map_err(|_| Failure::Input)?;
+    let file = fs::File::open(path).map_err(|_| err)?;
     let mut buf = Vec::with_capacity((meta.len() as usize).min(1024 * 1024));
     file.take((max_bytes + 1) as u64)
         .read_to_end(&mut buf)
-        .map_err(|_| Failure::Input)?;
+        .map_err(|_| err)?;
     if buf.len() > max_bytes {
-        return Err(Failure::Input);
+        return Err(err);
     }
     Ok(buf)
+}
+
+fn read_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, Failure> {
+    read_bounded_with_err(path, max_bytes, Failure::VaultNotFound)
+}
+
+#[cfg(feature = "desktop")]
+fn now_iso8601() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 fn effective_salt_bytes(salt_b64: &str, keyfile: Option<&[u8]>) -> Result<[u8; 32], Failure> {
@@ -317,12 +346,8 @@ fn project_plaintext_vault(payload: &Value) -> Result<Value, Failure> {
         .ok_or(Failure::Schema)?;
 
     let mut items = Vec::with_capacity(raw_ciphers.len());
+    let mut inactive = Vec::new();
     for cipher in raw_ciphers {
-        if !cipher.get("deletedDate").is_none_or(Value::is_null)
-            || !cipher.get("archivedDate").is_none_or(Value::is_null)
-        {
-            continue;
-        }
         let Some(id) = cipher.get("id").and_then(Value::as_str) else {
             continue;
         };
@@ -338,6 +363,17 @@ fn project_plaintext_vault(payload: &Value) -> Result<Value, Failure> {
             5 => "sshKey",
             _ => continue,
         };
+        let is_deleted = !cipher.get("deletedDate").is_none_or(Value::is_null);
+        let is_archived = !cipher.get("archivedDate").is_none_or(Value::is_null);
+        if is_deleted || is_archived {
+            inactive.push(json!({
+                "id": id,
+                "name": name,
+                "kind": kind,
+                "state": if is_deleted { "trash" } else { "archived" },
+            }));
+            continue;
+        }
         let favorite = cipher
             .get("favorite")
             .and_then(Value::as_bool)
@@ -498,6 +534,7 @@ fn project_plaintext_vault(payload: &Value) -> Result<Value, Failure> {
     Ok(json!({
         "items": items,
         "folders": folders,
+        "inactive": inactive,
     }))
 }
 
@@ -856,7 +893,7 @@ fn apply_import_to_payload(
             existing_keys,
         },
     )
-    .map_err(|_| Failure::Input)?;
+    .map_err(|_| Failure::ImportInvalid)?;
 
     let payload_obj = payload.as_object_mut().ok_or(Failure::Schema)?;
     if !payload_obj.contains_key("folders") {
@@ -938,7 +975,11 @@ pub(crate) fn preview_import_file_against_items(
     format: ImportFormat,
     items: &[Value],
 ) -> Result<Value, Failure> {
-    let raw = Zeroizing::new(read_bounded(file_path, MAX_INPUT_BYTES)?);
+    let raw = Zeroizing::new(read_bounded_with_err(
+        file_path,
+        MAX_INPUT_BYTES,
+        Failure::ImportInvalid,
+    )?);
     let existing_keys = extract_duplicate_keys_from_decrypted_items(items);
     let preview = preview_import(
         &raw,
@@ -947,7 +988,7 @@ pub(crate) fn preview_import_file_against_items(
             existing_keys,
         },
     )
-    .map_err(|_| Failure::Input)?;
+    .map_err(|_| Failure::ImportInvalid)?;
     serde_json::to_value(preview).map_err(|_| Failure::Schema)
 }
 
@@ -958,7 +999,11 @@ pub(crate) fn import_file_with_context(
     format: ImportFormat,
     skip_duplicates: bool,
 ) -> Result<(Value, LocalVaultVerifier, LocalVaultContext, Value), Failure> {
-    let raw = Zeroizing::new(read_bounded(file_path, MAX_INPUT_BYTES)?);
+    let raw = Zeroizing::new(read_bounded_with_err(
+        file_path,
+        MAX_INPUT_BYTES,
+        Failure::ImportInvalid,
+    )?);
     let _vault_lock = VaultFileLock::acquire(&ctx.vault_path)?;
     let (header, mut payload) = open_envelope_with_key(&ctx.vault_path, &ctx.envelope_key)?;
     let current_projection = project_opened_payload(&payload, ctx.wrapped_user_key.as_ref())?;
@@ -987,6 +1032,691 @@ pub(crate) fn import_file_with_context(
         wrapped_user_key: ctx.wrapped_user_key.clone(),
     };
     Ok((new_projection, verifier, next_ctx, summary))
+}
+
+#[cfg(feature = "desktop")]
+fn enc_opt(vk: Option<&VaultKey>, value: &str) -> Result<Value, Failure> {
+    if value.is_empty() {
+        return Ok(Value::Null);
+    }
+    match vk {
+        Some(key) => key
+            .encrypt_string(value)
+            .map(Value::String)
+            .map_err(|_| Failure::Schema),
+        None => Ok(Value::String(value.to_owned())),
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn enc_req(vk: Option<&VaultKey>, value: &str) -> Result<Value, Failure> {
+    match vk {
+        Some(key) => key
+            .encrypt_string(value)
+            .map(Value::String)
+            .map_err(|_| Failure::Schema),
+        None => Ok(Value::String(value.to_owned())),
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn mutate_local_vault<T>(
+    ctx: &LocalVaultContext,
+    mutate: impl FnOnce(&mut Value, Option<&VaultKey>) -> Result<T, Failure>,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext, T), Failure> {
+    let _vault_lock = VaultFileLock::acquire(&ctx.vault_path)?;
+    let (header, mut payload) = open_envelope_with_key(&ctx.vault_path, &ctx.envelope_key)?;
+    let out = mutate(&mut payload, ctx.wrapped_user_key.as_ref())?;
+    let new_projection = project_opened_payload(&payload, ctx.wrapped_user_key.as_ref())?;
+    write_envelope_atomic(&ctx.vault_path, &header, &ctx.envelope_key, &payload)?;
+    let verifier = LocalVaultVerifier {
+        envelope_key: ctx.envelope_key.clone(),
+        effective_salt: ctx.effective_salt,
+        kdf: header.kdf_json(),
+    };
+    let next_ctx = LocalVaultContext {
+        vault_path: ctx.vault_path.clone(),
+        keyfile_path: ctx.keyfile_path.clone(),
+        header,
+        envelope_key: ctx.envelope_key.clone(),
+        effective_salt: ctx.effective_salt,
+        wrapped_user_key: ctx.wrapped_user_key.clone(),
+    };
+    Ok((new_projection, verifier, next_ctx, out))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn reload_local_vault(
+    ctx: &LocalVaultContext,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
+    let _vault_lock = VaultFileLock::acquire(&ctx.vault_path)?;
+    let (header, payload) = open_envelope_with_key(&ctx.vault_path, &ctx.envelope_key)?;
+    let projection = project_opened_payload(&payload, ctx.wrapped_user_key.as_ref())?;
+    let verifier = LocalVaultVerifier {
+        envelope_key: ctx.envelope_key.clone(),
+        effective_salt: ctx.effective_salt,
+        kdf: header.kdf_json(),
+    };
+    let next_ctx = LocalVaultContext {
+        vault_path: ctx.vault_path.clone(),
+        keyfile_path: ctx.keyfile_path.clone(),
+        header,
+        envelope_key: ctx.envelope_key.clone(),
+        effective_salt: ctx.effective_salt,
+        wrapped_user_key: ctx.wrapped_user_key.clone(),
+    };
+    Ok((projection, verifier, next_ctx))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn local_create_item(
+    ctx: &LocalVaultContext,
+    kind: i32,
+    name: &str,
+    fields: &std::collections::BTreeMap<String, String>,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext, uuid::Uuid), Failure> {
+    if name.trim().is_empty() {
+        return Err(Failure::Input);
+    }
+    let item_type: u64 = match kind {
+        1..=5 => kind as u64,
+        _ => return Err(Failure::Input),
+    };
+    mutate_local_vault(ctx, |payload, vk| {
+        let now = now_iso8601();
+        let id = uuid::Uuid::new_v4();
+        let enc_name = enc_req(vk, name.trim())?;
+        let notes_str = fields.get("notes").map(String::as_str).unwrap_or("");
+        let enc_notes = enc_opt(vk, notes_str)?;
+        let mut cipher = json!({
+            "id": id.to_string(),
+            "type": item_type,
+            "name": enc_name,
+            "notes": enc_notes,
+            "favorite": false,
+            "folderId": Value::Null,
+            "organizationId": Value::Null,
+            "collectionIds": [],
+            "reprompt": 0,
+            "edit": true,
+            "viewPassword": true,
+            "permissions": { "delete": true, "restore": true },
+            "creationDate": now,
+            "revisionDate": now,
+            "deletedDate": Value::Null,
+            "archivedDate": Value::Null,
+            "fields": [],
+            "attachments": [],
+            "passwordHistory": [],
+            "login": Value::Null,
+            "secureNote": Value::Null,
+            "card": Value::Null,
+            "identity": Value::Null,
+            "sshKey": Value::Null,
+        });
+        match item_type {
+            1 => {
+                let u = fields.get("username").map(String::as_str).unwrap_or("");
+                let p = fields.get("password").map(String::as_str).unwrap_or("");
+                let t = fields.get("totp").map(String::as_str).unwrap_or("");
+                let w = fields.get("website").map(String::as_str).unwrap_or("");
+                let uris = if w.trim().is_empty() {
+                    json!([])
+                } else {
+                    json!([{ "uri": enc_req(vk, w.trim())?, "match": Value::Null }])
+                };
+                cipher["login"] = json!({
+                    "username": enc_opt(vk, u)?,
+                    "password": enc_opt(vk, p)?,
+                    "totp": enc_opt(vk, t)?,
+                    "uris": uris,
+                    "fido2Credentials": [],
+                });
+            }
+            2 => {
+                cipher["secureNote"] = json!({ "type": 0 });
+            }
+            3 => {
+                let mut card = Map::new();
+                for key in ["cardholderName", "brand", "number", "expMonth", "expYear", "code"] {
+                    let v = fields.get(key).map(String::as_str).unwrap_or("");
+                    card.insert(key.to_owned(), enc_opt(vk, v)?);
+                }
+                cipher["card"] = Value::Object(card);
+            }
+            4 => {
+                let mut ident = Map::new();
+                for key in [
+                    "title", "firstName", "middleName", "lastName", "company", "email", "phone",
+                    "username", "address1", "address2", "address3", "city", "state", "postalCode",
+                    "country", "ssn", "passportNumber", "licenseNumber",
+                ] {
+                    let v = fields.get(key).map(String::as_str).unwrap_or("");
+                    ident.insert(key.to_owned(), enc_opt(vk, v)?);
+                }
+                cipher["identity"] = Value::Object(ident);
+            }
+            5 => {
+                let mut ssh = Map::new();
+                for key in ["publicKey", "privateKey", "keyFingerprint"] {
+                    let v = fields.get(key).map(String::as_str).unwrap_or("");
+                    ssh.insert(key.to_owned(), enc_opt(vk, v)?);
+                }
+                cipher["sshKey"] = Value::Object(ssh);
+            }
+            _ => return Err(Failure::Input),
+        }
+        let obj = payload.as_object_mut().ok_or(Failure::Schema)?;
+        if !obj.contains_key("ciphers") {
+            obj.insert("ciphers".to_owned(), json!([]));
+        }
+        obj.get_mut("ciphers")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?
+            .push(cipher);
+        Ok(id)
+    })
+}
+
+#[cfg(all(feature = "desktop", feature = "lifecycle"))]
+pub(crate) fn local_change_lifecycle(
+    ctx: &LocalVaultContext,
+    item_id: &str,
+    action: crate::client::LifecycleAction,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
+    use crate::client::LifecycleAction;
+    let (proj, ver, next, _) = mutate_local_vault(ctx, |payload, _vk| {
+        let ciphers = payload
+            .get_mut("ciphers")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?;
+        let pos = ciphers
+            .iter()
+            .position(|c| c.get("id").and_then(Value::as_str) == Some(item_id))
+            .ok_or(Failure::LifecycleConflict)?;
+        if matches!(action, LifecycleAction::PermanentDelete) {
+            ciphers.remove(pos);
+            return Ok(());
+        }
+        let now = now_iso8601();
+        let cipher = ciphers[pos].as_object_mut().ok_or(Failure::Schema)?;
+        match action {
+            LifecycleAction::Archive => {
+                cipher.insert("archivedDate".to_owned(), json!(now));
+            }
+            LifecycleAction::Unarchive => {
+                cipher.insert("archivedDate".to_owned(), Value::Null);
+            }
+            LifecycleAction::Trash => {
+                cipher.insert("deletedDate".to_owned(), json!(now));
+            }
+            LifecycleAction::Restore => {
+                cipher.insert("deletedDate".to_owned(), Value::Null);
+            }
+            LifecycleAction::PermanentDelete => unreachable!(),
+        }
+        cipher.insert("revisionDate".to_owned(), json!(now));
+        Ok(())
+    })?;
+    Ok((proj, ver, next))
+}
+
+#[cfg(all(feature = "desktop", feature = "lifecycle"))]
+pub(crate) fn local_empty_trash(
+    ctx: &LocalVaultContext,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext, usize), Failure> {
+    mutate_local_vault(ctx, |payload, _vk| {
+        let ciphers = payload
+            .get_mut("ciphers")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?;
+        let before = ciphers.len();
+        ciphers.retain(|c| c.get("deletedDate").is_none_or(Value::is_null));
+        Ok(before - ciphers.len())
+    })
+}
+
+#[cfg(all(feature = "desktop", feature = "edit"))]
+pub(crate) fn local_edit_item(
+    ctx: &LocalVaultContext,
+    item_id: &str,
+    change: &crate::client::EditChange,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
+    use crate::client::EditChange;
+    let (proj, ver, next, _) = mutate_local_vault(ctx, |payload, vk| {
+        let ciphers = payload
+            .get_mut("ciphers")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?;
+        let cipher = ciphers
+            .iter_mut()
+            .find(|c| c.get("id").and_then(Value::as_str) == Some(item_id))
+            .ok_or(Failure::EditConflict)?;
+        let obj = cipher.as_object_mut().ok_or(Failure::Schema)?;
+        let now = now_iso8601();
+        match change {
+            EditChange::Name(v) => {
+                if v.trim().is_empty() || v.len() > 256 {
+                    return Err(Failure::Input);
+                }
+                obj.insert("name".to_owned(), enc_req(vk, v.trim())?);
+            }
+            EditChange::Notes(v) => {
+                obj.insert("notes".to_owned(), enc_opt(vk, v)?);
+            }
+            EditChange::ClearNotes => {
+                obj.insert("notes".to_owned(), Value::Null);
+            }
+            EditChange::Favorite(b) => {
+                obj.insert("favorite".to_owned(), Value::Bool(*b));
+            }
+            EditChange::MoveFolder(fid) => {
+                obj.insert("folderId".to_owned(), Value::String(fid.clone()));
+            }
+            EditChange::RemoveFolder => {
+                obj.insert("folderId".to_owned(), Value::Null);
+            }
+            EditChange::ChangePassword(v) => {
+                let login = obj
+                    .entry("login")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(Failure::Schema)?;
+                login.insert("password".to_owned(), enc_opt(vk, v)?);
+            }
+            EditChange::Username(v) => {
+                let login = obj
+                    .entry("login")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(Failure::Schema)?;
+                login.insert("username".to_owned(), enc_opt(vk, v)?);
+            }
+            EditChange::Website(v) => {
+                let login = obj
+                    .entry("login")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(Failure::Schema)?;
+                let uris = if v.trim().is_empty() {
+                    json!([])
+                } else {
+                    json!([{ "uri": enc_req(vk, v.trim())?, "match": Value::Null }])
+                };
+                login.insert("uris".to_owned(), uris);
+            }
+            EditChange::Totp(v) => {
+                let login = obj
+                    .entry("login")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(Failure::Schema)?;
+                login.insert("totp".to_owned(), enc_opt(vk, v.trim())?);
+            }
+            EditChange::CardField(key, v) => {
+                let card = obj
+                    .entry("card")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(Failure::Schema)?;
+                card.insert(key.clone(), enc_opt(vk, v)?);
+            }
+            EditChange::IdentityField(key, v) => {
+                let ident = obj
+                    .entry("identity")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(Failure::Schema)?;
+                ident.insert(key.clone(), enc_opt(vk, v)?);
+            }
+            EditChange::SshKeyField(key, v) => {
+                let ssh = obj
+                    .entry("sshKey")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(Failure::Schema)?;
+                ssh.insert(key.clone(), enc_opt(vk, v)?);
+            }
+        }
+        obj.insert("revisionDate".to_owned(), json!(now));
+        Ok(())
+    })?;
+    Ok((proj, ver, next))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn local_folder_create(
+    ctx: &LocalVaultContext,
+    name: &str,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext, String), Failure> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return Err(Failure::Input);
+    }
+    mutate_local_vault(ctx, |payload, vk| {
+        let id = uuid::Uuid::new_v4().to_string();
+        let enc_name = enc_req(vk, trimmed)?;
+        let obj = payload.as_object_mut().ok_or(Failure::Schema)?;
+        if !obj.contains_key("folders") {
+            obj.insert("folders".to_owned(), json!([]));
+        }
+        obj.get_mut("folders")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?
+            .push(json!({ "id": id, "name": enc_name }));
+        Ok(id)
+    })
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn local_folder_rename(
+    ctx: &LocalVaultContext,
+    folder_id: &str,
+    name: &str,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return Err(Failure::Input);
+    }
+    let (proj, ver, next, _) = mutate_local_vault(ctx, |payload, vk| {
+        let folders = payload
+            .get_mut("folders")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?;
+        let folder = folders
+            .iter_mut()
+            .find(|f| f.get("id").and_then(Value::as_str) == Some(folder_id))
+            .ok_or(Failure::Input)?;
+        folder
+            .as_object_mut()
+            .ok_or(Failure::Schema)?
+            .insert("name".to_owned(), enc_req(vk, trimmed)?);
+        Ok(())
+    })?;
+    Ok((proj, ver, next))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn local_folder_delete(
+    ctx: &LocalVaultContext,
+    folder_id: &str,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
+    let (proj, ver, next, _) = mutate_local_vault(ctx, |payload, _vk| {
+        let folders = payload
+            .get_mut("folders")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?;
+        let before = folders.len();
+        folders.retain(|f| f.get("id").and_then(Value::as_str) != Some(folder_id));
+        if folders.len() == before {
+            return Err(Failure::Input);
+        }
+        if let Some(ciphers) = payload.get_mut("ciphers").and_then(Value::as_array_mut) {
+            for c in ciphers.iter_mut() {
+                if c.get("folderId").and_then(Value::as_str) == Some(folder_id) {
+                    if let Some(obj) = c.as_object_mut() {
+                        obj.insert("folderId".to_owned(), Value::Null);
+                    }
+                }
+            }
+        }
+        Ok(())
+    })?;
+    Ok((proj, ver, next))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn export_decrypted_json(projection: &Value, dest_path: &Path) -> Result<(), Failure> {
+    crate::client::available_destination(dest_path)?;
+    let folders = projection
+        .get("folders")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let raw_items = projection
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut bw_items = Vec::with_capacity(raw_items.len());
+    for item in &raw_items {
+        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("login");
+        let item_type: u64 = match kind {
+            "login" => 1,
+            "note" => 2,
+            "card" => 3,
+            "identity" => 4,
+            "sshKey" => 5,
+            _ => 1,
+        };
+        let mut field_map: HashMap<&str, &str> = HashMap::new();
+        let mut custom_fields = Vec::new();
+        if let Some(fields) = item.get("fields").and_then(Value::as_array) {
+            for f in fields {
+                let fid = f.get("id").and_then(Value::as_str).unwrap_or("");
+                let val = f.get("value").and_then(Value::as_str).unwrap_or("");
+                if fid.starts_with("field-") {
+                    custom_fields.push(json!({
+                        "name": f.get("label").and_then(Value::as_str).unwrap_or(""),
+                        "value": val,
+                        "type": f.get("fieldType").and_then(Value::as_u64).unwrap_or(0),
+                    }));
+                } else {
+                    field_map.insert(fid, val);
+                }
+            }
+        }
+        let mut entry = json!({
+            "id": item.get("id").cloned().unwrap_or(Value::Null),
+            "type": item_type,
+            "name": item.get("name").cloned().unwrap_or(json!("")),
+            "notes": field_map.get("notes").copied(),
+            "favorite": item.get("favorite").and_then(Value::as_bool).unwrap_or(false),
+            "folderId": item.get("folderId").cloned().unwrap_or(Value::Null),
+            "reprompt": if item.get("reprompt").and_then(Value::as_bool).unwrap_or(false) { 1 } else { 0 },
+            "fields": custom_fields,
+        });
+        match item_type {
+            1 => {
+                let uris: Vec<Value> = item
+                    .get("credentialURIs")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|u| {
+                                let s = u.get("uri").and_then(Value::as_str)?;
+                                Some(json!({ "uri": s, "match": u.get("match").cloned().unwrap_or(Value::Null) }))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                entry["login"] = json!({
+                    "username": field_map.get("username").copied(),
+                    "password": field_map.get("password").copied(),
+                    "totp": item.get("totp").and_then(Value::as_str),
+                    "uris": uris,
+                });
+            }
+            2 => {
+                entry["secureNote"] = json!({ "type": 0 });
+            }
+            3 => {
+                let mut card = Map::new();
+                for k in ["cardholderName", "brand", "number", "expMonth", "expYear", "code"] {
+                    if let Some(v) = field_map.get(k) {
+                        card.insert(k.to_owned(), json!(v));
+                    }
+                }
+                entry["card"] = Value::Object(card);
+            }
+            4 => {
+                let mut ident = Map::new();
+                for k in [
+                    "title", "firstName", "middleName", "lastName", "company", "email", "phone",
+                    "username", "address1", "address2", "address3", "city", "state", "postalCode",
+                    "country", "ssn", "passportNumber", "licenseNumber",
+                ] {
+                    if let Some(v) = field_map.get(k) {
+                        ident.insert(k.to_owned(), json!(v));
+                    }
+                }
+                entry["identity"] = Value::Object(ident);
+            }
+            5 => {
+                let mut ssh = Map::new();
+                for k in ["publicKey", "privateKey", "keyFingerprint"] {
+                    if let Some(v) = field_map.get(k) {
+                        ssh.insert(k.to_owned(), json!(v));
+                    }
+                }
+                entry["sshKey"] = Value::Object(ssh);
+            }
+            _ => {}
+        }
+        bw_items.push(entry);
+    }
+    let doc = json!({
+        "encrypted": false,
+        "folders": folders,
+        "items": bw_items,
+    });
+    let bytes = Zeroizing::new(serde_json::to_vec_pretty(&doc).map_err(|_| Failure::Schema)?);
+    crate::client::save_attachment(dest_path, &bytes)
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn export_encrypted_claviger(
+    ctx: Option<&LocalVaultContext>,
+    projection: &Value,
+    password: &str,
+    dest_path: &Path,
+) -> Result<(), Failure> {
+    crate::client::available_destination(dest_path)?;
+    if let Some(local) = ctx {
+        let _lock = VaultFileLock::acquire(&local.vault_path)?;
+        let (header, payload) = open_envelope_with_key(&local.vault_path, &local.envelope_key)?;
+        return write_envelope_atomic(dest_path, &header, &local.envelope_key, &payload);
+    }
+    // Server vault: create a fresh encrypted .claviger envelope populated with the decrypted items & folders.
+    let (_proj, _ver, new_ctx) = create_local_vault(dest_path, password, None)?;
+    let _ = mutate_local_vault(&new_ctx, |payload, vk| {
+        let obj = payload.as_object_mut().ok_or(Failure::Schema)?;
+        if let Some(folders) = projection.get("folders").and_then(Value::as_array) {
+            let mut out_folders = Vec::with_capacity(folders.len());
+            for f in folders {
+                if let (Some(id), Some(name)) =
+                    (f.get("id").and_then(Value::as_str), f.get("name").and_then(Value::as_str))
+                {
+                    out_folders.push(json!({ "id": id, "name": enc_req(vk, name)? }));
+                }
+            }
+            obj.insert("folders".to_owned(), Value::Array(out_folders));
+        }
+        if let Some(items) = projection.get("items").and_then(Value::as_array) {
+            let mut out_ciphers = Vec::with_capacity(items.len());
+            let now = now_iso8601();
+            for item in items {
+                let kind = item.get("kind").and_then(Value::as_str).unwrap_or("login");
+                let item_type: u64 = match kind {
+                    "login" => 1,
+                    "note" => 2,
+                    "card" => 3,
+                    "identity" => 4,
+                    "sshKey" => 5,
+                    _ => 1,
+                };
+                let mut field_map: HashMap<&str, &str> = HashMap::new();
+                if let Some(fields) = item.get("fields").and_then(Value::as_array) {
+                    for f in fields {
+                        if let (Some(fid), Some(val)) = (
+                            f.get("id").and_then(Value::as_str),
+                            f.get("value").and_then(Value::as_str),
+                        ) {
+                            field_map.insert(fid, val);
+                        }
+                    }
+                }
+                let name = item.get("name").and_then(Value::as_str).unwrap_or("Untitled");
+                let mut cipher = json!({
+                    "id": item.get("id").and_then(Value::as_str).unwrap_or(""),
+                    "type": item_type,
+                    "name": enc_req(vk, name)?,
+                    "notes": enc_opt(vk, field_map.get("notes").copied().unwrap_or(""))?,
+                    "favorite": item.get("favorite").and_then(Value::as_bool).unwrap_or(false),
+                    "folderId": item.get("folderId").cloned().unwrap_or(Value::Null),
+                    "organizationId": Value::Null,
+                    "collectionIds": [],
+                    "reprompt": if item.get("reprompt").and_then(Value::as_bool).unwrap_or(false) { 1 } else { 0 },
+                    "edit": true,
+                    "viewPassword": true,
+                    "creationDate": now,
+                    "revisionDate": now,
+                    "deletedDate": Value::Null,
+                    "archivedDate": Value::Null,
+                    "fields": [],
+                    "attachments": [],
+                    "passwordHistory": [],
+                    "login": Value::Null,
+                    "secureNote": Value::Null,
+                    "card": Value::Null,
+                    "identity": Value::Null,
+                    "sshKey": Value::Null,
+                });
+                match item_type {
+                    1 => {
+                        let mut uris = Vec::new();
+                        if let Some(arr) = item.get("credentialURIs").and_then(Value::as_array) {
+                            for u in arr {
+                                if let Some(s) = u.get("uri").and_then(Value::as_str) {
+                                    uris.push(json!({ "uri": enc_req(vk, s)?, "match": u.get("match").cloned().unwrap_or(Value::Null) }));
+                                }
+                            }
+                        }
+                        cipher["login"] = json!({
+                            "username": enc_opt(vk, field_map.get("username").copied().unwrap_or(""))?,
+                            "password": enc_opt(vk, field_map.get("password").copied().unwrap_or(""))?,
+                            "totp": enc_opt(vk, item.get("totp").and_then(Value::as_str).unwrap_or(""))?,
+                            "uris": uris,
+                            "fido2Credentials": [],
+                        });
+                    }
+                    2 => {
+                        cipher["secureNote"] = json!({ "type": 0 });
+                    }
+                    3 => {
+                        let mut card = Map::new();
+                        for k in ["cardholderName", "brand", "number", "expMonth", "expYear", "code"] {
+                            card.insert(k.to_owned(), enc_opt(vk, field_map.get(k).copied().unwrap_or(""))?);
+                        }
+                        cipher["card"] = Value::Object(card);
+                    }
+                    4 => {
+                        let mut ident = Map::new();
+                        for k in [
+                            "title", "firstName", "middleName", "lastName", "company", "email", "phone",
+                            "username", "address1", "address2", "address3", "city", "state", "postalCode",
+                            "country", "ssn", "passportNumber", "licenseNumber",
+                        ] {
+                            ident.insert(k.to_owned(), enc_opt(vk, field_map.get(k).copied().unwrap_or(""))?);
+                        }
+                        cipher["identity"] = Value::Object(ident);
+                    }
+                    5 => {
+                        let mut ssh = Map::new();
+                        for k in ["publicKey", "privateKey", "keyFingerprint"] {
+                            ssh.insert(k.to_owned(), enc_opt(vk, field_map.get(k).copied().unwrap_or(""))?);
+                        }
+                        cipher["sshKey"] = Value::Object(ssh);
+                    }
+                    _ => {}
+                }
+                out_ciphers.push(cipher);
+            }
+            obj.insert("ciphers".to_owned(), Value::Array(out_ciphers));
+        }
+        Ok(())
+    })?;
+    Ok(())
 }
 
 pub fn import_into_local_vault(

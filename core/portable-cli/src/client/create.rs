@@ -33,6 +33,7 @@ enum Item {
     },
     Card(BTreeMap<String, String>),
     Identity(BTreeMap<String, String>),
+    SshKey(BTreeMap<String, String>),
 }
 
 impl Drop for CreateDraft {
@@ -49,7 +50,7 @@ impl Drop for CreateDraft {
                 website.zeroize();
             }
             Item::SecureNote { notes } => notes.zeroize(),
-            Item::Card(fields) | Item::Identity(fields) => {
+            Item::Card(fields) | Item::Identity(fields) | Item::SshKey(fields) => {
                 for text in fields.values_mut() {
                     text.zeroize();
                 }
@@ -91,6 +92,7 @@ impl CreateDraft {
             },
             3 => Item::Card(fields),
             4 => Item::Identity(fields),
+            5 => Item::SshKey(fields),
             _ => {
                 for value in fields.values_mut() {
                     value.zeroize();
@@ -147,6 +149,7 @@ impl CreateDraft {
                 };
                 json!({"personal":{"kind":kind,"fields":fields},"notes":""})
             }
+            Item::SshKey(_) => return Err(Failure::CreateUnavailable),
         };
         plain["name"] = json!(self.name);
         plain["operation"] = json!(operation);
@@ -177,6 +180,7 @@ impl CreateDraft {
                 request["item"] =
                     json!({"type":personal["kind"].take(),"fields":personal["fields"].take()});
             }
+            Item::SshKey(_) => return Err(Failure::CreateUnavailable),
         }
         Ok(request)
     }
@@ -360,6 +364,9 @@ impl super::DesktopSession {
 #[cfg(feature = "desktop")]
 impl ConnectedVault {
     pub(crate) fn desktop_can_create(&self) -> bool {
+        if self.local_context.is_some() {
+            return true;
+        }
         self.desktop_session
             .as_ref()
             .is_some_and(|session| session.creation_allowed())
@@ -370,6 +377,36 @@ impl ConnectedVault {
         draft: &CreateDraft,
         proof: &str,
     ) -> Result<String, Failure> {
+        if self.local_context.is_some() {
+            self.authorize_mutation(Some(proof))?;
+            if draft.name.trim().is_empty() {
+                return Err(Failure::Input);
+            }
+            let (kind, fields) = match &draft.item {
+                Item::Login { username, password, website } => {
+                    let mut map = BTreeMap::new();
+                    if !username.is_empty() { map.insert("username".to_owned(), username.clone()); }
+                    if !password.is_empty() { map.insert("password".to_owned(), password.clone()); }
+                    if let Some(w) = website { map.insert("website".to_owned(), w.clone()); }
+                    (1, map)
+                }
+                Item::SecureNote { notes } => {
+                    let mut map = BTreeMap::new();
+                    if !notes.is_empty() { map.insert("notes".to_owned(), notes.clone()); }
+                    (2, map)
+                }
+                Item::Card(m) => (3, m.clone()),
+                Item::Identity(m) => (4, m.clone()),
+                Item::SshKey(m) => (5, m.clone()),
+            };
+            let local_plan = json!({
+                "format": "org.claviger.local.create.v1",
+                "kind": kind,
+                "name": draft.name,
+                "fields": fields,
+            });
+            return serde_json::to_string(&local_plan).map_err(|_| Failure::Schema);
+        }
         let session = self
             .desktop_session
             .as_ref()
@@ -379,6 +416,45 @@ impl ConnectedVault {
         if !session.creation_allowed() {
             return Err(Failure::CreateUnavailable);
         }
+        if let Item::SshKey(fields) = &draft.item {
+            let enc = |v: &str| -> Result<Value, Failure> {
+                if v.is_empty() {
+                    Ok(Value::Null)
+                } else {
+                    session
+                        .vault_key
+                        .encrypt_string(v)
+                        .map(Value::String)
+                        .map_err(|_| Failure::CreateUnavailable)
+                }
+            };
+            let enc_name = session
+                .vault_key
+                .encrypt_string(draft.name.trim())
+                .map_err(|_| Failure::CreateUnavailable)?;
+            let payload = json!({
+                "type": 5,
+                "name": enc_name,
+                "notes": Value::Null,
+                "favorite": false,
+                "reprompt": 0,
+                "sshKey": {
+                    "publicKey": enc(fields.get("publicKey").map(String::as_str).unwrap_or(""))?,
+                    "privateKey": enc(fields.get("privateKey").map(String::as_str).unwrap_or(""))?,
+                    "keyFingerprint": enc(fields.get("keyFingerprint").map(String::as_str).unwrap_or(""))?,
+                }
+            });
+            let plan = serde_json::to_string(&json!({
+                "format": "org.claviger.server.standard-create.v1",
+                "origin": session.endpoint.origin.as_str(),
+                "cipher": payload,
+            }))
+            .map_err(|_| Failure::Schema)?;
+            return session
+                .vault_key
+                .seal_operation_plan(&plan)
+                .map_err(|_| Failure::CreatePlan);
+        }
         session.create_scope().prepare(draft)
     }
 
@@ -387,12 +463,71 @@ impl ConnectedVault {
         sealed: &str,
         proof: &str,
     ) -> Result<Uuid, Failure> {
+        if let Some(ctx) = self.local_context.as_ref() {
+            self.authorize_mutation(Some(proof))?;
+            let plan: Value = serde_json::from_str(sealed).map_err(|_| Failure::CreatePlan)?;
+            if plan.get("format").and_then(Value::as_str) != Some("org.claviger.local.create.v1") {
+                return Err(Failure::CreatePlan);
+            }
+            let kind = plan.get("kind").and_then(Value::as_i64).ok_or(Failure::CreatePlan)? as i32;
+            let name = plan.get("name").and_then(Value::as_str).ok_or(Failure::CreatePlan)?;
+            let mut fields = BTreeMap::new();
+            if let Some(obj) = plan.get("fields").and_then(Value::as_object) {
+                for (k, v) in obj {
+                    if let Some(s) = v.as_str() {
+                        fields.insert(k.clone(), s.to_owned());
+                    }
+                }
+            }
+            let (_, _, _, id) = crate::local_vault::local_create_item(ctx, kind, name, &fields)?;
+            return Ok(id);
+        }
         let session = self
             .desktop_session
             .as_ref()
             .filter(|session| session.creation_allowed())
             .ok_or(Failure::CreateUnavailable)?;
         self.authorize_mutation(Some(proof))?;
+        if let Ok(plain) = session.vault_key.open_operation_plan(sealed) {
+            if let Ok(plan) = serde_json::from_str::<Value>(&plain) {
+                if plan.get("format").and_then(Value::as_str)
+                    == Some("org.claviger.server.standard-create.v1")
+                    && plan.get("origin").and_then(Value::as_str)
+                        == Some(session.endpoint.origin.as_str())
+                {
+                    let cipher = plan.get("cipher").ok_or(Failure::CreatePlan)?;
+                    let auth = session.tokens.lock().await.access.clone();
+                    let resp = session
+                        .endpoint
+                        .common(
+                            session
+                                .endpoint
+                                .client
+                                .post(session.endpoint.url("/api/ciphers")),
+                        )
+                        .bearer_auth(auth.as_str())
+                        .json(cipher)
+                        .send()
+                        .await
+                        .map_err(|_| Failure::CreateUncertain)?;
+                    return match resp.status() {
+                        StatusCode::OK => {
+                            let data = body(resp).await.map_err(|_| Failure::CreateUncertain)?;
+                            data["id"]
+                                .as_str()
+                                .and_then(|v| Uuid::parse_str(v).ok())
+                                .filter(|id| !id.is_nil())
+                                .ok_or(Failure::CreateUncertain)
+                        }
+                        StatusCode::UNAUTHORIZED => Err(Failure::Credentials),
+                        StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY | StatusCode::FORBIDDEN => {
+                            Err(Failure::CreateConflict)
+                        }
+                        _ => Err(Failure::CreateUncertain),
+                    };
+                }
+            }
+        }
         let request = session.create_scope().open(sealed)?;
         match session.submit_create_request(&request).await {
             Err(Failure::Credentials) if session.creation_allowed() => {

@@ -37,9 +37,11 @@ mod lifecycle;
 #[cfg(feature = "lifecycle")]
 pub use lifecycle::LifecycleAction;
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Failure {
     Input,
+    VaultNotFound,
+    ImportInvalid,
     Credentials,
     AuthenticatorRequired,
     Network,
@@ -834,10 +836,26 @@ async fn body(mut response: Response) -> Result<Value, Failure> {
     serde_json::from_slice(&bytes).map_err(|_| Failure::Schema)
 }
 
+#[cfg(feature = "desktop")]
+struct CachedSearchIndex {
+    index: std::sync::Mutex<claviger_native_sdk::claviger_search::SearchIndex>,
+    id_to_index: std::collections::HashMap<String, usize>,
+}
+
+#[cfg(feature = "desktop")]
+impl Drop for CachedSearchIndex {
+    fn drop(&mut self) {
+        if let Ok(mut idx) = self.index.lock() {
+            idx.clear_and_zeroize();
+        }
+    }
+}
+
 pub struct ConnectedVault {
     projection: Value,
     key_settings: Value,
     local_verifier: Option<crate::local_vault::LocalVaultVerifier>,
+    #[allow(dead_code)]
     local_context: Option<crate::local_vault::LocalVaultContext>,
     attachment_access: Option<AttachmentAccess>,
     #[cfg(feature = "attachment-write")]
@@ -854,6 +872,8 @@ pub struct ConnectedVault {
     desktop_session: Option<Arc<DesktopSession>>,
     #[cfg(feature = "desktop")]
     desktop_attachments: Vec<Value>,
+    #[cfg(feature = "desktop")]
+    search_cache: std::sync::OnceLock<CachedSearchIndex>,
 }
 
 struct AttachmentAccess {
@@ -908,9 +928,41 @@ impl ConnectedVault {
                 desktop_session: None,
                 #[cfg(feature = "desktop")]
                 desktop_attachments: Vec::new(),
+                #[cfg(feature = "desktop")]
+                search_cache: std::sync::OnceLock::new(),
             },
             key,
         ))
+    }
+
+    pub(crate) fn from_local_parts(
+        projection: Value,
+        verifier: crate::local_vault::LocalVaultVerifier,
+        context: crate::local_vault::LocalVaultContext,
+    ) -> Self {
+        Self {
+            projection,
+            key_settings: Value::Null,
+            local_verifier: Some(verifier),
+            local_context: Some(context),
+            attachment_access: None,
+            #[cfg(feature = "attachment-write")]
+            attachment_writer: None,
+            #[cfg(feature = "lifecycle")]
+            lifecycle_access: None,
+            #[cfg(feature = "edit")]
+            edit_access: None,
+            #[cfg(feature = "create")]
+            create_access: None,
+            #[cfg(feature = "desktop")]
+            encrypted_records: None,
+            #[cfg(feature = "desktop")]
+            desktop_session: None,
+            #[cfg(feature = "desktop")]
+            desktop_attachments: Vec::new(),
+            #[cfg(feature = "desktop")]
+            search_cache: std::sync::OnceLock::new(),
+        }
     }
 
     #[cfg(feature = "desktop")]
@@ -958,6 +1010,7 @@ impl ConnectedVault {
             2 => item["kind"] == "note",
             3 => item["kind"] == "card",
             4 => item["kind"] == "identity",
+            5 => item["kind"] == "sshKey",
             _ => false,
         }
     }
@@ -969,27 +1022,7 @@ impl ConnectedVault {
     ) -> Result<Self, Failure> {
         let (projection, verifier, context) =
             crate::local_vault::create_local_vault(vault_path, password, keyfile_path)?;
-        Ok(Self {
-            projection,
-            key_settings: Value::Null,
-            local_verifier: Some(verifier),
-            local_context: Some(context),
-            attachment_access: None,
-            #[cfg(feature = "attachment-write")]
-            attachment_writer: None,
-            #[cfg(feature = "lifecycle")]
-            lifecycle_access: None,
-            #[cfg(feature = "edit")]
-            edit_access: None,
-            #[cfg(feature = "create")]
-            create_access: None,
-            #[cfg(feature = "desktop")]
-            encrypted_records: None,
-            #[cfg(feature = "desktop")]
-            desktop_session: None,
-            #[cfg(feature = "desktop")]
-            desktop_attachments: Vec::new(),
-        })
+        Ok(Self::from_local_parts(projection, verifier, context))
     }
 
     pub fn open_local(
@@ -999,32 +1032,12 @@ impl ConnectedVault {
     ) -> Result<Self, Failure> {
         let (projection, verifier, context) =
             crate::local_vault::open_local_vault(vault_path, password, keyfile_path)?;
-        Ok(Self {
-            projection,
-            key_settings: Value::Null,
-            local_verifier: Some(verifier),
-            local_context: Some(context),
-            attachment_access: None,
-            #[cfg(feature = "attachment-write")]
-            attachment_writer: None,
-            #[cfg(feature = "lifecycle")]
-            lifecycle_access: None,
-            #[cfg(feature = "edit")]
-            edit_access: None,
-            #[cfg(feature = "create")]
-            create_access: None,
-            #[cfg(feature = "desktop")]
-            encrypted_records: None,
-            #[cfg(feature = "desktop")]
-            desktop_session: None,
-            #[cfg(feature = "desktop")]
-            desktop_attachments: Vec::new(),
-        })
+        Ok(Self::from_local_parts(projection, verifier, context))
     }
 
     #[cfg(feature = "desktop")]
     pub(crate) fn desktop_can_import(&self) -> bool {
-        self.local_context.is_some()
+        self.local_context.is_some() || self.desktop_session.is_some()
     }
 
     #[cfg(feature = "desktop")]
@@ -1040,38 +1053,338 @@ impl ConnectedVault {
     }
 
     #[cfg(feature = "desktop")]
-    pub(crate) fn desktop_import_commit(
+    pub(crate) async fn desktop_import_commit(
         &self,
         file_path: &Path,
         format: claviger_native_sdk::claviger_import::ImportFormat,
         skip_duplicates: bool,
     ) -> Result<(Self, String), Failure> {
-        let ctx = self.local_context.as_ref().ok_or(Failure::Protected)?;
-        let (projection, verifier, next_ctx, summary) =
-            crate::local_vault::import_file_with_context(ctx, file_path, format, skip_duplicates)?;
-        let summary_json = serde_json::to_string(&summary).map_err(|_| Failure::Schema)?;
-        let updated = Self {
-            projection,
-            key_settings: Value::Null,
-            local_verifier: Some(verifier),
-            local_context: Some(next_ctx),
-            attachment_access: None,
-            #[cfg(feature = "attachment-write")]
-            attachment_writer: None,
-            #[cfg(feature = "lifecycle")]
-            lifecycle_access: None,
-            #[cfg(feature = "edit")]
-            edit_access: None,
-            #[cfg(feature = "create")]
-            create_access: None,
-            #[cfg(feature = "desktop")]
-            encrypted_records: None,
-            #[cfg(feature = "desktop")]
-            desktop_session: None,
-            #[cfg(feature = "desktop")]
-            desktop_attachments: Vec::new(),
+        if let Some(ctx) = self.local_context.as_ref() {
+            let (projection, verifier, next_ctx, summary) =
+                crate::local_vault::import_file_with_context(ctx, file_path, format, skip_duplicates)?;
+            let summary_json = serde_json::to_string(&summary).map_err(|_| Failure::Schema)?;
+            return Ok((Self::from_local_parts(projection, verifier, next_ctx), summary_json));
+        }
+        let session = self.desktop_session.as_ref().ok_or(Failure::Protected)?;
+        use claviger_native_sdk::{
+            claviger_import::{ImportOptions, MAX_INPUT_BYTES, parse_import},
+            import_ffi::{
+                encrypt_imported_cipher_with_id, extract_duplicate_keys_from_decrypted_items,
+            },
         };
-        Ok((updated, summary_json))
+        let meta = fs::metadata(file_path).map_err(|_| Failure::ImportInvalid)?;
+        if !meta.is_file() || meta.len() as usize > MAX_INPUT_BYTES {
+            return Err(Failure::ImportInvalid);
+        }
+        let mut raw = Zeroizing::new(Vec::with_capacity((meta.len() as usize).min(1024 * 1024)));
+        use std::io::Read as _;
+        fs::File::open(file_path)
+            .map_err(|_| Failure::ImportInvalid)?
+            .take((MAX_INPUT_BYTES + 1) as u64)
+            .read_to_end(&mut raw)
+            .map_err(|_| Failure::ImportInvalid)?;
+        if raw.len() > MAX_INPUT_BYTES {
+            return Err(Failure::ImportInvalid);
+        }
+        let existing_keys = self
+            .items()
+            .map(extract_duplicate_keys_from_decrypted_items)
+            .unwrap_or_default();
+        let parsed = parse_import(
+            &raw,
+            &ImportOptions {
+                format,
+                existing_keys,
+            },
+        )
+        .map_err(|_| Failure::ImportInvalid)?;
+
+        let mut folder_name_to_id: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        for f in self.desktop_folders() {
+            if let (Some(id), Some(name)) = (f["id"].as_str(), f["name"].as_str()) {
+                folder_name_to_id.insert(name.trim().to_lowercase(), id.to_owned());
+            }
+        }
+        let auth = session.tokens.lock().await.access.clone();
+        let mut import_folder_id_map: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let mut folders_added = 0usize;
+        for folder in &parsed.folders {
+            let key = folder.name.trim().to_lowercase();
+            if let Some(existing) = folder_name_to_id.get(&key) {
+                import_folder_id_map.insert(folder.id.clone(), existing.clone());
+            } else {
+                let enc_name = session
+                    .vault_key
+                    .encrypt_string(&folder.name)
+                    .map_err(|_| Failure::Schema)?;
+                let resp = session
+                    .endpoint
+                    .common(
+                        session
+                            .endpoint
+                            .client
+                            .post(session.endpoint.url("/api/folders")),
+                    )
+                    .bearer_auth(auth.as_str())
+                    .json(&json!({ "name": enc_name }))
+                    .send()
+                    .await
+                    .map_err(|_| Failure::Network)?;
+                let created = read(resp).await?;
+                if let Some(new_id) = field(&created, "id")?.as_str() {
+                    folder_name_to_id.insert(key, new_id.to_owned());
+                    import_folder_id_map.insert(folder.id.clone(), new_id.to_owned());
+                    folders_added += 1;
+                }
+            }
+        }
+        let mut imported_count = 0usize;
+        let mut duplicates_skipped = 0usize;
+        for cipher in &parsed.ciphers {
+            if cipher.is_duplicate && skip_duplicates {
+                duplicates_skipped += 1;
+                continue;
+            }
+            let mapped_folder = cipher
+                .folder_id
+                .as_deref()
+                .and_then(|fid| import_folder_id_map.get(fid).map(String::as_str));
+            let enc_cipher = encrypt_imported_cipher_with_id(
+                cipher,
+                None,
+                mapped_folder,
+                Some(&session.vault_key),
+            )
+            .map_err(|_| Failure::Schema)?;
+            let resp = session
+                .endpoint
+                .common(
+                    session
+                        .endpoint
+                        .client
+                        .post(session.endpoint.url("/api/ciphers")),
+                )
+                .bearer_auth(auth.as_str())
+                .json(&enc_cipher)
+                .send()
+                .await
+                .map_err(|_| Failure::Network)?;
+            if !resp.status().is_success() {
+                return Err(if resp.status() == StatusCode::UNAUTHORIZED {
+                    Failure::Credentials
+                } else {
+                    Failure::Network
+                });
+            }
+            imported_count += 1;
+        }
+        let synced = self.sync_desktop().await?;
+        let summary_json = serde_json::to_string(&json!({
+            "format": parsed.preview.format,
+            "importedCount": imported_count,
+            "duplicatesSkipped": duplicates_skipped,
+            "foldersAdded": folders_added,
+            "skippedCount": parsed.preview.skipped_count,
+            "warnings": parsed.preview.warnings,
+        }))
+        .map_err(|_| Failure::Schema)?;
+        Ok((synced, summary_json))
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_search_cached(&self, query: &str) -> Option<Vec<usize>> {
+        let items = self.items().ok()?;
+        let cached = self.search_cache.get_or_init(|| {
+            let id_to_index: std::collections::HashMap<String, usize> = items
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, item)| Some((item["id"].as_str()?.to_owned(), idx)))
+                .collect();
+            let mut folder_map = std::collections::HashMap::new();
+            for f in self.desktop_folders() {
+                if let (Some(id), Some(name)) = (f["id"].as_str(), f["name"].as_str()) {
+                    folder_map.insert(id, name);
+                }
+            }
+            let raw_items: Vec<claviger_native_sdk::claviger_search::RawVaultItem> = items
+                .iter()
+                .map(|item| {
+                    claviger_native_sdk::search_ffi::raw_vault_item_from_decrypted_json(
+                        item,
+                        &folder_map,
+                        claviger_native_sdk::claviger_search::LifecycleState::Active,
+                    )
+                })
+                .collect();
+            let mut index = claviger_native_sdk::claviger_search::SearchIndex::new();
+            index.rebuild_raw(&raw_items);
+            CachedSearchIndex {
+                index: std::sync::Mutex::new(index),
+                id_to_index,
+            }
+        });
+        let req = claviger_native_sdk::claviger_search::SearchRequest {
+            query: query.to_owned(),
+            limit: items.len().max(50),
+            ..Default::default()
+        };
+        let mut guard = cached.index.lock().ok()?;
+        let resp = guard.search(&req);
+        Some(
+            resp.hits
+                .iter()
+                .filter_map(|hit| cached.id_to_index.get(hit.id.as_str()).copied())
+                .collect(),
+        )
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn desktop_folder_create(
+        &self,
+        name: &str,
+        proof: &str,
+    ) -> Result<Self, Failure> {
+        #[cfg(feature = "lifecycle")]
+        self.authorize_mutation(Some(proof))?;
+        #[cfg(not(feature = "lifecycle"))]
+        let _ = proof;
+        if let Some(ctx) = self.local_context.as_ref() {
+            let (proj, ver, next, _) = crate::local_vault::local_folder_create(ctx, name)?;
+            return Ok(Self::from_local_parts(proj, ver, next));
+        }
+        let session = self.desktop_session.as_ref().ok_or(Failure::Protected)?;
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.len() > 256 {
+            return Err(Failure::Input);
+        }
+        let enc_name = session
+            .vault_key
+            .encrypt_string(trimmed)
+            .map_err(|_| Failure::Schema)?;
+        let auth = session.tokens.lock().await.access.clone();
+        let resp = session
+            .endpoint
+            .common(
+                session
+                    .endpoint
+                    .client
+                    .post(session.endpoint.url("/api/folders")),
+            )
+            .bearer_auth(auth.as_str())
+            .json(&json!({ "name": enc_name }))
+            .send()
+            .await
+            .map_err(|_| Failure::Network)?;
+        let _ = read(resp).await?;
+        self.sync_desktop().await
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn desktop_folder_rename(
+        &self,
+        folder_index: usize,
+        name: &str,
+        proof: &str,
+    ) -> Result<Self, Failure> {
+        #[cfg(feature = "lifecycle")]
+        self.authorize_mutation(Some(proof))?;
+        #[cfg(not(feature = "lifecycle"))]
+        let _ = proof;
+        let folder_id = self
+            .desktop_folders()
+            .get(folder_index)
+            .and_then(|f| f["id"].as_str())
+            .ok_or(Failure::Input)?
+            .to_owned();
+        if let Some(ctx) = self.local_context.as_ref() {
+            let (proj, ver, next) =
+                crate::local_vault::local_folder_rename(ctx, &folder_id, name)?;
+            return Ok(Self::from_local_parts(proj, ver, next));
+        }
+        let session = self.desktop_session.as_ref().ok_or(Failure::Protected)?;
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.len() > 256 {
+            return Err(Failure::Input);
+        }
+        let enc_name = session
+            .vault_key
+            .encrypt_string(trimmed)
+            .map_err(|_| Failure::Schema)?;
+        let auth = session.tokens.lock().await.access.clone();
+        let route = format!("/api/folders/{folder_id}");
+        let resp = session
+            .endpoint
+            .common(session.endpoint.client.put(session.endpoint.url(&route)))
+            .bearer_auth(auth.as_str())
+            .json(&json!({ "name": enc_name }))
+            .send()
+            .await
+            .map_err(|_| Failure::Network)?;
+        let _ = read(resp).await?;
+        self.sync_desktop().await
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn desktop_folder_delete(
+        &self,
+        folder_index: usize,
+        proof: &str,
+    ) -> Result<Self, Failure> {
+        #[cfg(feature = "lifecycle")]
+        self.authorize_mutation(Some(proof))?;
+        #[cfg(not(feature = "lifecycle"))]
+        let _ = proof;
+        let folder_id = self
+            .desktop_folders()
+            .get(folder_index)
+            .and_then(|f| f["id"].as_str())
+            .ok_or(Failure::Input)?
+            .to_owned();
+        if let Some(ctx) = self.local_context.as_ref() {
+            let (proj, ver, next) = crate::local_vault::local_folder_delete(ctx, &folder_id)?;
+            return Ok(Self::from_local_parts(proj, ver, next));
+        }
+        let session = self.desktop_session.as_ref().ok_or(Failure::Protected)?;
+        let auth = session.tokens.lock().await.access.clone();
+        let route = format!("/api/folders/{folder_id}");
+        let resp = session
+            .endpoint
+            .common(session.endpoint.client.delete(session.endpoint.url(&route)))
+            .bearer_auth(auth.as_str())
+            .send()
+            .await
+            .map_err(|_| Failure::Network)?;
+        if !resp.status().is_success() {
+            return Err(if resp.status() == StatusCode::UNAUTHORIZED {
+                Failure::Credentials
+            } else {
+                Failure::Network
+            });
+        }
+        self.sync_desktop().await
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_export_vault(
+        &self,
+        format: i32,
+        dest: &Path,
+        password: &str,
+    ) -> Result<(), Failure> {
+        #[cfg(feature = "lifecycle")]
+        self.authorize_mutation(Some(password))?;
+        match format {
+            1 => crate::local_vault::export_encrypted_claviger(
+                self.local_context.as_ref(),
+                &self.projection,
+                password,
+                dest,
+            ),
+            2 => crate::local_vault::export_decrypted_json(&self.projection, dest),
+            _ => Err(Failure::Input),
+        }
     }
 
     fn prove(parameters: &mut Value) -> Result<VaultKey, &'static str> {
@@ -1366,6 +1679,10 @@ impl ConnectedVault {
 #[cfg(feature = "desktop")]
 impl ConnectedVault {
     pub async fn sync_desktop(&self) -> Result<Self, Failure> {
+        if let Some(ctx) = self.local_context.as_ref() {
+            let (projection, verifier, next_ctx) = crate::local_vault::reload_local_vault(ctx)?;
+            return Ok(Self::from_local_parts(projection, verifier, next_ctx));
+        }
         let session = self.desktop_session.as_ref().ok_or(Failure::Input)?;
         let data = session.sync().await?;
         let profile = SyncProfile::read(&data, &session.email).map_err(|_| Failure::Credentials)?;
@@ -1405,6 +1722,7 @@ impl ConnectedVault {
             encrypted_records: Some((session.endpoint.origin.clone(), ciphers, folders)),
             desktop_session: Some(session.clone()),
             desktop_attachments: attachments,
+            search_cache: std::sync::OnceLock::new(),
         })
     }
 

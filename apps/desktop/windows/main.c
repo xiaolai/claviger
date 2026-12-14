@@ -27,10 +27,12 @@
 #endif
 
 enum { SIGN_IN = 101, LOCK, SEARCH, ITEMS, REVEAL, CODE, COPY_PASSWORD, COPY_CODE, UNLOCK_OFFLINE, FORGET, SAVE_ATTACHMENT, SYNC,
-       VAULT_STATE, CHANGE_STATE, TRASH_ITEM, OPEN_EDIT, EDIT_KIND, SAVE_EDIT, CANCEL_EDIT, VAULT_FILTER, VAULT_TYPE,
+       VAULT_STATE, CHANGE_STATE, TRASH_ITEM, PERM_DELETE_ITEM, EMPTY_TRASH_BTN,
+       OPEN_EDIT, EDIT_KIND, SAVE_EDIT, CANCEL_EDIT, VAULT_FILTER, VAULT_TYPE,
        OPEN_CREATE, CREATE_KIND, OPEN_HEALTH, ADD_ATTACHMENT, REMOVE_ATTACHMENT, RETRY_ATTACHMENT, DISCARD_RECOVERY,
        SERVER_FIELD, EMAIL_FIELD, ABOUT_APP, CREATE_LOCAL_VAULT, OPEN_LOCAL_VAULT,
        LOCAL_BROWSE_VAULT, LOCAL_BROWSE_KEYFILE, OPEN_IMPORT, IMPORT_SKIP_DUP,
+       OPEN_GENERATOR, OPEN_EXPORT, OPEN_FOLDERS, FOLDER_CMD_NEW, FOLDER_CMD_RENAME, FOLDER_CMD_DELETE,
        QA_SEARCH, QA_LIST, QA_COPY_USER, QA_COPY_PASS, QA_COPY_TOTP, QA_PASTE,
        WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED,
        WM_IMPORT_PREVIEW_READY, WM_IMPORT_COMMIT_READY };
@@ -39,7 +41,11 @@ enum { HOTKEY_QUICK_ACCESS = 1 };
 extern int desktop_cache_exists(const char *server, const char *email);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
 enum { EDIT_RENAME, EDIT_REPLACE_NOTES, EDIT_CLEAR_NOTES, EDIT_FAVORITE,
-       EDIT_UNFAVORITE, EDIT_MOVE_FOLDER, EDIT_REMOVE_FOLDER, EDIT_PASSWORD };
+       EDIT_UNFAVORITE, EDIT_MOVE_FOLDER, EDIT_REMOVE_FOLDER,
+       EDIT_USERNAME, EDIT_WEBSITE, EDIT_TOTP,
+       EDIT_CARD_NUMBER, EDIT_CARD_CODE, EDIT_ID_EMAIL, EDIT_ID_PHONE,
+       EDIT_SSH_PUBLIC_KEY, EDIT_SSH_PRIVATE_KEY,
+       EDIT_PASSWORD };
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
 typedef struct {
     const wchar_t *name, *values[18];
@@ -57,13 +63,14 @@ typedef struct {
     HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync, about;
     HWND health, health_dialog;
     HWND import_btn, import_dialog, empty_import_cta;
+    HWND generator_btn, export_btn, folder_btn;
     HWND attachment_label, attachment_names, attachment_save;
     HWND qa_window, qa_search, qa_list, qa_hint, qa_prev_foreground;
     wchar_t *clipboard_secret;
     wchar_t *clipboard_prior;
     ClavigerQuickAccessState qa;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    HWND states, change_state, trash_item;
+    HWND states, change_state, trash_item, perm_delete, empty_trash;
     HWND edit_button, edit_kind, edit_label, edit_value, edit_password, edit_folder, edit_save, edit_cancel;
     HWND create_button, create_dialog;
     HWND attachment_add, attachment_remove, attachment_retry, attachment_discard, attachment_dialog;
@@ -71,11 +78,13 @@ typedef struct {
     BOOL writes_need_sync;
 #endif
     BOOL downloading, choosing;
+    BOOL dark_mode;
+    HBRUSH bg_brush, input_brush;
     HFONT font, label_font, title_font;
     ClavigerDesktopVault *vault;
     unsigned generation;
     ULONGLONG activity;
-    BOOL pending, smoke, offline, keep_cache;
+    BOOL pending, smoke, offline, local_vault, keep_cache;
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     DesktopFixture *fixture;
     int cache_mode;
@@ -184,13 +193,15 @@ static void layout(App *app) {
     int height = client.bottom;
     int form_width = width < 460 ? width : 460;
     int left = (client.right - form_width) / 2;
-    move(app->heading, 22, 16, width - 300, 34);
+    move(app->heading, 22, 16, width - 380, 34);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    move(app->heading, 22, 16, width - 412, 34);
-    move(app->create_button, client.right - 426, 18, 102, 31);
+    move(app->heading, 22, 16, width - 560, 34);
+    move(app->create_button, client.right - 566, 18, 92, 31);
 #endif
-    move(app->sync, client.right - 314, 18, 102, 31);
-    move(app->lock, client.right - 202, 18, 102, 31);
+    move(app->generator_btn, client.right - 468, 18, 86, 31);
+    move(app->export_btn, client.right - 376, 18, 86, 31);
+    move(app->sync, client.right - 284, 18, 86, 31);
+    move(app->lock, client.right - 192, 18, 92, 31);
     move(app->about, client.right - 92, 18, 70, 31);
     move(app->server_label, left, 72, form_width, 20);
     move(app->server, left, 94, form_width, 30);
@@ -218,11 +229,15 @@ static void layout(App *app) {
     move(app->states, 22, 108, sidebar, 170);
     filter_top = 147;
     action_space = 39;
-    move(app->change_state, detail_left, height - 97, 128, 30);
-    move(app->trash_item, detail_left + 136, height - 97, 140, 30);
-    move(app->edit_button, detail_left + 284, height - 97, 100, 30);
+    move(app->change_state, detail_left, height - 97, 118, 30);
+    move(app->trash_item, detail_left + 124, height - 97, 134, 30);
+    move(app->perm_delete, detail_left + 124, height - 97, 146, 30);
+    move(app->edit_button, detail_left + 264, height - 97, 94, 30);
+    move(app->empty_trash, detail_left + 278, height - 97, 126, 30);
 #endif
-    move(app->filter, 22, filter_top, sidebar, 180);
+    int folder_w = sidebar > 120 ? 84 : 60;
+    move(app->filter, 22, filter_top, sidebar - folder_w - 6, 180);
+    move(app->folder_btn, 22 + sidebar - folder_w, filter_top, folder_w, 28);
     move(app->types, 22, filter_top + 40, sidebar, 180);
     move(app->health, 22, filter_top + 80, sidebar, 30);
     BOOL can_import = app->vault != NULL && claviger_desktop_can_import(app->vault);
@@ -272,7 +287,8 @@ static void edit_controls(App *app, BOOL can_edit) {
     BOOL ready = can_edit && !app->pending && !app->writes_need_sync;
     LRESULT kind = SendMessageW(app->edit_kind, CB_GETCURSEL, 0, 0);
     BOOL shown = can_edit && app->editing;
-    BOOL text_edit = kind == EDIT_RENAME || kind == EDIT_REPLACE_NOTES;
+    BOOL text_edit = kind == EDIT_RENAME || kind == EDIT_REPLACE_NOTES ||
+                     (kind >= EDIT_USERNAME && kind <= EDIT_SSH_PRIVATE_KEY);
     BOOL folder_edit = kind == EDIT_MOVE_FOLDER;
     BOOL password_edit = kind == EDIT_PASSWORD;
     ShowWindow(app->edit_button, can_edit && !shown ? SW_SHOW : SW_HIDE);
@@ -290,8 +306,16 @@ static void edit_controls(App *app, BOOL can_edit) {
     EnableWindow(app->edit_folder, ready);
     EnableWindow(app->edit_save, ready);
     EnableWindow(app->edit_cancel, !app->pending);
-    SetWindowTextW(app->edit_label, password_edit ? L"New password" : folder_edit ? L"Choose a destination folder" :
-                   kind == EDIT_RENAME ? L"New title" : L"Replacement notes");
+    const wchar_t *label_text =
+        password_edit ? claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL) :
+        folder_edit ? claviger_tr_w(CLAVIGER_STR_FOLDER_NAME_LABEL) :
+        kind == EDIT_USERNAME ? claviger_tr_w(CLAVIGER_STR_USERNAME_LABEL) :
+        kind == EDIT_WEBSITE ? claviger_tr_w(CLAVIGER_STR_WEBSITE_LABEL) :
+        kind == EDIT_TOTP ? claviger_tr_w(CLAVIGER_STR_TOTP_LABEL) :
+        kind == EDIT_SSH_PUBLIC_KEY ? claviger_tr_w(CLAVIGER_STR_PUBLIC_KEY_LABEL) :
+        kind == EDIT_SSH_PRIVATE_KEY ? claviger_tr_w(CLAVIGER_STR_PRIVATE_KEY_LABEL) :
+        kind == EDIT_RENAME ? L"New title" : claviger_tr_w(CLAVIGER_STR_NOTES_LABEL);
+    SetWindowTextW(app->edit_label, label_text);
     layout(app);
 }
 
@@ -314,9 +338,9 @@ static void refresh_filters(App *app, const ClavigerDesktopVault *next) {
     char *old_id = old_folder >= 0 ? claviger_desktop_folder_id(app->vault, (size_t)old_folder) : NULL;
     SendMessageW(app->filter, CB_RESETCONTENT, 0, 0);
     if (next) {
-        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)L"All items");
-        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)L"Favorites");
-        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)L"No folder");
+        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_ALL_ITEMS));
+        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_FAVORITES));
+        SendMessageW(app->filter, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_UNFILED));
         for (size_t i = 0, count = claviger_desktop_folder_count(next); i < count; ++i) {
             char *name = claviger_desktop_folder_name(next, i);
             wchar_t *label = name ? wide(name) : NULL;
@@ -356,8 +380,8 @@ static void visibility(App *app) {
                          app->password_label, app->password, app->otp_label, app->otp,
                          app->submit, app->remember, app->unlock, app->forget,
                          app->local_create, app->local_open};
-    HWND signed_in[] = {app->search, app->filter, app->types, app->list, app->detail, app->proof, app->reveal, app->code,
-                        app->copy_password, app->copy_code, app->lock, app->health};
+    HWND signed_in[] = {app->search, app->filter, app->folder_btn, app->types, app->list, app->detail, app->proof, app->reveal, app->code,
+                        app->copy_password, app->copy_code, app->lock, app->health, app->generator_btn, app->export_btn};
     for (size_t i = 0; i < sizeof(signed_out) / sizeof(signed_out[0]); ++i)
         ShowWindow(signed_out[i], active ? SW_HIDE : SW_SHOW);
     for (size_t i = 0; i < sizeof(signed_in) / sizeof(signed_in[0]); ++i)
@@ -365,6 +389,8 @@ static void visibility(App *app) {
     ShowWindow(app->sync, active && !app->offline ? SW_SHOW : SW_HIDE);
     ShowWindow(app->about, SW_SHOW);
     EnableWindow(app->sync, !app->pending);
+    EnableWindow(app->folder_btn, active && !app->offline && !app->pending);
+    EnableWindow(app->export_btn, active && !app->pending);
     BOOL can_import = active && claviger_desktop_can_import(app->vault);
     ShowWindow(app->import_btn, can_import ? SW_SHOW : SW_HIDE);
     EnableWindow(app->import_btn, can_import && !app->pending);
@@ -378,6 +404,8 @@ static void visibility(App *app) {
     if (!active) {
         ShowWindow(app->change_state, SW_HIDE);
         ShowWindow(app->trash_item, SW_HIDE);
+        ShowWindow(app->perm_delete, SW_HIDE);
+        ShowWindow(app->empty_trash, SW_HIDE);
         edit_controls(app, FALSE);
     }
 #endif
@@ -416,6 +444,7 @@ static void lock(App *app) {
     if (app->vault) claviger_desktop_close(app->vault);
     app->vault = NULL;
     app->offline = FALSE;
+    app->local_vault = FALSE;
     app->keep_cache = FALSE;
     SendMessageW(app->types, CB_SETCURSEL, VAULT_TYPE_ALL, 0);
     KillTimer(app->window, 2);
@@ -498,20 +527,26 @@ static void details(App *app) {
     if (row != SIZE_MAX) set_utf8(app->detail, claviger_desktop_detail_layout(app->vault, row, NULL));
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     int state = claviger_desktop_lifecycle_state(app->vault, row);
+    int view_state = (int)SendMessageW(app->states, CB_GETCURSEL, 0, 0) + VAULT_ACTIVE;
     BOOL editable = state && claviger_desktop_lifecycle_editable(app->vault, row);
     BOOL enabled = editable && !app->pending && !app->writes_need_sync;
-    const wchar_t *name = state == VAULT_TRASHED ? L"Restore" :
-                          state == VAULT_ARCHIVED ? L"Unarchive" : L"Archive";
+    const wchar_t *name = state == VAULT_TRASHED ? claviger_tr_w(CLAVIGER_STR_RESTORE) :
+                          state == VAULT_ARCHIVED ? claviger_tr_w(CLAVIGER_STR_UNARCHIVE) :
+                                                    claviger_tr_w(CLAVIGER_STR_ARCHIVE);
     SetWindowTextW(app->change_state, name);
     ShowWindow(app->change_state, editable ? SW_SHOW : SW_HIDE);
     ShowWindow(app->trash_item, editable && state != VAULT_TRASHED ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->perm_delete, editable && state == VAULT_TRASHED ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->empty_trash, view_state == VAULT_TRASHED && !app->offline ? SW_SHOW : SW_HIDE);
     EnableWindow(app->change_state, enabled);
     EnableWindow(app->trash_item, enabled);
+    EnableWindow(app->perm_delete, enabled);
+    EnableWindow(app->empty_trash, !app->pending && !app->writes_need_sync && !app->offline);
     EnableWindow(app->reveal, state == VAULT_ACTIVE);
     EnableWindow(app->code, state == VAULT_ACTIVE);
     edit_controls(app, claviger_desktop_editable(app->vault, row));
     if (state == VAULT_ARCHIVED || state == VAULT_TRASHED)
-        SetWindowTextW(app->detail, state == VAULT_ARCHIVED ? L"Archived item" : L"Item in Trash");
+        SetWindowTextW(app->detail, state == VAULT_ARCHIVED ? claviger_tr_w(CLAVIGER_STR_ARCHIVE) : claviger_tr_w(CLAVIGER_STR_TRASH));
 #endif
 }
 
@@ -1383,8 +1418,14 @@ typedef struct {
     unsigned generation;
     int status;
     ClavigerDesktopVault *current, *updated;
+    int folder_op; /* 1=create, 2=rename, 3=delete */
+    size_t folder_index;
+    char *folder_name;
+    char *folder_proof;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     int action;
+    BOOL empty_trash;
+    size_t emptied_count;
     size_t item;
     char *proof, *edit_value;
     int edit_field;
@@ -1393,6 +1434,8 @@ typedef struct {
 } SyncJob;
 
 static void free_sync(SyncJob *job) {
+    shred(job->folder_name);
+    shred(job->folder_proof);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     shred(job->proof);
     shred(job->edit_value);
@@ -1404,8 +1447,29 @@ static void free_sync(SyncJob *job) {
 
 static DWORD WINAPI sync_vault(LPVOID input) {
     SyncJob *job = input;
+    if (job->folder_op == 1) {
+        job->updated = claviger_desktop_folder_create(job->current, job->folder_name, job->folder_proof, &job->status);
+        shred(job->folder_proof);
+        shred(job->folder_name);
+        job->folder_proof = NULL;
+        job->folder_name = NULL;
+    } else if (job->folder_op == 2) {
+        job->updated = claviger_desktop_folder_rename(job->current, job->folder_index, job->folder_name, job->folder_proof, &job->status);
+        shred(job->folder_proof);
+        shred(job->folder_name);
+        job->folder_proof = NULL;
+        job->folder_name = NULL;
+    } else if (job->folder_op == 3) {
+        job->updated = claviger_desktop_folder_delete(job->current, job->folder_index, job->folder_proof, &job->status);
+        shred(job->folder_proof);
+        job->folder_proof = NULL;
+    } else
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    if (job->edit_field) {
+    if (job->empty_trash) {
+        job->updated = claviger_desktop_empty_trash(job->current, job->proof, &job->emptied_count, &job->status);
+        shred(job->proof);
+        job->proof = NULL;
+    } else if (job->edit_field) {
         job->updated = claviger_desktop_edit(job->current, job->item, job->edit_field, job->edit_value,
                                              job->proof, &job->status);
         shred(job->proof);
@@ -1451,7 +1515,11 @@ static void finish_sync(App *app, SyncJob *job) {
         }
         populate(app);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-        if (job->attachment_saved)
+        if (job->empty_trash) {
+            wchar_t msg[128];
+            swprintf(msg, ARRAYSIZE(msg), claviger_tr_w(CLAVIGER_STR_TRASH_EMPTIED_FMT), (int)job->emptied_count);
+            SetWindowTextW(app->status, msg);
+        } else if (job->attachment_saved)
             SetWindowTextW(app->status, saved ? L"Attachment change confirmed." :
                 L"Attachment change confirmed. The offline snapshot could not be saved.");
         else if (job->created || job->edit_field)
@@ -1592,8 +1660,14 @@ static void save_edit(App *app) {
     if (!app->editing || !edit_ready(app, item)) return;
     LRESULT kind = SendMessageW(app->edit_kind, CB_GETCURSEL, 0, 0);
     if (kind < EDIT_RENAME || kind > EDIT_PASSWORD) return;
-    const int fields[] = {ITEM_EDIT_NAME, ITEM_EDIT_NOTES, ITEM_EDIT_NOTES, ITEM_EDIT_FAVORITE,
-                          ITEM_EDIT_FAVORITE, ITEM_EDIT_FOLDER, ITEM_EDIT_FOLDER, ITEM_EDIT_PASSWORD};
+    const int fields[] = {
+        ITEM_EDIT_NAME, ITEM_EDIT_NOTES, ITEM_EDIT_NOTES, ITEM_EDIT_FAVORITE,
+        ITEM_EDIT_FAVORITE, ITEM_EDIT_FOLDER, ITEM_EDIT_FOLDER,
+        ITEM_EDIT_USERNAME, ITEM_EDIT_WEBSITE, ITEM_EDIT_TOTP,
+        ITEM_EDIT_CARD_NUMBER, ITEM_EDIT_CARD_CODE, ITEM_EDIT_ID_EMAIL, ITEM_EDIT_ID_PHONE,
+        ITEM_EDIT_SSH_PUBLIC_KEY, ITEM_EDIT_SSH_PRIVATE_KEY,
+        ITEM_EDIT_PASSWORD
+    };
     char *value;
     if (kind == EDIT_PASSWORD) {
         if (!claviger_desktop_password_editable(app->vault, item)) return;
@@ -1610,7 +1684,8 @@ static void save_edit(App *app) {
         wchar_t number[32];
         swprintf(number, ARRAYSIZE(number), L"%zu", (size_t)index);
         value = utf8_of(number);
-    } else if (kind == EDIT_RENAME || kind == EDIT_REPLACE_NOTES) {
+    } else if (kind == EDIT_RENAME || kind == EDIT_REPLACE_NOTES ||
+               (kind >= EDIT_USERNAME && kind <= EDIT_SSH_PRIVATE_KEY)) {
         value = edit_text(app->edit_value);
     } else {
         const wchar_t *literal = kind == EDIT_FAVORITE ? L"true" :
@@ -1678,7 +1753,290 @@ static void begin_lifecycle(App *app, BOOL trash) {
                   state == VAULT_ARCHIVED ? ITEM_UNARCHIVE : ITEM_ARCHIVE;
     start_sync(app, job, L"Moving item…");
 }
+
+static void begin_perm_delete(App *app) {
+    if (!app->vault || app->offline || app->pending || app->downloading || app->choosing || app->writes_need_sync) return;
+    size_t item = selected(app);
+    int state = claviger_desktop_lifecycle_state(app->vault, item);
+    if (state != VAULT_TRASHED || !claviger_desktop_lifecycle_editable(app->vault, item)) return;
+    if (MessageBoxW(app->window, claviger_tr_w(CLAVIGER_STR_PERMANENT_DELETE_CONFIRM),
+                    claviger_tr_w(CLAVIGER_STR_PERMANENT_DELETE), MB_YESNO | MB_ICONWARNING) != IDYES) return;
+    char *proof = utf8_from(app->proof);
+    SetWindowTextW(app->proof, L"");
+    if (!proof || !*proof) {
+        shred(proof);
+        SetWindowTextW(app->status, L"Enter the master password to confirm this change.");
+        SetFocus(app->proof);
+        return;
+    }
+    SyncJob *job = calloc(1, sizeof(*job));
+    if (!job) { shred(proof); return; }
+    job->item = item;
+    job->proof = proof;
+    job->action = ITEM_PERMANENT_DELETE;
+    start_sync(app, job, claviger_tr_w(CLAVIGER_STR_PERMANENT_DELETE));
+}
+
+static void begin_empty_trash(App *app) {
+    if (!app->vault || app->offline || app->pending || app->downloading || app->choosing || app->writes_need_sync) return;
+    if (MessageBoxW(app->window, claviger_tr_w(CLAVIGER_STR_EMPTY_TRASH_CONFIRM),
+                    claviger_tr_w(CLAVIGER_STR_EMPTY_TRASH), MB_YESNO | MB_ICONWARNING) != IDYES) return;
+    char *proof = utf8_from(app->proof);
+    SetWindowTextW(app->proof, L"");
+    if (!proof || !*proof) {
+        shred(proof);
+        SetWindowTextW(app->status, L"Enter the master password to confirm this change.");
+        SetFocus(app->proof);
+        return;
+    }
+    SyncJob *job = calloc(1, sizeof(*job));
+    if (!job) { shred(proof); return; }
+    job->proof = proof;
+    job->empty_trash = TRUE;
+    start_sync(app, job, claviger_tr_w(CLAVIGER_STR_EMPTY_TRASH));
+}
 #endif
+
+typedef struct {
+    App *app;
+    HWND output, chk_passphrase, chk_upper, chk_lower, chk_digits, chk_symbols;
+} GeneratorDialogState;
+
+static void generator_refresh(GeneratorDialogState *st) {
+    BOOL passphrase = SendMessageW(st->chk_passphrase, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    char *gen = passphrase
+        ? claviger_desktop_generate_passphrase(5)
+        : claviger_desktop_generate_password(
+              20,
+              SendMessageW(st->chk_upper, BM_GETCHECK, 0, 0) == BST_CHECKED,
+              SendMessageW(st->chk_lower, BM_GETCHECK, 0, 0) == BST_CHECKED,
+              SendMessageW(st->chk_digits, BM_GETCHECK, 0, 0) == BST_CHECKED,
+              SendMessageW(st->chk_symbols, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    if (gen) set_utf8(st->output, gen);
+}
+
+static INT_PTR CALLBACK generator_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    GeneratorDialogState *st = (GeneratorDialogState *)GetWindowLongPtrW(dialog, DWLP_USER);
+    switch (message) {
+        case WM_INITDIALOG: {
+            st = (GeneratorDialogState *)lparam;
+            SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)st);
+            SetWindowTextW(dialog, claviger_tr_w(CLAVIGER_STR_GENERATOR_TITLE));
+            st->output = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_READONLY | ES_AUTOHSCROLL,
+                16, 16, 360, 28, dialog, NULL, NULL, NULL);
+            st->chk_passphrase = CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATOR_PASSPHRASE),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 16, 54, 170, 22, dialog, (HMENU)301, NULL, NULL);
+            st->chk_upper = CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATOR_UPPERCASE),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 16, 82, 170, 22, dialog, (HMENU)302, NULL, NULL);
+            st->chk_lower = CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATOR_LOWERCASE),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 200, 82, 170, 22, dialog, (HMENU)303, NULL, NULL);
+            st->chk_digits = CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATOR_DIGITS),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 16, 108, 170, 22, dialog, (HMENU)304, NULL, NULL);
+            st->chk_symbols = CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATOR_SYMBOLS),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 200, 108, 170, 22, dialog, (HMENU)305, NULL, NULL);
+            SendMessageW(st->chk_upper, BM_SETCHECK, BST_CHECKED, 0);
+            SendMessageW(st->chk_lower, BM_SETCHECK, BST_CHECKED, 0);
+            SendMessageW(st->chk_digits, BM_SETCHECK, BST_CHECKED, 0);
+            SendMessageW(st->chk_symbols, BM_SETCHECK, BST_CHECKED, 0);
+            CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATOR_REGENERATE),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 16, 144, 114, 30, dialog, (HMENU)306, NULL, NULL);
+            CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATOR_COPY),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 138, 144, 114, 30, dialog, (HMENU)IDOK, NULL, NULL);
+            CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_CANCEL),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 260, 144, 116, 30, dialog, (HMENU)IDCANCEL, NULL, NULL);
+            generator_refresh(st);
+            return TRUE;
+        }
+        case WM_COMMAND:
+            if (!st) break;
+            switch (LOWORD(wparam)) {
+                case 301: case 302: case 303: case 304: case 305: case 306:
+                    generator_refresh(st);
+                    return TRUE;
+                case IDOK: {
+                    wchar_t buf[512];
+                    GetWindowTextW(st->output, buf, ARRAYSIZE(buf));
+                    if (buf[0] && OpenClipboard(st->app->window)) {
+                        size_t bytes = (wcslen(buf) + 1) * sizeof(wchar_t);
+                        HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+                        if (mem) {
+                            void *dst = GlobalLock(mem);
+                            if (dst) { memcpy(dst, buf, bytes); GlobalUnlock(mem); }
+                            EmptyClipboard();
+                            SetClipboardData(CF_UNICODETEXT, mem);
+                        }
+                        CloseClipboard();
+                        shred_wide(st->app->clipboard_secret);
+                        st->app->clipboard_secret = _wcsdup(buf);
+                        SetTimer(st->app->window, TIMER_CLIPBOARD_CLEAR, 30000, NULL);
+                        SetWindowTextW(st->app->status, claviger_tr_w(CLAVIGER_STR_GENERATOR_COPY));
+                    }
+                    SecureZeroMemory(buf, sizeof(buf));
+                    EndDialog(dialog, IDOK);
+                    return TRUE;
+                }
+                case IDCANCEL:
+                    EndDialog(dialog, IDCANCEL);
+                    return TRUE;
+            }
+            break;
+        case WM_CLOSE:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void show_generator(App *app) {
+    if (!app->vault || app->smoke) return;
+    struct { DLGTEMPLATE tmpl; WORD menu, cls, title; } mem_tmpl;
+    ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+    mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    mem_tmpl.tmpl.cx = 210;
+    mem_tmpl.tmpl.cy = 105;
+    GeneratorDialogState st = {.app = app};
+    DialogBoxIndirectParamW(GetModuleHandleW(NULL), &mem_tmpl.tmpl, app->window, generator_dialog_proc, (LPARAM)&st);
+}
+
+static void begin_export_vault(App *app) {
+    if (!app->vault || app->pending || app->smoke) return;
+    char *proof = utf8_from(app->proof);
+    SetWindowTextW(app->proof, L"");
+    if (!proof || !*proof) {
+        shred(proof);
+        SetWindowTextW(app->status, L"Enter the master password to confirm this change.");
+        SetFocus(app->proof);
+        return;
+    }
+    int choice = MessageBoxW(app->window,
+        L"Yes = Encrypted (.claviger)\r\nNo = Decrypted JSON (.json)\r\nCancel = Abort",
+        claviger_tr_w(CLAVIGER_STR_EXPORT_VAULT), MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (choice == IDCANCEL) { shred(proof); return; }
+    int fmt = (choice == IDYES) ? VAULT_EXPORT_ENCRYPTED : VAULT_EXPORT_JSON;
+    wchar_t path_w[MAX_PATH] = {0};
+    OPENFILENAMEW ofn = {0};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = app->window;
+    ofn.lpstrFile = path_w;
+    ofn.nMaxFile = ARRAYSIZE(path_w);
+    ofn.lpstrFilter = fmt == VAULT_EXPORT_ENCRYPTED
+        ? L"Claviger Vault (*.claviger)\0*.claviger\0All Files (*.*)\0*.*\0"
+        : L"JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrDefExt = fmt == VAULT_EXPORT_ENCRYPTED ? L"claviger" : L"json";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (!GetSaveFileNameW(&ofn)) { shred(proof); return; }
+    char *dest = utf8_of(path_w);
+    int st = dest ? claviger_desktop_export_vault(app->vault, fmt, dest, proof) : 1;
+    shred(dest);
+    shred(proof);
+    SetWindowTextW(app->status, st == 0 ? claviger_tr_w(CLAVIGER_STR_EXPORT_SUCCESS) : claviger_tr_w(CLAVIGER_STR_EXPORT_FAILED));
+}
+
+typedef struct {
+    const wchar_t *title;
+    wchar_t name[256];
+    HWND input;
+} FolderPromptState;
+
+static INT_PTR CALLBACK folder_prompt_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    FolderPromptState *st = (FolderPromptState *)GetWindowLongPtrW(dialog, DWLP_USER);
+    switch (message) {
+        case WM_INITDIALOG:
+            st = (FolderPromptState *)lparam;
+            SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)st);
+            SetWindowTextW(dialog, st->title);
+            CreateWindowW(L"STATIC", claviger_tr_w(CLAVIGER_STR_FOLDER_NAME_LABEL), WS_CHILD | WS_VISIBLE,
+                14, 14, 240, 20, dialog, NULL, NULL, NULL);
+            st->input = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->name,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 38, 280, 26, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_SAVE),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 130, 74, 78, 28, dialog, (HMENU)IDOK, NULL, NULL);
+            CreateWindowW(L"BUTTON", claviger_tr_w(CLAVIGER_STR_CANCEL),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 216, 74, 78, 28, dialog, (HMENU)IDCANCEL, NULL, NULL);
+            SetFocus(st->input);
+            return FALSE;
+        case WM_COMMAND:
+            if (!st) break;
+            if (LOWORD(wparam) == IDOK) {
+                GetWindowTextW(st->input, st->name, ARRAYSIZE(st->name));
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            if (LOWORD(wparam) == IDCANCEL) { EndDialog(dialog, IDCANCEL); return TRUE; }
+            break;
+        case WM_CLOSE:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void show_folder_menu(App *app) {
+    if (!app->vault || app->offline || app->pending || app->smoke) return;
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    AppendMenuW(menu, MF_STRING, FOLDER_CMD_NEW, claviger_tr_w(CLAVIGER_STR_NEW_FOLDER));
+    LRESULT cur = SendMessageW(app->filter, CB_GETCURSEL, 0, 0);
+    BOOL has_folder = cur >= VAULT_FILTER_FOLDER;
+    AppendMenuW(menu, MF_STRING | (has_folder ? 0 : MF_GRAYED), FOLDER_CMD_RENAME, claviger_tr_w(CLAVIGER_STR_RENAME_FOLDER));
+    AppendMenuW(menu, MF_STRING | (has_folder ? 0 : MF_GRAYED), FOLDER_CMD_DELETE, claviger_tr_w(CLAVIGER_STR_DELETE_FOLDER));
+    RECT rc;
+    GetWindowRect(app->folder_btn, &rc);
+    TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN, rc.left, rc.bottom, 0, app->window, NULL);
+    DestroyMenu(menu);
+}
+
+static void begin_folder_op(App *app, int op) {
+    if (!app->vault || app->offline || app->pending) return;
+    LRESULT cur = SendMessageW(app->filter, CB_GETCURSEL, 0, 0);
+    size_t folder_idx = 0;
+    if (op == 2 || op == 3) {
+        if (cur < VAULT_FILTER_FOLDER) return;
+        LRESULT data = SendMessageW(app->filter, CB_GETITEMDATA, cur, 0);
+        if (data < 0) return;
+        folder_idx = (size_t)data;
+    }
+    char *name_utf8 = NULL;
+    if (op == 1 || op == 2) {
+        struct { DLGTEMPLATE tmpl; WORD menu, cls, title; } mem_tmpl;
+        ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+        mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+        mem_tmpl.tmpl.cx = 165;
+        mem_tmpl.tmpl.cy = 65;
+        FolderPromptState st;
+        ZeroMemory(&st, sizeof(st));
+        st.title = op == 1 ? claviger_tr_w(CLAVIGER_STR_NEW_FOLDER) : claviger_tr_w(CLAVIGER_STR_RENAME_FOLDER);
+        if (op == 2) {
+            char *existing = claviger_desktop_folder_name(app->vault, folder_idx);
+            wchar_t *ew = existing ? wide(existing) : NULL;
+            claviger_desktop_free(existing);
+            if (ew) { wcsncpy(st.name, ew, ARRAYSIZE(st.name) - 1); free(ew); }
+        }
+        if (DialogBoxIndirectParamW(GetModuleHandleW(NULL), &mem_tmpl.tmpl, app->window, folder_prompt_proc, (LPARAM)&st) != IDOK) return;
+        if (!st.name[0]) return;
+        name_utf8 = utf8_of(st.name);
+        if (!name_utf8) return;
+    } else if (op == 3) {
+        if (MessageBoxW(app->window, claviger_tr_w(CLAVIGER_STR_DELETE_FOLDER_CONFIRM),
+                        claviger_tr_w(CLAVIGER_STR_DELETE_FOLDER), MB_YESNO | MB_ICONWARNING) != IDYES) return;
+    }
+    char *proof = utf8_from(app->proof);
+    SetWindowTextW(app->proof, L"");
+    if (!proof || !*proof) {
+        shred(proof);
+        shred(name_utf8);
+        SetWindowTextW(app->status, L"Enter the master password to confirm this change.");
+        SetFocus(app->proof);
+        return;
+    }
+    SyncJob *job = calloc(1, sizeof(*job));
+    if (!job) { shred(proof); shred(name_utf8); return; }
+    job->folder_op = op;
+    job->folder_index = folder_idx;
+    job->folder_name = name_utf8;
+    job->folder_proof = proof;
+    start_sync(app, job, claviger_tr_w(CLAVIGER_STR_FOLDERS));
+}
 
 static void forget_offline(App *app) {
     if (app->pending || app->vault) return;
@@ -2541,6 +2899,9 @@ static const CreateInput create_inputs[] = {
     {VAULT_TYPE_IDENTITY, "ssn", L"Social security number", TRUE},
     {VAULT_TYPE_IDENTITY, "passportNumber", L"Passport number", TRUE},
     {VAULT_TYPE_IDENTITY, "licenseNumber", L"License number", TRUE},
+    {VAULT_TYPE_SSH_KEY, "publicKey", L"Public key", FALSE},
+    {VAULT_TYPE_SSH_KEY, "privateKey", L"Private key", TRUE},
+    {VAULT_TYPE_SSH_KEY, "keyFingerprint", L"Fingerprint", FALSE},
 };
 
 typedef struct {
@@ -2750,14 +3111,20 @@ static INT_PTR CALLBACK create_dialog_proc(HWND dialog, UINT message, WPARAM wpa
             create_control(dialog, L"STATIC", L"Item type", 0, 0, 12, 12, 50, 11);
             form->kind = create_control(dialog, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
                 CREATE_KIND, 63, 10, 108, 95);
-            const wchar_t *kinds[] = {L"Login", L"Secure note", L"Card", L"Identity"};
+            const wchar_t *kinds[] = {
+                claviger_tr_w(CLAVIGER_STR_LOGINS),
+                claviger_tr_w(CLAVIGER_STR_SECURE_NOTES),
+                claviger_tr_w(CLAVIGER_STR_CARDS),
+                claviger_tr_w(CLAVIGER_STR_IDENTITIES),
+                claviger_tr_w(CLAVIGER_STR_SSH_KEYS),
+            };
             for (size_t i = 0; i < ARRAYSIZE(kinds); ++i) SendMessageW(form->kind, CB_ADDSTRING, 0, (LPARAM)kinds[i]);
             SendMessageW(form->kind, CB_SETCURSEL, 0, 0);
             create_control(dialog, L"STATIC", L"Item title", 0, 0, 182, 12, 40, 11);
             form->name = create_control(dialog, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
                 0, 224, 10, 130, 13);
             SendMessageW(form->name, EM_SETLIMITTEXT, 256, 0);
-            int slot[VAULT_TYPE_IDENTITY + 1] = {0};
+            int slot[VAULT_TYPE_SSH_KEY + 1] = {0};
             for (size_t i = 0; i < ARRAYSIZE(create_inputs); ++i) {
                 const CreateInput *spec = &create_inputs[i];
                 int position = slot[spec->kind]++;
@@ -2824,13 +3191,16 @@ static INT_PTR CALLBACK create_dialog_proc(HWND dialog, UINT message, WPARAM wpa
 static void begin_create(App *app) {
     if (app->pending || app->downloading || app->choosing || app->create_dialog ||
         !claviger_desktop_can_create(app->vault)) return;
-    char *server = utf8_from(app->server), *email = utf8_from(app->email);
-    int pending = server && email ? desktop_create_pending(server, email) : -1;
-    shred(server);
-    shred(email);
-    if (pending < 0) {
-        SetWindowTextW(app->status, L"The local create journal is unavailable.");
-        return;
+    int pending = 0;
+    if (!app->local_vault) {
+        char *server = utf8_from(app->server), *email = utf8_from(app->email);
+        pending = server && email ? desktop_create_pending(server, email) : -1;
+        shred(server);
+        shred(email);
+        if (pending < 0) {
+            SetWindowTextW(app->status, L"The local create journal is unavailable.");
+            return;
+        }
     }
     CreateForm form = {.app = app, .retry = pending != 0};
     INT_PTR result = DialogBoxParamW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDD_CREATE_ITEM),
@@ -2838,6 +3208,38 @@ static void begin_create(App *app) {
     if (result == -1) SetWindowTextW(app->status, L"Could not open the create form.");
 }
 #endif
+
+static BOOL detect_windows_dark_mode(void) {
+    DWORD value = 1, size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER,
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &value, &size) == ERROR_SUCCESS) {
+        return value == 0;
+    }
+    return FALSE;
+}
+
+static void apply_windows_theme(App *app) {
+    app->dark_mode = detect_windows_dark_mode();
+    if (app->bg_brush) { DeleteObject(app->bg_brush); app->bg_brush = NULL; }
+    if (app->input_brush) { DeleteObject(app->input_brush); app->input_brush = NULL; }
+    app->bg_brush = CreateSolidBrush(app->dark_mode ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW));
+    app->input_brush = CreateSolidBrush(app->dark_mode ? RGB(45, 45, 45) : GetSysColor(COLOR_WINDOW));
+    HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+    if (dwm) {
+        typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
+        DwmSetWindowAttributeFn fn = (DwmSetWindowAttributeFn)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute");
+        if (fn) {
+            BOOL dark = app->dark_mode ? TRUE : FALSE;
+            /* DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Win10 2004+ / Win11), fallback 19 */
+            if (FAILED(fn(app->window, 20, &dark, sizeof(dark)))) {
+                fn(app->window, 19, &dark, sizeof(dark));
+            }
+        }
+        FreeLibrary(dwm);
+    }
+    InvalidateRect(app->window, NULL, TRUE);
+}
 
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     App *app = (App *)GetWindowLongPtrW(window, GWLP_USERDATA);
@@ -2879,21 +3281,31 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->status = control(app, L"STATIC", L"", WS_VISIBLE, 0);
             app->search = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER, SEARCH);
             app->filter = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_FILTER);
+            app->folder_btn = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_FOLDERS), WS_TABSTOP, OPEN_FOLDERS);
             app->types = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_TYPE);
-            const wchar_t *types[] = {L"All types", L"Logins", L"Secure notes", L"Cards", L"Identities"};
+            const wchar_t *types[] = {
+                claviger_tr_w(CLAVIGER_STR_ALL_TYPES),
+                claviger_tr_w(CLAVIGER_STR_LOGINS),
+                claviger_tr_w(CLAVIGER_STR_SECURE_NOTES),
+                claviger_tr_w(CLAVIGER_STR_CARDS),
+                claviger_tr_w(CLAVIGER_STR_IDENTITIES),
+                claviger_tr_w(CLAVIGER_STR_SSH_KEYS),
+            };
             for (size_t i = 0; i < ARRAYSIZE(types); ++i)
                 SendMessageW(app->types, CB_ADDSTRING, 0, (LPARAM)types[i]);
             SendMessageW(app->types, CB_SETCURSEL, VAULT_TYPE_ALL, 0);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-            app->create_button = control(app, L"BUTTON", L"New item", WS_TABSTOP, OPEN_CREATE);
+            app->create_button = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_NEW_ITEM), WS_TABSTOP, OPEN_CREATE);
             app->states = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_STATE);
-            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)L"Active items");
-            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)L"Archive");
-            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)L"Trash");
+            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_ALL_ITEMS));
+            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_ARCHIVE));
+            SendMessageW(app->states, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_TRASH));
             SendMessageW(app->states, CB_SETCURSEL, 0, 0);
-            app->change_state = control(app, L"BUTTON", L"Archive", WS_TABSTOP, CHANGE_STATE);
-            app->trash_item = control(app, L"BUTTON", L"Move to Trash", WS_TABSTOP, TRASH_ITEM);
-            app->edit_button = control(app, L"BUTTON", L"Edit item", WS_TABSTOP, OPEN_EDIT);
+            app->change_state = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_ARCHIVE), WS_TABSTOP, CHANGE_STATE);
+            app->trash_item = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_DELETE_TRASH), WS_TABSTOP, TRASH_ITEM);
+            app->perm_delete = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_PERMANENT_DELETE), WS_TABSTOP, PERM_DELETE_ITEM);
+            app->empty_trash = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_EMPTY_TRASH), WS_TABSTOP, EMPTY_TRASH_BTN);
+            app->edit_button = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_EDIT_ITEM), WS_TABSTOP, OPEN_EDIT);
             app->edit_kind = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, EDIT_KIND);
             SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Rename");
             SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Replace notes");
@@ -2902,6 +3314,15 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Remove from favorites");
             SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Move to folder");
             SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Remove from folder");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_USERNAME_LABEL));
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_WEBSITE_LABEL));
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_TOTP_LABEL));
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Card number");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Card security code");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Identity email");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)L"Identity phone");
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_PUBLIC_KEY_LABEL));
+            SendMessageW(app->edit_kind, CB_ADDSTRING, 0, (LPARAM)claviger_tr_w(CLAVIGER_STR_PRIVATE_KEY_LABEL));
             SendMessageW(app->edit_kind, CB_SETCURSEL, EDIT_RENAME, 0);
             app->edit_label = control(app, L"STATIC", L"New title", 0, 0);
             app->edit_value = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | WS_VSCROLL |
@@ -2934,6 +3355,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             ShowWindow(app->attachment_discard, SW_HIDE);
 #endif
             app->sync = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_SYNC), WS_TABSTOP, SYNC);
+            app->generator_btn = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATE_PASSWORD), WS_TABSTOP, OPEN_GENERATOR);
+            app->export_btn = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_EXPORT_VAULT), WS_TABSTOP, OPEN_EXPORT);
             app->lock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_LOCK), WS_TABSTOP, LOCK);
             app->about = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_ABOUT), WS_TABSTOP, ABOUT_APP);
             app->health = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_VAULT_HEALTH), WS_TABSTOP, OPEN_HEALTH);
@@ -2943,10 +3366,11 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             ShowWindow(app->empty_import_cta, SW_HIDE);
             cue(app->server, L"https://vault.example.com");
             cue(app->email, L"you@example.com");
-            cue(app->password, L"Enter master password");
-            cue(app->otp, L"6-digit code");
-            cue(app->search, L"Search vault");
-            cue(app->proof, L"Master password for protected items");
+            cue(app->password, claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL));
+            cue(app->otp, claviger_tr_w(CLAVIGER_STR_OTP_LABEL));
+            cue(app->search, claviger_tr_w(CLAVIGER_STR_SEARCH_PLACEHOLDER));
+            cue(app->proof, claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL));
+            apply_windows_theme(app);
             visibility(app);
             SetTimer(window, 1, 5000, NULL);
             if (!app->smoke) {
@@ -2967,11 +3391,31 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){660, 440};
 #endif
             return 0;
-        case WM_CTLCOLORSTATIC: {
+        case WM_SETTINGCHANGE:
+            if (lparam && wcscmp((const wchar_t *)lparam, L"ImmersiveColorSet") == 0) {
+                apply_windows_theme(app);
+            }
+            return 0;
+        case WM_ERASEBKGND: {
+            HDC hdc = (HDC)wparam;
+            RECT rc;
+            GetClientRect(window, &rc);
+            FillRect(hdc, &rc, app->bg_brush ? app->bg_brush : GetSysColorBrush(COLOR_WINDOW));
+            return 1;
+        }
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN: {
             HDC hdc = (HDC)wparam;
             SetBkMode(hdc, TRANSPARENT);
-            SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
-            return (LRESULT)GetStockObject(WHITE_BRUSH);
+            SetTextColor(hdc, app->dark_mode ? RGB(240, 240, 240) : GetSysColor(COLOR_WINDOWTEXT));
+            return (LRESULT)(app->bg_brush ? app->bg_brush : GetSysColorBrush(COLOR_WINDOW));
+        }
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX: {
+            HDC hdc = (HDC)wparam;
+            SetBkColor(hdc, app->dark_mode ? RGB(45, 45, 45) : GetSysColor(COLOR_WINDOW));
+            SetTextColor(hdc, app->dark_mode ? RGB(240, 240, 240) : GetSysColor(COLOR_WINDOWTEXT));
+            return (LRESULT)(app->input_brush ? app->input_brush : GetSysColorBrush(COLOR_WINDOW));
         }
         case WM_SIZE:
             if (wparam == SIZE_MINIMIZED) lock(app);
@@ -2996,6 +3440,12 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                 case ABOUT_APP: show_about(app); return 0;
                 case OPEN_HEALTH: show_health(app); return 0;
                 case OPEN_IMPORT: begin_import_vault(app); return 0;
+                case OPEN_GENERATOR: show_generator(app); return 0;
+                case OPEN_EXPORT: begin_export_vault(app); return 0;
+                case OPEN_FOLDERS: show_folder_menu(app); return 0;
+                case FOLDER_CMD_NEW: begin_folder_op(app, 1); return 0;
+                case FOLDER_CMD_RENAME: begin_folder_op(app, 2); return 0;
+                case FOLDER_CMD_DELETE: begin_folder_op(app, 3); return 0;
                 case SYNC: begin_sync(app); return 0;
                 case SEARCH: if (HIWORD(wparam) == EN_CHANGE) populate(app); return 0;
                 case VAULT_FILTER: if (HIWORD(wparam) == CBN_SELCHANGE) populate(app); return 0;
@@ -3012,6 +3462,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                 case VAULT_STATE: if (HIWORD(wparam) == CBN_SELCHANGE) populate(app); return 0;
                 case CHANGE_STATE: begin_lifecycle(app, FALSE); return 0;
                 case TRASH_ITEM: begin_lifecycle(app, TRUE); return 0;
+                case PERM_DELETE_ITEM: begin_perm_delete(app); return 0;
+                case EMPTY_TRASH_BTN: begin_empty_trash(app); return 0;
                 case OPEN_EDIT: open_edit(app); return 0;
                 case OPEN_CREATE: begin_create(app); return 0;
                 case CANCEL_EDIT: cancel_edit(app); return 0;
@@ -3056,7 +3508,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                     if (job->local_mode) {
                         refresh_filters(app, job->vault);
                         app->vault = job->vault;
-                        app->offline = TRUE;
+                        app->offline = FALSE;
+                        app->local_vault = TRUE;
                         app->keep_cache = FALSE;
                         job->vault = NULL;
                         app->activity = GetTickCount64();
@@ -3114,6 +3567,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             }
             KillTimer(window, TIMER_CLIPBOARD_CLEAR);
             KillTimer(window, TIMER_CLIPBOARD_RESTORE);
+            if (app->bg_brush) { DeleteObject(app->bg_brush); app->bg_brush = NULL; }
+            if (app->input_brush) { DeleteObject(app->input_brush); app->input_brush = NULL; }
             if (app->qa_window) {
                 DestroyWindow(app->qa_window);
                 app->qa_window = NULL;
@@ -3702,7 +4157,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     window_class.lpfnWndProc = window_proc;
     window_class.hInstance = instance;
     window_class.lpszClassName = name;
-    window_class.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    window_class.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     window_class.hCursor = LoadCursorW(NULL, IDC_ARROW);
     window_class.hIcon = LoadImageW(instance, MAKEINTRESOURCEW(IDI_CLAVIGER), IMAGE_ICON,
                                    GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
@@ -3722,8 +4177,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     app.cache_mode = cache_mode;
     app.fixture_filters = filter_cache || filter_offline;
 #endif
-    HWND window = CreateWindowW(name, L"Claviger", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                                850, 560, NULL, NULL, instance, &app);
+    DWORD ex_style = claviger_i18n_is_rtl(claviger_i18n_get_locale()) ? WS_EX_LAYOUTRTL : 0;
+    HWND window = CreateWindowExW(ex_style, name, claviger_tr_w(CLAVIGER_STR_APP_TITLE), WS_OVERLAPPEDWINDOW,
+                                  CW_USEDEFAULT, CW_USEDEFAULT, 920, 600, NULL, NULL, instance, &app);
     if (!window) return 1;
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     if (fixture) {
@@ -3751,6 +4207,35 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
             (message.hwnd == app.qa_window || IsChild(app.qa_window, message.hwnd)) &&
             (message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN)) {
             if (qa_handle_key(&app, message.wParam)) continue;
+        }
+        if (app.vault && message.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000)) {
+            BOOL shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (message.wParam == 'F' && !shift) {
+                SetFocus(app.search);
+                continue;
+            }
+            if (message.wParam == 'G' && !shift) {
+                show_generator(&app);
+                continue;
+            }
+            if (message.wParam == 'L' && !shift) {
+                lock(&app);
+                continue;
+            }
+            if (message.wParam == 'C' && shift) {
+                copy_secret(&app, FALSE);
+                continue;
+            }
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+            if (message.wParam == 'N' && !shift) {
+                begin_create(&app);
+                continue;
+            }
+            if (message.wParam == 'E' && !shift) {
+                open_edit(&app);
+                continue;
+            }
+#endif
         }
         if (!IsDialogMessageW(window, &message)) {
             TranslateMessage(&message);

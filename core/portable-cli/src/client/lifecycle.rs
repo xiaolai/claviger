@@ -10,6 +10,7 @@ pub enum LifecycleAction {
     Unarchive,
     Trash,
     Restore,
+    PermanentDelete,
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
@@ -244,6 +245,13 @@ impl ConnectedVault {
         let password = proof
             .filter(|value| !value.is_empty())
             .ok_or(Failure::Protected)?;
+        if let Some(verifier) = self.local_verifier.as_ref() {
+            return if verifier.verify_password(password) {
+                Ok(())
+            } else {
+                Err(Failure::Protected)
+            };
+        }
         let mut parameters = self.key_settings.clone();
         parameters["password"] = Value::String(password.to_owned());
         Self::prove(&mut parameters)
@@ -293,6 +301,9 @@ impl ConnectedVault {
     }
 
     pub(crate) fn desktop_lifecycle_editable(&self, index: usize) -> bool {
+        if self.local_context.is_some() {
+            return self.desktop_lifecycle_item(index).is_some();
+        }
         self.desktop_session.is_some() && self.desktop_lifecycle_id(index).is_some()
     }
 
@@ -309,6 +320,16 @@ impl ConnectedVault {
         action: LifecycleAction,
         proof: &str,
     ) -> Result<Self, Failure> {
+        if let Some(ctx) = self.local_context.as_ref() {
+            self.authorize_mutation(Some(proof))?;
+            let item_id = self
+                .desktop_lifecycle_item(index)
+                .and_then(|item| item["id"].as_str())
+                .ok_or(Failure::LifecycleUnavailable)?;
+            let (projection, verifier, next_ctx) =
+                crate::local_vault::local_change_lifecycle(ctx, item_id, action)?;
+            return Ok(Self::from_local_parts(projection, verifier, next_ctx));
+        }
         use std::sync::atomic::Ordering;
         let session = self
             .desktop_session
@@ -322,6 +343,35 @@ impl ConnectedVault {
             return Err(Failure::LifecycleUnavailable);
         }
         self.authorize_mutation(Some(proof))?;
+        if matches!(action, LifecycleAction::PermanentDelete) {
+            let route = format!("/api/ciphers/{id}");
+            let auth = session.tokens.lock().await.access.clone();
+            let resp = session
+                .endpoint
+                .common(
+                    session
+                        .endpoint
+                        .client
+                        .delete(session.endpoint.url(&route)),
+                )
+                .bearer_auth(auth.as_str())
+                .send()
+                .await
+                .map_err(|_| Failure::LifecycleUncertain)?;
+            match resp.status() {
+                StatusCode::OK | StatusCode::NO_CONTENT => {}
+                StatusCode::UNAUTHORIZED => return Err(Failure::Credentials),
+                StatusCode::CONFLICT => return Err(Failure::LifecycleConflict),
+                StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => {
+                    return Err(Failure::LifecycleUnavailable);
+                }
+                _ => return Err(Failure::LifecycleUncertain),
+            }
+            return self
+                .sync_desktop()
+                .await
+                .map_err(|_| Failure::LifecycleSyncNeeded);
+        }
         let updated = self.sync_desktop().await?;
         let records = updated
             .encrypted_records
@@ -345,5 +395,70 @@ impl ConnectedVault {
         self.sync_desktop()
             .await
             .map_err(|_| Failure::LifecycleSyncNeeded)
+    }
+
+    pub(crate) async fn empty_desktop_trash(&self, proof: &str) -> Result<(Self, usize), Failure> {
+        self.authorize_mutation(Some(proof))?;
+        if let Some(ctx) = self.local_context.as_ref() {
+            let (projection, verifier, next_ctx, removed) =
+                crate::local_vault::local_empty_trash(ctx)?;
+            return Ok((Self::from_local_parts(projection, verifier, next_ctx), removed));
+        }
+        use std::sync::atomic::Ordering;
+        let session = self
+            .desktop_session
+            .as_ref()
+            .ok_or(Failure::LifecycleUnavailable)?;
+        if session.writes_revoked.load(Ordering::Acquire) {
+            return Err(Failure::LifecycleUnavailable);
+        }
+        let updated = self.sync_desktop().await?;
+        let records = updated
+            .encrypted_records
+            .as_ref()
+            .and_then(|record| record.1.as_array())
+            .ok_or(Failure::LifecycleConflict)?;
+        let mut trashed_ids = Vec::new();
+        for cipher in records {
+            if !field(cipher, "deletedDate")?.is_null()
+                && field(cipher, "organizationId")?.is_null()
+                && field(cipher, "edit")? == &Value::Bool(true)
+            {
+                if let Some(id) = field(cipher, "id")?.as_str().and_then(|s| Uuid::parse_str(s).ok()) {
+                    trashed_ids.push(id);
+                }
+            }
+        }
+        drop(updated);
+        let auth = session.tokens.lock().await.access.clone();
+        let mut deleted = 0usize;
+        for id in trashed_ids {
+            if session.writes_revoked.load(Ordering::Acquire) {
+                return Err(Failure::LifecycleUnavailable);
+            }
+            let route = format!("/api/ciphers/{id}");
+            let resp = session
+                .endpoint
+                .common(
+                    session
+                        .endpoint
+                        .client
+                        .delete(session.endpoint.url(&route)),
+                )
+                .bearer_auth(auth.as_str())
+                .send()
+                .await
+                .map_err(|_| Failure::LifecycleUncertain)?;
+            match resp.status() {
+                StatusCode::OK | StatusCode::NO_CONTENT => deleted += 1,
+                StatusCode::UNAUTHORIZED => return Err(Failure::Credentials),
+                _ => return Err(Failure::LifecycleUncertain),
+            }
+        }
+        let synced = self
+            .sync_desktop()
+            .await
+            .map_err(|_| Failure::LifecycleSyncNeeded)?;
+        Ok((synced, deleted))
     }
 }

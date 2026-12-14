@@ -21,6 +21,12 @@ pub enum EditChange {
     Favorite(bool),
     MoveFolder(String),
     RemoveFolder,
+    Username(String),
+    Website(String),
+    Totp(String),
+    CardField(String, String),
+    IdentityField(String, String),
+    SshKeyField(String, String),
 }
 
 struct Snapshot {
@@ -347,10 +353,19 @@ impl ConnectedVault {
     }
 
     pub(crate) fn desktop_editable(&self, index: usize) -> bool {
+        if self.local_context.is_some() {
+            return self.item_at(index).is_ok();
+        }
         self.desktop_session.is_some() && self.desktop_edit_record(index).is_some()
     }
 
     pub(crate) fn desktop_password_editable(&self, index: usize) -> bool {
+        if self.local_context.is_some() {
+            return self
+                .item_at(index)
+                .ok()
+                .is_some_and(|item| item["kind"] == "login");
+        }
         self.desktop_session.as_ref().is_some_and(|session| session.password_changes)
             && self.desktop_edit_record(index).is_some_and(|(_, item)| has_editable_password(item))
     }
@@ -361,6 +376,17 @@ impl ConnectedVault {
         change: &EditChange,
         proof: &str,
     ) -> Result<Self, Failure> {
+        if let Some(ctx) = self.local_context.as_ref() {
+            self.authorize_mutation(Some(proof))?;
+            let item_id = self
+                .item_at(index)?
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or(Failure::EditUnavailable)?;
+            let (projection, verifier, next_ctx) =
+                crate::local_vault::local_edit_item(ctx, item_id, change)?;
+            return Ok(Self::from_local_parts(projection, verifier, next_ctx));
+        }
         use std::sync::atomic::Ordering;
 
         let session = self
@@ -377,8 +403,117 @@ impl ConnectedVault {
         self.authorize_mutation(Some(proof))?;
         let fresh = self.sync_desktop().await?;
         let (_, records, folders) = fresh.encrypted_records.as_ref().ok_or(Failure::Schema)?;
-        if by_id(records.as_array().ok_or(Failure::Schema)?, id) != Some(original) {
+        let fresh_record = by_id(records.as_array().ok_or(Failure::Schema)?, id)
+            .ok_or(Failure::EditConflict)?;
+        if fresh_record != original {
             return Err(Failure::EditConflict);
+        }
+
+        let is_extended = matches!(
+            change,
+            EditChange::Username(_)
+                | EditChange::Website(_)
+                | EditChange::Totp(_)
+                | EditChange::CardField(_, _)
+                | EditChange::IdentityField(_, _)
+                | EditChange::SshKeyField(_, _)
+        );
+        if is_extended {
+            let mut updated_cipher = fresh_record.clone();
+            let enc = |v: &str| -> Result<Value, Failure> {
+                if v.is_empty() {
+                    Ok(Value::Null)
+                } else {
+                    session
+                        .vault_key
+                        .encrypt_string(v)
+                        .map(Value::String)
+                        .map_err(|_| Failure::EditUnavailable)
+                }
+            };
+            let obj = updated_cipher.as_object_mut().ok_or(Failure::Schema)?;
+            match change {
+                EditChange::Username(v) => {
+                    let login = obj
+                        .entry("login")
+                        .or_insert_with(|| json!({}))
+                        .as_object_mut()
+                        .ok_or(Failure::Schema)?;
+                    login.insert("username".to_owned(), enc(v)?);
+                }
+                EditChange::Website(v) => {
+                    let login = obj
+                        .entry("login")
+                        .or_insert_with(|| json!({}))
+                        .as_object_mut()
+                        .ok_or(Failure::Schema)?;
+                    let uris = if v.trim().is_empty() {
+                        json!([])
+                    } else {
+                        json!([{ "uri": enc(v.trim())?, "match": Value::Null }])
+                    };
+                    login.insert("uris".to_owned(), uris);
+                }
+                EditChange::Totp(v) => {
+                    let login = obj
+                        .entry("login")
+                        .or_insert_with(|| json!({}))
+                        .as_object_mut()
+                        .ok_or(Failure::Schema)?;
+                    login.insert("totp".to_owned(), enc(v.trim())?);
+                }
+                EditChange::CardField(k, v) => {
+                    let card = obj
+                        .entry("card")
+                        .or_insert_with(|| json!({}))
+                        .as_object_mut()
+                        .ok_or(Failure::Schema)?;
+                    card.insert(k.clone(), enc(v)?);
+                }
+                EditChange::IdentityField(k, v) => {
+                    let ident = obj
+                        .entry("identity")
+                        .or_insert_with(|| json!({}))
+                        .as_object_mut()
+                        .ok_or(Failure::Schema)?;
+                    ident.insert(k.clone(), enc(v)?);
+                }
+                EditChange::SshKeyField(k, v) => {
+                    let ssh = obj
+                        .entry("sshKey")
+                        .or_insert_with(|| json!({}))
+                        .as_object_mut()
+                        .ok_or(Failure::Schema)?;
+                    ssh.insert(k.clone(), enc(v)?);
+                }
+                _ => unreachable!(),
+            }
+            if !allowed() {
+                return Err(Failure::EditUnavailable);
+            }
+            let auth = session.tokens.lock().await.access.clone();
+            let route = format!("/api/ciphers/{id}");
+            let resp = session
+                .endpoint
+                .common(session.endpoint.client.put(session.endpoint.url(&route)))
+                .bearer_auth(auth.as_str())
+                .json(&updated_cipher)
+                .send()
+                .await
+                .map_err(|_| Failure::EditUncertain)?;
+            match resp.status() {
+                StatusCode::OK => {}
+                StatusCode::UNAUTHORIZED => return Err(Failure::Credentials),
+                StatusCode::CONFLICT => return Err(Failure::EditConflict),
+                StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => {
+                    return Err(Failure::EditUnavailable);
+                }
+                _ => return Err(Failure::EditUncertain),
+            }
+            return self
+                .sync_desktop()
+                .await
+                .map_err(|_| Failure::LifecycleSyncNeeded);
         }
 
         let access = Access::with_folders(
