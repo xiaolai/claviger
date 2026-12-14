@@ -761,6 +761,55 @@ final class VaultClient {
         JSONObject encrypted = new JSONObject().put("field", change.field).put("value", change.value);
         if (change.metadata()) {
             if (!draft.base.metadata) throw new IllegalStateException("This server does not support folder and favorite edits.");
+        } else if ("replaceUris".equals(change.field)) {
+            JSONArray plainUris = (JSONArray)change.value;
+            JSONArray encUris = new JSONArray();
+            for (int i = 0; i < plainUris.length(); i++) {
+                JSONObject row = plainUris.getJSONObject(i);
+                String uriPlain = row.optString("uri", "").trim();
+                if (uriPlain.isEmpty()) continue;
+                JSONObject enc = (JSONObject)NativeSdk.execute(new JSONObject().put("op", "encrypt-item-edit")
+                        .put("item", draft.base.cipher)
+                        .put("change", new JSONObject().put("field", "website").put("value", uriPlain)), session.key);
+                JSONObject entry = new JSONObject()
+                        .put("uri", enc.getString("value"))
+                        .put("match", row.has("match") && !row.isNull("match") ? row.getInt("match") : JSONObject.NULL);
+                encUris.put(entry);
+            }
+            encrypted = new JSONObject().put("field", "replaceUris").put("value", encUris);
+        } else if ("replaceFields".equals(change.field)) {
+            JSONArray plainFields = (JSONArray)change.value;
+            JSONArray encFields = new JSONArray();
+            for (int i = 0; i < plainFields.length(); i++) {
+                JSONObject row = plainFields.getJSONObject(i);
+                String namePlain = row.optString("name", "").trim();
+                String valPlain = row.optString("value", "");
+                int fieldType = row.optInt("type", 0);
+                if (namePlain.isEmpty() && valPlain.isEmpty()) continue;
+                JSONObject encName = (JSONObject)NativeSdk.execute(new JSONObject().put("op", "encrypt-item-edit")
+                        .put("item", draft.base.cipher)
+                        .put("change", new JSONObject().put("field", "name").put("value", namePlain.isEmpty() ? "Field" : namePlain)), session.key);
+                JSONObject encVal = valPlain.isEmpty() ? null : (JSONObject)NativeSdk.execute(new JSONObject().put("op", "encrypt-item-edit")
+                        .put("item", draft.base.cipher)
+                        .put("change", new JSONObject().put("field", "notes").put("value", valPlain)), session.key);
+                JSONObject entry = new JSONObject()
+                        .put("name", encName.getString("value"))
+                        .put("value", encVal != null ? encVal.getString("value") : JSONObject.NULL)
+                        .put("type", fieldType)
+                        .put("linkedId", row.has("linkedId") && !row.isNull("linkedId") ? row.get("linkedId") : JSONObject.NULL);
+                encFields.put(entry);
+            }
+            encrypted = new JSONObject().put("field", "replaceFields").put("value", encFields);
+        } else if (change.field.startsWith("sshKey.")) {
+            String plainVal = String.valueOf(change.value);
+            if (plainVal.isEmpty()) {
+                encrypted = new JSONObject().put("field", change.field).put("value", "");
+            } else {
+                JSONObject enc = (JSONObject)NativeSdk.execute(new JSONObject().put("op", "encrypt-item-edit")
+                        .put("item", draft.base.cipher)
+                        .put("change", new JSONObject().put("field", "notes").put("value", plainVal)), session.key);
+                encrypted = new JSONObject().put("field", change.field).put("value", enc.getString("value"));
+            }
         } else {
             String nativeField = "additionalWebsite".equals(change.field) ? "website" : change.field;
             JSONObject nativeChange = new JSONObject().put("field", nativeField).put("value", change.value);
@@ -970,6 +1019,15 @@ final class VaultClient {
         }
     }
 
+    static void verifyMasterPassword(JSONObject snapshot, String password) throws Exception {
+        if (password == null || password.isEmpty()) {
+            throw new IllegalArgumentException("Master password is required.");
+        }
+        try (NativeSdk.Key ignored = NativeSdk.unlock(keyRequest(snapshot, password))) {
+            // Verified against snapshot wrappedKey.
+        }
+    }
+
     static final class EditProofRequired extends IllegalArgumentException {
         EditProofRequired() { super("The master password was not accepted."); }
     }
@@ -1054,6 +1112,18 @@ final class VaultClient {
             if (text.getBytes(StandardCharsets.UTF_8).length > 512)
                 throw new IllegalArgumentException("Identity field exceeds 512 UTF-8 bytes.");
             return new EditChange("identity." + key, text);
+        }
+        static EditChange sshKeyField(String key, String value) {
+            String text = value == null ? "" : value.trim();
+            if (text.getBytes(StandardCharsets.UTF_8).length > 16384)
+                throw new IllegalArgumentException("SSH key field exceeds 16384 UTF-8 bytes.");
+            return new EditChange("sshKey." + key, text);
+        }
+        static EditChange replaceUris(JSONArray plaintextUriRules) {
+            return new EditChange("replaceUris", plaintextUriRules);
+        }
+        static EditChange replaceFields(JSONArray plaintextCustomFields) {
+            return new EditChange("replaceFields", plaintextCustomFields);
         }
         private boolean metadata() {
             return "moveFolder".equals(field) || "removeFolder".equals(field) || "favorite".equals(field);

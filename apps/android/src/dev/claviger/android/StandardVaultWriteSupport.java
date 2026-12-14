@@ -86,6 +86,10 @@ final class StandardVaultWriteSupport {
         cipher.put("notes", JSONObject.NULL);
         cipher.put("favorite", preparedRequest.optBoolean("favorite", false));
         cipher.put("reprompt", 0);
+        JSONArray customFields = preparedRequest.optJSONArray("fields");
+        if (customFields != null && customFields.length() > 0) {
+            cipher.put("fields", new JSONArray(customFields.toString()));
+        }
 
         JSONObject item = preparedRequest.optJSONObject("item");
         if (item == null) {
@@ -98,15 +102,30 @@ final class StandardVaultWriteSupport {
             String totp = preparedRequest.optString("totp", "");
             login.put("totp", totp.isEmpty() ? JSONObject.NULL : totp);
             JSONArray uris = new JSONArray();
-            JSONObject website = preparedRequest.optJSONObject("website");
-            if (website != null && !website.isNull("uri")) {
-                JSONObject uriEntry = new JSONObject();
-                uriEntry.put("uri", website.getString("uri"));
-                if (website.has("uriChecksum") && !website.isNull("uriChecksum")) {
-                    uriEntry.put("uriChecksum", website.getString("uriChecksum"));
+            JSONArray preparedUris = preparedRequest.optJSONArray("uris");
+            if (preparedUris != null && preparedUris.length() > 0) {
+                for (int i = 0; i < preparedUris.length(); i++) {
+                    JSONObject src = preparedUris.optJSONObject(i);
+                    if (src == null || src.isNull("uri")) continue;
+                    JSONObject uriEntry = new JSONObject();
+                    uriEntry.put("uri", src.getString("uri"));
+                    if (src.has("uriChecksum") && !src.isNull("uriChecksum")) {
+                        uriEntry.put("uriChecksum", src.getString("uriChecksum"));
+                    }
+                    uriEntry.put("match", src.has("match") && !src.isNull("match") ? src.getInt("match") : JSONObject.NULL);
+                    uris.put(uriEntry);
                 }
-                uriEntry.put("match", JSONObject.NULL);
-                uris.put(uriEntry);
+            } else {
+                JSONObject website = preparedRequest.optJSONObject("website");
+                if (website != null && !website.isNull("uri")) {
+                    JSONObject uriEntry = new JSONObject();
+                    uriEntry.put("uri", website.getString("uri"));
+                    if (website.has("uriChecksum") && !website.isNull("uriChecksum")) {
+                        uriEntry.put("uriChecksum", website.getString("uriChecksum"));
+                    }
+                    uriEntry.put("match", website.has("match") && !website.isNull("match") ? website.getInt("match") : JSONObject.NULL);
+                    uris.put(uriEntry);
+                }
             }
             login.put("uris", uris);
             cipher.put("login", login);
@@ -131,6 +150,11 @@ final class StandardVaultWriteSupport {
             case "identity": {
                 cipher.put("type", 4);
                 cipher.put("identity", copyJsonObject(fields));
+                return cipher;
+            }
+            case "sshKey": {
+                cipher.put("type", 5);
+                cipher.put("sshKey", copyJsonObject(fields));
                 return cipher;
             }
             default:
@@ -249,6 +273,11 @@ final class StandardVaultWriteSupport {
                 putWireField(login, "uris", new JSONArray(encryptedChange.getJSONArray("value").toString()));
                 break;
             }
+            case "replaceFields": {
+                JSONArray nextFields = new JSONArray(encryptedChange.getJSONArray("value").toString());
+                putWireField(updated, "fields", nextFields.length() == 0 ? JSONObject.NULL : nextFields);
+                break;
+            }
             default:
                 if (changeField.startsWith("card.")) {
                     JSONObject card = ensureChildObject(updated, "card");
@@ -256,6 +285,9 @@ final class StandardVaultWriteSupport {
                 } else if (changeField.startsWith("identity.")) {
                     JSONObject identity = ensureChildObject(updated, "identity");
                     putWireField(identity, changeField.substring(9), encryptedChange.getString("value"));
+                } else if (changeField.startsWith("sshKey.")) {
+                    JSONObject sshKey = ensureChildObject(updated, "sshKey");
+                    putWireField(sshKey, changeField.substring(7), encryptedChange.getString("value"));
                 } else {
                     throw new IllegalArgumentException("Unsupported standard edit field: " + changeField);
                 }

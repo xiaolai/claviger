@@ -224,13 +224,18 @@ fun AdaptiveVaultScreen(
     onCreateLocalVault: (String) -> Unit = {},
     onOpenAutofillSettings: () -> Unit = {},
     onDownloadAttachment: (VaultItemSummary, VaultAttachmentSummary) -> Unit = { _, _ -> },
+    onUploadAttachment: (VaultItemSummary, String) -> Unit = { _, _ -> },
+    onRemoveAttachment: (VaultItemSummary, VaultAttachmentSummary, String) -> Unit = { _, _, _ -> },
     onUpdateGeneratorOptions: (GeneratorOptions) -> Unit = {},
     onRecordGeneratedPassword: (String) -> Unit = {},
     onScanTotpQr: () -> Unit = {},
     onCreateFolder: (String) -> Unit = {},
     onRenameFolder: (folderId: String, newName: String) -> Unit = { _, _ -> },
     onDeleteFolder: (folderId: String) -> Unit = {},
-    onExportLocalVault: () -> Unit = {},
+    onExportLocalVault: (String?) -> Unit = {},
+    onExportDecryptedJson: (String) -> Unit = {},
+    onExportEmergencyKitPdf: () -> Unit = {},
+    onRunHibpBreachCheck: () -> Unit = {},
     onImportVaultData: () -> Unit = {},
     onEmptyTrash: (List<String>) -> Unit = {},
     onChangeImportFormat: (String) -> Unit = {},
@@ -462,6 +467,13 @@ fun AdaptiveVaultScreen(
         NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
     }
 
+    val navLabels = mapOf(
+        VaultNavSection.Vault to stringResource(R.string.nav_vault),
+        VaultNavSection.Generator to stringResource(R.string.nav_generator),
+        VaultNavSection.Health to stringResource(R.string.nav_health),
+        VaultNavSection.Settings to stringResource(R.string.nav_settings),
+    )
+
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { outerPadding ->
@@ -470,11 +482,12 @@ fun AdaptiveVaultScreen(
                 layoutType = layoutType,
                 navigationSuiteItems = {
                     VaultNavSection.entries.forEach { dest ->
+                        val navLabel = navLabels[dest] ?: dest.label
                         item(
                             selected = activeNav == dest,
                             onClick = { activeNav = dest },
-                            icon = { Icon(dest.icon, contentDescription = dest.label) },
-                            label = { Text(dest.label) },
+                            icon = { Icon(dest.icon, contentDescription = navLabel) },
+                            label = { Text(navLabel) },
                         )
                     }
                 },
@@ -492,6 +505,7 @@ fun AdaptiveVaultScreen(
                         vaultHealth = uiState.vaultHealth,
                         accountEmail = uiState.email,
                         isLocalVault = VaultClient.isLocalOrigin(uiState.serverUrl),
+                        unlockMethod = uiState.unlockMethod,
                         onToggleLockOnFold = onToggleLockOnFold,
                         onSelectAutoLockTimeoutSeconds = onSelectAutoLockTimeoutSeconds,
                         onSelectClipboardClearSeconds = onSelectClipboardClearSeconds,
@@ -501,6 +515,8 @@ fun AdaptiveVaultScreen(
                         onOpenVaultHealth = { activeNav = VaultNavSection.Health },
                         onManageFolders = { showManageFoldersDialog = true },
                         onExportLocalVault = onExportLocalVault,
+                        onExportDecryptedJson = onExportDecryptedJson,
+                        onExportEmergencyKitPdf = onExportEmergencyKitPdf,
                         onImportVaultData = onImportVaultData,
                         keyfileReadOnly = uiState.keyfileReadOnly,
                         folderCount = uiState.folders.size,
@@ -519,6 +535,13 @@ fun AdaptiveVaultScreen(
                     VaultNavSection.Health -> VaultHealthPane(
                         report = uiState.vaultHealth,
                         watchtower = uiState.watchtowerReport,
+                        healthScore = uiState.healthScore,
+                        items = uiState.items,
+                        hibpChecking = uiState.hibpChecking,
+                        hibpCheckedAt = uiState.hibpCheckedAt,
+                        hibpBreachedCounts = uiState.hibpBreachedCounts,
+                        hibpError = uiState.hibpError,
+                        onRunHibpBreachCheck = onRunHibpBreachCheck,
                         onSelectItem = { itemId ->
                             onSelectItem(itemId)
                             activeNav = VaultNavSection.Vault
@@ -665,6 +688,10 @@ fun AdaptiveVaultScreen(
                                             onRestoreItem = { target -> onRestoreItem(target.id) },
                                             onUnarchiveItem = { target -> onUnarchiveItem(target.id) },
                                             onDownloadAttachment = { target, att -> onDownloadAttachment(target, att) },
+                                            onUploadAttachment = { target, proof -> onUploadAttachment(target, proof) },
+                                            onRemoveAttachment = { target, att, proof -> onRemoveAttachment(target, att, proof) },
+                                            isLocalVault = VaultClient.isLocalOrigin(uiState.serverUrl),
+                                            unlockMethod = uiState.unlockMethod,
                                             onOpenExtra = { mode ->
                                                 if (mode == VaultExtraPaneMode.LargeType && item != null && item.reprompt &&
                                                     uiState.revealedSecrets[item.id] == null
@@ -2156,6 +2183,19 @@ private fun VaultListPane(
 }
 
 @Composable
+private fun localizedCategoryLabel(category: VaultCategory): String = when (category) {
+    VaultCategory.All -> stringResource(R.string.category_all)
+    VaultCategory.Logins -> stringResource(R.string.category_logins)
+    VaultCategory.Notes -> stringResource(R.string.category_notes)
+    VaultCategory.Cards -> stringResource(R.string.category_cards)
+    VaultCategory.Identities -> stringResource(R.string.category_identities)
+    VaultCategory.SshKeys -> stringResource(R.string.category_ssh_keys)
+    VaultCategory.Favorites -> stringResource(R.string.category_favorites)
+    VaultCategory.Archived -> stringResource(R.string.category_archived)
+    VaultCategory.Trash -> stringResource(R.string.category_trash)
+}
+
+@Composable
 private fun CategoryChipRow(
     activeCategory: VaultCategory,
     archivedCount: Int = 0,
@@ -2164,10 +2204,11 @@ private fun CategoryChipRow(
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
         items(VaultCategory.entries, key = { it.name }) { category ->
+            val baseLabel = localizedCategoryLabel(category)
             val labelText = when (category) {
-                VaultCategory.Archived -> if (archivedCount > 0) "Archive ($archivedCount)" else category.label
-                VaultCategory.Trash -> if (trashCount > 0) "Trash ($trashCount)" else category.label
-                else -> category.label
+                VaultCategory.Archived -> if (archivedCount > 0) "$baseLabel ($archivedCount)" else baseLabel
+                VaultCategory.Trash -> if (trashCount > 0) "$baseLabel ($trashCount)" else baseLabel
+                else -> baseLabel
             }
             FilterChip(
                 selected = activeCategory == category,
@@ -2461,6 +2502,10 @@ private fun VaultInspectorPane(
     onRestoreItem: (VaultItemSummary) -> Unit = {},
     onUnarchiveItem: (VaultItemSummary) -> Unit = {},
     onDownloadAttachment: (VaultItemSummary, VaultAttachmentSummary) -> Unit = { _, _ -> },
+    onUploadAttachment: (VaultItemSummary, String) -> Unit = { _, _ -> },
+    onRemoveAttachment: (VaultItemSummary, VaultAttachmentSummary, String) -> Unit = { _, _, _ -> },
+    isLocalVault: Boolean = false,
+    unlockMethod: UnlockMethod = UnlockMethod.MasterPassword,
     onOpenExtra: (VaultExtraPaneMode) -> Unit,
 ) {
     val colors = LocalClavigerColors.current
@@ -3015,9 +3060,21 @@ private fun VaultInspectorPane(
                     onRequestReprompt = onRequestReprompt,
                 )
             }
+            if (item.sshKeyFields.isNotEmpty()) {
+                InspectorFieldSection(
+                    title = stringResource(R.string.category_ssh_keys),
+                    item = item,
+                    fields = item.sshKeyFields,
+                    revealedSecrets = revealedSecrets,
+                    onCopySecret = onCopySecret,
+                    onRevealSecret = onRevealSecret,
+                    onHideSecrets = onHideSecrets,
+                    onRequestReprompt = onRequestReprompt,
+                )
+            }
             if (item.customFields.isNotEmpty()) {
                 InspectorFieldSection(
-                    title = "Custom Fields",
+                    title = stringResource(R.string.custom_fields_title),
                     item = item,
                     fields = item.customFields,
                     revealedSecrets = revealedSecrets,
@@ -3237,9 +3294,104 @@ private fun VaultInspectorPane(
                 }
             }
 
-            // Section 7: Attachments
-            if (item.attachments.isNotEmpty()) {
+            // Section 7: Attachments (Download, Upload, Remove)
+            var pendingRemoveAttachment by remember(item.id) { mutableStateOf<VaultAttachmentSummary?>(null) }
+            var showAttachmentProofDialog by remember(item.id) { mutableStateOf(false) }
+            var pendingAttachmentAction by remember(item.id) { mutableStateOf<((String) -> Unit)?>(null) }
+            var attachmentProofInput by remember(item.id) { mutableStateOf("") }
+
+            if (showAttachmentProofDialog && pendingAttachmentAction != null) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showAttachmentProofDialog = false
+                        pendingAttachmentAction = null
+                        attachmentProofInput = ""
+                    },
+                    title = { Text(stringResource(R.string.settings_export_proof_title)) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                            Text(stringResource(R.string.status_attachment_proof_required), style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(
+                                value = attachmentProofInput,
+                                onValueChange = { attachmentProofInput = it },
+                                label = { Text(stringResource(R.string.local_vault_master_password)) },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            enabled = attachmentProofInput.isNotEmpty(),
+                            onClick = {
+                                val proof = attachmentProofInput
+                                val action = pendingAttachmentAction
+                                showAttachmentProofDialog = false
+                                pendingAttachmentAction = null
+                                attachmentProofInput = ""
+                                action?.invoke(proof)
+                            },
+                        ) {
+                            Text(stringResource(R.string.common_done))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showAttachmentProofDialog = false
+                                pendingAttachmentAction = null
+                                attachmentProofInput = ""
+                            },
+                        ) {
+                            Text(stringResource(R.string.common_cancel))
+                        }
+                    },
+                )
+            }
+
+            pendingRemoveAttachment?.let { targetAtt ->
+                AlertDialog(
+                    onDismissRequest = { pendingRemoveAttachment = null },
+                    title = { Text(stringResource(R.string.attachments_remove_title)) },
+                    text = { Text(stringResource(R.string.attachments_remove_fmt, targetAtt.fileName)) },
+                    confirmButton = {
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            onClick = {
+                                pendingRemoveAttachment = null
+                                if (unlockMethod == UnlockMethod.MasterPassword) {
+                                    onRemoveAttachment(item, targetAtt, "")
+                                } else {
+                                    pendingAttachmentAction = { proof -> onRemoveAttachment(item, targetAtt, proof) }
+                                    showAttachmentProofDialog = true
+                                }
+                            },
+                        ) {
+                            Text(stringResource(R.string.common_remove))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingRemoveAttachment = null }) {
+                            Text(stringResource(R.string.common_cancel))
+                        }
+                    },
+                )
+            }
+
+            if (item.attachments.isNotEmpty() || (!isLocalVault && !readOnly && item.lifecycleState == "active")) {
                 InspectorSectionCard(title = "Attachments") {
+                    if (item.attachments.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.attachments_none),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(
+                                horizontal = ClavigerTokens.Spacing.md,
+                                vertical = ClavigerTokens.Spacing.sm,
+                            ),
+                        )
+                    }
                     item.attachments.forEachIndexed { idx, att ->
                         if (idx > 0) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
                         Row(
@@ -3277,6 +3429,38 @@ private fun VaultInspectorPane(
                                     contentDescription = "Download ${att.fileName}",
                                 )
                             }
+                            if (!isLocalVault && !readOnly && item.lifecycleState == "active") {
+                                IconButton(
+                                    onClick = { pendingRemoveAttachment = att },
+                                    enabled = !isMutating,
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = stringResource(R.string.attachments_remove_fmt, att.fileName),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!isLocalVault && !readOnly && item.lifecycleState == "active") {
+                        HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        TextButton(
+                            enabled = !isMutating,
+                            onClick = {
+                                if (unlockMethod == UnlockMethod.MasterPassword) {
+                                    onUploadAttachment(item, "")
+                                } else {
+                                    pendingAttachmentAction = { proof -> onUploadAttachment(item, proof) }
+                                    showAttachmentProofDialog = true
+                                }
+                            },
+                            modifier = Modifier.padding(horizontal = ClavigerTokens.Spacing.sm),
+                        ) {
+                            Icon(Icons.Outlined.AttachFile, contentDescription = null)
+                            Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                            Text(stringResource(R.string.attachments_upload))
                         }
                     }
                 }
@@ -3908,6 +4092,7 @@ private fun SettingsPane(
     vaultHealth: VaultHealthReport = VaultHealthReport(),
     accountEmail: String = "",
     isLocalVault: Boolean = false,
+    unlockMethod: UnlockMethod = UnlockMethod.MasterPassword,
     onToggleLockOnFold: (Boolean) -> Unit,
     onSelectAutoLockTimeoutSeconds: (Int) -> Unit = {},
     onSelectClipboardClearSeconds: (Int) -> Unit,
@@ -3916,7 +4101,9 @@ private fun SettingsPane(
     onOpenAutofillSettings: () -> Unit,
     onOpenVaultHealth: () -> Unit = {},
     onManageFolders: () -> Unit = {},
-    onExportLocalVault: () -> Unit = {},
+    onExportLocalVault: (String?) -> Unit = {},
+    onExportDecryptedJson: (String) -> Unit = {},
+    onExportEmergencyKitPdf: () -> Unit = {},
     onImportVaultData: () -> Unit = {},
     keyfileReadOnly: Boolean = false,
     folderCount: Int = 0,
@@ -3927,7 +4114,103 @@ private fun SettingsPane(
 ) {
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var showEncryptedExportProofDialog by remember { mutableStateOf(false) }
+    var showDecryptedExportDialog by remember { mutableStateOf(false) }
+    var exportPasswordInput by remember { mutableStateOf("") }
     var copiedVersion by remember { mutableStateOf(false) }
+
+    if (showEncryptedExportProofDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showEncryptedExportProofDialog = false
+                exportPasswordInput = ""
+            },
+            title = { Text(stringResource(R.string.settings_export_proof_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                    Text(stringResource(R.string.settings_export_proof_message), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = exportPasswordInput,
+                        onValueChange = { exportPasswordInput = it },
+                        label = { Text(stringResource(R.string.local_vault_master_password)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = exportPasswordInput.isNotEmpty(),
+                    onClick = {
+                        val proof = exportPasswordInput
+                        showEncryptedExportProofDialog = false
+                        exportPasswordInput = ""
+                        onExportLocalVault(proof)
+                    },
+                ) {
+                    Text(stringResource(R.string.common_export))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showEncryptedExportProofDialog = false
+                        exportPasswordInput = ""
+                    },
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    if (showDecryptedExportDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showDecryptedExportDialog = false
+                exportPasswordInput = ""
+            },
+            title = { Text(stringResource(R.string.settings_export_decrypted_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                    Text(stringResource(R.string.settings_export_decrypted_warning), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = exportPasswordInput,
+                        onValueChange = { exportPasswordInput = it },
+                        label = { Text(stringResource(R.string.local_vault_master_password)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    enabled = exportPasswordInput.isNotEmpty(),
+                    onClick = {
+                        val proof = exportPasswordInput
+                        showDecryptedExportDialog = false
+                        exportPasswordInput = ""
+                        onExportDecryptedJson(proof)
+                    },
+                ) {
+                    Text(stringResource(R.string.common_export))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDecryptedExportDialog = false
+                        exportPasswordInput = ""
+                    },
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
     val context = LocalContext.current
     val settingsScope = rememberCoroutineScope()
 
@@ -4239,7 +4522,59 @@ private fun SettingsPane(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    OutlinedButton(onClick = onExportLocalVault) {
+                    OutlinedButton(
+                        onClick = {
+                            if (unlockMethod == UnlockMethod.MasterPassword) {
+                                onExportLocalVault(null)
+                            } else {
+                                exportPasswordInput = ""
+                                showEncryptedExportProofDialog = true
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.common_export))
+                    }
+                }
+                HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_export_decrypted_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.settings_export_decrypted_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            exportPasswordInput = ""
+                            showDecryptedExportDialog = true
+                        },
+                    ) {
+                        Text(stringResource(R.string.common_export))
+                    }
+                }
+                HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_export_emergency_kit_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.settings_export_emergency_kit_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    }
+                    OutlinedButton(onClick = onExportEmergencyKitPdf) {
                         Text(stringResource(R.string.common_export))
                     }
                 }
@@ -4747,11 +5082,23 @@ private fun GeneratorToggleRow(
 private fun VaultHealthPane(
     report: VaultHealthReport,
     watchtower: WatchtowerLiteReport = WatchtowerLiteReport(),
+    healthScore: Int = 100,
+    items: List<VaultItemSummary> = emptyList(),
+    hibpChecking: Boolean = false,
+    hibpCheckedAt: Long? = null,
+    hibpBreachedCounts: Map<String, Int> = emptyMap(),
+    hibpError: String? = null,
+    onRunHibpBreachCheck: () -> Unit = {},
     onSelectItem: (String) -> Unit,
 ) {
     val colors = LocalClavigerColors.current
     val effectiveChecked = maxOf(report.checkedCount, watchtower.checkedCount)
-    val effectiveTotal = watchtower.totalIssueCount.takeIf { it > 0 || watchtower.checkedCount > 0 } ?: report.totalIssueCount
+    val effectiveTotal = (watchtower.totalIssueCount.takeIf { it > 0 || watchtower.checkedCount > 0 } ?: report.totalIssueCount) + hibpBreachedCounts.size
+    val scoreColor = when {
+        healthScore >= 80 -> Color(0xFF16A34A)
+        healthScore >= 50 -> Color(0xFFD97706)
+        else -> MaterialTheme.colorScheme.error
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
         Column(
             modifier = Modifier
@@ -4761,10 +5108,11 @@ private fun VaultHealthPane(
             verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
         ) {
             Text(
-                "Watchtower Lite · Vault Health",
+                stringResource(R.string.settings_vault_health_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
             )
+            // Security Health Score (0-100)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(ClavigerTokens.Radius.row),
@@ -4772,21 +5120,37 @@ private fun VaultHealthPane(
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(ClavigerTokens.Spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.health_score_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(R.string.health_score_line_fmt, healthScore),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = scoreColor,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { (healthScore / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = scoreColor,
+                    )
                     Text(
                         text = if (effectiveTotal == 0) {
                             "All $effectiveChecked checked logins look strong"
                         } else {
                             "$effectiveTotal findings across $effectiveChecked checked logins"
                         },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Checks saved personal logins & cards locally. Protected reprompt items are excluded.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                     FlowRow(
                         modifier = Modifier.padding(top = ClavigerTokens.Spacing.xs),
@@ -4798,6 +5162,76 @@ private fun VaultHealthPane(
                         Text("HTTP URLs: ${watchtower.insecureHttpItems.size}", style = MaterialTheme.typography.labelLarge)
                         Text("Expiring Cards: ${watchtower.expiringCardItems.size}", style = MaterialTheme.typography.labelLarge)
                         Text("2FA Eligible: ${watchtower.missing2faItems.size}", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
+            // HIBP k-Anonymity Breach Check Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                colors = CardDefaults.cardColors(containerColor = colors.bgSurface),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(ClavigerTokens.Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.health_hibp_section),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = onRunHibpBreachCheck,
+                            enabled = !hibpChecking,
+                        ) {
+                            Text(
+                                if (hibpChecking) {
+                                    stringResource(R.string.health_hibp_checking)
+                                } else {
+                                    stringResource(R.string.health_hibp_button)
+                                },
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.health_hibp_privacy),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!hibpError.isNullOrBlank()) {
+                        Text(
+                            text = stringResource(R.string.health_hibp_unreachable),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (hibpCheckedAt != null && hibpBreachedCounts.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.health_hibp_none),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF16A34A),
+                        )
+                    }
+                }
+            }
+
+            if (hibpBreachedCounts.isNotEmpty()) {
+                val itemsById = items.associateBy { it.id }
+                InspectorSectionCard(title = stringResource(R.string.health_hibp_section)) {
+                    hibpBreachedCounts.entries.forEachIndexed { index, (itemId, count) ->
+                        val item = itemsById[itemId] ?: return@forEachIndexed
+                        if (index > 0) HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                        HealthFindingRow(
+                            item = item,
+                            detail = "Exposed $count times in known data breaches",
+                            onClick = { onSelectItem(item.id) },
+                        )
                     }
                 }
             }
@@ -4981,6 +5415,183 @@ private fun PasswordFieldWithGenerator(
 }
 
 @Composable
+private fun localizedUriMatchLabel(matchType: Int?): String = when (VaultUriMatchType.fromWireValue(matchType)) {
+    VaultUriMatchType.Default -> stringResource(R.string.uri_match_default)
+    VaultUriMatchType.Domain -> stringResource(R.string.uri_match_domain)
+    VaultUriMatchType.Host -> stringResource(R.string.uri_match_host)
+    VaultUriMatchType.StartsWith -> stringResource(R.string.uri_match_starts_with)
+    VaultUriMatchType.Exact -> stringResource(R.string.uri_match_exact)
+    VaultUriMatchType.Regex -> stringResource(R.string.uri_match_regex)
+    VaultUriMatchType.Never -> stringResource(R.string.uri_match_never)
+}
+
+@Composable
+private fun UriMatchRuleSelector(
+    selectedMatchType: Int?,
+    enabled: Boolean,
+    onSelect: (Int?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(
+            onClick = { expanded = true },
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = ClavigerTokens.Spacing.sm, vertical = 4.dp),
+        ) {
+            Text(
+                text = "${stringResource(R.string.uri_match_label)}: ${localizedUriMatchLabel(selectedMatchType)}",
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            VaultUriMatchType.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(localizedUriMatchLabel(option.wireValue)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(option.wireValue)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun localizedCustomFieldTypeLabel(fieldType: Int): String = when (VaultCustomFieldType.fromWireValue(fieldType)) {
+    VaultCustomFieldType.Text -> stringResource(R.string.custom_field_type_text)
+    VaultCustomFieldType.Hidden -> stringResource(R.string.custom_field_type_hidden)
+    VaultCustomFieldType.Boolean -> stringResource(R.string.custom_field_type_boolean)
+    VaultCustomFieldType.Linked -> stringResource(R.string.custom_field_type_linked)
+}
+
+@Composable
+private fun CustomFieldsEditorSection(
+    fields: List<VaultFieldEntry>,
+    enabled: Boolean,
+    onChange: (List<VaultFieldEntry>) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+        Text(
+            text = stringResource(R.string.custom_fields_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        fields.forEachIndexed { idx, field ->
+            var typeMenuOpen by remember(idx, field.id) { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = field.label,
+                        onValueChange = { nextLabel ->
+                            val updated = fields.toMutableList()
+                            updated[idx] = field.copy(label = nextLabel)
+                            onChange(updated)
+                        },
+                        label = { Text(stringResource(R.string.custom_field_name)) },
+                        singleLine = true,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box {
+                        OutlinedButton(
+                            onClick = { typeMenuOpen = true },
+                            enabled = enabled,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(localizedCustomFieldTypeLabel(field.fieldType), style = MaterialTheme.typography.labelSmall)
+                        }
+                        DropdownMenu(expanded = typeMenuOpen, onDismissRequest = { typeMenuOpen = false }) {
+                            VaultCustomFieldType.entries.forEach { ft ->
+                                DropdownMenuItem(
+                                    text = { Text(localizedCustomFieldTypeLabel(ft.wireValue)) },
+                                    onClick = {
+                                        typeMenuOpen = false
+                                        val updated = fields.toMutableList()
+                                        updated[idx] = field.copy(
+                                            fieldType = ft.wireValue,
+                                            hidden = ft == VaultCustomFieldType.Hidden,
+                                            value = if (ft == VaultCustomFieldType.Boolean && field.value != "true" && field.value != "false") "false" else field.value,
+                                        )
+                                        onChange(updated)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    IconButton(
+                        enabled = enabled,
+                        onClick = {
+                            val updated = fields.toMutableList()
+                            updated.removeAt(idx)
+                            onChange(updated)
+                        },
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.common_remove))
+                    }
+                }
+                if (field.fieldType == VaultCustomFieldType.Boolean.wireValue) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.custom_field_value), style = MaterialTheme.typography.bodySmall)
+                        Switch(
+                            checked = field.value.equals("true", ignoreCase = true),
+                            enabled = enabled,
+                            onCheckedChange = { checked ->
+                                val updated = fields.toMutableList()
+                                updated[idx] = field.copy(value = checked.toString())
+                                onChange(updated)
+                            },
+                        )
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = field.value,
+                        onValueChange = { nextVal ->
+                            val updated = fields.toMutableList()
+                            updated[idx] = field.copy(value = nextVal)
+                            onChange(updated)
+                        },
+                        label = { Text(stringResource(R.string.custom_field_value)) },
+                        singleLine = true,
+                        enabled = enabled,
+                        visualTransformation = if (field.fieldType == VaultCustomFieldType.Hidden.wireValue) {
+                            PasswordVisualTransformation()
+                        } else {
+                            VisualTransformation.None
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        TextButton(
+            enabled = enabled,
+            onClick = {
+                val nextId = "custom-${fields.size + 1}"
+                onChange(fields + VaultFieldEntry(id = nextId, label = "", value = "", hidden = false, fieldType = 0))
+            },
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+            Text(stringResource(R.string.custom_fields_add))
+        }
+    }
+}
+
+@Composable
 private fun CreateItemDialog(
     isSubmitting: Boolean,
     generatorOptions: GeneratorOptions,
@@ -4999,16 +5610,36 @@ private fun CreateItemDialog(
     var username by remember { mutableStateOf(prefill?.username.orEmpty()) }
     var password by remember { mutableStateOf(prefill?.password.orEmpty()) }
     var uri by remember { mutableStateOf(prefill?.uri.orEmpty()) }
+    var uriMatchType by remember { mutableStateOf<Int?>(null) }
+    var additionalUriRules by remember { mutableStateOf<List<VaultUriRule>>(emptyList()) }
     var totp by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var tagsInput by remember { mutableStateOf("") }
+    var customFields by remember { mutableStateOf<List<VaultFieldEntry>>(emptyList()) }
+    var cardCardholderName by remember { mutableStateOf("") }
+    var cardBrand by remember { mutableStateOf("") }
     var cardNumber by remember { mutableStateOf("") }
     var cardExpMonth by remember { mutableStateOf("") }
     var cardExpYear by remember { mutableStateOf("") }
     var cardCode by remember { mutableStateOf("") }
+    var identityTitle by remember { mutableStateOf("") }
     var identityFirst by remember { mutableStateOf("") }
+    var identityMiddle by remember { mutableStateOf("") }
     var identityLast by remember { mutableStateOf("") }
+    var identityCompany by remember { mutableStateOf("") }
     var identityEmail by remember { mutableStateOf("") }
+    var identityPhone by remember { mutableStateOf("") }
+    var identityAddress1 by remember { mutableStateOf("") }
+    var identityCity by remember { mutableStateOf("") }
+    var identityState by remember { mutableStateOf("") }
+    var identityPostalCode by remember { mutableStateOf("") }
+    var identityCountry by remember { mutableStateOf("") }
+    var identitySsn by remember { mutableStateOf("") }
+    var identityPassport by remember { mutableStateOf("") }
+    var identityLicense by remember { mutableStateOf("") }
+    var sshPublicKey by remember { mutableStateOf("") }
+    var sshPrivateKey by remember { mutableStateOf("") }
+    var sshFingerprint by remember { mutableStateOf("") }
 
     LaunchedEffect(prefill) {
         if (prefill != null) {
@@ -5031,11 +5662,12 @@ private fun CreateItemDialog(
         VaultCategory.Notes,
         VaultCategory.Cards,
         VaultCategory.Identities,
+        VaultCategory.SshKeys,
     )
 
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        title = { Text("New Item") },
+        title = { Text(stringResource(R.string.vault_new_item)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -5046,7 +5678,7 @@ private fun CreateItemDialog(
                         FilterChip(
                             selected = selectedKind == kind,
                             onClick = { selectedKind = kind },
-                            label = { Text(kind.label) },
+                            label = { Text(localizedCategoryLabel(kind)) },
                             enabled = !isSubmitting,
                         )
                     }
@@ -5054,7 +5686,7 @@ private fun CreateItemDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Title") },
+                    label = { Text(stringResource(R.string.item_title_label)) },
                     singleLine = true,
                     enabled = !isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
@@ -5064,7 +5696,7 @@ private fun CreateItemDialog(
                         OutlinedTextField(
                             value = username,
                             onValueChange = { username = it },
-                            label = { Text("Username") },
+                            label = { Text(stringResource(R.string.field_username)) },
                             singleLine = true,
                             enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
@@ -5087,10 +5719,58 @@ private fun CreateItemDialog(
                             enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        UriMatchRuleSelector(
+                            selectedMatchType = uriMatchType,
+                            enabled = !isSubmitting,
+                            onSelect = { uriMatchType = it },
+                        )
+                        additionalUriRules.forEachIndexed { idx, rule ->
+                            OutlinedTextField(
+                                value = rule.uri,
+                                onValueChange = { nextUri ->
+                                    val updated = additionalUriRules.toMutableList()
+                                    updated[idx] = rule.copy(uri = nextUri)
+                                    additionalUriRules = updated
+                                },
+                                label = { Text("URI ${idx + 2}") },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                trailingIcon = {
+                                    IconButton(
+                                        enabled = !isSubmitting,
+                                        onClick = {
+                                            val updated = additionalUriRules.toMutableList()
+                                            updated.removeAt(idx)
+                                            additionalUriRules = updated
+                                        },
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.common_remove))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            UriMatchRuleSelector(
+                                selectedMatchType = rule.matchType,
+                                enabled = !isSubmitting,
+                                onSelect = { nextMatch ->
+                                    val updated = additionalUriRules.toMutableList()
+                                    updated[idx] = rule.copy(matchType = nextMatch)
+                                    additionalUriRules = updated
+                                },
+                            )
+                        }
+                        TextButton(
+                            enabled = !isSubmitting,
+                            onClick = { additionalUriRules = additionalUriRules + VaultUriRule("", null) },
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                            Text(stringResource(R.string.uri_add_website))
+                        }
                         OutlinedTextField(
                             value = totp,
                             onValueChange = { totp = it },
-                            label = { Text("Authenticator Key (otpauth://…)") },
+                            label = { Text(stringResource(R.string.field_totp)) },
                             singleLine = true,
                             enabled = !isSubmitting,
                             trailingIcon = {
@@ -5111,7 +5791,7 @@ private fun CreateItemDialog(
                         OutlinedTextField(
                             value = notes,
                             onValueChange = { notes = it },
-                            label = { Text("Notes") },
+                            label = { Text(stringResource(R.string.field_notes)) },
                             minLines = 3,
                             enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
@@ -5119,9 +5799,25 @@ private fun CreateItemDialog(
                     }
                     VaultCategory.Cards -> {
                         OutlinedTextField(
+                            value = cardCardholderName,
+                            onValueChange = { cardCardholderName = it },
+                            label = { Text(stringResource(R.string.field_cardholder_name)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = cardBrand,
+                            onValueChange = { cardBrand = it },
+                            label = { Text(stringResource(R.string.field_card_brand)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
                             value = cardNumber,
                             onValueChange = { cardNumber = it },
-                            label = { Text("Card Number") },
+                            label = { Text(stringResource(R.string.field_card_number)) },
                             singleLine = true,
                             enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
@@ -5155,9 +5851,25 @@ private fun CreateItemDialog(
                     }
                     VaultCategory.Identities -> {
                         OutlinedTextField(
+                            value = identityTitle,
+                            onValueChange = { identityTitle = it },
+                            label = { Text(stringResource(R.string.field_identity_title)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
                             value = identityFirst,
                             onValueChange = { identityFirst = it },
-                            label = { Text("First Name") },
+                            label = { Text(stringResource(R.string.field_identity_first_name)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = identityMiddle,
+                            onValueChange = { identityMiddle = it },
+                            label = { Text(stringResource(R.string.field_identity_middle_name)) },
                             singleLine = true,
                             enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
@@ -5165,7 +5877,15 @@ private fun CreateItemDialog(
                         OutlinedTextField(
                             value = identityLast,
                             onValueChange = { identityLast = it },
-                            label = { Text("Last Name") },
+                            label = { Text(stringResource(R.string.field_identity_last_name)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = identityCompany,
+                            onValueChange = { identityCompany = it },
+                            label = { Text(stringResource(R.string.field_identity_company)) },
                             singleLine = true,
                             enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
@@ -5173,7 +5893,109 @@ private fun CreateItemDialog(
                         OutlinedTextField(
                             value = identityEmail,
                             onValueChange = { identityEmail = it },
-                            label = { Text("Email") },
+                            label = { Text(stringResource(R.string.field_identity_email)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = identityPhone,
+                            onValueChange = { identityPhone = it },
+                            label = { Text(stringResource(R.string.field_identity_phone)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = identityAddress1,
+                            onValueChange = { identityAddress1 = it },
+                            label = { Text(stringResource(R.string.field_identity_address1)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                            OutlinedTextField(
+                                value = identityCity,
+                                onValueChange = { identityCity = it },
+                                label = { Text(stringResource(R.string.field_identity_city)) },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = identityState,
+                                onValueChange = { identityState = it },
+                                label = { Text(stringResource(R.string.field_identity_state)) },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+                            OutlinedTextField(
+                                value = identityPostalCode,
+                                onValueChange = { identityPostalCode = it },
+                                label = { Text(stringResource(R.string.field_identity_postal_code)) },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = identityCountry,
+                                onValueChange = { identityCountry = it },
+                                label = { Text(stringResource(R.string.field_identity_country)) },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = identitySsn,
+                            onValueChange = { identitySsn = it },
+                            label = { Text(stringResource(R.string.field_identity_ssn)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = identityPassport,
+                            onValueChange = { identityPassport = it },
+                            label = { Text(stringResource(R.string.field_identity_passport)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = identityLicense,
+                            onValueChange = { identityLicense = it },
+                            label = { Text(stringResource(R.string.field_identity_license)) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    VaultCategory.SshKeys -> {
+                        OutlinedTextField(
+                            value = sshPublicKey,
+                            onValueChange = { sshPublicKey = it },
+                            label = { Text(stringResource(R.string.field_ssh_public_key)) },
+                            minLines = 2,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = sshPrivateKey,
+                            onValueChange = { sshPrivateKey = it },
+                            label = { Text(stringResource(R.string.field_ssh_private_key)) },
+                            minLines = 3,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = sshFingerprint,
+                            onValueChange = { sshFingerprint = it },
+                            label = { Text(stringResource(R.string.field_ssh_fingerprint)) },
                             singleLine = true,
                             enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
@@ -5181,6 +6003,11 @@ private fun CreateItemDialog(
                     }
                     else -> Unit
                 }
+                CustomFieldsEditorSection(
+                    fields = customFields,
+                    enabled = !isSubmitting,
+                    onChange = { customFields = it },
+                )
                 OutlinedTextField(
                     value = tagsInput,
                     onValueChange = { tagsInput = it },
@@ -5202,26 +6029,46 @@ private fun CreateItemDialog(
                             username = username,
                             password = password,
                             uri = uri,
+                            uriMatchType = uriMatchType,
+                            additionalUriRules = additionalUriRules.filter { it.uri.isNotBlank() },
                             totp = totp,
                             notes = notes,
                             tagsInput = tagsInput,
+                            customFields = customFields,
+                            cardCardholderName = cardCardholderName,
+                            cardBrand = cardBrand,
                             cardNumber = cardNumber,
                             cardExpMonth = cardExpMonth,
                             cardExpYear = cardExpYear,
                             cardCode = cardCode,
+                            identityTitle = identityTitle,
                             identityFirstName = identityFirst,
+                            identityMiddleName = identityMiddle,
                             identityLastName = identityLast,
+                            identityCompany = identityCompany,
                             identityEmail = identityEmail,
+                            identityPhone = identityPhone,
+                            identityAddress1 = identityAddress1,
+                            identityCity = identityCity,
+                            identityState = identityState,
+                            identityPostalCode = identityPostalCode,
+                            identityCountry = identityCountry,
+                            identitySsn = identitySsn,
+                            identityPassportNumber = identityPassport,
+                            identityLicenseNumber = identityLicense,
+                            sshPublicKey = sshPublicKey,
+                            sshPrivateKey = sshPrivateKey,
+                            sshFingerprint = sshFingerprint,
                         ),
                     )
                 },
             ) {
-                Text(if (isSubmitting) "Saving…" else "Save")
+                Text(if (isSubmitting) "…" else stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(enabled = !isSubmitting, onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )
@@ -5323,6 +6170,13 @@ private fun EditItemDialog(
                         enabled = !isSubmitting,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    UriMatchRuleSelector(
+                        selectedMatchType = draft.primaryUriMatchType,
+                        enabled = !isSubmitting,
+                        onSelect = { nextMatch ->
+                            onUpdateDraft(draft.copy(primaryUriMatchType = nextMatch, dirty = true))
+                        },
+                    )
                     draft.additionalUris.forEachIndexed { idx, extraUri ->
                         OutlinedTextField(
                             value = extraUri,
@@ -5338,26 +6192,50 @@ private fun EditItemDialog(
                                 IconButton(
                                     enabled = !isSubmitting,
                                     onClick = {
-                                        val updated = draft.additionalUris.toMutableList()
-                                        updated.removeAt(idx)
-                                        onUpdateDraft(draft.copy(additionalUris = updated, dirty = true))
+                                        val updatedUris = draft.additionalUris.toMutableList()
+                                        updatedUris.removeAt(idx)
+                                        val updatedMatches = draft.additionalUriMatchTypes.toMutableList()
+                                        if (idx < updatedMatches.size) updatedMatches.removeAt(idx)
+                                        onUpdateDraft(
+                                            draft.copy(
+                                                additionalUris = updatedUris,
+                                                additionalUriMatchTypes = updatedMatches,
+                                                dirty = true,
+                                            ),
+                                        )
                                     },
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Remove URL")
+                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.common_remove))
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                        UriMatchRuleSelector(
+                            selectedMatchType = draft.additionalUriMatchTypes.getOrNull(idx),
+                            enabled = !isSubmitting,
+                            onSelect = { nextMatch ->
+                                val updatedMatches = draft.additionalUris.indices.map { i ->
+                                    if (i == idx) nextMatch else draft.additionalUriMatchTypes.getOrNull(i)
+                                }
+                                onUpdateDraft(draft.copy(additionalUriMatchTypes = updatedMatches, dirty = true))
+                            },
                         )
                     }
                     TextButton(
                         enabled = !isSubmitting,
                         onClick = {
-                            onUpdateDraft(draft.copy(additionalUris = draft.additionalUris + "", dirty = true))
+                            onUpdateDraft(
+                                draft.copy(
+                                    additionalUris = draft.additionalUris + "",
+                                    additionalUriMatchTypes = draft.additionalUriMatchTypes + null,
+                                    dirty = true,
+                                ),
+                            )
                         },
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
-                        Text("Add URI")
+                        Text(stringResource(R.string.uri_add_website))
                     }
                     OutlinedTextField(
                         value = draft.totp,
@@ -5381,12 +6259,12 @@ private fun EditItemDialog(
                 }
                 if (itemKind == VaultCategory.Cards) {
                     val cardSpecs = listOf(
-                        "cardholderName" to "Cardholder Name",
-                        "brand" to "Brand",
-                        "number" to "Card Number",
-                        "expMonth" to "Expiration Month",
-                        "expYear" to "Expiration Year",
-                        "code" to "Security Code",
+                        "cardholderName" to stringResource(R.string.field_cardholder_name),
+                        "brand" to stringResource(R.string.field_card_brand),
+                        "number" to stringResource(R.string.field_card_number),
+                        "expMonth" to stringResource(R.string.field_card_exp_month),
+                        "expYear" to stringResource(R.string.field_card_exp_year),
+                        "code" to stringResource(R.string.field_card_code),
                     )
                     for ((key, label) in cardSpecs) {
                         OutlinedTextField(
@@ -5403,11 +6281,21 @@ private fun EditItemDialog(
                 }
                 if (itemKind == VaultCategory.Identities) {
                     val identitySpecs = listOf(
-                        "firstName" to "First Name",
-                        "lastName" to "Last Name",
-                        "email" to "Email",
-                        "phone" to "Phone",
-                        "company" to "Company",
+                        "title" to stringResource(R.string.field_identity_title),
+                        "firstName" to stringResource(R.string.field_identity_first_name),
+                        "middleName" to stringResource(R.string.field_identity_middle_name),
+                        "lastName" to stringResource(R.string.field_identity_last_name),
+                        "company" to stringResource(R.string.field_identity_company),
+                        "email" to stringResource(R.string.field_identity_email),
+                        "phone" to stringResource(R.string.field_identity_phone),
+                        "address1" to stringResource(R.string.field_identity_address1),
+                        "city" to stringResource(R.string.field_identity_city),
+                        "state" to stringResource(R.string.field_identity_state),
+                        "postalCode" to stringResource(R.string.field_identity_postal_code),
+                        "country" to stringResource(R.string.field_identity_country),
+                        "ssn" to stringResource(R.string.field_identity_ssn),
+                        "passportNumber" to stringResource(R.string.field_identity_passport),
+                        "licenseNumber" to stringResource(R.string.field_identity_license),
                     )
                     for ((key, label) in identitySpecs) {
                         OutlinedTextField(
@@ -5424,6 +6312,34 @@ private fun EditItemDialog(
                         )
                     }
                 }
+                if (itemKind == VaultCategory.SshKeys) {
+                    val sshSpecs = listOf(
+                        "publicKey" to stringResource(R.string.field_ssh_public_key),
+                        "privateKey" to stringResource(R.string.field_ssh_private_key),
+                        "keyFingerprint" to stringResource(R.string.field_ssh_fingerprint),
+                    )
+                    for ((key, label) in sshSpecs) {
+                        OutlinedTextField(
+                            value = draft.sshKeyFields[key].orEmpty(),
+                            onValueChange = { next ->
+                                onUpdateDraft(
+                                    draft.copy(sshKeyFields = draft.sshKeyFields + (key to next), dirty = true),
+                                )
+                            },
+                            label = { Text(label) },
+                            minLines = if (key == "privateKey") 3 else 1,
+                            enabled = !isSubmitting,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                CustomFieldsEditorSection(
+                    fields = draft.customFields,
+                    enabled = !isSubmitting,
+                    onChange = { nextFields ->
+                        onUpdateDraft(draft.copy(customFields = nextFields, dirty = true))
+                    },
+                )
                 OutlinedTextField(
                     value = draft.tagsInput,
                     onValueChange = { onUpdateDraft(draft.copy(tagsInput = it, dirty = true)) },
@@ -5435,7 +6351,7 @@ private fun EditItemDialog(
                 OutlinedTextField(
                     value = draft.notes,
                     onValueChange = { onUpdateDraft(draft.copy(notes = it, dirty = true)) },
-                    label = { Text("Notes") },
+                    label = { Text(stringResource(R.string.field_notes)) },
                     minLines = 3,
                     enabled = !isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
@@ -5447,12 +6363,12 @@ private fun EditItemDialog(
                 enabled = !isSubmitting && draft.name.isNotBlank(),
                 onClick = onSave,
             ) {
-                Text(if (isSubmitting) "Saving…" else "Save")
+                Text(if (isSubmitting) "…" else stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(enabled = !isSubmitting, onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )

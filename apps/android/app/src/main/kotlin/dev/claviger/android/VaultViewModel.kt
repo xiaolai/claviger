@@ -31,6 +31,7 @@ enum class VaultCategory(val label: String) {
     Notes("Notes"),
     Cards("Cards"),
     Identities("Identities"),
+    SshKeys("SSH Keys"),
     Favorites("Favorites"),
     Archived("Archive"),
     Trash("Trash"),
@@ -80,6 +81,8 @@ data class VaultFieldEntry(
     val label: String,
     val value: String,
     val hidden: Boolean = false,
+    /** Bitwarden custom field type: 0=Text, 1=Hidden, 2=Boolean, 3=Linked. */
+    val fieldType: Int = if (hidden) 1 else 0,
 )
 
 data class PasswordHistoryEntry(
@@ -119,6 +122,7 @@ data class VaultItemSummary(
     val uriRules: List<VaultUriRule> = emptyList(),
     val cardFields: List<VaultFieldEntry> = emptyList(),
     val identityFields: List<VaultFieldEntry> = emptyList(),
+    val sshKeyFields: List<VaultFieldEntry> = emptyList(),
     val customFields: List<VaultFieldEntry> = emptyList(),
     val passwordHistory: List<PasswordHistoryEntry> = emptyList(),
     val attachments: List<VaultAttachmentSummary> = emptyList(),
@@ -160,7 +164,9 @@ data class ItemEditDraft(
     val username: String,
     val password: String,
     val uri: String,
+    val primaryUriMatchType: Int? = null,
     val additionalUris: List<String> = emptyList(),
+    val additionalUriMatchTypes: List<Int?> = emptyList(),
     val notes: String = "",
     val totp: String = "",
     val favorite: Boolean = false,
@@ -168,6 +174,8 @@ data class ItemEditDraft(
     val tagsInput: String = "",
     val cardFields: Map<String, String> = emptyMap(),
     val identityFields: Map<String, String> = emptyMap(),
+    val sshKeyFields: Map<String, String> = emptyMap(),
+    val customFields: List<VaultFieldEntry> = emptyList(),
     val dirty: Boolean = true,
 )
 
@@ -185,16 +193,36 @@ data class CreateItemRequest(
     val username: String = "",
     val password: String = "",
     val uri: String = "",
+    val uriMatchType: Int? = null,
+    val additionalUriRules: List<VaultUriRule> = emptyList(),
     val totp: String = "",
     val notes: String = "",
     val tagsInput: String = "",
+    val customFields: List<VaultFieldEntry> = emptyList(),
+    val cardCardholderName: String = "",
+    val cardBrand: String = "",
     val cardNumber: String = "",
     val cardExpMonth: String = "",
     val cardExpYear: String = "",
     val cardCode: String = "",
+    val identityTitle: String = "",
     val identityFirstName: String = "",
+    val identityMiddleName: String = "",
     val identityLastName: String = "",
+    val identityCompany: String = "",
     val identityEmail: String = "",
+    val identityPhone: String = "",
+    val identityAddress1: String = "",
+    val identityCity: String = "",
+    val identityState: String = "",
+    val identityPostalCode: String = "",
+    val identityCountry: String = "",
+    val identitySsn: String = "",
+    val identityPassportNumber: String = "",
+    val identityLicenseNumber: String = "",
+    val sshPublicKey: String = "",
+    val sshPrivateKey: String = "",
+    val sshFingerprint: String = "",
 )
 
 sealed class QrScanOutcome {
@@ -513,6 +541,11 @@ data class VaultUiState(
     val scannedCreateTotpUri: String? = null,
     val pendingCreatePrefill: ExtractedAutofillSave? = null,
     val watchtowerReport: WatchtowerLiteReport = WatchtowerLiteReport(),
+    val unlockMethod: UnlockMethod = UnlockMethod.MasterPassword,
+    val hibpChecking: Boolean = false,
+    val hibpCheckedAt: Long? = null,
+    val hibpBreachedCounts: Map<String, Int> = emptyMap(),
+    val hibpError: String? = null,
     val mountedVaults: List<MountedVault> = emptyList(),
     val selectedVaultId: String? = null,
     val authError: String? = null,
@@ -563,6 +596,9 @@ data class VaultUiState(
 
     val primaryTrashCount: Int
         get() = items.count { it.lifecycleState == "trash" && it.vaultId == "primary" }
+
+    val healthScore: Int
+        get() = computeVaultHealthScore(watchtowerReport, hibpBreachedCounts.size)
 
     val selectedItem: VaultItemSummary?
         get() = selectedItemId?.let { id -> items.firstOrNull { it.id == id } }
@@ -687,6 +723,7 @@ class VaultViewModel(
                     VaultCategory.Notes -> "secure_note"
                     VaultCategory.Cards -> "card"
                     VaultCategory.Identities -> "identity"
+                    VaultCategory.SshKeys -> "ssh_key"
                     else -> "login"
                 },
             )
@@ -790,6 +827,7 @@ class VaultViewModel(
                 VaultCategory.Notes -> scope.put("kind", "secure_note")
                 VaultCategory.Cards -> scope.put("kind", "card")
                 VaultCategory.Identities -> scope.put("kind", "identity")
+                VaultCategory.SshKeys -> scope.put("kind", "ssh_key")
                 VaultCategory.Favorites -> scope.put("favorites_only", true)
                 VaultCategory.All -> Unit
             }
@@ -960,6 +998,7 @@ class VaultViewModel(
         activeUnlockKey?.fill(0)
         activeUnlockKey = unlockKey?.copyOf()
         activeUnlockMethod = unlockMethod
+        _uiState.update { it.copy(unlockMethod = unlockMethod) }
         val computedItems = refreshTotpItems(initialItems.distinctBy { it.id }, clockEpochSec())
         val uniqueFolders = folders.distinctBy { it.id }
         val uniqueCollections = collections.distinctBy { it.id }
@@ -1133,14 +1172,22 @@ class VaultViewModel(
             return
         }
         _uiState.update {
+            val rules = item.uriRules.ifEmpty {
+                (listOf(item.uri) + item.uris.drop(1))
+                    .map { u -> u.trim() }
+                    .filter { u -> u.isNotEmpty() }
+                    .map { u -> VaultUriRule(u, null) }
+            }
             it.copy(
                 editDraft = ItemEditDraft(
                     itemId = item.id,
                     name = item.name,
                     username = item.username,
                     password = item.password,
-                    uri = item.uri,
-                    additionalUris = item.uris.drop(1),
+                    uri = rules.firstOrNull()?.uri ?: item.uri,
+                    primaryUriMatchType = rules.firstOrNull()?.matchType,
+                    additionalUris = rules.drop(1).map { r -> r.uri },
+                    additionalUriMatchTypes = rules.drop(1).map { r -> r.matchType },
                     notes = item.notes,
                     totp = item.totpSecret.orEmpty(),
                     favorite = item.favorite,
@@ -1148,6 +1195,8 @@ class VaultViewModel(
                     tagsInput = TagSupport.extractItemTags(item).joinToString(" ") { "#$it" },
                     cardFields = item.cardFields.associate { entry -> entry.id to entry.value },
                     identityFields = item.identityFields.associate { entry -> entry.id to entry.value },
+                    sshKeyFields = item.sshKeyFields.associate { entry -> entry.id to entry.value },
+                    customFields = item.customFields,
                     dirty = false,
                 ),
             )
@@ -1707,6 +1756,35 @@ class VaultViewModel(
         }
     }
 
+    fun runHibpBreachCheck(fetchRange: (String) -> String = HibpBreachChecker::defaultFetchRange) {
+        if (_uiState.value.hibpChecking) return
+        val epoch = sessionEpoch
+        val snapshotItems = _uiState.value.items
+        _uiState.update { it.copy(hibpChecking = true, hibpError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = HibpBreachChecker.checkVaultLogins(snapshotItems, fetchRange)
+                if (sessionEpoch != epoch) return@launch
+                _uiState.update {
+                    it.copy(
+                        hibpChecking = false,
+                        hibpCheckedAt = System.currentTimeMillis(),
+                        hibpBreachedCounts = result.breachedCountsByItemId,
+                        hibpError = null,
+                    )
+                }
+            } catch (e: Exception) {
+                if (sessionEpoch != epoch) return@launch
+                _uiState.update {
+                    it.copy(
+                        hibpChecking = false,
+                        hibpError = e.message?.takeIf { msg -> msg.isNotBlank() } ?: "HIBP breach check failed.",
+                    )
+                }
+            }
+        }
+    }
+
     fun toggleFavoritesOnly() {
         _uiState.update { state ->
             withRecomputedFilter(state.copy(favoritesOnly = !state.favoritesOnly))
@@ -2092,20 +2170,45 @@ internal fun buildEditChanges(
         if (draft.password != existing.password && draft.password.isNotEmpty()) {
             changes.add(VaultClient.EditChange.password(draft.password))
         }
-        val existingUris = (listOf(existing.uri) + existing.uris.drop(1))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        val draftUris = (listOf(draft.uri) + draft.additionalUris)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        if (draftUris != existingUris) {
-            if (draftUris.isEmpty()) {
+        val existingRules = existing.uriRules.ifEmpty {
+            (listOf(existing.uri) + existing.uris.drop(1))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { VaultUriRule(it, null) }
+        }
+        val draftRules = buildList {
+            val primary = draft.uri.trim()
+            if (primary.isNotEmpty()) {
+                add(VaultUriRule(primary, draft.primaryUriMatchType))
+            }
+            draft.additionalUris.forEachIndexed { idx, raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isNotEmpty()) {
+                    add(VaultUriRule(trimmed, draft.additionalUriMatchTypes.getOrNull(idx)))
+                }
+            }
+        }
+        val anyExplicitMatchRule = existingRules.any { it.matchType != null } || draftRules.any { it.matchType != null }
+        val matchRulesChanged = anyExplicitMatchRule && (draftRules != existingRules)
+        val urisChanged = draftRules.map { it.uri } != existingRules.map { it.uri }
+        if (matchRulesChanged) {
+            val arr = org.json.JSONArray()
+            for (rule in draftRules) {
+                arr.put(
+                    org.json.JSONObject()
+                        .put("uri", rule.uri)
+                        .put("match", rule.matchType ?: org.json.JSONObject.NULL),
+                )
+            }
+            changes.add(VaultClient.EditChange.replaceUris(arr))
+        } else if (urisChanged) {
+            if (draftRules.isEmpty()) {
                 changes.add(VaultClient.EditChange.website(""))
             } else {
                 changes.add(VaultClient.EditChange.website(""))
-                changes.add(VaultClient.EditChange.website(draftUris.first()))
-                for (extraUri in draftUris.drop(1)) {
-                    changes.add(VaultClient.EditChange.additionalWebsite(extraUri))
+                changes.add(VaultClient.EditChange.website(draftRules.first().uri))
+                for (extraRule in draftRules.drop(1)) {
+                    changes.add(VaultClient.EditChange.additionalWebsite(extraRule.uri))
                 }
             }
         }
@@ -2132,6 +2235,31 @@ internal fun buildEditChanges(
                 changes.add(VaultClient.EditChange.identityField(key, trimmed))
             }
         }
+    }
+    if (existing.kind == VaultCategory.SshKeys) {
+        val existingMap = existing.sshKeyFields.associate { it.id to it.value }
+        for ((key, value) in draft.sshKeyFields) {
+            val trimmed = value.trim()
+            if (trimmed != existingMap[key].orEmpty().trim()) {
+                changes.add(VaultClient.EditChange.sshKeyField(key, trimmed))
+            }
+        }
+    }
+    val normalizedExistingFields = existing.customFields.map { Triple(it.label.trim(), it.value, it.fieldType) }
+    val normalizedDraftFields = draft.customFields
+        .filter { it.label.isNotBlank() || it.value.isNotBlank() }
+        .map { Triple(it.label.trim(), it.value, it.fieldType) }
+    if (normalizedDraftFields != normalizedExistingFields) {
+        val arr = org.json.JSONArray()
+        for ((label, value, fieldType) in normalizedDraftFields) {
+            arr.put(
+                org.json.JSONObject()
+                    .put("name", label.ifEmpty { "Field" })
+                    .put("value", value)
+                    .put("type", fieldType),
+            )
+        }
+        changes.add(VaultClient.EditChange.replaceFields(arr))
     }
     return changes
 }

@@ -608,6 +608,64 @@ private final class MobileSession {
         vault = updated
         scheduleCredentialIndexing(for: updated)
     }
+
+    func permanentDelete(_ item: UUID) async throws {
+        guard !pending, vault?.stale == false else { throw PilotError.unavailable }
+        pending = true
+        let version = generation
+        defer { if version == generation { pending = false } }
+        let updated = try await core.permanentDelete(item)
+        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+        vault = updated
+        scheduleCredentialIndexing(for: updated)
+    }
+
+    func emptyTrash() async throws {
+        let trashedIDs = (vault?.inactive ?? []).filter { $0.state == .trash }.map(\.id)
+        guard !pending, vault?.stale == false, !trashedIDs.isEmpty else { throw PilotError.unavailable }
+        pending = true
+        let version = generation
+        defer { if version == generation { pending = false } }
+        let updated = try await core.emptyTrash(trashedIDs)
+        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+        vault = updated
+        scheduleCredentialIndexing(for: updated)
+    }
+
+    func createFolder(name: String) async throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !pending, vault?.stale == false, !trimmed.isEmpty else { throw PilotError.unavailable }
+        pending = true
+        let version = generation
+        defer { if version == generation { pending = false } }
+        let updated = try await core.createFolder(name: trimmed)
+        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+        vault = updated
+        scheduleCredentialIndexing(for: updated)
+    }
+
+    func renameFolder(_ id: UUID, name: String) async throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !pending, vault?.stale == false, !trimmed.isEmpty else { throw PilotError.unavailable }
+        pending = true
+        let version = generation
+        defer { if version == generation { pending = false } }
+        let updated = try await core.renameFolder(id, name: trimmed)
+        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+        vault = updated
+        scheduleCredentialIndexing(for: updated)
+    }
+
+    func deleteFolder(_ id: UUID) async throws {
+        guard !pending, vault?.stale == false else { throw PilotError.unavailable }
+        pending = true
+        let version = generation
+        defer { if version == generation { pending = false } }
+        let updated = try await core.deleteFolder(id)
+        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+        vault = updated
+        scheduleCredentialIndexing(for: updated)
+    }
     #endif
 
     func showCode(for item: ItemSummary, proof: String? = nil) async throws -> (code: ItemCode, lease: UUID)? {
@@ -2988,6 +3046,11 @@ private struct MobileSettingsSheet: View {
     @State private var otherLocalVaultFiles: [LocalVaultFileEntry] = []
     @State private var pendingDeleteLocalVault: LocalVaultFileEntry?
     @State private var localVaultDeleteError: String?
+    @State private var newFolderName = ""
+    @State private var renamingFolder: VaultFolder?
+    @State private var renameFolderText = ""
+    @State private var deletingFolder: VaultFolder?
+    @State private var folderStatus: String?
 
     var body: some View {
         NavigationStack {
@@ -3132,6 +3195,88 @@ private struct MobileSettingsSheet: View {
                     }
                     Toggle(L10n("settings.autolock.fold"), isOn: $lockOnFold)
                         .accessibilityIdentifier("LockOnFoldToggle")
+                }
+                if model.vault != nil {
+                    Section(L10n("nav.folders")) {
+                        HStack(spacing: 8) {
+                            TextField(L10n("settings.folders.new_placeholder"), text: $newFolderName)
+                                .accessibilityIdentifier("MobileNewFolderField")
+                                .onSubmit {
+                                    let trimmed = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !trimmed.isEmpty, !model.pending else { return }
+                                    newFolderName = ""
+                                    folderStatus = nil
+                                    Task {
+                                        do {
+                                            try await model.createFolder(name: trimmed)
+                                            folderStatus = L10n("vault.toast.folder_created")
+                                        } catch {
+                                            folderStatus = error.localizedDescription
+                                        }
+                                    }
+                                }
+                            Button(L10n("common.create")) {
+                                let trimmed = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !trimmed.isEmpty else { return }
+                                newFolderName = ""
+                                folderStatus = nil
+                                Task {
+                                    do {
+                                        try await model.createFolder(name: trimmed)
+                                        folderStatus = L10n("vault.toast.folder_created")
+                                    } catch {
+                                        folderStatus = error.localizedDescription
+                                    }
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.pending || model.vault?.stale != false)
+                            .accessibilityIdentifier("MobileCreateFolderButton")
+                        }
+                        let folders = model.vault?.folders ?? []
+                        let items = model.vault?.items ?? []
+                        if folders.isEmpty {
+                            Text(L10n("settings.folders.empty"))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(folders) { folder in
+                                let count = items.filter { $0.folderID == folder.id }.count
+                                HStack {
+                                    Label(folder.name, systemImage: "folder")
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("\(count)")
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                    Button {
+                                        renameFolderText = folder.name
+                                        renamingFolder = folder
+                                    } label: {
+                                        Image(systemName: "pencil")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(model.pending || model.vault?.stale != false)
+                                    .accessibilityLabel(L10n("settings.folders.rename_title"))
+                                    .accessibilityIdentifier("MobileRenameFolderButton")
+                                    Button(role: .destructive) {
+                                        deletingFolder = folder
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(model.pending || model.vault?.stale != false)
+                                    .accessibilityLabel(L10n("settings.folders.delete_title"))
+                                    .accessibilityIdentifier("MobileDeleteFolderButton")
+                                }
+                            }
+                        }
+                        if let folderStatus {
+                            Text(folderStatus)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("MobileFolderStatus")
+                        }
+                    }
                 }
                 Section(L10n("settings.import_export.section")) {
                     Button(L10n("settings.import.button_ios"), systemImage: "square.and.arrow.down.on.square") {
@@ -3347,6 +3492,53 @@ private struct MobileSettingsSheet: View {
                 .disabled(exportPasswordProof.isEmpty)
             } message: {
                 Text(L10n("settings.export.decrypted_alert_ios"))
+            }
+            .alert(L10n("settings.folders.rename_title"), isPresented: Binding(
+                get: { renamingFolder != nil },
+                set: { if !$0 { renamingFolder = nil } }
+            )) {
+                TextField(L10n("settings.folders.name_placeholder"), text: $renameFolderText)
+                Button(L10n("common.rename")) {
+                    guard let folder = renamingFolder else { return }
+                    let trimmed = renameFolderText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    renamingFolder = nil
+                    guard !trimmed.isEmpty else { return }
+                    folderStatus = nil
+                    Task {
+                        do {
+                            try await model.renameFolder(folder.id, name: trimmed)
+                            folderStatus = L10n("vault.toast.folder_renamed")
+                        } catch {
+                            folderStatus = error.localizedDescription
+                        }
+                    }
+                }
+                .disabled(renameFolderText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(L10n("common.cancel"), role: .cancel) { renamingFolder = nil }
+            }
+            .confirmationDialog(
+                L10n("settings.folders.delete_confirm_fmt", deletingFolder?.name ?? ""),
+                isPresented: Binding(
+                    get: { deletingFolder != nil },
+                    set: { if !$0 { deletingFolder = nil } }
+                )
+            ) {
+                Button(L10n("settings.folders.delete_title"), role: .destructive) {
+                    guard let folder = deletingFolder else { return }
+                    deletingFolder = nil
+                    folderStatus = nil
+                    Task {
+                        do {
+                            try await model.deleteFolder(folder.id)
+                            folderStatus = L10n("vault.toast.folder_deleted")
+                        } catch {
+                            folderStatus = error.localizedDescription
+                        }
+                    }
+                }
+                Button(L10n("common.cancel"), role: .cancel) { deletingFolder = nil }
+            } message: {
+                Text(L10n("settings.folders.delete_message"))
             }
             .fileExporter(
                 isPresented: $presentingFileExporter,
@@ -5372,6 +5564,12 @@ private struct MobileLifecycleSheet: View {
     @State private var pendingAction: PendingAction?
     @State private var password = ""
     @State private var message: String?
+    @State private var permanentDeleteTarget: InactiveVaultItem?
+    @State private var confirmEmptyTrash = false
+
+    private var trashedItems: [InactiveVaultItem] {
+        model.vault?.inactive.filter { $0.state == .trash } ?? []
+    }
 
     var body: some View {
         NavigationStack {
@@ -5406,20 +5604,77 @@ private struct MobileLifecycleSheet: View {
         .interactiveDismissDisabled(model.pending)
         .onChange(of: model.vault == nil) { if model.vault == nil { dismiss() } }
         .onDisappear { password = "" }
+        .confirmationDialog(
+            L10n("item.delete_perm.title_fmt", permanentDeleteTarget?.name ?? ""),
+            isPresented: Binding(
+                get: { permanentDeleteTarget != nil },
+                set: { if !$0 { permanentDeleteTarget = nil } }
+            )
+        ) {
+            Button(L10n("item.action.delete_permanently"), role: .destructive) {
+                guard let target = permanentDeleteTarget else { return }
+                permanentDeleteTarget = nil
+                Task {
+                    do {
+                        try await model.permanentDelete(target.id)
+                        message = L10n("vault.toast.item_deleted")
+                    } catch {
+                        message = error.localizedDescription
+                    }
+                }
+            }
+            Button(L10n("common.cancel"), role: .cancel) { permanentDeleteTarget = nil }
+        } message: {
+            Text(L10n("item.delete_perm.message"))
+        }
+        .confirmationDialog(L10n("item.trash.empty.title"), isPresented: $confirmEmptyTrash) {
+            let totalTrashCount = trashedItems.count
+            Button(L10n("item.trash.empty.button_fmt", totalTrashCount), role: .destructive) {
+                Task {
+                    do {
+                        try await model.emptyTrash()
+                        message = L10n("vault.toast.trash_emptied")
+                    } catch {
+                        message = error.localizedDescription
+                    }
+                }
+            }
+            Button(L10n("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(L10nPlural("trash.empty_confirm.message.count", count: trashedItems.count))
+        }
     }
 
     private func section(_ title: String, state: ItemLifecycleState) -> some View {
         Section(title) {
             let items = model.vault?.inactive.filter { $0.state == state } ?? []
             if items.isEmpty { Text(L10n("common.empty")).foregroundStyle(.secondary) }
+            if state == .trash && !items.isEmpty {
+                Button(L10n("item.trash.empty.button_fmt", items.count), systemImage: "trash.slash", role: .destructive) {
+                    confirmEmptyTrash = true
+                }
+                .disabled(model.pending || model.vault?.stale != false)
+                .accessibilityIdentifier("EmptyTrashButton")
+            }
             ForEach(items) { item in
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(item.name)
                     if state == .trash {
-                        action(item.id, item.name, .restore, L10n("common.restore"))
+                        HStack(spacing: 16) {
+                            action(item.id, item.name, .restore, L10n("common.restore"))
+                            Button(L10n("item.action.delete_permanently"), role: .destructive) {
+                                permanentDeleteTarget = item
+                                message = nil
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(model.pending || model.vault?.stale != false)
+                            .accessibilityIdentifier("PermanentDeleteItemButton")
+                        }
                     } else {
-                        action(item.id, item.name, .unarchive, L10n("common.unarchive"))
-                        action(item.id, item.name, .trash, L10n("item.action.move_to_trash"))
+                        HStack(spacing: 16) {
+                            action(item.id, item.name, .unarchive, L10n("common.unarchive"))
+                            action(item.id, item.name, .trash, L10n("item.action.move_to_trash"))
+                        }
                     }
                 }
                 .accessibilityIdentifier("LifecycleItem.\(state.rawValue)")

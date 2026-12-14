@@ -11,7 +11,8 @@ import org.json.JSONObject;
 final class VaultCreate {
     enum Kind {
         NOTE("Secure note", "secureNote"), LOGIN("Login", "login"),
-        CARD("Card", "card"), IDENTITY("Identity", "identity");
+        CARD("Card", "card"), IDENTITY("Identity", "identity"),
+        SSH_KEY("SSH Key", "sshKey");
 
         final String label;
         final String wire;
@@ -53,6 +54,8 @@ final class VaultCreate {
                 login.put("website", address).put("checksum", Base64.encodeToString(checksum, Base64.NO_WRAP));
             }
             input.put("login", login);
+        } else if (kind == Kind.SSH_KEY) {
+            // Encrypt SSH key fields via encryptText below after name encryption
         } else if (kind != Kind.NOTE) {
             if (kind == Kind.CARD) validateCard(fields);
             JSONObject personal = new JSONObject();
@@ -66,6 +69,16 @@ final class VaultCreate {
         JSONObject request = new JSONObject().put("operation", operation.toString())
                 .put("encryptedFor", session.snapshot.getString("account")).put("encryptedByKeyId", keyId(session))
                 .put("key", JSONObject.NULL).put("name", encrypted.getString("name"));
+        if (kind == Kind.SSH_KEY) {
+            JSONObject encSsh = new JSONObject();
+            for (Map.Entry<String, String> entry : fields.entrySet()) {
+                if (!entry.getValue().isEmpty()) {
+                    encSsh.put(entry.getKey(), encryptText(session, entry.getValue()));
+                }
+            }
+            if (encSsh.length() == 0) throw new IllegalArgumentException("Enter at least one SSH key field.");
+            return request.put("item", new JSONObject().put("type", kind.wire).put("fields", encSsh));
+        }
         if (kind == Kind.LOGIN) {
             JSONObject login = encrypted.getJSONObject("login");
             Object website = login.isNull("website") ? JSONObject.NULL : new JSONObject()
@@ -96,6 +109,14 @@ final class VaultCreate {
                 !year.matches("(?:[0-9]{4})?") || !code.matches("(?:[0-9]{3,4})?")) {
             throw new IllegalArgumentException("Check the card number, expiration and security code.");
         }
+    }
+
+    static String encryptText(VaultClient.Session session, String plaintext) throws Exception {
+        JSONObject enc = (JSONObject)NativeSdk.execute(
+                new JSONObject().put("op", "encrypt-item").put("name", plaintext)
+                        .put("operation", UUID.randomUUID().toString()).put("notes", ""),
+                session.key);
+        return enc.getString("name");
     }
 
     private static String value(Map<String, String> fields, String key) { return fields.getOrDefault(key, ""); }

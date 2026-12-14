@@ -74,10 +74,18 @@ class VaultActivity : FragmentActivity() {
             "address1", "address2", "address3", "city", "state", "postalcode", "country",
             "ssn", "passportnumber", "licensenumber",
         )
+        private val SSH_KEY_FIELD_IDS = setOf(
+            "publickey", "privatekey", "keyfingerprint", "fingerprint",
+        )
         private val SENSITIVE_FIELD_IDS = setOf(
-            "number", "code", "cvv", "ssn", "passportnumber", "licensenumber",
+            "number", "code", "cvv", "ssn", "passportnumber", "licensenumber", "privatekey",
         )
     }
+
+    private var pendingDecryptedExportBytes: ByteArray? = null
+    private var pendingEmergencyKitPdfBytes: ByteArray? = null
+    private var pendingAttachmentUploadItemId: String? = null
+    private var pendingAttachmentUploadProof: String = ""
 
     private data class PendingAttachmentExport(
         val itemId: String,
@@ -194,6 +202,42 @@ class VaultActivity : FragmentActivity() {
     ) { uri ->
         if (uri != null) {
             loadVaultImportFile(uri)
+        }
+    }
+
+    private val exportDecryptedJsonLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val payload = pendingDecryptedExportBytes
+        pendingDecryptedExportBytes = null
+        if (uri != null && payload != null) {
+            saveGenericExportBytes(uri, payload, getString(R.string.status_export_decrypted_done))
+        } else {
+            payload?.fill(0)
+        }
+    }
+
+    private val exportEmergencyKitPdfLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri ->
+        val payload = pendingEmergencyKitPdfBytes
+        pendingEmergencyKitPdfBytes = null
+        if (uri != null && payload != null) {
+            saveGenericExportBytes(uri, payload, getString(R.string.status_export_emergency_kit_done))
+        } else {
+            payload?.fill(0)
+        }
+    }
+
+    private val uploadAttachmentPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val itemId = pendingAttachmentUploadItemId
+        val proof = pendingAttachmentUploadProof
+        pendingAttachmentUploadItemId = null
+        pendingAttachmentUploadProof = ""
+        if (uri != null && !itemId.isNullOrBlank()) {
+            performAttachmentUpload(itemId, uri, proof)
         }
     }
 
@@ -469,6 +513,8 @@ class VaultActivity : FragmentActivity() {
                     onUnarchiveItem = { itemId -> deleteVaultItem(itemId, ItemLifecycleAction.Unarchive) },
                     onOpenAutofillSettings = { openAutofillSettings() },
                     onDownloadAttachment = { item, attachment -> startAttachmentDownload(item, attachment) },
+                    onUploadAttachment = { item, proof -> startAttachmentUpload(item, proof) },
+                    onRemoveAttachment = { item, attachment, proof -> performAttachmentRemove(item, attachment, proof) },
                     onUpdateGeneratorOptions = { options ->
                         saveGeneratorOptions(prefs, options)
                         viewModel.updateGeneratorOptions(options)
@@ -478,7 +524,10 @@ class VaultActivity : FragmentActivity() {
                     onCreateFolder = { name -> createVaultFolder(name) },
                     onRenameFolder = { id, newName -> renameVaultFolder(id, newName) },
                     onDeleteFolder = { id -> deleteVaultFolder(id) },
-                    onExportLocalVault = ::prepareEncryptedLocalVaultExport,
+                    onExportLocalVault = { proof -> prepareEncryptedLocalVaultExport(proof) },
+                    onExportDecryptedJson = { proof -> prepareDecryptedJsonExport(proof) },
+                    onExportEmergencyKitPdf = { prepareEmergencyKitPdfExport() },
+                    onRunHibpBreachCheck = { viewModel.runHibpBreachCheck() },
                     onImportVaultData = ::launchVaultDataImportPicker,
                     onEmptyTrash = ::emptyTrash,
                     onChangeImportFormat = { fmt ->
@@ -1269,10 +1318,12 @@ class VaultActivity : FragmentActivity() {
             "note", "secure_note" -> VaultCategory.Notes
             "card" -> VaultCategory.Cards
             "identity" -> VaultCategory.Identities
+            "ssh_key", "sshkey", "ssh" -> VaultCategory.SshKeys
             else -> when (obj.optInt("type", 1)) {
                 2 -> VaultCategory.Notes
                 3 -> VaultCategory.Cards
                 4 -> VaultCategory.Identities
+                5 -> VaultCategory.SshKeys
                 else -> VaultCategory.Logins
             }
         }
@@ -1298,6 +1349,7 @@ class VaultActivity : FragmentActivity() {
         val uriRules = mutableListOf<VaultUriRule>()
         val cardFields = mutableListOf<VaultFieldEntry>()
         val identityFields = mutableListOf<VaultFieldEntry>()
+        val sshKeyFields = mutableListOf<VaultFieldEntry>()
         val customFields = mutableListOf<VaultFieldEntry>()
 
         val fields = obj.optJSONArray("fields")
@@ -1309,11 +1361,18 @@ class VaultActivity : FragmentActivity() {
                 val label = field.optString("label", field.optString("name", fieldId))
                     .ifBlank { fieldId.replaceFirstChar { it.uppercase() } }
                 val value = field.optString("value", "")
+                val rawType = field.optInt("type", -1)
+                val resolvedFieldType = when {
+                    rawType in 0..3 -> rawType
+                    field.optString("type").equals("hidden", ignoreCase = true) -> 1
+                    field.optString("type").equals("boolean", ignoreCase = true) -> 2
+                    field.optString("type").equals("linked", ignoreCase = true) -> 3
+                    else -> 0
+                }
                 val isHidden = field.optBoolean("hidden", false) ||
                     field.optBoolean("secret", false) ||
                     field.optBoolean("sensitive", false) ||
-                    field.optInt("type", -1) == 1 ||
-                    field.optString("type").equals("hidden", ignoreCase = true) ||
+                    resolvedFieldType == 1 ||
                     fieldIdLower in SENSITIVE_FIELD_IDS
 
                 when {
@@ -1327,19 +1386,33 @@ class VaultActivity : FragmentActivity() {
                     }
                     fieldIdLower in CARD_FIELD_IDS -> {
                         if (value.isNotBlank()) {
-                            cardFields.add(VaultFieldEntry(fieldId, label, value, isHidden))
+                            cardFields.add(VaultFieldEntry(fieldId, label, value, isHidden, resolvedFieldType))
                         }
                     }
                     fieldIdLower in IDENTITY_FIELD_IDS -> {
                         if (value.isNotBlank()) {
-                            identityFields.add(VaultFieldEntry(fieldId, label, value, isHidden))
+                            identityFields.add(VaultFieldEntry(fieldId, label, value, isHidden, resolvedFieldType))
                         }
                     }
-                    value.isNotBlank() -> {
-                        customFields.add(VaultFieldEntry(fieldId.ifBlank { "field-$j" }, label, value, isHidden))
+                    fieldIdLower in SSH_KEY_FIELD_IDS -> {
+                        if (value.isNotBlank()) {
+                            sshKeyFields.add(VaultFieldEntry(fieldId, label, value, isHidden, resolvedFieldType))
+                        }
+                    }
+                    value.isNotBlank() || label.isNotBlank() -> {
+                        customFields.add(VaultFieldEntry(fieldId.ifBlank { "field-$j" }, label, value, isHidden, resolvedFieldType))
                     }
                 }
             }
+        }
+        val rawSshKey = obj.optJSONObject("sshKey")
+        if (rawSshKey != null && sshKeyFields.isEmpty()) {
+            val pub = rawSshKey.optString("publicKey", "")
+            val priv = rawSshKey.optString("privateKey", "")
+            val fp = rawSshKey.optString("keyFingerprint", "")
+            if (pub.isNotBlank()) sshKeyFields.add(VaultFieldEntry("publicKey", "Public Key", pub, false))
+            if (priv.isNotBlank()) sshKeyFields.add(VaultFieldEntry("privateKey", "Private Key", priv, true))
+            if (fp.isNotBlank()) sshKeyFields.add(VaultFieldEntry("keyFingerprint", "Fingerprint", fp, false))
         }
 
         for (arrayKey in listOf("credentialURIs", "uris")) {
@@ -1418,6 +1491,7 @@ class VaultActivity : FragmentActivity() {
             uriRules = uriRules,
             cardFields = cardFields,
             identityFields = identityFields,
+            sshKeyFields = sshKeyFields,
             customFields = customFields,
             passwordHistory = passwordHistory,
             attachments = attachments,
@@ -1528,6 +1602,7 @@ class VaultActivity : FragmentActivity() {
                         VaultCategory.Notes -> VaultCreate.Kind.NOTE
                         VaultCategory.Cards -> VaultCreate.Kind.CARD
                         VaultCategory.Identities -> VaultCreate.Kind.IDENTITY
+                        VaultCategory.SshKeys -> VaultCreate.Kind.SSH_KEY
                         else -> VaultCreate.Kind.LOGIN
                     }
                     val fields = linkedMapOf<String, String>()
@@ -1547,18 +1622,68 @@ class VaultActivity : FragmentActivity() {
                             }
                         }
                         VaultCreate.Kind.CARD -> {
+                            if (request.cardCardholderName.isNotBlank()) fields["cardholderName"] = request.cardCardholderName.trim()
+                            if (request.cardBrand.isNotBlank()) fields["brand"] = request.cardBrand.trim()
                             if (request.cardNumber.isNotBlank()) fields["number"] = request.cardNumber.trim()
                             if (request.cardExpMonth.isNotBlank()) fields["expMonth"] = request.cardExpMonth.trim()
                             if (request.cardExpYear.isNotBlank()) fields["expYear"] = request.cardExpYear.trim()
                             if (request.cardCode.isNotBlank()) fields["code"] = request.cardCode.trim()
                         }
                         VaultCreate.Kind.IDENTITY -> {
+                            if (request.identityTitle.isNotBlank()) fields["title"] = request.identityTitle.trim()
                             if (request.identityFirstName.isNotBlank()) fields["firstName"] = request.identityFirstName.trim()
+                            if (request.identityMiddleName.isNotBlank()) fields["middleName"] = request.identityMiddleName.trim()
                             if (request.identityLastName.isNotBlank()) fields["lastName"] = request.identityLastName.trim()
+                            if (request.identityCompany.isNotBlank()) fields["company"] = request.identityCompany.trim()
                             if (request.identityEmail.isNotBlank()) fields["email"] = request.identityEmail.trim()
+                            if (request.identityPhone.isNotBlank()) fields["phone"] = request.identityPhone.trim()
+                            if (request.identityAddress1.isNotBlank()) fields["address1"] = request.identityAddress1.trim()
+                            if (request.identityCity.isNotBlank()) fields["city"] = request.identityCity.trim()
+                            if (request.identityState.isNotBlank()) fields["state"] = request.identityState.trim()
+                            if (request.identityPostalCode.isNotBlank()) fields["postalCode"] = request.identityPostalCode.trim()
+                            if (request.identityCountry.isNotBlank()) fields["country"] = request.identityCountry.trim()
+                            if (request.identitySsn.isNotBlank()) fields["ssn"] = request.identitySsn.trim()
+                            if (request.identityPassportNumber.isNotBlank()) fields["passportNumber"] = request.identityPassportNumber.trim()
+                            if (request.identityLicenseNumber.isNotBlank()) fields["licenseNumber"] = request.identityLicenseNumber.trim()
+                        }
+                        VaultCreate.Kind.SSH_KEY -> {
+                            if (request.sshPublicKey.isNotBlank()) fields["publicKey"] = request.sshPublicKey.trim()
+                            if (request.sshPrivateKey.isNotBlank()) fields["privateKey"] = request.sshPrivateKey.trim()
+                            if (request.sshFingerprint.isNotBlank()) fields["keyFingerprint"] = request.sshFingerprint.trim()
                         }
                     }
                     val prepared = VaultCreate.prepare(session, kind, request.name, fields)
+                    if (kind == VaultCreate.Kind.LOGIN) {
+                        val allUriRules = buildList {
+                            if (request.uri.isNotBlank()) add(VaultUriRule(request.uri.trim(), request.uriMatchType))
+                            addAll(request.additionalUriRules.filter { it.uri.isNotBlank() })
+                        }
+                        if (allUriRules.isNotEmpty() && (request.uriMatchType != null || request.additionalUriRules.isNotEmpty())) {
+                            val encUris = JSONArray()
+                            for (rule in allUriRules) {
+                                encUris.put(
+                                    JSONObject()
+                                        .put("uri", VaultCreate.encryptText(session, rule.uri.trim()))
+                                        .put("match", rule.matchType ?: JSONObject.NULL),
+                                )
+                            }
+                            prepared.put("uris", encUris)
+                        }
+                    }
+                    val validCustomFields = request.customFields.filter { it.label.isNotBlank() || it.value.isNotBlank() }
+                    if (validCustomFields.isNotEmpty()) {
+                        val encFields = JSONArray()
+                        for (cf in validCustomFields) {
+                            encFields.put(
+                                JSONObject()
+                                    .put("name", VaultCreate.encryptText(session, cf.label.trim().ifEmpty { "Field" }))
+                                    .put("value", if (cf.value.isNotEmpty()) VaultCreate.encryptText(session, cf.value) else JSONObject.NULL)
+                                    .put("type", cf.fieldType)
+                                    .put("linkedId", JSONObject.NULL),
+                            )
+                        }
+                        prepared.put("fields", encFields)
+                    }
                     synchronized(vaultMutationLock) {
                         val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
                         val (refreshed, committedLocalRevision) = if (isLocal) {
@@ -2190,6 +2315,72 @@ class VaultActivity : FragmentActivity() {
         if (field == "favorite" || field == "moveFolder" || field == "removeFolder") {
             return JSONObject().put("field", field).put("value", change.rawValue())
         }
+        if (field == "replaceUris") {
+            val plainUris = change.rawValue() as JSONArray
+            val encUris = JSONArray()
+            for (i in 0 until plainUris.length()) {
+                val row = plainUris.getJSONObject(i)
+                val uriPlain = row.optString("uri", "").trim()
+                if (uriPlain.isEmpty()) continue
+                val enc = NativeSdk.execute(
+                    JSONObject().put("op", "encrypt-item-edit").put("item", baseCipher)
+                        .put("change", JSONObject().put("field", "website").put("value", uriPlain)),
+                    session.key,
+                ) as JSONObject
+                encUris.put(
+                    JSONObject()
+                        .put("uri", enc.getString("value"))
+                        .put("match", if (row.has("match") && !row.isNull("match")) row.getInt("match") else JSONObject.NULL),
+                )
+            }
+            return JSONObject().put("field", "replaceUris").put("value", encUris)
+        }
+        if (field == "replaceFields") {
+            val plainFields = change.rawValue() as JSONArray
+            val encFields = JSONArray()
+            for (i in 0 until plainFields.length()) {
+                val row = plainFields.getJSONObject(i)
+                val namePlain = row.optString("name", "").trim()
+                val valPlain = row.optString("value", "")
+                val fieldType = row.optInt("type", 0)
+                if (namePlain.isEmpty() && valPlain.isEmpty()) continue
+                val encName = NativeSdk.execute(
+                    JSONObject().put("op", "encrypt-item-edit").put("item", baseCipher)
+                        .put("change", JSONObject().put("field", "name").put("value", namePlain.ifEmpty { "Field" })),
+                    session.key,
+                ) as JSONObject
+                val encVal = if (valPlain.isEmpty()) {
+                    JSONObject.NULL
+                } else {
+                    (NativeSdk.execute(
+                        JSONObject().put("op", "encrypt-item-edit").put("item", baseCipher)
+                            .put("change", JSONObject().put("field", "notes").put("value", valPlain)),
+                        session.key,
+                    ) as JSONObject).getString("value")
+                }
+                encFields.put(
+                    JSONObject()
+                        .put("name", encName.getString("value"))
+                        .put("value", encVal)
+                        .put("type", fieldType)
+                        .put("linkedId", JSONObject.NULL),
+                )
+            }
+            return JSONObject().put("field", "replaceFields").put("value", encFields)
+        }
+        if (field.startsWith("sshKey.")) {
+            val plainVal = change.rawValue()?.toString().orEmpty()
+            val encVal = if (plainVal.isEmpty()) {
+                ""
+            } else {
+                (NativeSdk.execute(
+                    JSONObject().put("op", "encrypt-item-edit").put("item", baseCipher)
+                        .put("change", JSONObject().put("field", "notes").put("value", plainVal)),
+                    session.key,
+                ) as JSONObject).getString("value")
+            }
+            return JSONObject().put("field", field).put("value", encVal)
+        }
         val nativeField = resolveLocalNativeEditField(baseCipher, field)
         val nativeChange = JSONObject().put("field", nativeField).put("value", change.rawValue())
         val encrypted = NativeSdk.execute(
@@ -2575,17 +2766,17 @@ class VaultActivity : FragmentActivity() {
 
     private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
-    private fun prepareEncryptedLocalVaultExport() {
+    private fun prepareEncryptedLocalVaultExport(masterPasswordProof: String? = null) {
         if (viewModel.uiState.value.isMutating) return
         val session = viewModel.activeClientSession() ?: return
         if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
             viewModel.setStatusMessage(getString(R.string.local_vault_keyfile_read_only))
             return
         }
-        val pwBytes = if (viewModel.currentUnlockMethod() == UnlockMethod.MasterPassword) {
-            viewModel.exportUnlockKeyCopy()
-        } else {
-            null
+        val pwBytes = when {
+            !masterPasswordProof.isNullOrEmpty() -> masterPasswordProof.toByteArray(Charsets.UTF_8)
+            viewModel.currentUnlockMethod() == UnlockMethod.MasterPassword -> viewModel.exportUnlockKeyCopy()
+            else -> null
         }
         if (pwBytes == null) {
             viewModel.setStatusMessage(getString(R.string.status_local_vault_export_require_password))
@@ -2659,6 +2850,226 @@ class VaultActivity : FragmentActivity() {
                 viewModel.setStatusMessage(getString(R.string.status_local_vault_export_save_failed))
             } finally {
                 sealed.fill(0)
+            }
+        }
+    }
+
+    private fun prepareDecryptedJsonExport(masterPasswordProof: String) {
+        val session = viewModel.activeClientSession() ?: return
+        val epoch = viewModel.currentSessionEpoch()
+        viewModel.setMutating(true)
+        lifecycleScope.launch {
+            try {
+                val jsonBytes = withContext(Dispatchers.Default) {
+                    // Verify master password proof against the active vault snapshot before exporting plaintext JSON.
+                    if (masterPasswordProof.isEmpty()) {
+                        throw IllegalArgumentException(getString(R.string.status_local_vault_export_require_password))
+                    }
+                    VaultClient.verifyMasterPassword(session.snapshot, masterPasswordProof)
+                    val state = viewModel.uiState.value
+                    VaultExportBuilder.buildDecryptedJson(state.items, state.folders).toByteArray(Charsets.UTF_8)
+                }
+                if (!viewModel.isSessionEpochCurrent(epoch)) {
+                    jsonBytes.fill(0)
+                    return@launch
+                }
+                pendingDecryptedExportBytes = jsonBytes
+                exportDecryptedJsonLauncher.launch("claviger-vault-export.json")
+            } catch (e: Exception) {
+                viewModel.setStatusMessage(e.message?.takeIf { it.isNotBlank() } ?: getString(R.string.status_export_failed))
+            } finally {
+                if (viewModel.isSessionEpochCurrent(epoch)) viewModel.setMutating(false)
+            }
+        }
+    }
+
+    private fun prepareEmergencyKitPdfExport() {
+        val state = viewModel.uiState.value
+        val epoch = viewModel.currentSessionEpoch()
+        viewModel.setMutating(true)
+        lifecycleScope.launch {
+            try {
+                val pdfBytes = withContext(Dispatchers.Default) {
+                    val doc = android.graphics.pdf.PdfDocument()
+                    val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, 1).create()
+                    val page = doc.startPage(pageInfo)
+                    val canvas = page.canvas
+                    val titlePaint = android.graphics.Paint().apply {
+                        color = android.graphics.Color.BLACK
+                        textSize = 20f
+                        isFakeBoldText = true
+                        isAntiAlias = true
+                    }
+                    val bodyPaint = android.graphics.Paint().apply {
+                        color = android.graphics.Color.DKGRAY
+                        textSize = 12f
+                        isAntiAlias = true
+                    }
+                    val lines = VaultExportBuilder.buildEmergencyKitLines(
+                        accountEmail = state.email,
+                        vaultSource = if (VaultClient.isLocalOrigin(state.serverUrl)) {
+                            state.localVaultName.orEmpty().ifBlank { "Local .claviger file" }
+                        } else {
+                            state.serverUrl
+                        },
+                        activeItemCount = state.items.count { it.lifecycleState == "active" },
+                        folderCount = state.folders.size,
+                        generatedDate = java.time.LocalDate.now().toString(),
+                    )
+                    var y = 64f
+                    lines.forEachIndexed { idx, line ->
+                        canvas.drawText(line, 48f, y, if (idx == 0) titlePaint else bodyPaint)
+                        y += if (idx == 0) 32f else 22f
+                    }
+                    doc.finishPage(page)
+                    val out = java.io.ByteArrayOutputStream()
+                    doc.writeTo(out)
+                    doc.close()
+                    out.toByteArray()
+                }
+                if (!viewModel.isSessionEpochCurrent(epoch)) return@launch
+                pendingEmergencyKitPdfBytes = pdfBytes
+                exportEmergencyKitPdfLauncher.launch("Claviger-Emergency-Kit.pdf")
+            } catch (e: Exception) {
+                viewModel.setStatusMessage(e.message?.takeIf { it.isNotBlank() } ?: getString(R.string.status_export_failed))
+            } finally {
+                if (viewModel.isSessionEpochCurrent(epoch)) viewModel.setMutating(false)
+            }
+        }
+    }
+
+    private fun saveGenericExportBytes(uri: Uri, payload: ByteArray, successMessage: String) {
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    writeSealedVaultDocument(uri, payload)
+                }
+                viewModel.setStatusMessage(successMessage)
+            } catch (_: Exception) {
+                viewModel.setStatusMessage(getString(R.string.status_export_failed))
+            } finally {
+                payload.fill(0)
+            }
+        }
+    }
+
+    private fun startAttachmentUpload(item: VaultItemSummary, masterPasswordProof: String) {
+        val session = viewModel.activeClientSession() ?: return
+        if (VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))) {
+            viewModel.setStatusMessage(getString(R.string.status_attachment_server_only))
+            return
+        }
+        val proof = masterPasswordProof.ifBlank {
+            if (viewModel.currentUnlockMethod() == UnlockMethod.MasterPassword) {
+                viewModel.exportUnlockKeyCopy()?.let { bytes ->
+                    try { String(bytes, Charsets.UTF_8) } finally { bytes.fill(0) }
+                }.orEmpty()
+            } else {
+                ""
+            }
+        }
+        if (proof.isEmpty()) {
+            viewModel.setStatusMessage(getString(R.string.status_attachment_proof_required))
+            return
+        }
+        pendingAttachmentUploadItemId = item.id
+        pendingAttachmentUploadProof = proof
+        uploadAttachmentPickerLauncher.launch(arrayOf("*/*"))
+    }
+
+    private fun performAttachmentUpload(itemId: String, fileUri: Uri, proof: String) {
+        val session = viewModel.activeClientSession() ?: return
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
+        viewModel.setMutating(true)
+        lifecycleScope.launch {
+            try {
+                val refreshed = withContext(Dispatchers.IO) {
+                    vaultClient.changeAttachment(
+                        session,
+                        vaultStore,
+                        UUID.fromString(itemId),
+                        null,
+                        contentResolver,
+                        fileUri,
+                        proof,
+                        false,
+                    ) { viewModel.isSessionEpochCurrent(epoch) }
+                    val parsed = parseVaultProjection(session.vault)
+                    val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                        ?: return@withContext null
+                    MutationRefreshResult(parsed, contentVer, null)
+                }
+                if (refreshed != null) {
+                    viewModel.replaceItems(
+                        newItems = refreshed.projection.items,
+                        statusMessage = getString(R.string.status_attachment_uploaded),
+                        folders = refreshed.projection.folders,
+                        collections = refreshed.projection.collections,
+                        expectedEpoch = epoch,
+                        expectedContentVersion = refreshed.contentVersion,
+                    )
+                }
+            } catch (e: Exception) {
+                viewModel.setMutating(false)
+                viewModel.setStatusMessage(e.message?.takeIf { it.isNotBlank() } ?: getString(R.string.status_attachment_upload_failed))
+            }
+        }
+    }
+
+    private fun performAttachmentRemove(item: VaultItemSummary, attachment: VaultAttachmentSummary, masterPasswordProof: String) {
+        val session = viewModel.activeClientSession() ?: return
+        if (VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))) {
+            viewModel.setStatusMessage(getString(R.string.status_attachment_server_only))
+            return
+        }
+        val proof = masterPasswordProof.ifBlank {
+            if (viewModel.currentUnlockMethod() == UnlockMethod.MasterPassword) {
+                viewModel.exportUnlockKeyCopy()?.let { bytes ->
+                    try { String(bytes, Charsets.UTF_8) } finally { bytes.fill(0) }
+                }.orEmpty()
+            } else {
+                ""
+            }
+        }
+        if (proof.isEmpty()) {
+            viewModel.setStatusMessage(getString(R.string.status_attachment_proof_required))
+            return
+        }
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
+        viewModel.setMutating(true)
+        lifecycleScope.launch {
+            try {
+                val refreshed = withContext(Dispatchers.IO) {
+                    vaultClient.changeAttachment(
+                        session,
+                        vaultStore,
+                        UUID.fromString(item.id),
+                        attachment.id,
+                        contentResolver,
+                        null,
+                        proof,
+                        false,
+                    ) { viewModel.isSessionEpochCurrent(epoch) }
+                    val parsed = parseVaultProjection(session.vault)
+                    val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                        ?: return@withContext null
+                    MutationRefreshResult(parsed, contentVer, null)
+                }
+                if (refreshed != null) {
+                    viewModel.replaceItems(
+                        newItems = refreshed.projection.items,
+                        statusMessage = getString(R.string.status_attachment_removed),
+                        folders = refreshed.projection.folders,
+                        collections = refreshed.projection.collections,
+                        expectedEpoch = epoch,
+                        expectedContentVersion = refreshed.contentVersion,
+                    )
+                }
+            } catch (e: Exception) {
+                viewModel.setMutating(false)
+                viewModel.setStatusMessage(e.message?.takeIf { it.isNotBlank() } ?: getString(R.string.status_attachment_remove_failed))
             }
         }
     }
