@@ -179,7 +179,7 @@ class GeneratorHistoryStore {
     }
     const filtered = this.entries.filter((e: GeneratorHistoryEntry) => e.value !== value);
     const entry: GeneratorHistoryEntry = {
-      id: `gen-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      id: `gen-${Date.now()}-${randomIntUnbiased(10000)}`,
       value: value,
       mode: mode,
       createdAt: new Date().toISOString()

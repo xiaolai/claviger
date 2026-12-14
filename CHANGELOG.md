@@ -2,6 +2,18 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.4] - 2026-12-14
+
+### Highlights
+- **macOS Touch ID Lock-Screen Polish & 22-Locale i18n:**
+  - Refined the macOS Touch ID lock-screen UX with an opt-in **Auto-prompt Touch ID** toggle in Security settings and full 22-locale localization across all lock-screen states.
+- **Apple-Passwords UX Phase 1 (macOS & Web Vault):**
+  - Added hover-to-reveal password inspection and one-click click-to-copy interactions on macOS and Web Vault item details.
+- **Cross-Platform Parity Waves 1–3 (Desktop, CLI, Android, iOS, HarmonyOS NEXT):**
+  - **Wave 1 (Desktop & CLI):** Added local CRUD, server import, password/passphrase generator, encrypted export, folders, SSH key management, cached search, Windows Win32 dark mode, i18n/RTL, and keyboard shortcuts.
+  - **Wave 2 (Android & iOS):** Closed Android P1 parity items and added iOS Trash and Folder CRUD support.
+  - **Wave 3 (HarmonyOS NEXT & `ohos-napi`):** Added wrapped-key writes, remote Vaultwarden 2FA/sync, Trash/Archive/Folders/Export, 4-tab phone scaffold, generator, Watchtower, and 22-locale i18n.
+
 ## [1.0.3] - 2026-12-13
 
 ### Highlights
