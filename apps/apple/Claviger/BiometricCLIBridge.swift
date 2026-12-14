@@ -7,6 +7,7 @@ final class BiometricCLIBridge {
     static let shared = BiometricCLIBridge()
 
     private let server = BiometricCLIAgentServer()
+    private var delegateAdapter: DelegateAdapter?
     private weak var model: VaultModel?
     private(set) var started = false
 
@@ -17,16 +18,19 @@ final class BiometricCLIBridge {
         self.model = model
         guard !started else { return }
         let adapter = DelegateAdapter(bridge: self)
+        self.delegateAdapter = adapter
         do {
             try server.start(delegate: adapter)
             started = true
         } catch {
+            self.delegateAdapter = nil
             // Non-fatal: desktop vault continues running even if socket path is unavailable.
         }
     }
 
     func stop() {
         server.stop()
+        delegateAdapter = nil
         started = false
     }
 

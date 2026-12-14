@@ -1472,6 +1472,13 @@ enum NativeSDK {
         let masterKey: String
     }
 
+    struct LocalVaultRewrapped: Decodable, Sendable {
+        let salt: String
+        let wrappedKey: String
+        let envelopeKey: String
+        let masterKey: String
+    }
+
     static func createLocalVault(password: String, saltB64: String? = nil, kdf: LocalVaultKDF = .defaultArgon2id) throws -> LocalVaultCreated {
         try kdf.validateExtensionMemoryLimit()
         var args: [String: Any] = [
@@ -1490,6 +1497,27 @@ enum NativeSDK {
             "password": password,
             "salt": saltB64,
             "kdf": kdf.dictionary,
+        ])
+    }
+
+    static func rewrapLocalKey(
+        password: String,
+        oldSalt: String,
+        oldKdf: LocalVaultKDF,
+        wrappedKey: String,
+        newSaltB64: String,
+        newKdf: LocalVaultKDF
+    ) throws -> LocalVaultRewrapped {
+        try oldKdf.validateExtensionMemoryLimit()
+        try newKdf.validateExtensionMemoryLimit()
+        return try invoke([
+            "op": "rewrap-local-key",
+            "password": password,
+            "oldSalt": oldSalt,
+            "kdf": oldKdf.dictionary,
+            "wrappedKey": wrappedKey,
+            "newSalt": newSaltB64,
+            "newKdf": newKdf.dictionary,
         ])
     }
 

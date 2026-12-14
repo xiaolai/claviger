@@ -1599,7 +1599,12 @@ pub(crate) fn export_encrypted_claviger(
     }
     // Server vault: create a fresh encrypted .claviger envelope populated with the decrypted items & folders.
     let (_proj, _ver, new_ctx) = create_local_vault(dest_path, password, None)?;
-    let _ = mutate_local_vault(&new_ctx, |payload, vk| {
+    let expected_items = projection
+        .get("items")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    let mutate_res = mutate_local_vault(&new_ctx, |payload, vk| {
         let obj = payload.as_object_mut().ok_or(Failure::Schema)?;
         if let Some(folders) = projection.get("folders").and_then(Value::as_array) {
             let mut out_folders = Vec::with_capacity(folders.len());
@@ -1626,9 +1631,19 @@ pub(crate) fn export_encrypted_claviger(
                     _ => 1,
                 };
                 let mut field_map: HashMap<&str, &str> = HashMap::new();
+                let mut custom_fields_out = Vec::new();
                 if let Some(fields) = item.get("fields").and_then(Value::as_array) {
                     for f in fields {
-                        if let (Some(fid), Some(val)) = (
+                        if let Some(ft) = f.get("fieldType").and_then(Value::as_u64) {
+                            let label = f.get("label").and_then(Value::as_str).unwrap_or("");
+                            let val = f.get("value").and_then(Value::as_str).unwrap_or("");
+                            custom_fields_out.push(json!({
+                                "name": enc_opt(vk, label)?,
+                                "value": enc_opt(vk, val)?,
+                                "type": ft,
+                                "linkedId": f.get("linkedId").cloned().unwrap_or(Value::Null),
+                            }));
+                        } else if let (Some(fid), Some(val)) = (
                             f.get("id").and_then(Value::as_str),
                             f.get("value").and_then(Value::as_str),
                         ) {
@@ -1636,6 +1651,25 @@ pub(crate) fn export_encrypted_claviger(
                         }
                     }
                 }
+                let mut pw_history_out = Vec::new();
+                if let Some(hist) = item.get("passwordHistory").and_then(Value::as_array) {
+                    for h in hist {
+                        if let Some(pw) = h.get("password").and_then(Value::as_str) {
+                            pw_history_out.push(json!({
+                                "password": enc_req(vk, pw)?,
+                                "lastUsedDate": h.get("lastUsedDate").cloned().unwrap_or_else(|| json!(now)),
+                            }));
+                        }
+                    }
+                }
+                let creation_date = item
+                    .get("creationDate")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&now);
+                let revision_date = item
+                    .get("revisionDate")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&now);
                 let name = item.get("name").and_then(Value::as_str).unwrap_or("Untitled");
                 let mut cipher = json!({
                     "id": item.get("id").and_then(Value::as_str).unwrap_or(""),
@@ -1649,13 +1683,14 @@ pub(crate) fn export_encrypted_claviger(
                     "reprompt": if item.get("reprompt").and_then(Value::as_bool).unwrap_or(false) { 1 } else { 0 },
                     "edit": true,
                     "viewPassword": true,
-                    "creationDate": now,
-                    "revisionDate": now,
+                    "permissions": { "delete": true, "restore": true },
+                    "creationDate": creation_date,
+                    "revisionDate": revision_date,
                     "deletedDate": Value::Null,
                     "archivedDate": Value::Null,
-                    "fields": [],
+                    "fields": custom_fields_out,
                     "attachments": [],
-                    "passwordHistory": [],
+                    "passwordHistory": pw_history_out,
                     "login": Value::Null,
                     "secureNote": Value::Null,
                     "card": Value::Null,
@@ -1715,8 +1750,25 @@ pub(crate) fn export_encrypted_claviger(
             obj.insert("ciphers".to_owned(), Value::Array(out_ciphers));
         }
         Ok(())
-    })?;
-    Ok(())
+    });
+    match mutate_res {
+        Ok((reopened, _ver)) => {
+            let actual_items = reopened
+                .get("items")
+                .and_then(Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(0);
+            if actual_items != expected_items {
+                let _ = fs::remove_file(dest_path);
+                return Err(Failure::Schema);
+            }
+            Ok(())
+        }
+        Err(err) => {
+            let _ = fs::remove_file(dest_path);
+            Err(err)
+        }
+    }
 }
 
 pub fn import_into_local_vault(

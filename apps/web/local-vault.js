@@ -156,7 +156,11 @@ export async function sealLocalVaultEnvelope({
   if (hasKeyfile) {
     envelope.hasKeyfile = true;
   }
-  return new TextEncoder().encode(JSON.stringify(envelope));
+  const encoded = new TextEncoder().encode(JSON.stringify(envelope));
+  if (encoded.byteLength > MAX_LOCAL_VAULT_BYTES) {
+    throw new Error("Encrypted vault exceeds the 32 MiB limit.");
+  }
+  return encoded;
 }
 
 export async function createLocalVaultBundle({

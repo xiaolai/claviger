@@ -175,4 +175,62 @@ final class ImportExportMigrationTests: XCTestCase {
         XCTAssertEqual(decoded.credentialId, "c1")
         XCTAssertNotNil(decoded.creationDate)
     }
+
+    /// Regression (B-P0-1): Plaintext-inner HarmonyOS vaults containing non-login/non-note items
+    /// (e.g. SSH keys) or TOTP seeds must fail closed rather than silently degrading on adoption.
+    func testPlaintextInnerAdoptionFailsClosedOnLossyFields() async throws {
+        let dir = try makeTempDir("b-p0-1-lossy")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storageDir = dir.appendingPathComponent("store", isDirectory: true)
+        try FileManager.default.createDirectory(at: storageDir, withIntermediateDirectories: true)
+
+        let kdf = LocalVaultKDF(type: 1, iterations: 2, memory: 16, parallelism: 1)
+        let saltB64 = Data(repeating: 0x44, count: 32).base64EncodedString()
+        let derived = try NativeSDK.deriveLocalKeys(password: "harmony-lossy-pw", saltB64: saltB64, kdf: kdf)
+        let envKey = SymmetricKey(data: try XCTUnwrap(Data(base64Encoded: derived.envelopeKey)))
+
+        let sshPayload: [String: Any] = [
+            "ciphers": [
+                [
+                    "id": UUID().uuidString.lowercased(),
+                    "type": 5,
+                    "name": "Prod SSH Key",
+                    "sshKey": ["privateKey": "synthetic-ssh-private-key-fixture"],
+                ],
+            ],
+        ]
+        let sealed = try LocalVaultEnvelope.seal(
+            plaintext: try JSONSerialization.data(withJSONObject: sshPayload),
+            key: envKey,
+            kdf: kdf,
+            saltB64: saltB64
+        )
+        let vaultURL = dir.appendingPathComponent("harmony-ssh.claviger")
+        try sealed.write(to: vaultURL)
+
+        let session = VaultSession(stateDirectory: storageDir)
+        do {
+            _ = try await session.openLocalVault(at: vaultURL, password: "harmony-lossy-pw")
+            XCTFail("Expected lossy plaintext-inner SSH key adoption to fail closed")
+        } catch let err as PilotError {
+            XCTAssertEqual(err, .invalidSnapshot)
+        }
+    }
+
+    /// Regression (B-P1-3): Multi-tenant hosting suffixes (codeberg.page, bubbleapps.io)
+    /// must not collapse unrelated tenants to the same base domain.
+    func testMultiTenantHostingSuffixesAreIsolated() {
+        XCTAssertEqual(UniversalAutofillEngine.registrableDomain(for: "codeberg.page"), "")
+        XCTAssertEqual(UniversalAutofillEngine.registrableDomain(for: "alice.codeberg.page"), "alice.codeberg.page")
+        XCTAssertNotEqual(
+            UniversalAutofillEngine.registrableDomain(for: "alice.codeberg.page"),
+            UniversalAutofillEngine.registrableDomain(for: "bob.codeberg.page")
+        )
+        XCTAssertEqual(UniversalAutofillEngine.registrableDomain(for: "bubbleapps.io"), "")
+        XCTAssertEqual(UniversalAutofillEngine.registrableDomain(for: "tenant-a.bubbleapps.io"), "tenant-a.bubbleapps.io")
+        XCTAssertNotEqual(
+            UniversalAutofillEngine.registrableDomain(for: "tenant-a.bubbleapps.io"),
+            UniversalAutofillEngine.registrableDomain(for: "tenant-b.bubbleapps.io")
+        )
+    }
 }

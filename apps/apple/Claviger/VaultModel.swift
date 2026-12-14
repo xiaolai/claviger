@@ -1,5 +1,6 @@
 import AppKit
 import ClavigerCore
+import LocalAuthentication
 import Observation
 import os
 import SwiftUI
@@ -1746,6 +1747,17 @@ final class VaultModel {
                 await session.cancelWebsitePasskeyOffer()
                 return .failure(.repromptRequired)
             }
+            let verified = await verifyPasskeyUserPresence(
+                reason: "Verify your identity to sign in to \(rpId) with your passkey."
+            )
+            guard verified else {
+                await session.cancelWebsitePasskeyOffer()
+                return .failure(.failed("User verification was cancelled."))
+            }
+            guard phase == .open, revision == initialRevision else {
+                await session.cancelWebsitePasskeyOffer()
+                return .failure(.locked)
+            }
             let assertion = try await session.assertWebsitePasskey(
                 offerID: offer.id,
                 item: itemId,
@@ -1782,6 +1794,15 @@ final class VaultModel {
         guard phase == .open else { return .failure(.locked) }
         let initialRevision = revision
         do {
+            let verified = await verifyPasskeyUserPresence(
+                reason: "Verify your identity to create a passkey for \(rpId)."
+            )
+            guard verified else {
+                return .failure(.failed("User verification was cancelled."))
+            }
+            guard phase == .open, revision == initialRevision else {
+                return .failure(.locked)
+            }
             let req = WebsitePasskeyRegistrationRequest(
                 relyingPartyID: rpId,
                 relyingPartyName: rpName,
@@ -1815,6 +1836,22 @@ final class VaultModel {
             return .failure(.locked)
         } catch {
             return .failure(.failed(readable(error)))
+        }
+    }
+
+    private func verifyPasskeyUserPresence(reason: String) async -> Bool {
+        let context = LAContext()
+        var authError: NSError?
+        let policy: LAPolicy = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError)
+            ? .deviceOwnerAuthenticationWithBiometrics
+            : .deviceOwnerAuthentication
+        guard context.canEvaluatePolicy(policy, error: &authError) else {
+            return false
+        }
+        return await withCheckedContinuation { continuation in
+            context.evaluatePolicy(policy, localizedReason: reason) { success, _ in
+                continuation.resume(returning: success)
+            }
         }
     }
 

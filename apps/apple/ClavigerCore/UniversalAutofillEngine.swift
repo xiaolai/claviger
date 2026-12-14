@@ -201,6 +201,8 @@ public enum UniversalAutofillEngine {
         "bounceme.net", "myftp.org", "servehttp.com", "dynu.net", "000webhostapp.com",
         "surge.sh", "now.sh", "deno.dev", "val.run", "koyeb.app", "pythonanywhere.com",
         "bitbucket.io", "sourceforge.io", "readthedocs.io", "gitbook.io",
+        "codeberg.page", "bubbleapps.io", "r2.dev", "itch.io",
+        "b-cdn.net", "fastly.net", "akamaized.net",
     ]
 
     private static let threePartPublicSuffixes: Set<String> = [
@@ -257,19 +259,14 @@ public enum UniversalAutofillEngine {
             "substack.com", "medium.com", "squarespace.com", "zendesk.com",
             "force.com", "okta.com", "onelogin.com",
         ]
-        if lastTwo == "amazonaws.com" ||
-            lastTwo == "azurestaticapps.net" ||
-            lastTwo == "azurewebsites.net" ||
-            lastTwo == "azureedge.net" ||
-            lastTwo == "azurecontainerapps.io" ||
-            lastTwo == "azurefd.net" ||
-            lastTwo == "trafficmanager.net" ||
-            lastTwo == "windows.net" ||
-            lastTwo == "run.app" ||
-            lastTwo == "googleapis.com" ||
-            lastTwo == "googleusercontent.com" ||
-            lastTwo == "cloudflarestorage.com" ||
-            lastTwo == "myshopify.com" ||
+        let multiTenantHostingSuffixes: Set<String> = [
+            "amazonaws.com", "azurestaticapps.net", "azurewebsites.net",
+            "azureedge.net", "azurecontainerapps.io", "azurefd.net",
+            "trafficmanager.net", "windows.net", "run.app",
+            "googleapis.com", "googleusercontent.com", "cloudflarestorage.com",
+            "myshopify.com",
+        ]
+        if multiTenantHostingSuffixes.contains(lastTwo) ||
             (dualUseTenantDomains.contains(lastTwo) && labels.count >= 3) ||
             (labels.count >= 3 && labels.suffix(3).joined(separator: ".") == "cloudapp.azure.com") {
             return ""

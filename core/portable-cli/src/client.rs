@@ -1373,8 +1373,20 @@ impl ConnectedVault {
         dest: &Path,
         password: &str,
     ) -> Result<(), Failure> {
-        #[cfg(feature = "lifecycle")]
-        self.authorize_mutation(Some(password))?;
+        if password.is_empty() {
+            return Err(Failure::Protected);
+        }
+        if let Some(verifier) = self.local_verifier.as_ref() {
+            if !verifier.verify_password(password) {
+                return Err(Failure::Protected);
+            }
+        } else {
+            let mut parameters = self.key_settings.clone();
+            parameters["password"] = Value::String(password.to_owned());
+            Self::prove(&mut parameters)
+                .map(drop)
+                .map_err(|_| Failure::Protected)?;
+        }
         match format {
             1 => crate::local_vault::export_encrypted_claviger(
                 self.local_context.as_ref(),

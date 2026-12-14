@@ -1,7 +1,8 @@
 use crate::model::{
-    deterministic_uuid, kind_for_type, non_empty_trimmed, ImportError, ImportWarning, ImportedCard,
-    ImportedCipher, ImportedCustomField, ImportedFolder, ImportedIdentity, ImportedLogin,
-    ImportedSecureNote, ImportedSshKey, ImportedUri, MAX_IMPORT_ITEMS,
+    deterministic_uuid, kind_for_type, non_empty_trimmed, push_capped_warning, ImportError,
+    ImportWarning, ImportedCard, ImportedCipher, ImportedCustomField, ImportedFolder,
+    ImportedIdentity, ImportedLogin, ImportedSecureNote, ImportedSshKey, ImportedUri,
+    ZeroizingJson, MAX_IMPORT_ITEMS,
 };
 use crate::onepux::ParsedPayload;
 use serde_json::Value;
@@ -9,8 +10,10 @@ use std::collections::HashMap;
 
 pub fn parse_bitwarden_json(data: &[u8]) -> Result<ParsedPayload, ImportError> {
     let slice = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data);
-    let root: Value = serde_json::from_slice(slice)
-        .map_err(|e| ImportError::MalformedJson(format!("invalid Bitwarden JSON: {e}")))?;
+    let root = ZeroizingJson(
+        serde_json::from_slice(slice)
+            .map_err(|e| ImportError::MalformedJson(format!("invalid Bitwarden JSON: {e}")))?,
+    );
 
     if root.get("encrypted").and_then(Value::as_bool) == Some(true) {
         return Err(ImportError::EncryptedExportUnsupported);
@@ -22,10 +25,16 @@ pub fn parse_bitwarden_json(data: &[u8]) -> Result<ParsedPayload, ImportError> {
         .ok_or_else(|| {
             ImportError::MalformedJson("Bitwarden JSON missing 'items' array".to_owned())
         })?;
+    if items.len() > MAX_IMPORT_ITEMS {
+        return Err(ImportError::TooManyItems);
+    }
 
     let mut folders = Vec::new();
     let mut folder_id_map: HashMap<String, String> = HashMap::new();
     if let Some(raw_folders) = root.get("folders").and_then(Value::as_array) {
+        if raw_folders.len() > MAX_IMPORT_ITEMS {
+            return Err(ImportError::TooManyItems);
+        }
         for f in raw_folders {
             let Some(name) = non_empty_trimmed(f.get("name").and_then(Value::as_str)) else {
                 continue;
@@ -46,27 +55,35 @@ pub fn parse_bitwarden_json(data: &[u8]) -> Result<ParsedPayload, ImportError> {
     let mut skipped_count = 0usize;
 
     for (idx, item) in items.iter().enumerate() {
-        if ciphers.len() >= MAX_IMPORT_ITEMS {
+        if ciphers.len() + skipped_count >= MAX_IMPORT_ITEMS {
             return Err(ImportError::TooManyItems);
         }
         let Some(item_type_u64) = item.get("type").and_then(Value::as_u64) else {
             skipped_count += 1;
-            warnings.push(ImportWarning {
-                line: None,
-                code: "missing_item_type".to_owned(),
-                message: format!("skipped Bitwarden item at index {idx}: missing 'type'"),
-            });
+            push_capped_warning(
+                &mut warnings,
+                ImportWarning {
+                    line: None,
+                    code: "missing_item_type".to_owned(),
+                    message: format!("skipped Bitwarden item at index {idx}: missing 'type'"),
+                },
+            );
             continue;
         };
         let item_type = match item_type_u64 {
             1..=5 => item_type_u64 as u8,
             other => {
                 skipped_count += 1;
-                warnings.push(ImportWarning {
-                    line: None,
-                    code: "unsupported_item_type".to_owned(),
-                    message: format!("skipped Bitwarden item at index {idx}: unsupported type {other}"),
-                });
+                push_capped_warning(
+                    &mut warnings,
+                    ImportWarning {
+                        line: None,
+                        code: "unsupported_item_type".to_owned(),
+                        message: format!(
+                            "skipped Bitwarden item at index {idx}: unsupported type {other}"
+                        ),
+                    },
+                );
                 continue;
             }
         };
@@ -289,18 +306,21 @@ pub fn parse_bitwarden_csv(data: &[u8]) -> Result<ParsedPayload, ImportError> {
 
     for (row_idx, record_res) in reader.records().enumerate() {
         let line_num = row_idx + 2;
-        if ciphers.len() >= MAX_IMPORT_ITEMS {
+        if ciphers.len() + skipped_count >= MAX_IMPORT_ITEMS {
             return Err(ImportError::TooManyItems);
         }
         let record = match record_res {
             Ok(r) => r,
             Err(err) => {
                 skipped_count += 1;
-                warnings.push(ImportWarning {
-                    line: Some(line_num),
-                    code: "malformed_csv_row".to_owned(),
-                    message: format!("line {line_num}: skipped malformed CSV row ({err})"),
-                });
+                push_capped_warning(
+                    &mut warnings,
+                    ImportWarning {
+                        line: Some(line_num),
+                        code: "malformed_csv_row".to_owned(),
+                        message: format!("line {line_num}: skipped malformed CSV row ({err})"),
+                    },
+                );
                 continue;
             }
         };
@@ -314,11 +334,14 @@ pub fn parse_bitwarden_csv(data: &[u8]) -> Result<ParsedPayload, ImportError> {
 
         if name.is_none() && username.is_none() && password.is_none() && notes.is_none() {
             skipped_count += 1;
-            warnings.push(ImportWarning {
-                line: Some(line_num),
-                code: "empty_row".to_owned(),
-                message: format!("line {line_num}: skipped empty row"),
-            });
+            push_capped_warning(
+                &mut warnings,
+                ImportWarning {
+                    line: Some(line_num),
+                    code: "empty_row".to_owned(),
+                    message: format!("line {line_num}: skipped empty row"),
+                },
+            );
             continue;
         }
 

@@ -457,6 +457,28 @@ mod tests {
             1
         );
         assert_eq!(res.ciphers[0].fields[0].name, "Tenant");
+
+        // Regression test (A-P1-7): zeroize() must clear fido2_credentials (including keyValue).
+        let mut login = res.ciphers[0].login.clone().unwrap();
+        zeroize::Zeroize::zeroize(&mut login);
+        assert!(login.fido2_credentials.is_empty());
+        assert!(login.password.is_none());
+
+        // Regression test (A-P1-8): warnings are capped even with >MAX_IMPORT_WARNINGS skipped entries.
+        let skipped_items: Vec<serde_json::Value> = (0..300)
+            .map(|i| serde_json::json!({ "name": format!("bad-{i}") }))
+            .collect();
+        let noisy = serde_json::to_vec(&serde_json::json!({
+            "encrypted": false,
+            "items": skipped_items,
+        }))
+        .unwrap();
+        let noisy_res = parse_import(&noisy, &ImportOptions::default()).unwrap();
+        assert_eq!(noisy_res.preview.skipped_count, 300);
+        assert_eq!(
+            noisy_res.preview.warnings.len(),
+            crate::model::MAX_IMPORT_WARNINGS
+        );
     }
 
     #[test]

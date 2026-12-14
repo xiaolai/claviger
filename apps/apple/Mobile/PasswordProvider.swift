@@ -490,8 +490,9 @@ final class PasswordProvider: ASCredentialProviderViewController {
                 _ = try await current.restore()
                 let presentation = try await current.unlockWithPIN(entered)
                 let matches = try await request.choices(in: current)
+                let eligibleFallback = try await eligibleFallbackItems(in: current)
                 guard generation == requestGeneration else { return }
-                handleUnlocked(presentation: presentation, matches: matches)
+                handleUnlocked(presentation: presentation, matches: matches, eligibleFallback: eligibleFallback)
             } catch {
                 let updatedPIN = await current.pinState()
                 guard generation == requestGeneration else { return }
@@ -548,8 +549,9 @@ final class PasswordProvider: ASCredentialProviderViewController {
                 let presentation = try await current.unlockWithTouchID()
                 biometricVerified = true
                 let matches = try await request.choices(in: current)
+                let eligibleFallback = try await eligibleFallbackItems(in: current)
                 guard generation == requestGeneration else { return }
-                handleUnlocked(presentation: presentation, matches: matches)
+                handleUnlocked(presentation: presentation, matches: matches, eligibleFallback: eligibleFallback)
             } catch {
                 guard generation == requestGeneration else { return }
                 invalidate(keepRequest: true)
@@ -608,8 +610,9 @@ final class PasswordProvider: ASCredentialProviderViewController {
                     )
                 }
                 let matches = try await request.choices(in: current)
+                let eligibleFallback = try await eligibleFallbackItems(in: current)
                 guard generation == requestGeneration else { return }
-                handleUnlocked(presentation: presentation, matches: matches)
+                handleUnlocked(presentation: presentation, matches: matches, eligibleFallback: eligibleFallback)
             } catch {
                 guard generation == requestGeneration else { return }
                 invalidate(keepRequest: true)
@@ -620,16 +623,20 @@ final class PasswordProvider: ASCredentialProviderViewController {
         }
     }
 
-    private func handleUnlocked(presentation: VaultPresentation, matches: [CredentialProviderChoice]) {
-        itemSummaries = Dictionary(presentation.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let logins = presentation.items
-            .filter { $0.kind == .login }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    private func eligibleFallbackItems(in session: VaultSession) async throws -> [ItemSummary] {
         if case .oneTimeCode = request {
-            allLoginItems = logins.filter(\.hasTOTP)
-        } else {
-            allLoginItems = logins
+            return try await session.providerEligibleOneTimeCodeLogins()
         }
+        return try await session.providerEligibleLogins()
+    }
+
+    private func handleUnlocked(
+        presentation: VaultPresentation,
+        matches: [CredentialProviderChoice],
+        eligibleFallback: [ItemSummary]
+    ) {
+        itemSummaries = Dictionary(presentation.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        allLoginItems = eligibleFallback
 
         if isDirectCredentialSelection, matches.count == 1, !matches[0].requiresPassword {
             busy = false
@@ -903,21 +910,24 @@ final class PasswordProvider: ASCredentialProviderViewController {
                 } else {
                     fillingOneTimeCode = false
                 }
-                let detail = try await session.detail(for: item.id)
-                let username = detail.fields.first(where: { $0.id == "username" })?.value ?? item.subtitle ?? ""
-                let operation: ItemOperation = fillingOneTimeCode ? .copyTOTP : .reveal(field: "password")
-                var disclosure = try await session.request(operation, item: item.id)
-                if case .prompt(let ticket) = disclosure {
-                    guard !password.isEmpty else {
-                        await session.cancelDisclosure()
-                        throw PilotError.wrongPassword
-                    }
-                    disclosure = try await session.authorize(ticket, password: password)
+                let proof: String? = password.isEmpty ? nil : password
+                let resolvedUsername: String
+                let resolvedSecret: String
+                if fillingOneTimeCode {
+                    resolvedUsername = ""
+                    resolvedSecret = try await session.revealProviderFallbackOneTimeCode(
+                        item: item.id,
+                        passwordProof: proof
+                    )
+                } else {
+                    let cred = try await session.revealProviderFallbackPassword(
+                        item: item.id,
+                        passwordProof: proof
+                    )
+                    resolvedUsername = cred.username
+                    resolvedSecret = cred.password
                 }
                 guard generation == requestGeneration, !didFinishRequest else { return }
-                guard case .value(let secret) = disclosure else {
-                    throw PilotError.unavailable
-                }
                 isCompletingRequest = true
                 let cleanup = invalidate()
                 let cleanupGeneration = requestGeneration
@@ -927,12 +937,12 @@ final class PasswordProvider: ASCredentialProviderViewController {
                 didFinishRequest = true
                 if #available(iOS 18.0, *), fillingOneTimeCode {
                     extensionContext.completeOneTimeCodeRequest(
-                        using: ASOneTimeCodeCredential(code: secret),
+                        using: ASOneTimeCodeCredential(code: resolvedSecret),
                         completionHandler: nil
                     )
                 } else {
                     extensionContext.completeRequest(
-                        withSelectedCredential: ASPasswordCredential(user: username, password: secret),
+                        withSelectedCredential: ASPasswordCredential(user: resolvedUsername, password: resolvedSecret),
                         completionHandler: nil
                     )
                 }

@@ -84,6 +84,13 @@ describe("anti-phishing origin & eTLD+1 matcher", () => {
     assert.equal(crossTenantFrame.reason, "cross_origin_iframe_blocked");
   });
 
+  it("isolates multi-tenant hosting suffixes like codeberg.page and bubbleapps.io", () => {
+    assert.equal(getBaseDomain("alice.codeberg.page"), null);
+    assert.equal(getBaseDomain("tenant-a.bubbleapps.io"), null);
+    assert.equal(isOriginMatch("https://alice.codeberg.page/login", "https://bob.codeberg.page/login"), false);
+    assert.equal(isOriginMatch("https://a.bubbleapps.io/login", "https://b.bubbleapps.io/login"), false);
+  });
+
   it("handles 3-label k12.<state>.us suffixes without collapsing and preserves valid 2-label ccTLDs like me.de", () => {
     assert.equal(getBaseDomain("k12.ca.us"), null);
     assert.equal(getBaseDomain("schoola.k12.ca.us"), "schoola.k12.ca.us");

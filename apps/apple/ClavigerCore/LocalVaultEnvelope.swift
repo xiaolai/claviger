@@ -126,7 +126,11 @@ public struct LocalVaultEnvelope: Codable, Equatable, Sendable {
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(envelope)
+        let encoded = try encoder.encode(envelope)
+        guard encoded.count <= maximumEnvelopeBytes else {
+            throw PilotError.invalidSnapshot
+        }
+        return encoded
     }
 
     public static func stripUTF8BOM(from data: Data) -> Data {
@@ -277,11 +281,18 @@ public struct LocalVaultEnvelope: Codable, Equatable, Sendable {
                 Darwin.close(fd)
                 guard synced else { throw PilotError.storage }
                 if fm.fileExists(atPath: coordinatedURL.path) {
-                    _ = try fm.replaceItemAt(coordinatedURL, withItemAt: tempURL)
+                    _ = try fm.replaceItemAt(
+                        coordinatedURL,
+                        withItemAt: tempURL,
+                        backupItemName: nil,
+                        options: .usingNewMetadataOnly
+                    )
                 } else {
                     try fm.moveItem(at: tempURL, to: coordinatedURL)
                 }
-                _ = Darwin.chmod(coordinatedURL.path, S_IRUSR | S_IWUSR)
+                guard Darwin.chmod(coordinatedURL.path, S_IRUSR | S_IWUSR) == 0 else {
+                    throw PilotError.storage
+                }
             }
         }
         if let coordinatorError { throw coordinatorError }

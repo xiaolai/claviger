@@ -3198,7 +3198,7 @@ private struct MobileSettingsSheet: View {
                 }
                 if model.vault != nil {
                     Section(L10n("nav.folders")) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: MobileMetrics.Spacing.sm) {
                             TextField(L10n("settings.folders.new_placeholder"), text: $newFolderName)
                                 .accessibilityIdentifier("MobileNewFolderField")
                                 .onSubmit {
@@ -5657,10 +5657,10 @@ private struct MobileLifecycleSheet: View {
                 .accessibilityIdentifier("EmptyTrashButton")
             }
             ForEach(items) { item in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xs) {
                     Text(item.name)
                     if state == .trash {
-                        HStack(spacing: 16) {
+                        HStack(spacing: MobileMetrics.Spacing.lg) {
                             action(item.id, item.name, .restore, L10n("common.restore"))
                             Button(L10n("item.action.delete_permanently"), role: .destructive) {
                                 permanentDeleteTarget = item
@@ -5671,7 +5671,7 @@ private struct MobileLifecycleSheet: View {
                             .accessibilityIdentifier("PermanentDeleteItemButton")
                         }
                     } else {
-                        HStack(spacing: 16) {
+                        HStack(spacing: MobileMetrics.Spacing.lg) {
                             action(item.id, item.name, .unarchive, L10n("common.unarchive"))
                             action(item.id, item.name, .trash, L10n("item.action.move_to_trash"))
                         }

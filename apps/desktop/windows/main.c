@@ -2098,6 +2098,31 @@ static BOOL copy_secret_to_clipboard(App *app, const char *utf8_value, const wch
         shred_wide(text);
         return FALSE;
     }
+    /* Exclude copied secrets from Windows Clipboard History and Cloud Clipboard sync. */
+    {
+        static const wchar_t *kExcludeFormats[2] = {
+            L"ExcludeClipboardContentFromMonitorProcessing",
+            L"CanIncludeInClipboardHistory"
+        };
+        for (int i = 0; i < 2; i++) {
+            UINT fmt = RegisterClipboardFormatW(kExcludeFormats[i]);
+            if (fmt != 0) {
+                HGLOBAL flag = GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD));
+                if (flag) {
+                    DWORD *val = (DWORD *)GlobalLock(flag);
+                    if (val) {
+                        *val = 0;
+                        GlobalUnlock(flag);
+                        if (!SetClipboardData(fmt, flag)) {
+                            GlobalFree(flag);
+                        }
+                    } else {
+                        GlobalFree(flag);
+                    }
+                }
+            }
+        }
+    }
     CloseClipboard();
     KillTimer(app->window, TIMER_CLIPBOARD_CLEAR);
     shred_wide(app->clipboard_secret);

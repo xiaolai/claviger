@@ -57,6 +57,10 @@ while [[ $# -gt 0 ]]; do
         --remote-dir)
             [[ $# -ge 2 ]] || { echo "Missing value for --remote-dir" >&2; exit 2; }
             REMOTE_DIR="$2"
+            if [[ -z "$REMOTE_DIR" || "$REMOTE_DIR" == "." || "$REMOTE_DIR" == ".." || "$REMOTE_DIR" == "/" || "$REMOTE_DIR" == "~" || "$REMOTE_DIR" == *".."* ]]; then
+                echo "Refusing unsafe --remote-dir '$REMOTE_DIR' for rsync --delete" >&2
+                exit 2
+            fi
             shift 2
             ;;
         --soak-seconds)

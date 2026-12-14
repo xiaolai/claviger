@@ -83,7 +83,9 @@ class VaultActivity : FragmentActivity() {
     }
 
     private var pendingDecryptedExportBytes: ByteArray? = null
+    private var pendingDecryptedExportEpoch: Long = -1L
     private var pendingEmergencyKitPdfBytes: ByteArray? = null
+    private var pendingEmergencyKitExportEpoch: Long = -1L
     private var pendingAttachmentUploadItemId: String? = null
     private var pendingAttachmentUploadProof: String = ""
 
@@ -209,11 +211,16 @@ class VaultActivity : FragmentActivity() {
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         val payload = pendingDecryptedExportBytes
+        val exportEpoch = pendingDecryptedExportEpoch
         pendingDecryptedExportBytes = null
-        if (uri != null && payload != null) {
+        pendingDecryptedExportEpoch = -1L
+        if (uri != null && payload != null && viewModel.isSessionEpochCurrent(exportEpoch)) {
             saveGenericExportBytes(uri, payload, getString(R.string.status_export_decrypted_done))
         } else {
             payload?.fill(0)
+            if (uri != null && payload != null) {
+                viewModel.setStatusMessage(getString(R.string.status_local_vault_export_interrupted))
+            }
         }
     }
 
@@ -221,11 +228,16 @@ class VaultActivity : FragmentActivity() {
         ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
         val payload = pendingEmergencyKitPdfBytes
+        val exportEpoch = pendingEmergencyKitExportEpoch
         pendingEmergencyKitPdfBytes = null
-        if (uri != null && payload != null) {
+        pendingEmergencyKitExportEpoch = -1L
+        if (uri != null && payload != null && viewModel.isSessionEpochCurrent(exportEpoch)) {
             saveGenericExportBytes(uri, payload, getString(R.string.status_export_emergency_kit_done))
         } else {
             payload?.fill(0)
+            if (uri != null && payload != null) {
+                viewModel.setStatusMessage(getString(R.string.status_local_vault_export_interrupted))
+            }
         }
     }
 
@@ -2873,7 +2885,9 @@ class VaultActivity : FragmentActivity() {
                     jsonBytes.fill(0)
                     return@launch
                 }
+                pendingDecryptedExportBytes?.fill(0)
                 pendingDecryptedExportBytes = jsonBytes
+                pendingDecryptedExportEpoch = epoch
                 exportDecryptedJsonLauncher.launch("claviger-vault-export.json")
             } catch (e: Exception) {
                 viewModel.setStatusMessage(e.message?.takeIf { it.isNotBlank() } ?: getString(R.string.status_export_failed))
@@ -2928,7 +2942,9 @@ class VaultActivity : FragmentActivity() {
                     out.toByteArray()
                 }
                 if (!viewModel.isSessionEpochCurrent(epoch)) return@launch
+                pendingEmergencyKitPdfBytes?.fill(0)
                 pendingEmergencyKitPdfBytes = pdfBytes
+                pendingEmergencyKitExportEpoch = epoch
                 exportEmergencyKitPdfLauncher.launch("Claviger-Emergency-Kit.pdf")
             } catch (e: Exception) {
                 viewModel.setStatusMessage(e.message?.takeIf { it.isNotBlank() } ?: getString(R.string.status_export_failed))

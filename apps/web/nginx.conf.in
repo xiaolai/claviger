@@ -74,9 +74,15 @@ http {
         location = / {
             try_files /index.html =404;
         }
-        location ~ ^/(app\.css|app\.js|attachment-recovery\.js|claviger_web_crypto\.js|claviger_web_crypto_bg\.wasm)$ {
+        location ~ ^/(app\.css|app\.js|attachment-recovery\.js|brand-icons\.js|i18n\.js|import-dialog\.js|local-vault\.js|claviger_web_crypto\.js|claviger_web_crypto_bg\.wasm)$ {
             gzip on;
             gzip_types application/javascript application/wasm text/css;
+            gzip_vary on;
+            try_files $uri =404;
+        }
+        location ~ ^/locales/[a-zA-Z0-9_-]+\.json$ {
+            gzip on;
+            gzip_types application/json;
             gzip_vary on;
             try_files $uri =404;
         }

@@ -130,6 +130,20 @@ export function getBaseDomain(hostname) {
     lastTwo === "googleusercontent.com" ||
     lastTwo === "cloudflarestorage.com" ||
     lastTwo === "myshopify.com" ||
+    lastTwo === "codeberg.page" ||
+    lastTwo === "bubbleapps.io" ||
+    lastTwo === "fly.dev" ||
+    lastTwo === "onrender.com" ||
+    lastTwo === "deno.dev" ||
+    lastTwo === "r2.dev" ||
+    lastTwo === "railway.app" ||
+    lastTwo === "replit.dev" ||
+    lastTwo === "glitch.me" ||
+    lastTwo === "surge.sh" ||
+    lastTwo === "itch.io" ||
+    lastTwo === "b-cdn.net" ||
+    lastTwo === "pythonanywhere.com" ||
+    lastTwo === "eu.org" ||
     (DUAL_USE_TENANT_DOMAINS.has(lastTwo) && labels.length >= 3) ||
     (labels.length >= 3 && labels.slice(-3).join(".") === "cloudapp.azure.com")
   ) {

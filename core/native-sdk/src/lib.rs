@@ -1260,6 +1260,11 @@ fn rewrap_local_key(input: &Value) -> Outcome<Value> {
         return Err("invalid");
     }
     let kdf_cfg = kdf(&input["kdf"])?;
+    let new_kdf_cfg = if input["newKdf"].is_null() {
+        kdf(&input["kdf"])?
+    } else {
+        kdf(&input["newKdf"])?
+    };
     let wrapped_key = encrypted(&input["wrappedKey"])?;
     let mut new_salt = [0u8; 32];
     if let Some(provided) = input["newSalt"].as_str() {
@@ -1278,7 +1283,7 @@ fn rewrap_local_key(input: &Value) -> Outcome<Value> {
     let old_master = MasterKey::derive(password, old_salt, &kdf_cfg).map_err(|_| "kdf")?;
     let user_key = old_master.decrypt_user_key(wrapped_key).map_err(|_| "password")?;
     let new_salt_hex = hex_lower(&new_salt);
-    let new_master = MasterKey::derive(password, &new_salt_hex, &kdf_cfg).map_err(|_| "kdf")?;
+    let new_master = MasterKey::derive(password, &new_salt_hex, &new_kdf_cfg).map_err(|_| "kdf")?;
     let new_wrapped = new_master.encrypt_user_key(&user_key).map_err(|_| "ciphertext")?;
     let mut envelope_key = local_envelope_key(&new_master)?;
     let result = json!({

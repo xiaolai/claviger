@@ -825,6 +825,16 @@ fn encrypt_arkts_cipher_for_bitwarden(
         }
     }
 
+    if let Some(prev_rev) = out
+        .get("revisionDate")
+        .or_else(|| out.get("RevisionDate"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+    {
+        out.insert("lastKnownRevisionDate".to_string(), json!(prev_rev));
+    }
+
     let updated = arkts_val
         .get("updatedAt")
         .and_then(Value::as_str)
@@ -852,6 +862,13 @@ fn encrypt_arkts_cipher_for_bitwarden(
     } else {
         out.insert("fields".to_string(), Value::Array(enc_fields));
     }
+
+    // Preserve existing encrypted fido2Credentials (passkeys) before rebuilding login section
+    let preserved_fido2 = out
+        .get("login")
+        .or_else(|| out.get("Login"))
+        .and_then(|l| l.get("fido2Credentials").or_else(|| l.get("Fido2Credentials")))
+        .cloned();
 
     // Clear type-specific sections before populating active type
     out.insert("login".to_string(), Value::Null);
@@ -883,15 +900,24 @@ fn encrypt_arkts_cipher_for_bitwarden(
                     }
                 }
             }
-            out.insert(
-                "login".to_string(),
-                json!({
-                    "username": encrypt_opt_nonempty(arkts_val.get("username").and_then(Value::as_str), active_key)?,
-                    "password": encrypt_opt_nonempty(arkts_val.get("password").and_then(Value::as_str), active_key)?,
-                    "totp": encrypt_opt_nonempty(arkts_val.get("totpUri").and_then(Value::as_str), active_key)?,
-                    "uris": enc_uris,
-                }),
+            let mut login_obj = serde_json::Map::new();
+            login_obj.insert(
+                "username".to_string(),
+                encrypt_opt_nonempty(arkts_val.get("username").and_then(Value::as_str), active_key)?,
             );
+            login_obj.insert(
+                "password".to_string(),
+                encrypt_opt_nonempty(arkts_val.get("password").and_then(Value::as_str), active_key)?,
+            );
+            login_obj.insert(
+                "totp".to_string(),
+                encrypt_opt_nonempty(arkts_val.get("totpUri").and_then(Value::as_str), active_key)?,
+            );
+            login_obj.insert("uris".to_string(), Value::Array(enc_uris));
+            if let Some(fido2) = preserved_fido2.filter(|v| !v.is_null()) {
+                login_obj.insert("fido2Credentials".to_string(), fido2);
+            }
+            out.insert("login".to_string(), Value::Object(login_obj));
         }
         2 => {
             out.insert("secureNote".to_string(), json!({ "type": 0 }));
@@ -2439,10 +2465,12 @@ fn remote_commit_imported_items(
         .as_ref()
         .ok_or("remote session missing user key")?;
     let agent = build_http_agent();
+    let mut folder_id_remap: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     for f in new_folders {
         let enc_name = encrypt_bitwarden_enc_string(&f.name, uk)?;
         let body = json!({ "name": enc_name });
-        let resp = agent
+        let mut resp = agent
             .post(&format!("{server_url}/api/folders"))
             .header("Authorization", &format!("Bearer {access_token}"))
             .send_json(&body)
@@ -2450,10 +2478,33 @@ fn remote_commit_imported_items(
         if !(200..300).contains(&resp.status().as_u16()) {
             return Err("remote server rejected imported folder");
         }
+        if let Ok(resp_body) = resp.body_mut().read_to_string() {
+            if let Ok(resp_json) = serde_json::from_str::<Value>(&resp_body) {
+                if let Some(server_id) = resp_json
+                    .get("id")
+                    .or_else(|| resp_json.get("Id"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    folder_id_remap.insert(f.id.clone(), server_id.to_string());
+                }
+            }
+        }
     }
     for raw in new_raw_ciphers {
-        let val: Value =
+        let mut val: Value =
             serde_json::from_str(raw).map_err(|_| "invalid cipher JSON for remote import")?;
+        if let Some(obj) = val.as_object_mut() {
+            if let Some(local_fid) = obj
+                .get("folderId")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+            {
+                if let Some(server_fid) = folder_id_remap.get(&local_fid) {
+                    obj.insert("folderId".to_string(), json!(server_fid));
+                }
+            }
+        }
         let resp = agent
             .post(&format!("{server_url}/api/ciphers"))
             .header("Authorization", &format!("Bearer {access_token}"))
@@ -3230,6 +3281,33 @@ pub fn empty_trash() -> Result<usize, &'static str> {
             ..
         } => {
             let agent = build_http_agent();
+            // Fail-closed live trash-state check before hard-deleting any item:
+            // if another device restored an item since our last sync, refuse to
+            // permanently delete it.
+            for tid in &trashed_ids {
+                let mut check = agent
+                    .get(&format!("{server_url}/api/ciphers/{tid}"))
+                    .header("Authorization", &format!("Bearer {access_token}"))
+                    .call()
+                    .map_err(|_| "remote empty trash verification failed")?;
+                if !(200..300).contains(&check.status().as_u16()) {
+                    return Err("remote empty trash verification rejected");
+                }
+                let live_body = check
+                    .body_mut()
+                    .read_to_string()
+                    .map_err(|_| "remote empty trash verification unreadable")?;
+                let live_json: Value = serde_json::from_str(&live_body)
+                    .map_err(|_| "remote empty trash verification invalid JSON")?;
+                let still_trashed = live_json
+                    .get("deletedDate")
+                    .or_else(|| live_json.get("DeletedDate"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty());
+                if !still_trashed {
+                    return Err("remote item was restored on another device; sync before emptying trash");
+                }
+            }
             for tid in &trashed_ids {
                 let resp = agent
                     .delete(&format!("{server_url}/api/ciphers/{tid}"))
@@ -3570,7 +3648,12 @@ pub fn export_vault_encrypted(export_password: &str) -> Result<String, &'static 
         "ciphertext": ct_b64,
         "hasKeyfile": false,
     });
-    serde_json::to_string_pretty(&envelope).map_err(|_| "failed to serialize encrypted export")
+    let serialized = serde_json::to_string_pretty(&envelope)
+        .map_err(|_| "failed to serialize encrypted export")?;
+    if serialized.len() > MAX_VAULT_BYTES {
+        return Err("encrypted export exceeds maximum 32 MiB restore limit");
+    }
+    Ok(serialized)
 }
 
 /// Exports the currently unlocked vault as a decrypted Bitwarden-compatible JSON document.
@@ -3604,16 +3687,31 @@ pub fn export_vault_json() -> Result<String, &'static str> {
         if let Some(obj) = item.as_object_mut() {
             match ctype {
                 1 => {
-                    let uris: Vec<Value> = c
-                        .get("uris")
-                        .and_then(Value::as_array)
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(Value::as_str)
-                                .map(|u| json!({ "uri": u, "match": Value::Null }))
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                    let uris: Vec<Value> = if let Some(rules) =
+                        c.get("uriRules").and_then(Value::as_array)
+                    {
+                        rules
+                            .iter()
+                            .filter_map(|r| {
+                                let uri = r.get("uri").and_then(Value::as_str)?;
+                                if uri.is_empty() {
+                                    return None;
+                                }
+                                let m = r.get("match").cloned().unwrap_or(Value::Null);
+                                Some(json!({ "uri": uri, "match": m }))
+                            })
+                            .collect()
+                    } else {
+                        c.get("uris")
+                            .and_then(Value::as_array)
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(|u| json!({ "uri": u, "match": Value::Null }))
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    };
                     obj.insert(
                         "login".to_string(),
                         json!({

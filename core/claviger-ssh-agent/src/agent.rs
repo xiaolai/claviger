@@ -159,6 +159,44 @@ pub fn serve_connection<S: Read + Write>(mut stream: S, state: &SshAgentState) -
     Ok(())
 }
 
+/// Validates `socket_path` before binding a UNIX domain socket.
+/// Refuses to delete regular files, symlinks, directories, or active sockets.
+/// Only unlinks a stale, inactive UNIX socket file.
+#[cfg(unix)]
+fn prepare_unix_socket_path(socket_path: &std::path::Path) -> io::Result<()> {
+    use std::fs;
+    use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::net::UnixStream;
+
+    match fs::symlink_metadata(socket_path) {
+        Ok(meta) => {
+            if !meta.file_type().is_socket() {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "refusing to overwrite existing non-socket path",
+                ));
+            }
+            match UnixStream::connect(socket_path) {
+                Ok(_) => Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "refusing to replace active unix socket",
+                )),
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+                    ) =>
+                {
+                    fs::remove_file(socket_path)
+                }
+                Err(err) => Err(err),
+            }
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
 /// Binds a strict `0600` UNIX domain socket (`SSH_AUTH_SOCK`) inside a `0700` parent directory
 /// and serves OpenSSH agent requests until interrupted.
 #[cfg(unix)]
@@ -172,9 +210,7 @@ pub fn serve_unix_socket(socket_path: &std::path::Path, state: Arc<SshAgentState
         fs::create_dir_all(parent)?;
         let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
     }
-    if socket_path.exists() {
-        let _ = fs::remove_file(socket_path);
-    }
+    prepare_unix_socket_path(socket_path)?;
     let listener = UnixListener::bind(socket_path)?;
     fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600))?;
 
@@ -186,4 +222,63 @@ pub fn serve_unix_socket(socket_path: &std::path::Path, state: Arc<SshAgentState
         });
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod socket_safety_tests {
+    use super::prepare_unix_socket_path;
+    use std::fs;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn refuses_to_delete_existing_regular_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "claviger-ssh-agent-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let target = dir.join("vault.claviger");
+        fs::write(&target, b"precious-vault-data").unwrap();
+
+        let err = prepare_unix_socket_path(&target).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&target).unwrap(), b"precious-vault-data");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refuses_to_replace_active_socket_and_cleans_stale_socket() {
+        let dir = std::env::temp_dir().join(format!(
+            "claviger-ssh-agent-sock-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let active_sock = dir.join("active.sock");
+        let stale_sock = dir.join("stale.sock");
+
+        let _listener = UnixListener::bind(&active_sock).unwrap();
+        let err = prepare_unix_socket_path(&active_sock).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+
+        {
+            let _stale_listener = UnixListener::bind(&stale_sock).unwrap();
+        }
+        assert!(stale_sock.exists());
+        // Retry briefly in case a parallel test forked a short-lived subprocess
+        // during the macOS socket()+FIOCLEX window.
+        let mut cleaned = false;
+        for _ in 0..20 {
+            if prepare_unix_socket_path(&stale_sock).is_ok() {
+                cleaned = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(cleaned, "stale socket should be unlinked");
+        assert!(!stale_sock.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -529,11 +529,22 @@ class AutofillPromptActivity : FragmentActivity() {
             val snapshotChanged = expectedSnapshotDigest != null &&
                 (currentSnapshot == null || snapshotDigestHex(currentSnapshot) != expectedSnapshotDigest)
             val itemRevoked = item.id in AutofillSessionCache.revokedItemIds(this)
+            val hasUnverifiableRestriction = !liveWebDomain.isNullOrBlank() &&
+                item.uriRules.any { rule ->
+                    rule.matchType == 1 || rule.matchType == 2 || rule.matchType == 3 || rule.matchType == 5
+                } &&
+                AutofillCredentialMatcher.match(
+                    items = listOf(item),
+                    webDomain = liveWebDomain,
+                    packageName = livePackageName,
+                    webScheme = liveWebScheme,
+                ).isEmpty()
             if (itemRevoked ||
                 lockChanged ||
                 contentChanged ||
                 snapshotChanged ||
                 currentSnapshot == null ||
+                hasUnverifiableRestriction ||
                 (expectedAccount != null && currentSnapshot.optString("account", "") != expectedAccount)
             ) {
                 setResult(Activity.RESULT_CANCELED)

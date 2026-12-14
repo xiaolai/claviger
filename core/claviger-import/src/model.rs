@@ -9,6 +9,58 @@ pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum number of ciphers accepted in a single import batch.
 pub const MAX_IMPORT_ITEMS: usize = 100_000;
+/// Maximum number of detailed warnings retained in an import preview/result.
+pub const MAX_IMPORT_WARNINGS: usize = 200;
+
+/// Pushes a warning while enforcing `MAX_IMPORT_WARNINGS` so malformed/skipped
+/// records cannot cause unbounded warning allocations.
+pub fn push_capped_warning(warnings: &mut Vec<ImportWarning>, warning: ImportWarning) {
+    if warnings.len() < MAX_IMPORT_WARNINGS {
+        warnings.push(warning);
+    }
+}
+
+/// Recursively scrubs all JSON string buffers in place before deallocation.
+pub fn zeroize_json_value(value: &mut Value) {
+    match value {
+        Value::String(s) => s.zeroize(),
+        Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                zeroize_json_value(item);
+            }
+            arr.clear();
+        }
+        Value::Object(map) => {
+            for (_, v) in map.iter_mut() {
+                zeroize_json_value(v);
+            }
+            map.clear();
+        }
+        _ => {}
+    }
+}
+
+/// RAII wrapper that recursively zeroizes all strings inside a `serde_json::Value` on drop.
+pub struct ZeroizingJson(pub Value);
+
+impl std::ops::Deref for ZeroizingJson {
+    type Target = Value;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for ZeroizingJson {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for ZeroizingJson {
+    fn drop(&mut self) {
+        zeroize_json_value(&mut self.0);
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -219,7 +271,7 @@ pub struct ImportedUri {
     pub match_rule: Option<u8>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedLogin {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -229,12 +281,30 @@ pub struct ImportedLogin {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub totp: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[zeroize(skip)]
     pub uris: Vec<ImportedUri>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[zeroize(skip)]
     pub fido2_credentials: Vec<Value>,
 }
+
+impl Zeroize for ImportedLogin {
+    fn zeroize(&mut self) {
+        self.username.zeroize();
+        self.password.zeroize();
+        self.totp.zeroize();
+        for pk in self.fido2_credentials.iter_mut() {
+            zeroize_json_value(pk);
+        }
+        self.fido2_credentials.clear();
+    }
+}
+
+impl Drop for ImportedLogin {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for ImportedLogin {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

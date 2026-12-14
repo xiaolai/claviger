@@ -793,15 +793,18 @@ public actor VaultSession {
         keyfileData: Data? = nil,
         kdf: LocalVaultKDF = .defaultArgon2id
     ) async throws -> VaultExportReport {
-        guard let opened, let stored else { throw PilotError.locked }
+        guard let initialOpened = opened, let initialStored = stored else { throw PilotError.locked }
+        let startRevision = revision
         guard !masterPasswordProof.isEmpty else { throw PilotError.wrongPassword }
-        _ = try await verifyMasterPassword(masterPasswordProof, snapshot: stored.snapshot)
+        _ = try await verifyMasterPassword(masterPasswordProof, snapshot: initialStored.snapshot)
+        guard revision == startRevision, let opened, let stored else { throw PilotError.locked }
 
         let exportSaltB64: String
         let exportKDF: LocalVaultKDF
         let exportHasKeyfile: Bool
         let exportKeyfile: Data?
-        let exportPayload: Data
+        var exportPayload: Data
+        let envKeyB64: String
 
         if stored.snapshot.account.isLocal,
            let localKDF = stored.snapshot.localKDF,
@@ -812,9 +815,16 @@ public actor VaultSession {
             exportHasKeyfile = stored.snapshot.localHasKeyfile == true
             exportKeyfile = activeKeyfileData
             exportPayload = stored.snapshot.payload
+            let effectiveSalt = try LocalVaultEnvelope.effectiveSaltB64(saltB64: exportSaltB64, keyfileData: exportKeyfile)
+            let derived = try await Task.detached(priority: .userInitiated) {
+                try NativeSDK.deriveLocalKeys(password: masterPasswordProof, saltB64: effectiveSalt, kdf: exportKDF)
+            }.value
+            guard revision == startRevision, self.opened != nil else { throw PilotError.locked }
+            envKeyB64 = derived.envelopeKey
         } else {
             // Re-seal remote or keyfile-protected vault snapshot into portable CLAVIGER_VAULT v1
-            // preserving 100% of sync ciphers/folders/collections/attachments.
+            // preserving 100% of sync ciphers/folders/collections/attachments AND rewrapping
+            // profile.key under the new local master key so the backup reopens cleanly.
             var saltBytes = Data(count: 32)
             let status = saltBytes.withUnsafeMutableBytes { buf in
                 SecRandomCopyBytes(kSecRandomDefault, 32, buf.baseAddress!)
@@ -824,14 +834,59 @@ public actor VaultSession {
             exportKDF = kdf
             exportHasKeyfile = keyfileData != nil
             exportKeyfile = keyfileData
-            exportPayload = stored.snapshot.payload
+            let effectiveSalt = try LocalVaultEnvelope.effectiveSaltB64(saltB64: exportSaltB64, keyfileData: exportKeyfile)
+
+            let oldSalt: String
+            let oldKdf: LocalVaultKDF
+            if stored.snapshot.account.isLocal,
+               let localKDF = stored.snapshot.localKDF,
+               let localSalt = stored.snapshot.localSalt {
+                let prevEff = try LocalVaultEnvelope.effectiveSaltB64(saltB64: localSalt, keyfileData: activeKeyfileData)
+                guard let prevRaw = Data(base64Encoded: prevEff), prevRaw.count == 32 else {
+                    throw PilotError.invalidSnapshot
+                }
+                oldSalt = prevRaw.map { String(format: "%02x", $0) }.joined()
+                oldKdf = localKDF
+            } else {
+                oldSalt = stored.snapshot.account.email.lowercased()
+                oldKdf = LocalVaultKDF(
+                    type: stored.snapshot.settings.type,
+                    iterations: stored.snapshot.settings.iterations,
+                    memory: stored.snapshot.settings.memory,
+                    parallelism: stored.snapshot.settings.parallelism
+                )
+            }
+            let currentWrappedKey = stored.snapshot.wrappedKey
+            let rewrapped = try await Task.detached(priority: .userInitiated) {
+                try NativeSDK.rewrapLocalKey(
+                    password: masterPasswordProof,
+                    oldSalt: oldSalt,
+                    oldKdf: oldKdf,
+                    wrappedKey: currentWrappedKey,
+                    newSaltB64: effectiveSalt,
+                    newKdf: exportKDF
+                )
+            }.value
+            guard revision == startRevision, self.opened != nil else { throw PilotError.locked }
+            guard var rootObj = try JSONSerialization.jsonObject(with: stored.snapshot.payload) as? [String: Any] else {
+                throw PilotError.invalidSnapshot
+            }
+            if var profileObj = rootObj["profile"] as? [String: Any] {
+                profileObj["key"] = rewrapped.wrappedKey
+                if profileObj["Key"] != nil { profileObj["Key"] = rewrapped.wrappedKey }
+                rootObj["profile"] = profileObj
+            } else if var profileObj = rootObj["Profile"] as? [String: Any] {
+                profileObj["Key"] = rewrapped.wrappedKey
+                if profileObj["key"] != nil { profileObj["key"] = rewrapped.wrappedKey }
+                rootObj["Profile"] = profileObj
+            } else {
+                throw PilotError.invalidSnapshot
+            }
+            exportPayload = try JSONSerialization.data(withJSONObject: rootObj, options: [.sortedKeys])
+            envKeyB64 = rewrapped.envelopeKey
         }
 
-        let effectiveSalt = try LocalVaultEnvelope.effectiveSaltB64(saltB64: exportSaltB64, keyfileData: exportKeyfile)
-        let derived = try await Task.detached(priority: .userInitiated) {
-            try NativeSDK.deriveLocalKeys(password: masterPasswordProof, saltB64: effectiveSalt, kdf: exportKDF)
-        }.value
-        guard let envKeyData = Data(base64Encoded: derived.envelopeKey), envKeyData.count == 32 else {
+        guard let envKeyData = Data(base64Encoded: envKeyB64), envKeyData.count == 32 else {
             throw PilotError.invalidSnapshot
         }
         let envelopeKey = SymmetricKey(data: envKeyData)
@@ -842,6 +897,9 @@ public actor VaultSession {
             saltB64: exportSaltB64,
             hasKeyfile: exportHasKeyfile
         )
+        // Verify the sealed envelope opens cleanly before publishing to disk.
+        _ = try LocalVaultEnvelope.open(envelopeData: sealed, key: envelopeKey)
+        guard revision == startRevision, self.opened != nil else { throw PilotError.locked }
         try LocalVaultEnvelope.coordinatedAtomicWrite(sealed, to: url)
         let decryptedFull = try NativeSDK.decrypt(
             stored.snapshot,
@@ -849,6 +907,7 @@ public actor VaultSession {
             allowShared: true,
             includeInactivePayloads: true
         )
+        _ = initialOpened
         return VaultExportReport(
             activeCount: decryptedFull.items.count,
             inactiveCount: decryptedFull.inactive?.count ?? 0,
@@ -862,9 +921,11 @@ public actor VaultSession {
     /// SSH keys, passkeys, timestamps, TOTP, custom fields, and history) after verifying a fresh
     /// master-password proof (B-01 / B-04).
     public func exportFullDecryptedVaultJSON(masterPasswordProof: String) async throws -> (Data, VaultExportReport) {
-        guard let opened, let stored else { throw PilotError.locked }
+        guard let initialStored = stored, opened != nil else { throw PilotError.locked }
+        let startRevision = revision
         guard !masterPasswordProof.isEmpty else { throw PilotError.wrongPassword }
-        _ = try await verifyMasterPassword(masterPasswordProof, snapshot: stored.snapshot)
+        _ = try await verifyMasterPassword(masterPasswordProof, snapshot: initialStored.snapshot)
+        guard revision == startRevision, let opened, let stored else { throw PilotError.locked }
         let decryptedFull = try NativeSDK.decrypt(
             stored.snapshot,
             key: opened.key,
@@ -1187,6 +1248,40 @@ public actor VaultSession {
         guard let root = try JSONSerialization.jsonObject(with: rawPayload) as? [String: Any],
               let rawCiphers = root["ciphers"] as? [[String: Any]] else {
             throw PilotError.invalidSnapshot
+        }
+        // Fail closed rather than silently dropping folders, non-login/non-note items (cards,
+        // identities, SSH keys), TOTP seeds, extra URIs, passkeys, or custom fields during
+        // plaintext-inner adoption (which would otherwise overwrite the source file on first edit).
+        if let rawFolders = root["folders"] as? [[String: Any]], !rawFolders.isEmpty {
+            throw PilotError.invalidSnapshot
+        }
+        for raw in rawCiphers {
+            let typeInt = (raw["type"] as? Int) ?? 1
+            guard typeInt == 1 || typeInt == 2 else {
+                throw PilotError.invalidSnapshot
+            }
+            if let fields = raw["fields"] as? [[String: Any]], !fields.isEmpty {
+                throw PilotError.invalidSnapshot
+            }
+            if typeInt == 1 {
+                let loginObj = raw["login"] as? [String: Any]
+                let totp = (raw["totp"] as? String) ?? (raw["totpUri"] as? String) ?? (loginObj?["totp"] as? String) ?? ""
+                if !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    throw PilotError.invalidSnapshot
+                }
+                if let uris = raw["uris"] as? [Any], uris.count > 1 {
+                    throw PilotError.invalidSnapshot
+                }
+                if let uriRules = raw["uriRules"] as? [Any], uriRules.count > 1 {
+                    throw PilotError.invalidSnapshot
+                }
+                if let loginUris = loginObj?["uris"] as? [Any], loginUris.count > 1 {
+                    throw PilotError.invalidSnapshot
+                }
+                if let fido2 = (raw["fido2Credentials"] as? [Any]) ?? (loginObj?["fido2Credentials"] as? [Any]), !fido2.isEmpty {
+                    throw PilotError.invalidSnapshot
+                }
+            }
         }
         let created = try NativeSDK.createLocalVault(password: password, saltB64: effectiveSaltB64, kdf: kdf)
         let key = try LocalVaultKey(masterKeyB64: created.masterKey, wrappedKey: created.wrappedKey)
@@ -2550,14 +2645,14 @@ public actor VaultSession {
 
     public func healthReport(now: Date = Date()) throws -> VaultHealthReport {
         guard let opened else { throw PilotError.locked }
-        let folderNames = Dictionary(uniqueKeysWithValues: opened.vault.folders.compactMap { folder -> (UUID, String)? in
+        let folderNames = Dictionary(opened.vault.folders.compactMap { folder -> (UUID, String)? in
             guard let id = UUID(uuidString: folder.id) else { return nil }
             return (id, folder.name)
-        })
-        let collectionNames = Dictionary(uniqueKeysWithValues: (opened.vault.collections ?? []).compactMap { col -> (UUID, String)? in
+        }, uniquingKeysWith: { first, _ in first })
+        let collectionNames = Dictionary((opened.vault.collections ?? []).compactMap { col -> (UUID, String)? in
             guard let id = UUID(uuidString: col.id) else { return nil }
             return (id, col.name)
-        })
+        }, uniquingKeysWith: { first, _ in first })
         return VaultHealthReport(
             items: opened.vault.items,
             folderNames: folderNames,
@@ -2571,10 +2666,10 @@ public actor VaultSession {
     ) async throws -> [WatchtowerBreachFinding] {
         guard let opened else { throw PilotError.locked }
         let items = opened.vault.items
-        let folderNames = Dictionary(uniqueKeysWithValues: opened.vault.folders.compactMap { folder -> (UUID, String)? in
+        let folderNames = Dictionary(opened.vault.folders.compactMap { folder -> (UUID, String)? in
             guard let id = UUID(uuidString: folder.id) else { return nil }
             return (id, folder.name)
-        })
+        }, uniquingKeysWith: { first, _ in first })
         let collectionNames = Dictionary(uniqueKeysWithValues: (opened.vault.collections ?? []).compactMap { col -> (UUID, String)? in
             guard let id = UUID(uuidString: col.id) else { return nil }
             return (id, col.name)
@@ -3511,6 +3606,39 @@ public actor VaultSession {
             .filter { isProviderEligibleLogin($0) }
             .map { $0.summary }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Returns personal (non-organization) login summaries with TOTP eligible for CredentialProvider OTP Search All fallback.
+    public func providerEligibleOneTimeCodeLogins() throws -> [ItemSummary] {
+        guard !busy, let opened else { throw PilotError.locked }
+        return opened.vault.items
+            .filter { $0.organizationId == nil && $0.kind == .login && $0.totp != nil }
+            .map { $0.summary }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Discloses a personal (non-organization) TOTP code for CredentialProvider Search All fallback,
+    /// enforcing organization exclusion and master-password reprompt.
+    public func revealProviderFallbackOneTimeCode(item id: UUID, passwordProof: String? = nil) async throws -> String {
+        guard !busy else { throw PilotError.unavailable }
+        let selected = try item(id)
+        guard selected.organizationId == nil, selected.kind == .login, selected.totp != nil else {
+            throw PilotError.unavailable
+        }
+        var disclosure = try request(.copyTOTP, item: id)
+        if case .prompt(let authorization) = disclosure {
+            guard let passwordProof, !passwordProof.isEmpty else {
+                cancelDisclosure()
+                throw PilotError.wrongPassword
+            }
+            disclosure = try await authorize(authorization, password: passwordProof)
+        }
+        guard case .value(let code) = disclosure else { throw PilotError.unavailable }
+        let refreshed = try item(id)
+        guard refreshed.organizationId == nil, refreshed.kind == .login, refreshed.totp != nil else {
+            throw PilotError.unavailable
+        }
+        return code
     }
 
     /// Discloses a personal (non-organization) login for CredentialProvider Search All fallback,
