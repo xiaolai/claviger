@@ -2524,18 +2524,19 @@ fn remote_commit_imported_items(
         if !(200..300).contains(&resp.status().as_u16()) {
             return Err("remote server rejected imported folder");
         }
-        if let Ok(resp_body) = resp.body_mut().read_to_string() {
-            if let Ok(resp_json) = serde_json::from_str::<Value>(&resp_body) {
-                if let Some(server_id) = resp_json
-                    .get("id")
-                    .or_else(|| resp_json.get("Id"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    folder_id_remap.insert(f.id.clone(), server_id.to_string());
-                }
-            }
-        }
+        let resp_body = resp
+            .body_mut()
+            .read_to_string()
+            .map_err(|_| "remote folder creation response unreadable")?;
+        let resp_json: Value = serde_json::from_str(&resp_body)
+            .map_err(|_| "remote folder creation response invalid JSON")?;
+        let server_id = resp_json
+            .get("id")
+            .or_else(|| resp_json.get("Id"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("remote folder creation missing server id")?;
+        folder_id_remap.insert(f.id.clone(), server_id.to_string());
     }
     for raw in new_raw_ciphers {
         let mut val: Value =

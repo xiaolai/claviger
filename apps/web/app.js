@@ -1915,23 +1915,31 @@ createForm.addEventListener("submit", async (event) => {
         revisionDate: nowIso,
         permissions: { delete: true, restore: true },
       };
-      const candidateCiphers = [...(localVaultState.payload.ciphers ?? []), storedCipher];
+      const localStateRef = localVaultState;
+      const openVaultRef = openVault;
+      const candidateCiphers = [...(localStateRef.payload.ciphers ?? []), storedCipher];
       const candidatePayload = {
-        ...localVaultState.payload,
+        ...localStateRef.payload,
         ciphers: candidateCiphers,
       };
-      if (localVaultState.fileHandle) {
+      if (localStateRef.fileHandle) {
         const sealed = await sealLocalVaultEnvelope({
           payload: candidatePayload,
-          envelopeKeyBytes: localVaultState.envelopeKeyBytes,
-          kdf: localVaultState.kdf,
-          rawSaltB64: localVaultState.rawSaltB64,
-          hasKeyfile: localVaultState.hasKeyfile,
+          envelopeKeyBytes: localStateRef.envelopeKeyBytes,
+          kdf: localStateRef.kdf,
+          rawSaltB64: localStateRef.rawSaltB64,
+          hasKeyfile: localStateRef.hasKeyfile,
         });
-        await persistLocalVaultBytes(sealed, localVaultState.fileName, localVaultState.fileHandle);
-        syncStatus.textContent = t("local.savedStatus", { name: localVaultState.fileName });
+        await persistLocalVaultBytes(sealed, localStateRef.fileName, localStateRef.fileHandle);
+        if (localVaultState !== localStateRef || openVault !== openVaultRef) {
+          return;
+        }
+        syncStatus.textContent = t("local.savedStatus", { name: localStateRef.fileName });
       }
-      localVaultState.payload.ciphers = candidateCiphers;
+      if (localVaultState !== localStateRef || openVault !== openVaultRef) {
+        return;
+      }
+      localStateRef.payload.ciphers = candidateCiphers;
       createForm.reset();
       createFields.replaceChildren();
       openVault.refresh(JSON.stringify({

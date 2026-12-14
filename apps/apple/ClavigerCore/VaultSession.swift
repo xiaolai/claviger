@@ -1291,7 +1291,7 @@ public actor VaultSession {
                 if !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     throw PilotError.invalidSnapshot
                 }
-                if let uris = raw["uris"] as? [Any], uris.count > 1 {
+                if let uris = raw["uris"] as? [Any], uris.count > 1 || uris.contains(where: { !($0 is String) }) {
                     throw PilotError.invalidSnapshot
                 }
                 if let uriRules = raw["uriRules"] as? [[String: Any]] {

@@ -534,7 +534,7 @@ class AutofillPromptActivity : FragmentActivity() {
             val itemRevoked = item.id in AutofillSessionCache.revokedItemIds(this)
             val hasUnverifiableRestriction = !liveWebDomain.isNullOrBlank() &&
                 item.uriRules.any { rule ->
-                    rule.matchType == 1 || rule.matchType == 2 || rule.matchType == 3 || rule.matchType == 5
+                    rule.matchType == 1 || rule.matchType == 2 || rule.matchType == 3 || rule.matchType == 4 || rule.matchType == 5
                 } &&
                 AutofillCredentialMatcher.match(
                     items = listOf(item),
