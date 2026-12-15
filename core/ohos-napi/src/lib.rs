@@ -5202,7 +5202,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
 
         let server_handle = std::thread::spawn(move || {
-            for _ in 0..8 {
+            for _ in 0..7 {
                 let Ok((mut stream, _)) = listener.accept() else {
                     break;
                 };
@@ -5304,10 +5304,14 @@ mod tests {
         let synced = sync_remote_vault().unwrap();
         assert!(synced.contains("\"unlocked\":true"));
 
-        // Soft delete + Empty Trash over remote API
+        // Soft delete works; remote Empty Trash fails closed to prevent TOCTOU hard-deletes
         assert!(soft_delete_cipher("rc-1"));
-        assert_eq!(empty_trash().unwrap(), 1);
-        assert!(get_cipher("rc-1").is_none());
+        let empty_err = empty_trash().unwrap_err();
+        assert!(
+            empty_err.contains("remote empty trash is disabled"),
+            "unexpected error: {empty_err}"
+        );
+        assert!(get_cipher("rc-1").is_some());
 
         lock_vault();
         let _ = server_handle.join();

@@ -1,5 +1,6 @@
 import {
   archiveCipher,
+  clavigerCore,
   createFolder,
   deleteCipher,
   deleteFolder,
@@ -385,11 +386,15 @@ export struct VaultListPage {
   }
 
   private handleEmptyTrash(): void {
-    const purged = emptyTrash();
     this.showEmptyTrashConfirm = false;
-    this.selectedCipherId = '';
-    this.refreshCiphers();
-    showClavigerToast(`Permanently deleted ${purged} trashed item(s)`);
+    try {
+      const purged = emptyTrash();
+      this.selectedCipherId = '';
+      this.refreshCiphers();
+      showClavigerToast(`Permanently deleted ${purged} trashed item(s)`);
+    } catch {
+      showClavigerToast('Empty Trash is unavailable for remote vaults; delete items individually after syncing');
+    }
   }
 
   private handleCreateFolder(): void {
@@ -859,15 +864,17 @@ export struct VaultListPage {
             .fontSize(ClavigerTypography.rowSubtitle)
             .fontColor(getClavigerColors(this.darkMode).textSecondary)
             .layoutWeight(1)
-          Button($r('app.string.trash_empty_action'))
-            .height(36)
-            .fontSize(ClavigerTypography.chip)
-            .borderRadius(ClavigerRadius.control)
-            .backgroundColor(getClavigerColors(this.darkMode).statusDanger)
-            .fontColor(getClavigerColors(this.darkMode).textOnAccent)
-            .onClick(() => {
-              this.showEmptyTrashConfirm = true;
-            })
+          if (clavigerCore.getSession().mode !== 'server') {
+            Button($r('app.string.trash_empty_action'))
+              .height(36)
+              .fontSize(ClavigerTypography.chip)
+              .borderRadius(ClavigerRadius.control)
+              .backgroundColor(getClavigerColors(this.darkMode).statusDanger)
+              .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+              .onClick(() => {
+                this.showEmptyTrashConfirm = true;
+              })
+          }
         }
         .width('100%')
         .padding(ClavigerSpacing.sm)

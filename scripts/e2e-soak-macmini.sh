@@ -261,9 +261,25 @@ if [[ $ON_TEST_HOST -eq 0 && ( $IS_TEST_HOST -eq 0 || -n "$HOST" ) ]]; then
         exit 2
     fi
     log "Syncing checkout to ${HOST}:${REMOTE_ABS} (preserving clean git/HEAD)..."
-    ssh -o BatchMode=yes "$HOST" "mkdir -p $(printf '%q' "$REMOTE_ABS/.native-build") $(printf '%q' "$REMOTE_ABS/apps/android/app/build/outputs/apk/debug")"
+    ssh -o BatchMode=yes "$HOST" "python3 -c '
+import os, sys
+target = sys.argv[1]
+if os.path.exists(target):
+    if not os.path.isdir(target):
+        sys.exit(2)
+    entries = os.listdir(target)
+    has_sentinel = os.path.exists(os.path.join(target, \".claviger-soak-workspace\"))
+    has_soak_script = os.path.exists(os.path.join(target, \"scripts\", \"e2e-soak-macmini.sh\"))
+    if entries and not has_sentinel and not has_soak_script:
+        print(f\"Refusing rsync --delete into non-soak directory: {target}\", file=sys.stderr)
+        sys.exit(2)
+os.makedirs(os.path.join(target, \".native-build\"), exist_ok=True)
+os.makedirs(os.path.join(target, \"apps\", \"android\", \"app\", \"build\", \"outputs\", \"apk\", \"debug\"), exist_ok=True)
+open(os.path.join(target, \".claviger-soak-workspace\"), \"a\").close()
+' $(printf '%q' "$REMOTE_ABS")"
 
     rsync -az --delete \
+        --exclude '.claviger-soak-workspace' \
         --exclude '.native-build/' \
         --exclude '.build/' \
         --exclude '.browser-build/' \
