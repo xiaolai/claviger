@@ -833,8 +833,15 @@ struct VaultStorage: Sendable {
 
     func saveLocalVaultBookmark(for url: URL) throws {
         try prepareDirectory()
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         #if os(macOS)
-        let bookmark = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        let bookmark: Data
+        do {
+            bookmark = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        } catch {
+            bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
         #else
         let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
         #endif
@@ -846,8 +853,16 @@ struct VaultStorage: Sendable {
         guard let data = try? Data(contentsOf: localBookmarkFile) else { return nil }
         var stale = false
         #if os(macOS)
-        guard let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
-                                 relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        let resolved: URL?
+        if let scoped = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
+                                 relativeTo: nil, bookmarkDataIsStale: &stale) {
+            resolved = scoped
+        } else {
+            stale = false
+            resolved = try? URL(resolvingBookmarkData: data, options: [],
+                                relativeTo: nil, bookmarkDataIsStale: &stale)
+        }
+        guard let url = resolved else { return nil }
         #else
         guard let url = try? URL(resolvingBookmarkData: data, options: [],
                                  relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }

@@ -510,6 +510,54 @@ final class VaultModel {
         }
     }
 
+    @discardableResult
+    func reconnectLocalVault(at url: URL) async -> Bool {
+        guard !pending, phase == .open, isLocalVault else { return false }
+        let current = revision
+        pending = true
+        alert = nil
+        defer { if current == revision { pending = false } }
+        do {
+            let result = try await session.reconnectLocalVault(at: url)
+            guard current == revision else { return false }
+            localVaultURL = url
+            server = "local://\(url.path)"
+            lastSyncError = nil
+            present(result)
+            return true
+        } catch {
+            if current == revision {
+                let message = readable(error)
+                lastSyncError = message
+                alert = message
+            }
+            return false
+        }
+    }
+
+    func pickAndReconnectLocalVault(completion: ((Bool) -> Void)? = nil) {
+        guard !pending, phase == .open, isLocalVault else {
+            completion?(false)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.title = L10n("auth.local.choose_file")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if let dir = localVaultURL?.deletingLastPathComponent() {
+            panel.directoryURL = dir
+        }
+        guard panel.runModal() == .OK, let url = panel.url else {
+            completion?(false)
+            return
+        }
+        Task {
+            let ok = await reconnectLocalVault(at: url)
+            completion?(ok)
+        }
+    }
+
     func watchForVaultChanges() async {
         guard !isLocalVault else { return }
         let current = revision

@@ -240,6 +240,7 @@ public actor VaultSession {
     private var pendingPasskeyOffer: PendingPasskeyOffer?
     private var notification: (id: UUID, task: Task<Void, Error>)?
     private var localTransport: LocalVaultTransport?
+    private var offlineLocalEnvelopeKey: SymmetricKey?
     private var localVaultPath: URL?
     private var activeKeyfileData: Data?
     private var cachedKeyfileData: Data?
@@ -414,6 +415,39 @@ public actor VaultSession {
         localVaultPath ?? storage.resolveLocalVaultBookmark()
     }
 
+    private func candidateLocalVaultURLs(snapshot: Snapshot? = nil) -> [URL] {
+        var candidates: [URL] = []
+        if let bookmarked = storage.resolveLocalVaultBookmark() {
+            candidates.append(bookmarked)
+        }
+        if let cached = localVaultPath {
+            candidates.append(cached)
+        }
+        if let server = (snapshot ?? stored?.snapshot)?.account.server,
+           server.hasPrefix("local://") {
+            let rawPath = String(server.dropFirst("local://".count))
+            if !rawPath.isEmpty {
+                let fallbackURL = URL(fileURLWithPath: rawPath)
+                if !candidates.contains(where: { $0.standardizedFileURL == fallbackURL.standardizedFileURL }) {
+                    candidates.append(fallbackURL)
+                }
+            }
+        }
+        return candidates
+    }
+
+    private nonisolated static func readFirstAvailableLocalVault(candidates: [URL]) -> (url: URL, diskBytes: Data)? {
+        for candidate in candidates {
+            do {
+                let diskBytes = try LocalVaultEnvelope.coordinatedRead(at: candidate)
+                return (candidate, diskBytes)
+            } catch {
+                logger.warning("localVault.readFailed file=\(candidate.lastPathComponent, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            }
+        }
+        return nil
+    }
+
     private var testTransportOverride: (any VaultTransport)?
 
     func setTestTransportOverride(_ transport: (any VaultTransport)?) {
@@ -429,7 +463,9 @@ public actor VaultSession {
             return testTransportOverride
         }
         if snapshot.account.isLocal {
-            guard let localTransport else { throw PilotError.locked }
+            guard let localTransport else {
+                throw opened != nil ? PilotError.localVaultOffline : PilotError.locked
+            }
             return localTransport
         }
         return try ReadOnlyTransport(endpoint: VaultEndpoint(snapshot.account.server), fixtureCA: fixtureCA)
@@ -672,6 +708,7 @@ public actor VaultSession {
         stored = cached
         enrolled = true
         localTransport = transport
+        offlineLocalEnvelopeKey = nil
         localVaultPath = url
         activeKeyfileData = keyfileData
         cachedKeyfileData = keyfileData
@@ -768,10 +805,70 @@ public actor VaultSession {
         stored = cached
         enrolled = true
         localTransport = transport
+        offlineLocalEnvelopeKey = nil
         localVaultPath = url
         activeKeyfileData = keyfileData
         cachedKeyfileData = keyfileData
         opened = OpenVault(vault: vault, key: key, access: "local", expires: .distantFuture, stale: false)
+        return try presentation()
+    }
+
+    /// Reconnects an already-unlocked local vault (typically after falling back to read-only offline mode)
+    /// to a user-selected file URL, verifying the vault matches the active account and restoring full read-write access.
+    public func reconnectLocalVault(at url: URL) async throws -> VaultPresentation {
+        guard let stored, let current = opened, stored.snapshot.account.isLocal else {
+            throw PilotError.locked
+        }
+        guard let envKey = offlineLocalEnvelopeKey ?? localTransport?.envelopeKey else {
+            throw PilotError.reauthenticate
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+
+        let snapshot = stored.snapshot
+        let key = current.key
+        let reconnected = try await Task.detached(priority: .userInitiated) { () -> (LocalVaultTransport, Snapshot, DecryptedVault) in
+            let diskBytes = try LocalVaultEnvelope.coordinatedRead(at: url)
+            let (header, plaintext) = try LocalVaultEnvelope.open(envelopeData: diskBytes, key: envKey)
+            let meta = try SyncMetadata.validated(plaintext)
+            guard meta.profile.id == snapshot.account.id else {
+                throw PilotError.invalidSnapshot
+            }
+            let diskHash = Data(SHA256.hash(data: diskBytes))
+            let transport = LocalVaultTransport(
+                fileURL: url, envelopeKey: envKey, kdf: header.kdf, saltB64: header.salt,
+                hasKeyfile: header.hasKeyfile == true, payload: plaintext, diskHash: diskHash
+            )
+            let updatedAccount = Account(
+                server: "local://\(url.path)",
+                id: snapshot.account.id,
+                email: snapshot.account.email,
+                device: snapshot.account.device,
+                isLocal: true
+            )
+            let fresh = Snapshot(
+                account: updatedAccount,
+                settings: header.kdf.passwordSettings,
+                wrappedKey: snapshot.wrappedKey,
+                payload: plaintext,
+                localKDF: header.kdf,
+                localSalt: header.salt,
+                localHasKeyfile: header.hasKeyfile == true
+            )
+            try fresh.validate()
+            let vault = try NativeSDK.decrypt(fresh, key: key, allowShared: true)
+            return (transport, fresh, vault)
+        }.value
+        try checked(operation)
+
+        let replacement = StoredVault(snapshot: reconnected.1, refresh: "", touchIDEnrollment: stored.touchIDEnrollment)
+        try storage.saveLocalVaultBookmark(for: url)
+        try? storage.save(replacement)
+        self.stored = replacement
+        localTransport = reconnected.0
+        offlineLocalEnvelopeKey = nil
+        localVaultPath = url
+        opened = OpenVault(vault: reconnected.2, key: key, access: "local", expires: .distantFuture, stale: false)
         return try presentation()
     }
 
@@ -1386,8 +1483,9 @@ public actor VaultSession {
         let ownerToken = try ownStore(refreshIfReacquired: true)
         defer { if opened == nil { releaseStoreOwnerIfIOS(token: ownerToken) } }
         if stored?.snapshot.account.isLocal == true || (stored == nil && localVaultPath != nil) {
-            if let url = localVaultURL(), (try? LocalVaultEnvelope.coordinatedRead(at: url)) != nil {
-                return try await openLocalVault(at: url, password: password, keyfileData: keyfileData)
+            let candidates = candidateLocalVaultURLs()
+            if let readable = Self.readFirstAvailableLocalVault(candidates: candidates) {
+                return try await openLocalVault(at: readable.url, password: password, keyfileData: keyfileData)
             }
             guard let stored, stored.snapshot.account.isLocal else { throw PilotError.reauthenticate }
             guard let kdf = stored.snapshot.localKDF, let salt = stored.snapshot.localSalt else {
@@ -1403,14 +1501,16 @@ public actor VaultSession {
             let snapshot = stored.snapshot
             let openedData = try await Task.detached(priority: .userInitiated) {
                 let derived = try NativeSDK.deriveLocalKeys(password: password, saltB64: effectiveSalt, kdf: kdf)
+                let envKey = Data(base64Encoded: derived.envelopeKey).flatMap { $0.count == 32 ? SymmetricKey(data: $0) : nil }
                 let key = try LocalVaultKey(masterKeyB64: derived.masterKey, wrappedKey: snapshot.wrappedKey)
                 let vault = try NativeSDK.decrypt(snapshot, key: key, allowShared: true)
-                return (key: key, vault: vault)
+                return (key: key, vault: vault, envelopeKey: envKey)
             }.value
             try checked(operation)
             localTransport = nil
+            offlineLocalEnvelopeKey = openedData.envelopeKey
             activeKeyfileData = keyfileData
-        cachedKeyfileData = keyfileData
+            cachedKeyfileData = keyfileData
             opened = OpenVault(vault: openedData.vault, key: openedData.key, access: "local", expires: .distantFuture, stale: true)
             _ok = true
             return try presentation()
@@ -1451,7 +1551,7 @@ public actor VaultSession {
             keyBytes = bytes
         }
         defer { keyBytes.resetBytes(in: keyBytes.indices) }
-        var envBytes: Data? = localTransport?.envelopeKey.withUnsafeBytes { Data($0) }
+        var envBytes: Data? = (localTransport?.envelopeKey ?? offlineLocalEnvelopeKey)?.withUnsafeBytes { Data($0) }
         defer {
             if var bytes = envBytes {
                 bytes.resetBytes(in: bytes.indices)
@@ -1499,31 +1599,30 @@ public actor VaultSession {
         defer { finish(operation) }
         let snapshot = stored.snapshot
         let accountKey = pinAccountKey(for: snapshot)
-        let localURL = snapshot.account.isLocal ? localVaultURL() : nil
-        let result = try await Task.detached(priority: .userInitiated) { () -> (LocalVaultKey, DecryptedVault, LocalVaultTransport?, Snapshot, Data?) in
+        let localCandidates = snapshot.account.isLocal ? candidateLocalVaultURLs(snapshot: snapshot) : []
+        let result = try await Task.detached(priority: .userInitiated) { () -> (LocalVaultKey, DecryptedVault, LocalVaultTransport?, Snapshot, Data?, SymmetricKey?) in
             var raw = try PINUnlockStore.shared.unlock(pin: pin, accountKey: accountKey)
             defer { raw.resetBytes(in: raw.indices) }
             let payload = try JSONDecoder().decode(PINPayload.self, from: raw)
             let key = try LocalVaultKey(protectedBytes: payload.keyBytes)
+            let envKey = payload.envelopeKeyBytes.flatMap { $0.count == 32 ? SymmetricKey(data: $0) : nil }
             if snapshot.account.isLocal,
-               let url = localURL,
-               let envData = payload.envelopeKeyBytes, envData.count == 32,
-               let diskBytes = try? LocalVaultEnvelope.coordinatedRead(at: url),
-               let (header, plaintext) = try? LocalVaultEnvelope.open(envelopeData: diskBytes, key: SymmetricKey(data: envData)) {
-                let envKey = SymmetricKey(data: envData)
-                let diskHash = Data(SHA256.hash(data: diskBytes))
+               let envKey,
+               let readable = Self.readFirstAvailableLocalVault(candidates: localCandidates),
+               let (header, plaintext) = try? LocalVaultEnvelope.open(envelopeData: readable.diskBytes, key: envKey) {
+                let diskHash = Data(SHA256.hash(data: readable.diskBytes))
                 let transport = LocalVaultTransport(
-                    fileURL: url, envelopeKey: envKey, kdf: header.kdf, saltB64: header.salt,
+                    fileURL: readable.url, envelopeKey: envKey, kdf: header.kdf, saltB64: header.salt,
                     hasKeyfile: header.hasKeyfile == true, payload: plaintext, diskHash: diskHash
                 )
                 let fresh = Snapshot(account: snapshot.account, settings: header.kdf.passwordSettings,
                                      wrappedKey: snapshot.wrappedKey, payload: plaintext,
                                      localKDF: header.kdf, localSalt: header.salt, localHasKeyfile: header.hasKeyfile == true)
                 let vault = try NativeSDK.decrypt(fresh, key: key, allowShared: true)
-                return (key, vault, transport, fresh, payload.keyfileData)
+                return (key, vault, transport, fresh, payload.keyfileData, nil)
             }
             let vault = try NativeSDK.decrypt(snapshot, key: key, allowShared: snapshot.account.isLocal)
-            return (key, vault, nil, snapshot, payload.keyfileData)
+            return (key, vault, nil, snapshot, payload.keyfileData, envKey)
         }.value
         try checked(operation)
         if snapshot.account.isLocal {
@@ -1532,9 +1631,12 @@ public actor VaultSession {
                 throw PilotError.reauthenticate
             }
             localTransport = result.2
+            offlineLocalEnvelopeKey = result.2 == nil ? result.5 : nil
             activeKeyfileData = restoredKeyfile
             cachedKeyfileData = restoredKeyfile
-            if result.2 != nil {
+            if let transport = result.2 {
+                localVaultPath = transport.fileURL
+                try? storage.saveLocalVaultBookmark(for: transport.fileURL)
                 let refreshed = StoredVault(snapshot: result.3, refresh: "", touchIDEnrollment: stored.touchIDEnrollment)
                 try? storage.save(refreshed)
                 self.stored = refreshed
@@ -1580,7 +1682,7 @@ public actor VaultSession {
         }
         try storage.enrollTouchID(
             key,
-            envelopeKey: localTransport?.envelopeKey,
+            envelopeKey: localTransport?.envelopeKey ?? offlineLocalEnvelopeKey,
             keyfileData: enrolledKeyfile,
             snapshot: snapshot,
             enrollment: enrollment
@@ -1636,30 +1738,32 @@ public actor VaultSession {
         }
         let storage = storage
         let snapshot = stored.snapshot
-        let localURL = snapshot.account.isLocal ? localVaultURL() : nil
-        let result = try await Task.detached(priority: .userInitiated) { () -> (LocalVaultKey, DecryptedVault, LocalVaultTransport?, Snapshot, Data?) in
+        let localCandidates = snapshot.account.isLocal ? candidateLocalVaultURLs(snapshot: snapshot) : []
+        let result = try await Task.detached(priority: .userInitiated) { () -> (LocalVaultKey, DecryptedVault, LocalVaultTransport?, Snapshot, Data?, SymmetricKey?) in
             let key = try await storage.unlockTouchID(snapshot: snapshot, enrollment: enrollment, prompt: prompt)
             let keyfileData = snapshot.account.isLocal
                 ? storage.unlockTouchIDKeyfile(snapshot: snapshot, enrollment: enrollment, prompt: prompt)
                 : nil
+            let envKey = snapshot.account.isLocal
+                ? storage.unlockTouchIDEnvelope(snapshot: snapshot, enrollment: enrollment, prompt: prompt)
+                : nil
             if snapshot.account.isLocal,
-               let url = localURL,
-               let envKey = storage.unlockTouchIDEnvelope(snapshot: snapshot, enrollment: enrollment, prompt: prompt),
-               let diskBytes = try? LocalVaultEnvelope.coordinatedRead(at: url),
-               let (header, plaintext) = try? LocalVaultEnvelope.open(envelopeData: diskBytes, key: envKey) {
-                let diskHash = Data(SHA256.hash(data: diskBytes))
+               let envKey,
+               let readable = Self.readFirstAvailableLocalVault(candidates: localCandidates),
+               let (header, plaintext) = try? LocalVaultEnvelope.open(envelopeData: readable.diskBytes, key: envKey) {
+                let diskHash = Data(SHA256.hash(data: readable.diskBytes))
                 let transport = LocalVaultTransport(
-                    fileURL: url, envelopeKey: envKey, kdf: header.kdf, saltB64: header.salt,
+                    fileURL: readable.url, envelopeKey: envKey, kdf: header.kdf, saltB64: header.salt,
                     hasKeyfile: header.hasKeyfile == true, payload: plaintext, diskHash: diskHash
                 )
                 let fresh = Snapshot(account: snapshot.account, settings: header.kdf.passwordSettings,
                                      wrappedKey: snapshot.wrappedKey, payload: plaintext,
                                      localKDF: header.kdf, localSalt: header.salt, localHasKeyfile: header.hasKeyfile == true)
                 let vault = try NativeSDK.decrypt(fresh, key: key, allowShared: true)
-                return (key, vault, transport, fresh, keyfileData)
+                return (key, vault, transport, fresh, keyfileData, nil)
             }
             let vault = try NativeSDK.decrypt(snapshot, key: key, allowShared: snapshot.account.isLocal)
-            return (key, vault, nil, snapshot, keyfileData)
+            return (key, vault, nil, snapshot, keyfileData, envKey)
         }.value
         try checked(operation)
         if snapshot.account.isLocal {
@@ -1668,9 +1772,12 @@ public actor VaultSession {
                 throw PilotError.reauthenticate
             }
             localTransport = result.2
+            offlineLocalEnvelopeKey = result.2 == nil ? result.5 : nil
             activeKeyfileData = restoredKeyfile
             cachedKeyfileData = restoredKeyfile
-            if result.2 != nil {
+            if let transport = result.2 {
+                localVaultPath = transport.fileURL
+                try? storage.saveLocalVaultBookmark(for: transport.fileURL)
                 let refreshed = StoredVault(snapshot: result.3, refresh: "", touchIDEnrollment: enrollment)
                 try? storage.save(refreshed)
                 self.stored = refreshed
@@ -1701,6 +1808,44 @@ public actor VaultSession {
         cancelDisclosureSync()
         do {
             if stored.snapshot.account.isLocal {
+                if localTransport == nil, let envKey = offlineLocalEnvelopeKey {
+                    let candidates = candidateLocalVaultURLs(snapshot: stored.snapshot)
+                    let snapshot = stored.snapshot
+                    let key = current.key
+                    let reconnected = try await Task.detached(priority: .userInitiated) { () -> (LocalVaultTransport, Snapshot, DecryptedVault)? in
+                        guard let readable = Self.readFirstAvailableLocalVault(candidates: candidates) else {
+                            return nil
+                        }
+                        let (header, plaintext) = try LocalVaultEnvelope.open(envelopeData: readable.diskBytes, key: envKey)
+                        let meta = try SyncMetadata.validated(plaintext)
+                        guard meta.profile.id == snapshot.account.id else {
+                            throw PilotError.invalidSnapshot
+                        }
+                        let diskHash = Data(SHA256.hash(data: readable.diskBytes))
+                        let transport = LocalVaultTransport(
+                            fileURL: readable.url, envelopeKey: envKey, kdf: header.kdf, saltB64: header.salt,
+                            hasKeyfile: header.hasKeyfile == true, payload: plaintext, diskHash: diskHash
+                        )
+                        let fresh = Snapshot(account: snapshot.account, settings: header.kdf.passwordSettings,
+                                             wrappedKey: snapshot.wrappedKey, payload: plaintext,
+                                             localKDF: header.kdf, localSalt: header.salt, localHasKeyfile: header.hasKeyfile == true)
+                        let vault = try NativeSDK.decrypt(fresh, key: key, allowShared: true)
+                        return (transport, fresh, vault)
+                    }.value
+                    try checked(operation)
+                    if let (transport, fresh, vault) = reconnected {
+                        localTransport = transport
+                        offlineLocalEnvelopeKey = nil
+                        localVaultPath = transport.fileURL
+                        try? storage.saveLocalVaultBookmark(for: transport.fileURL)
+                        let replacement = StoredVault(snapshot: fresh, refresh: "", touchIDEnrollment: stored.touchIDEnrollment)
+                        try? storage.save(replacement)
+                        self.stored = replacement
+                        opened = OpenVault(vault: vault, key: key, access: "local", expires: .distantFuture, stale: false)
+                        _ok = true
+                        return try presentation()
+                    }
+                }
                 let transport = try makeTransport(for: stored.snapshot)
                 let (data, status) = try await transport.send(.sync, token: "local")
                 try checked(operation)
@@ -3831,6 +3976,7 @@ public actor VaultSession {
         resumeSyncWaiters()
         opened = nil
         localTransport = nil
+        offlineLocalEnvelopeKey = nil
         activeKeyfileData = nil
         pendingItemEdit = nil
         pendingPasskeyOffer = nil

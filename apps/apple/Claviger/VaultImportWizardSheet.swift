@@ -287,9 +287,22 @@ struct VaultImportWizardSheet: View {
             }
 
             if let parseError {
-                Label(parseError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
+                    Label(parseError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                    if model.isLocalVault && model.vault?.stale == true {
+                        Button(L10n("auth.local.choose_file"), systemImage: "folder") {
+                            model.pickAndReconnectLocalVault { reconnected in
+                                if reconnected {
+                                    self.parseError = nil
+                                }
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
             }
         }
     }

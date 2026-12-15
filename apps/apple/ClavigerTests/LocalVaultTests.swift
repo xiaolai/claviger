@@ -362,3 +362,164 @@ import Testing
     #expect(!afterReopenPIN.enrolled)
     try await session.logOut()
 }
+
+@Test func localVaultReunlockRecoversReadWriteAfterAtomicReplaceAndLock() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-issue8-reunlock-\(UUID().uuidString)")
+    let stateDir = dir.appendingPathComponent("state")
+    let vaultFile = dir.appendingPathComponent("vault-backup.dat")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple!"
+    let fastKDF = LocalVaultKDF(type: 0, iterations: 5000)
+
+    var session: VaultSession? = VaultSession(stateDirectory: stateDir)
+    let created = try await session!.createLocalVault(at: vaultFile, password: password, kdf: fastKDF)
+    #expect(!created.stale)
+
+    // First import (triggers coordinatedUpdate / replaceItemAt)
+    let firstCSV = """
+    Title,URL,Username,Password,Notes,OTPAuth
+    1Password Login,https://example.com,alice@example.com,first-import-password,from 1pux,
+    """
+    let firstPlan = try VaultImporter.parse(
+        data: Data(firstCSV.utf8),
+        fileName: "first.csv",
+        format: .applePasswordsCSV
+    )
+    let firstImport = try await session!.importPlan(firstPlan)
+    #expect(firstImport.importedCount == 1)
+
+    // Lock and re-unlock in the same session
+    await session!.lock()
+    let reunlocked = try await session!.unlock(password: password)
+    #expect(!reunlocked.stale)
+    #expect(reunlocked.items.count == 1)
+
+    // Second import (e.g., Apple Passwords CSV) must succeed immediately without falling back to offline mode
+    let secondCSV = """
+    Title,URL,Username,Password,Notes,OTPAuth
+    Apple Passwords Login,https://apple.example.org,bob@example.org,second-import-password,from csv,
+    """
+    let secondPlan = try VaultImporter.parse(
+        data: Data(secondCSV.utf8),
+        fileName: "passwords.csv",
+        format: .applePasswordsCSV
+    )
+    let secondImport = try await session!.importPlan(secondPlan)
+    #expect(secondImport.importedCount == 1)
+
+    // Lock and release session (simulating app quit + relaunch + bookmark resolution)
+    await session!.lock()
+    session = nil
+    let relaunched = VaultSession(stateDirectory: stateDir)
+    _ = try await relaunched.restore()
+    let relaunchedOpen = try await relaunched.unlock(password: password)
+    #expect(!relaunchedOpen.stale)
+    #expect(relaunchedOpen.items.count == 2)
+
+    try await relaunched.logOut()
+}
+
+@Test func localVaultOfflineReadOnlyEmitsLocalVaultOfflineAndRecoversViaSyncAndReconnect() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-issue8-offline-\(UUID().uuidString)")
+    let stateDir = dir.appendingPathComponent("state")
+    let vaultFile = dir.appendingPathComponent("vault-backup.dat")
+    let parkedFile = dir.appendingPathComponent("vault-backup-parked.dat")
+    let movedFile = dir.appendingPathComponent("vault-backup-moved.dat")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple!"
+    let fastKDF = LocalVaultKDF(type: 0, iterations: 5000)
+
+    let session = VaultSession(stateDirectory: stateDir)
+    _ = try await session.createLocalVault(at: vaultFile, password: password, kdf: fastKDF)
+    _ = try await session.createItem(
+        name: "Existing Item",
+        notes: "cached offline",
+        details: .login(NewLogin(username: "user@example.com", password: "secret", website: "https://example.com"))
+    )
+    _ = try await session.acknowledgeCreate()
+    await session.lock()
+
+    // Simulate vault file temporarily unreachable (e.g., evicted/disconnected iCloud Drive file)
+    try FileManager.default.moveItem(at: vaultFile, to: parkedFile)
+    // Also remove bookmark so stale bookmark cannot follow the parked file across rename
+    try? FileManager.default.removeItem(at: stateDir.appendingPathComponent("local-vault.bookmark"))
+
+    let offlineOpen = try await session.unlock(password: password)
+    #expect(offlineOpen.stale)
+    #expect(offlineOpen.items.count == 1)
+
+    let importCSV = """
+    Title,URL,Username,Password,Notes,OTPAuth
+    CSV Entry,https://csv.example.com,csv@example.com,csv-password,,
+    """
+    let importPlan = try VaultImporter.parse(
+        data: Data(importCSV.utf8),
+        fileName: "apple-passwords.csv",
+        format: .applePasswordsCSV
+    )
+
+    // Import while offline must throw .localVaultOffline (NEVER misleading .locked)
+    await #expect(throws: PilotError.localVaultOffline) {
+        _ = try await session.importPlan(importPlan)
+    }
+    let description = try #require(PilotError.localVaultOffline.errorDescription)
+    #expect(!description.contains("Unlock the vault"))
+    #expect(description.lowercased().contains("read-only offline"))
+
+    // Sync while still unreachable must also throw .localVaultOffline
+    await #expect(throws: PilotError.localVaultOffline) {
+        _ = try await session.sync()
+    }
+
+    // Restore file to original path: sync() must automatically reconnect and restore read-write access
+    try FileManager.default.moveItem(at: parkedFile, to: vaultFile)
+    let synced = try await session.sync()
+    #expect(!synced.stale)
+    let importedAfterSync = try await session.importPlan(importPlan)
+    #expect(importedAfterSync.importedCount == 1)
+
+    // Test explicit reconnectLocalVault(at:) when file has moved to a new path
+    await session.lock()
+    try FileManager.default.moveItem(at: vaultFile, to: movedFile)
+    try? FileManager.default.removeItem(at: stateDir.appendingPathComponent("local-vault.bookmark"))
+
+    let offlineAgain = try await session.unlock(password: password)
+    #expect(offlineAgain.stale)
+    await #expect(throws: PilotError.localVaultOffline) {
+        _ = try await session.sync()
+    }
+
+    // Wrong vault file must be rejected
+    let otherFile = dir.appendingPathComponent("other.dat")
+    let otherSession = VaultSession(stateDirectory: dir.appendingPathComponent("other-state"))
+    _ = try await otherSession.createLocalVault(at: otherFile, password: password, kdf: fastKDF)
+    await otherSession.lock()
+    await #expect(throws: Error.self) {
+        _ = try await session.reconnectLocalVault(at: otherFile)
+    }
+
+    // Reconnecting to the moved vault file succeeds without signing out
+    let reconnected = try await session.reconnectLocalVault(at: movedFile)
+    #expect(!reconnected.stale)
+    #expect(reconnected.items.count == 2)
+    #expect(await session.localVaultURL()?.standardizedFileURL.resolvingSymlinksInPath() == movedFile.standardizedFileURL.resolvingSymlinksInPath())
+
+    // Subsequent write/import persists to the reconnected file
+    let postReconnectCSV = """
+    Title,URL,Username,Password,Notes,OTPAuth
+    Post-Reconnect Entry,https://after.example.com,after@example.com,after-password,,
+    """
+    let postReconnectPlan = try VaultImporter.parse(
+        data: Data(postReconnectCSV.utf8),
+        fileName: "after.csv",
+        format: .applePasswordsCSV
+    )
+    let importedAfterReconnect = try await session.importPlan(postReconnectPlan)
+    #expect(importedAfterReconnect.importedCount == 1)
+
+    try await session.logOut()
+}

@@ -180,6 +180,11 @@ public struct LocalVaultEnvelope: Codable, Equatable, Sendable {
     public static func coordinatedRead(at url: URL) throws -> Data {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+           values.isUbiquitousItem == true,
+           values.ubiquitousItemDownloadingStatus == .notDownloaded {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        }
         var coordinatorError: NSError?
         var readResult: Result<Data, Error>?
         let coordinator = NSFileCoordinator()

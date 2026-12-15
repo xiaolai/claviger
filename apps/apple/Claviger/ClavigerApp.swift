@@ -440,7 +440,7 @@ struct ClavigerApp: App {
                     .keyboardShortcut("l")
                     .disabled(model.phase != .open)
                 Divider()
-                Button(L10n("app.menu.sign_out"), action: model.signOut)
+                Button(model.isLocalVault ? L10n("auth.local.close_vault") : L10n("app.menu.sign_out"), action: model.signOut)
                     .disabled(model.phase == .signedOut || model.pending)
             }
             CommandMenu(L10n("app.menu.item")) {

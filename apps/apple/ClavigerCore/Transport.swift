@@ -6,7 +6,7 @@ import Network
 
 public enum PilotError: String, LocalizedError, Equatable, Sendable {
     case invalidServer, invalidCredentials, invalidInput, authenticationCode, unsupportedMFA, reauthenticate, signInRequired
-    case wrongPassword, invalidSnapshot, unsupportedKey, unsupportedPolicy, storage, storeInUse, network, locked, unavailable
+    case wrongPassword, invalidSnapshot, unsupportedKey, unsupportedPolicy, storage, storeInUse, network, locked, localVaultOffline, unavailable
     case touchIDUnavailable, touchIDCancelled, extensionMemoryLimit
     case duplicateCreate, createRejected, createHistoryUnavailable
     case editUnsupported, editConflict, editUncertain, editSavedNeedsSync
@@ -31,6 +31,7 @@ public enum PilotError: String, LocalizedError, Equatable, Sendable {
         case .storeInUse: "Another Claviger instance has this vault open. Close it to continue."
         case .network: "Could not connect securely to the configured server."
         case .locked: "Unlock the vault before completing this action."
+        case .localVaultOffline: "This local vault is in read-only offline mode because the vault file could not be accessed. Reconnect or reselect the local vault file to save changes or import items."
         case .unavailable: "This action is unavailable for the selected item."
         case .duplicateCreate: "A save for this exact draft is still unconfirmed. Check your vault before recreating the item."
         case .createRejected: "Vaultwarden rejected this save. The draft is still available."

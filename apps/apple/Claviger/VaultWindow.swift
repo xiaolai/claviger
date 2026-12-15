@@ -1035,12 +1035,22 @@ struct VaultWindow: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Button(L10n("vault.toolbar.sync_now"), systemImage: "arrow.clockwise") {
-                                    syncStatusPopover = false
-                                    model.sync()
+                                HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                                    Button(L10n("vault.toolbar.sync_now"), systemImage: "arrow.clockwise") {
+                                        syncStatusPopover = false
+                                        model.sync()
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(model.pending || model.syncing)
+                                    if model.isLocalVault && vault.stale {
+                                        Button(L10n("auth.local.choose_file"), systemImage: "folder") {
+                                            syncStatusPopover = false
+                                            model.pickAndReconnectLocalVault()
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .disabled(model.pending || model.syncing)
+                                    }
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(model.pending || model.syncing)
                             }
                             .padding(ClavigerMetrics.Spacing.md)
                             .frame(width: ClavigerMetrics.Popover.syncStatusWidth,
