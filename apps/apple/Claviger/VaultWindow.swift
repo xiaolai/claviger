@@ -184,8 +184,8 @@ struct VaultWindow: View {
         .sheet(isPresented: $model.generatorOpen, onDismiss: { model.generatedPassword = "" }) {
             GeneratorView(model: model)
         }
-        .sheet(isPresented: $model.newItemOpen) {
-            NewItemSheet(model: model)
+        .sheet(isPresented: $model.newItemOpen, onDismiss: { model.pendingOTPAuthPayload = nil }) {
+            NewItemSheet(model: model, initialOTPAuth: model.pendingOTPAuthPayload)
         }
         .sheet(isPresented: $model.importWizardOpen) {
             VaultImportWizardSheet(model: model)
@@ -2950,6 +2950,14 @@ private struct NewItemSheet: View {
     @State private var saving = false
     @State private var confirmDiscard = false
 
+    init(model: VaultModel, initialOTPAuth: OTPAuthPayload? = nil) {
+        self.model = model
+        _kind = State(initialValue: .login)
+        _name = State(initialValue: initialOTPAuth?.suggestedName ?? "")
+        _username = State(initialValue: initialOTPAuth?.account ?? "")
+        _totp = State(initialValue: initialOTPAuth?.rawValue ?? "")
+    }
+
     private var hasUnsavedInput: Bool {
         !name.isEmpty || !username.isEmpty || !password.isEmpty || !totp.isEmpty || !notes.isEmpty ||
         !cardFields.values.allSatisfy(\.isEmpty) || !identityFields.values.allSatisfy(\.isEmpty) ||
@@ -2960,7 +2968,7 @@ private struct NewItemSheet: View {
     private var canSave: Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty, !saving else { return false }
-        if kind == .login { return !password.isEmpty }
+        if kind == .login { return !password.isEmpty || !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         if kind == .sshKey { return !sshPrivateKey.isEmpty || !sshPublicKey.isEmpty }
         return true
     }
@@ -3231,6 +3239,17 @@ private struct NewItemSheet: View {
             }
         }
         .interactiveDismissDisabled(hasUnsavedInput)
+        .onChange(of: model.pendingOTPAuthPayload) { _, payload in
+            guard let payload else { return }
+            kind = .login
+            totp = payload.rawValue
+            if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                name = payload.suggestedName
+            }
+            if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let account = payload.account {
+                username = account
+            }
+        }
         .frame(
             minWidth: ClavigerMetrics.Sheet.editorMinWidth,
             idealWidth: ClavigerMetrics.Sheet.editorIdealWidth,
@@ -3246,7 +3265,8 @@ private struct NewItemSheet: View {
         switch kind {
         case .login:
             let primaryWebsite = uris.first?.uri.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            details = .login(.init(username: username, password: password, website: primaryWebsite))
+            let hasTOTP = !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            details = .login(.init(username: username, password: password, website: primaryWebsite, hasTOTP: hasTOTP))
         case .card:
             details = .personal(.init(kind: .card, fields: cardFields))
         case .identity:

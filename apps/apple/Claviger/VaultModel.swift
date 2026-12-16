@@ -101,6 +101,7 @@ final class VaultModel {
     var quickAccessOpenItemRequest: (token: UUID, itemID: UUID)?
     var generatorOpen = false
     var newItemOpen = false
+    var pendingOTPAuthPayload: OTPAuthPayload?
     var importWizardOpen = false
     var mountVaultSheetOpen = false
     var editItemTarget: UUID?
@@ -1998,6 +1999,7 @@ final class VaultModel {
             touchIDCanEnroll = false
             touchIDEnrolled = false
             pinEnrolled = false
+            pendingOTPAuthPayload = nil
         }
         selection = nil
         vault = nil
@@ -2019,6 +2021,23 @@ final class VaultModel {
         largeTypeItemTarget = nil
         clipboard.clear()
         onPhaseChanged?(phase)
+    }
+
+    @discardableResult
+    func handleIncomingURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "otpauth" || scheme == "apple-otpauth" else {
+            return false
+        }
+        guard let payload = OTPAuthPayload.parse(url), payload.type == "totp" else {
+            alert = L10n("otp.error.no_qr_clipboard")
+            return false
+        }
+        pendingOTPAuthPayload = payload
+        if phase == .open {
+            newItemOpen = true
+        }
+        return true
     }
 
     private func readable(_ error: Error) -> String {

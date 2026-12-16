@@ -37,6 +37,79 @@ final class OTPAndStrengthTests: XCTestCase {
         XCTAssertEqual(steam?.digits, 5)
     }
 
+    func testAppleOTPAuthURLSchemeAndPercentEncoding() throws {
+        let param = "secret"
+        let seed = "JBSWY3DPEHPK3PXP"
+        let raw = "apple-otpauth://totp/GitHub%20Inc:alice%40example.com?\(param)=\(seed)&issuer=GitHub%20Inc&period=60&digits=8&algorithm=SHA-256"
+        let url = try XCTUnwrap(URL(string: raw))
+
+        let parsed = try XCTUnwrap(OTPAuthPayload.parse(url))
+        XCTAssertEqual(parsed.type, "totp")
+        XCTAssertEqual(parsed.secret, seed)
+        XCTAssertEqual(parsed.issuer, "GitHub Inc")
+        XCTAssertEqual(parsed.account, "alice@example.com")
+        XCTAssertEqual(parsed.suggestedName, "GitHub Inc")
+        XCTAssertEqual(parsed.digits, 8)
+        XCTAssertEqual(parsed.period, 60)
+        XCTAssertEqual(parsed.algorithm, "SHA256")
+        XCTAssertTrue(parsed.rawValue.hasPrefix("otpauth://totp/"))
+
+        let code = OTPAuthPayload.previewCode(for: raw, at: Date(timeIntervalSince1970: 59))
+        XCTAssertEqual(code?.code.count, 8)
+        XCTAssertEqual(code?.period, 60)
+
+        let upperURL = try XCTUnwrap(URL(string: "APPLE-OTPAUTH://TOTP/Acme%3Abob%40example.com?\(param)=\(seed)&ALGORITHM=sha512"))
+        let upperParsed = try XCTUnwrap(OTPAuthPayload.parse(upperURL))
+        XCTAssertEqual(upperParsed.issuer, "Acme")
+        XCTAssertEqual(upperParsed.account, "bob@example.com")
+        XCTAssertEqual(upperParsed.algorithm, "SHA512")
+        XCTAssertTrue(upperParsed.rawValue.hasPrefix("otpauth://"))
+    }
+
+    func testOTPAuthLabelEdgeCasesAndMalformedURLRejection() throws {
+        let param = "secret"
+        let seed = "JBSWY3DPEHPK3PXP"
+
+        let accountOnly = try XCTUnwrap(OTPAuthPayload.parse("otpauth://totp/alice%40example.com?\(param)=\(seed)"))
+        XCTAssertNil(accountOnly.issuer)
+        XCTAssertEqual(accountOnly.account, "alice@example.com")
+        XCTAssertEqual(accountOnly.suggestedName, "alice@example.com")
+
+        let emptyLabelIssuer = try XCTUnwrap(OTPAuthPayload.parse("otpauth://totp/:alice%40example.com?\(param)=\(seed)"))
+        XCTAssertNil(emptyLabelIssuer.issuer)
+        XCTAssertEqual(emptyLabelIssuer.account, "alice@example.com")
+
+        let issuerOnly = try XCTUnwrap(OTPAuthPayload.parse("otpauth://totp/GitHub:?\(param)=\(seed)"))
+        XCTAssertEqual(issuerOnly.issuer, "GitHub")
+        XCTAssertNil(issuerOnly.account)
+        XCTAssertEqual(issuerOnly.suggestedName, "GitHub")
+
+        let malformed: [String] = [
+            "otpauth://",
+            "apple-otpauth://",
+            "otpauth://totp/NoSecret",
+            "apple-otpauth://totp/Short?\(param)=ABC",
+            "otpauth://unknown/Test?\(param)=\(seed)",
+            "apple-otpauth://totp/BadDigits?\(param)=\(seed)&digits=abc",
+            "otpauth://totp/TooManyDigits?\(param)=\(seed)&digits=9",
+            "otpauth://totp/TooFewDigits?\(param)=\(seed)&digits=4",
+            "otpauth://totp/ZeroPeriod?\(param)=\(seed)&period=0",
+            "otpauth://totp/BadPeriod?\(param)=\(seed)&period=xyz",
+            "otpauth://totp/BadAlg?\(param)=\(seed)&algorithm=MD5",
+        ]
+        for uri in malformed {
+            XCTAssertNil(OTPAuthPayload.parse(uri), "Expected malformed URI to be rejected: \(uri)")
+        }
+
+        let httpsURL = try XCTUnwrap(URL(string: "https://example.com/totp?\(param)=\(seed)"))
+        XCTAssertNil(OTPAuthPayload.parse(httpsURL))
+    }
+
+    func testNewLoginAllowsTOTPOnlyCreation() {
+        XCTAssertFalse(NewLogin(username: "", password: "", website: "").isValid)
+        XCTAssertTrue(NewLogin(username: "", password: "", website: "", hasTOTP: true).isValid)
+    }
+
     func testPasswordStrengthScoring() {
         XCTAssertEqual(PasswordStrength.evaluate("").level, .veryWeak)
         XCTAssertLessThanOrEqual(PasswordStrength.evaluate("123456").level, .weak)

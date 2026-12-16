@@ -18,6 +18,9 @@ struct ClavigerMobileApp: App {
             MobileVault(model: session)
                 .environment(\.locale, l10n.effectiveLocale)
                 .environment(\.layoutDirection, l10n.effectiveLayoutDirection)
+                .onOpenURL { url in
+                    session.handleIncomingURL(url)
+                }
                 #if CLAVIGER_FIXTURE_BUILD
                 .task { await SimulatorSDKProbe.runIfRequested() }
                 #endif
@@ -54,6 +57,7 @@ private final class MobileSession {
     private(set) var requiresTwoFactor = false
     private(set) var toastMessage: String?
     private(set) var toastTrigger = 0
+    var pendingOTPAuthPayload: OTPAuthPayload?
     var clipboardClearSeconds: Int {
         didSet {
             UserDefaults.standard.set(clipboardClearSeconds, forKey: MobileMetrics.Clipboard.clearSecondsKey)
@@ -499,16 +503,39 @@ private final class MobileSession {
         guard requestedAt == generation, !Task.isCancelled, vault != nil else { throw PilotError.locked }
     }
 
+    @discardableResult
+    func handleIncomingURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "otpauth" || scheme == "apple-otpauth" else {
+            return false
+        }
+        guard let payload = OTPAuthPayload.parse(url), payload.type == "totp" else {
+            alert = L10n("otp.error.no_qr_clipboard")
+            return false
+        }
+        pendingOTPAuthPayload = payload
+        return true
+    }
+
     #if CLAVIGER_WRITE_BUILD
-    func createItem(name: String, notes: String, details: NewItemDetails?) async -> Bool {
+    func createItem(name: String, notes: String, details: NewItemDetails?, totp: String? = nil) async -> Bool {
         guard !pending, vault?.itemCreation == .available else { return false }
+        let existingIDs = Set((vault?.items ?? []).map(\.id))
         pending = true
         alert = nil
         let version = generation
         defer { if version == generation { pending = false } }
         do {
-            let view = try await core.createItem(name: name, notes: notes, details: details)
+            var view = try await core.createItem(name: name, notes: notes, details: details)
             guard version == generation else { return false }
+            if let totp = totp?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !totp.isEmpty,
+               case .saved(let createdID) = view.itemCreation,
+               !existingIDs.contains(createdID) {
+                let draft = try await core.prepareItemEdit(item: createdID, passwordProof: nil)
+                view = try await core.saveItemEdits(draft.id, changes: [.totp(totp)])
+                guard version == generation else { return false }
+            }
             vault = view
             scheduleCredentialIndexing(for: view)
             switch view.itemCreation {
@@ -1209,17 +1236,26 @@ private struct MobileVault: View {
     var body: some View {
         #if CLAVIGER_WRITE_BUILD
         navigation
-            .sheet(item: $sheet) { sheet in
+            .sheet(item: $sheet, onDismiss: { model.pendingOTPAuthPayload = nil }) { sheet in
                 switch sheet {
                 case .lifecycle: MobileLifecycleSheet(model: model)
-                case .create: MobileCreateSheet(model: model)
+                case .create: MobileCreateSheet(model: model, initialOTPAuth: model.pendingOTPAuthPayload)
                 }
             }
             .onChange(of: selectedItemIsVisible) {
                 if !selectedItemIsVisible { path = [] }
             }
             .onChange(of: model.vault != nil) {
-                if model.vault == nil { dismissWriterControls() }
+                if model.vault == nil {
+                    dismissWriterControls()
+                } else if model.pendingOTPAuthPayload != nil, model.vault?.itemCreation == .available {
+                    sheet = .create
+                }
+            }
+            .onChange(of: model.pendingOTPAuthPayload) { _, payload in
+                if payload != nil, model.vault?.itemCreation == .available {
+                    sheet = .create
+                }
             }
             .alert(L10n("vault.save_check.close_title"), isPresented: $confirmCloseCheck) {
                 Button(L10n("vault.save_check.keep_checking"), role: .cancel) {}
@@ -5367,11 +5403,22 @@ private struct MobileCreateSheet: View {
     @State private var notes = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var totp = ""
     @State private var showsPassword = false
     @State private var showsGenerator = false
     @State private var website = ""
     @State private var personal: [String: String] = [:]
     @State private var revealedPersonal: Set<String> = []
+
+    init(model: MobileSession, initialOTPAuth: OTPAuthPayload? = nil) {
+        self.model = model
+        if let initialOTPAuth {
+            _kind = State(initialValue: .login)
+            _name = State(initialValue: initialOTPAuth.suggestedName)
+            _username = State(initialValue: initialOTPAuth.account ?? "")
+            _totp = State(initialValue: initialOTPAuth.rawValue)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -5435,6 +5482,10 @@ private struct MobileCreateSheet: View {
                             .autocorrectionDisabled()
                             .accessibilityIdentifier("CreateWebsite")
                     }
+
+                    Section(L10n("otp.field.section")) {
+                        MobileOTPFieldEditor(totp: $totp)
+                    }
                 }
 
                 if let personalKind {
@@ -5493,9 +5544,9 @@ private struct MobileCreateSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n("common.save")) {
-                        let draft = (name, notes, details)
+                        let draft = (name, notes, details, kind == .login ? totp : nil)
                         Task {
-                            if await model.createItem(name: draft.0, notes: draft.1, details: draft.2) { dismiss() }
+                            if await model.createItem(name: draft.0, notes: draft.1, details: draft.2, totp: draft.3) { dismiss() }
                         }
                     }
                     .disabled(!canSave)
@@ -5518,6 +5569,7 @@ private struct MobileCreateSheet: View {
         .onChange(of: kind) {
             username = ""
             password = ""
+            totp = ""
             showsPassword = false
             website = ""
             personal.removeAll()
@@ -5540,7 +5592,10 @@ private struct MobileCreateSheet: View {
     }
 
     private var details: NewItemDetails? {
-        if kind == .login { return .login(NewLogin(username: username, password: password, website: website)) }
+        if kind == .login {
+            let hasTOTP = !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return .login(NewLogin(username: username, password: password, website: website, hasTOTP: hasTOTP))
+        }
         return personalKind.map { .personal(NewPersonalDetails(kind: $0, fields: personal)) }
     }
 

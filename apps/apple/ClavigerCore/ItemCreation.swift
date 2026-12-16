@@ -10,11 +10,13 @@ public struct NewLogin: Sendable {
     let username: String
     let password: String
     let website: String
+    let hasTOTP: Bool
 
-    public init(username: String, password: String, website: String) {
+    public init(username: String, password: String, website: String, hasTOTP: Bool = false) {
         self.username = username
         self.password = password
         self.website = website
+        self.hasTOTP = hasTOTP
     }
 
     private static let allowedImportSchemes: Set<String> = [
@@ -26,8 +28,8 @@ public struct NewLogin: Sendable {
     public var isValid: Bool {
         guard username.utf8.count <= 2048, password.utf8.count <= 16_384,
               website.utf8.count <= 8192 else { return false }
-        // Allow empty passwords for passkey-only / SSO logins as long as username or website is present.
-        guard !password.isEmpty || !username.isEmpty || !website.isEmpty else { return false }
+        // Allow empty passwords for passkey-only / SSO / verification-code-only logins.
+        guard !password.isEmpty || !username.isEmpty || !website.isEmpty || hasTOTP else { return false }
         if website.isEmpty { return true }
         guard !website.contains(where: { $0.isWhitespace || $0 == "\\" }),
               let url = URLComponents(string: website),

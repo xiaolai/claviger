@@ -9,6 +9,8 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
     private var closeObserver: NSObjectProtocol?
     private var keyMonitor: Any?
     private weak var vaultModel: VaultModel?
+    private var openWindowHandler: (() -> Void)?
+    private var pendingIncomingURLs: [URL] = []
 
     static func isMainVaultWindow(_ window: NSWindow) -> Bool {
         guard window.canBecomeMain, window.canBecomeKey, !(window is NSPanel) else { return false }
@@ -37,12 +39,44 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func installKeyMonitor(model: VaultModel) {
+    func installKeyMonitor(model: VaultModel, openWindow: OpenWindowAction? = nil) {
         self.vaultModel = model
+        if let openWindow {
+            self.openWindowHandler = {
+                Self.showMainWindow(openWindow: openWindow)
+            }
+        }
+        if !pendingIncomingURLs.isEmpty {
+            let queued = pendingIncomingURLs
+            pendingIncomingURLs.removeAll()
+            for url in queued {
+                model.handleIncomingURL(url)
+            }
+        }
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let otpURLs = urls.filter { url in
+            guard let scheme = url.scheme?.lowercased() else { return false }
+            return scheme == "otpauth" || scheme == "apple-otpauth"
+        }
+        guard !otpURLs.isEmpty else { return }
+        if let openWindowHandler {
+            openWindowHandler()
+        } else {
+            Self.showMainWindow(openWindow: nil)
+        }
+        if let model = vaultModel {
+            for url in otpURLs {
+                model.handleIncomingURL(url)
+            }
+        } else {
+            pendingIncomingURLs.append(contentsOf: otpURLs)
         }
     }
 
@@ -267,7 +301,7 @@ struct ClavigerApp: App {
                 .frame(minWidth: ClavigerMetrics.Window.minLockedWidth,
                        minHeight: ClavigerMetrics.Window.minHeight)
                 .task {
-                    appDelegate.installKeyMonitor(model: model)
+                    appDelegate.installKeyMonitor(model: model, openWindow: openWindow)
                     if showsMenuBarExtra {
                         QuickAccessController.shared.configure(model: model) {
                             ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
@@ -325,10 +359,16 @@ struct ClavigerApp: App {
                         window.contentView?.userInterfaceLayoutDirection = dir
                     }
                 }
+                .onOpenURL { url in
+                    ClavigerAppDelegate.showMainWindow(openWindow: openWindow)
+                    model.handleIncomingURL(url)
+                }
                 .onChange(of: model.phase) {
                     if model.phase != .open {
                         touchIDSetup = false
                         vaultHealthOpen = false
+                    } else if model.pendingOTPAuthPayload != nil {
+                        model.newItemOpen = true
                     }
                 }
                 .onChange(of: model.touchIDSetupRequested) {
