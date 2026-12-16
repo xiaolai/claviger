@@ -2,6 +2,15 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.5] - 2026-12-16
+
+### Highlights
+- **Apple iCloud Drive Local Vault Re-Unlock & Offline Recovery (`#8`):**
+  - Fixed standalone local vaults stored in iCloud Drive silently falling back to read-only offline mode after lock/re-unlock by refreshing stale security-scoped bookmarks and re-establishing coordinated read-write access.
+  - Replaced the misleading `"Unlock the vault before completing this action."` error on offline local vaults with an explicit `localVaultOffline` error, and added one-click local file reconnection from the Offline status bar, Sync (`⌘R`), and Import wizard. Thanks to `@meikuaikuai` for the detailed diagnosis!
+- **Cross-Platform Security Hardening:**
+  - Hardened vault, crypto, autofill, export, regex, session-swap, and CI boundaries across Apple, Android, Web Vault, HarmonyOS NEXT, Desktop, and Rust core.
+
 ## [1.0.4] - 2026-12-14
 
 ### Highlights

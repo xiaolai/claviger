@@ -1,6 +1,6 @@
 [package]
 name = "claviger-ssh-agent"
-version = "1.0.4"
+version = "1.0.5"
 edition = "2021"
 publish = false
 description = "Pure-Rust OpenSSH keygen, parser, fingerprint inspector, and SSH_AUTH_SOCK agent for Claviger"
