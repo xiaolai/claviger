@@ -568,22 +568,29 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
         primaryWebsite: ""
     )
     #expect(leadingBlankDefault.primaryWebsite == "https://mounted.example.com")
-    #expect(leadingBlankDefault.urisToSave == nil)
+    #expect(leadingBlankDefault.urisToSave?.map(\.uri) == ["https://mounted.example.com"])
+    #expect(leadingBlankDefault.urisToSave?.map(\.match) == [nil])
 
     let leadingBlankExact = MultiVaultWorkspace.normalizedLoginCreationURIs(
         [EditableURI(uri: "", match: nil), EditableURI(uri: "https://exact.example.com", match: 3)],
         primaryWebsite: ""
     )
     #expect(leadingBlankExact.primaryWebsite == "https://exact.example.com")
-    #expect(leadingBlankExact.urisToSave?.map(\.uri) == ["https://exact.example.com"])
-    #expect(leadingBlankExact.urisToSave?.map(\.match) == [3])
+    #expect(leadingBlankExact.urisToSave == nil)
 
     let mismatchWebsite = MultiVaultWorkspace.normalizedLoginCreationURIs(
         [EditableURI(uri: "https://secondary.example.com", match: nil)],
         primaryWebsite: ""
     )
     #expect(mismatchWebsite.primaryWebsite == "https://secondary.example.com")
-    #expect(mismatchWebsite.urisToSave == nil)
+    #expect(mismatchWebsite.urisToSave?.map(\.uri) == ["https://secondary.example.com"])
+    #expect(mismatchWebsite.urisToSave?.map(\.match) == [nil])
+
+    let explicitExactMatchingPrimary = MultiVaultWorkspace.normalizedLoginCreationURIs(
+        [EditableURI(uri: "https://exact.example.com", match: 3)],
+        primaryWebsite: "https://exact.example.com"
+    )
+    #expect(explicitExactMatchingPrimary.urisToSave == nil)
 
     let explicitMismatch = MultiVaultWorkspace.normalizedLoginCreationURIs(
         [EditableURI(uri: "https://first.example.com", match: nil), EditableURI(uri: "https://second.example.com", match: 1)],
@@ -825,5 +832,75 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     #expect(throws: PilotError.unavailable) {
         _ = try AttachmentWriteEncoding.plaintextDigest(oversized)
     }
+}
+
+@Test func defaultURIMatchPersistsNilAndWeakReusedHealthFeedsWorkspaceSearch() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("uri-health.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+
+    let uris = [EditableURI(uri: "https://app.example.com/login", match: nil)]
+    let loginDetails = NewItemDetails.login(NewLogin(username: "u1", password: "short", website: "https://app.example.com/login", hasTOTP: false))
+    let extra = CreatedItemEditPlanner.buildCreationExtraEdits(
+        details: loginDetails,
+        totp: nil,
+        uris: uris,
+        customFields: [],
+        folderID: nil,
+        favorite: false,
+        reprompt: false
+    )
+    #expect(!extra.isEmpty)
+
+    let created = try await session.createItem(name: "Login One", notes: "", details: loginDetails)
+    let id1 = try #require(created.items.first?.id)
+    let draft1 = try await session.prepareItemEdit(item: id1, passwordProof: nil)
+    _ = try await session.saveItemEdits(draft1.id, changes: extra)
+    let reloadedDraft = try await session.prepareItemEdit(item: id1, passwordProof: nil)
+    #expect(reloadedDraft.uris.first?.match == nil)
+    await session.cancelItemEdit(reloadedDraft.id)
+
+    _ = try await session.createItem(
+        name: "Login Two",
+        notes: "",
+        details: .login(NewLogin(username: "u2", password: "short", website: "https://two.example.com", hasTOTP: false))
+    )
+    let health = session.passwordHealthIDs()
+    #expect(health.weak.contains(id1))
+    #expect(health.reused.contains(id1))
+
+    let pres = try await session.presentation()
+    let merged = MultiVaultWorkspace.mergedItems(primaryName: "Primary", primaryItems: pres.items, mountedVaults: [], scope: .allVaults)
+    let raw = MultiVaultWorkspace.searchRawItems(summaries: merged, inactive: [], weakIDs: health.weak, reusedIDs: health.reused)
+    let engine = OmniSearchEngine()
+    _ = engine.rebuild(items: raw)
+    #expect(engine.search(OmniSearchRequest(query: "is:weak", limit: 10)).hits.contains { $0.uuid == id1 })
+    #expect(engine.search(OmniSearchRequest(query: "is:reused", limit: 10)).hits.contains { $0.uuid == id1 })
+
+    try? await session.logOut()
+}
+
+@Test func wireDecoderNormalizesPascalCaseDeletedDateAndCreateId() throws {
+    struct DeletedCipherProbe: Decodable {
+        let id: UUID?
+        let deletedDate: String?
+    }
+    struct CreateCipherResponse: Decodable {
+        let id: UUID?
+    }
+    let id = UUID()
+    let deletedJSON = Data("{\"Id\":\"\(id.uuidString.lowercased())\",\"DeletedDate\":\"2026-12-17T00:00:00Z\"}".utf8)
+    let probe = try wireDecoder().decode(DeletedCipherProbe.self, from: deletedJSON)
+    #expect(probe.id == id)
+    #expect(probe.deletedDate == "2026-12-17T00:00:00Z")
+
+    let createJSON = Data("{\"Id\":\"\(id.uuidString.lowercased())\"}".utf8)
+    let createReply = try wireDecoder().decode(CreateCipherResponse.self, from: createJSON)
+    #expect(createReply.id == id)
 }
 #endif

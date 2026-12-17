@@ -1082,7 +1082,13 @@ final class VaultModel {
             primaryItems: vault?.inactive ?? [],
             scope: .allVaults
         )
-        let rawItems = MultiVaultWorkspace.searchRawItems(summaries: items, inactive: inactive)
+        let healthIDs = session.passwordHealthIDs()
+        let rawItems = MultiVaultWorkspace.searchRawItems(
+            summaries: items,
+            inactive: inactive,
+            weakIDs: healthIDs.weak,
+            reusedIDs: healthIDs.reused
+        )
         _ = engine.rebuild(items: rawItems)
         workspaceOmniSearch = engine
     }
@@ -1206,8 +1212,11 @@ final class VaultModel {
             }
             if let syncErr = created.syncError {
                 guard let createdID = created.createdID else {
-                    _ = await applyPrimarySessionFailure(syncErr, revisionGuard: current)
-                    return .failed
+                    let msg = L10n("vault.error.create_unconfirmed")
+                    if await applyPrimarySessionFailure(syncErr, alertMessage: msg, revisionGuard: current) {
+                        return .failed
+                    }
+                    return .unconfirmedAttachmentsBlocked
                 }
                 let msg = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, readable(syncErr))
                 if await applyPrimarySessionFailure(syncErr, alertMessage: msg, revisionGuard: current) {
@@ -1545,7 +1554,7 @@ final class VaultModel {
             var secondaryEditsApplied = extraEdits.isEmpty
             var secondarySyncPending = false
             var proofRequired = upload.proofRequired
-            if !extraEdits.isEmpty {
+            if !extraEdits.isEmpty && upload.journaledURL == nil {
                 var activeDraftID: UUID?
                 do {
                     let draft = try await session.prepareItemEdit(item: createdID, passwordProof: nil)
@@ -1695,7 +1704,7 @@ final class VaultModel {
         if changes.isEmpty {
             remainingNeedsSecondary = false
             fieldEditsOk = true
-        } else {
+        } else if upload.journaledURL == nil {
             var activeDraftID: UUID?
             do {
                 let proofArg = passwordProof.isEmpty ? nil : passwordProof
@@ -1854,6 +1863,9 @@ final class VaultModel {
     }
 
     func openItemFromQuickAccess(_ itemID: UUID) {
+        if case .mounted = workspaceScope {
+            workspaceScope = .allVaults
+        }
         quickAccessOpenItemRequest = (UUID(), itemID)
         select(itemID, vaultID: nil, useExplicitVaultID: true)
     }
@@ -1902,7 +1914,7 @@ final class VaultModel {
         workspaceSelection = targetID.map { WorkspaceItemRef(vaultID: resolvedVaultID, itemID: $0) }
         syncSelection(targetID, forceReload: targetID != nil && resolvedVaultID != detailVaultID, vaultID: resolvedVaultID, useExplicitVaultID: true)
         if let targetID {
-            recordSearchUse(itemID: targetID)
+            recordSearchUse(itemID: targetID, vaultID: resolvedVaultID)
         }
     }
 
@@ -1988,11 +2000,18 @@ final class VaultModel {
         return session.omniSearch(request)
     }
 
-    func recordSearchUse(itemID: UUID, query: String = "") {
+    func recordSearchUse(itemID: UUID, vaultID: UUID? = nil, query: String = "") {
         guard phase == .open else { return }
+        let targetSession: VaultSession
+        if let vaultID {
+            guard let entry = mountedVaultStore.entry(for: vaultID) else { return }
+            targetSession = entry.session
+        } else {
+            targetSession = session
+        }
         Task { [weak self] in
             guard let self else { return }
-            await self.session.recordSearchUse(itemID: itemID, query: query)
+            await targetSession.recordSearchUse(itemID: itemID, query: query)
             self.searchRecencyGeneration &+= 1
         }
     }
@@ -2446,8 +2465,8 @@ final class VaultModel {
 
     func copySecret(_ value: String, label: String?) {
         activity()
-        if copy(value, label: label), let activeID = detail?.summary.id ?? selection {
-            recordSearchUse(itemID: activeID)
+        if copy(value, label: label), let activeRef = workspaceSelection ?? detail?.summary.workspaceKey {
+            recordSearchUse(itemID: activeRef.itemID, vaultID: activeRef.vaultID)
         }
     }
 

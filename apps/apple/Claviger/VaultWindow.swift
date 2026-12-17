@@ -800,6 +800,9 @@ struct VaultWindow: View {
 
     private func handleQuickAccessOpenRequest() {
         guard let request = model.quickAccessOpenItemRequest else { return }
+        if case .mounted = model.workspaceScope {
+            model.setWorkspaceScope(.allVaults)
+        }
         sidebar = .all
         sidebarSelection = .all
         search = ""
@@ -3339,6 +3342,7 @@ private struct NewItemSheet: View {
                     }
                 }
             }
+            .disabled(saving)
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -3711,7 +3715,8 @@ private struct EditItemSheet: View {
 
                     CustomFieldsEditorSection(kind: draft.kind, customFields: $customFields)
 
-                    if let detail = model.detail, detail.summary.id == itemID {
+                    if let detail = model.detail,
+                       detail.summary.workspaceKey == WorkspaceItemRef(vaultID: vaultID, itemID: itemID) {
                         Section(L10n("item.section.attachments")) {
                             AttachmentDownloads(detail: detail, model: model) {
                                 await model.refreshItemEdit(draft.id)

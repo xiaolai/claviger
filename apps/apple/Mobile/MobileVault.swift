@@ -518,54 +518,139 @@ private final class MobileSession {
     }
 
     #if CLAVIGER_WRITE_BUILD
+    enum MobileItemCreationOutcome: Equatable {
+        case completed
+        case partialFailure(createdID: UUID, needsSyncRefresh: Bool)
+        case failed
+    }
+
     func createItem(name: String, notes: String, details: NewItemDetails?, totp: String? = nil) async -> Bool {
-        guard !pending, vault?.itemCreation == .available else { return false }
+        await createItemOutcome(name: name, notes: notes, details: details, totp: totp) == .completed
+    }
+
+    func createItemOutcome(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        totp: String? = nil,
+        existingCreatedID: UUID? = nil,
+        needsSyncRefresh: Bool = false
+    ) async -> MobileItemCreationOutcome {
+        guard !pending else { return .failed }
+        if existingCreatedID == nil {
+            guard vault?.itemCreation == .available else { return .failed }
+        }
         let existingIDs = Set((vault?.items ?? []).map(\.id))
         pending = true
         alert = nil
         let version = generation
         defer { if version == generation { pending = false } }
+
+        let trimmedTOTP = totp?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var activeCreatedID = existingCreatedID
+        var syncNeeded = needsSyncRefresh
+
         do {
-            var view = try await core.createItem(name: name, notes: notes, details: details)
-            let createdOutcome = view.itemCreation
-            guard version == generation else { return false }
-            if let totp = totp?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !totp.isEmpty,
-               case .saved(let createdID) = createdOutcome,
-               !existingIDs.contains(createdID) {
-                let draft = try await core.prepareItemEdit(item: createdID, passwordProof: nil)
+            if activeCreatedID == nil {
+                var view = try await core.createItem(name: name, notes: notes, details: details)
+                let createdOutcome = view.itemCreation
+                guard version == generation else { return .failed }
+                if case .saved(let createdID) = createdOutcome, !existingIDs.contains(createdID) {
+                    if let acknowledged = try? await core.acknowledgeCreate(closeUnconfirmed: false), version == generation {
+                        view = acknowledged
+                    }
+                    vault = view
+                    scheduleCredentialIndexing(for: view)
+                    activeCreatedID = createdID
+                } else {
+                    vault = view
+                    scheduleCredentialIndexing(for: view)
+                    switch createdOutcome {
+                    case .saved, .uncertain, .historyUnavailable: return .completed
+                    case .available, .unavailable:
+                        alert = L10n("vault.error.item_save_failed")
+                        return .failed
+                    }
+                }
+            }
+
+            guard let targetID = activeCreatedID else { return .failed }
+            if syncNeeded {
                 do {
-                    view = try await core.saveItemEdits(draft.id, changes: [.totp(totp)])
+                    let synced = try await core.sync()
+                    guard version == generation else { return .failed }
+                    vault = synced
+                    scheduleCredentialIndexing(for: synced)
+                    syncNeeded = false
                 } catch {
-                    await core.cancelItemEdit(draft.id)
-                    throw error
-                }
-                if version != generation {
-                    return false
+                    guard version == generation else { return .failed }
+                    if let remaining = try? await core.presentation() {
+                        vault = remaining
+                        scheduleCredentialIndexing(for: remaining)
+                    } else {
+                        lock()
+                        return .failed
+                    }
+                    alert = error.localizedDescription
+                    return .partialFailure(createdID: targetID, needsSyncRefresh: true)
                 }
             }
-            vault = view
-            scheduleCredentialIndexing(for: view)
-            switch createdOutcome {
-            case .saved, .uncertain, .historyUnavailable: return true
-            case .available, .unavailable: alert = L10n("vault.error.item_save_failed")
+
+            if !trimmedTOTP.isEmpty {
+                var activeDraftID: UUID?
+                do {
+                    let draft = try await core.prepareItemEdit(item: targetID, passwordProof: nil)
+                    activeDraftID = draft.id
+                    let updated = try await core.saveItemEdits(draft.id, changes: [.totp(trimmedTOTP)])
+                    activeDraftID = nil
+                    guard version == generation else { return .failed }
+                    vault = updated
+                    scheduleCredentialIndexing(for: updated)
+                } catch {
+                    if let activeDraftID {
+                        await core.cancelItemEdit(activeDraftID)
+                    }
+                    guard version == generation else { return .failed }
+                    let savedNeedsSync = (error as? PilotError) == .editSavedNeedsSync
+                    if savedNeedsSync, let synced = try? await core.sync(), version == generation {
+                        vault = synced
+                        scheduleCredentialIndexing(for: synced)
+                        return .completed
+                    }
+                    if let remaining = try? await core.presentation(), version == generation {
+                        vault = remaining
+                        scheduleCredentialIndexing(for: remaining)
+                    } else {
+                        lock()
+                        return .failed
+                    }
+                    alert = error.localizedDescription
+                    return .partialFailure(createdID: targetID, needsSyncRefresh: savedNeedsSync)
+                }
             }
+            return .completed
         } catch {
             let remaining = try? await core.presentation()
-            guard version == generation else { return false }
+            guard version == generation else { return .failed }
             if let remaining {
                 vault = remaining
                 scheduleCredentialIndexing(for: remaining)
                 switch remaining.itemCreation {
-                case .saved, .uncertain, .historyUnavailable: return true
-                case .available, .unavailable: break
+                case .saved, .uncertain, .historyUnavailable:
+                    if trimmedTOTP.isEmpty { return .completed }
+                    if let savedID = activeCreatedID {
+                        alert = error.localizedDescription
+                        return .partialFailure(createdID: savedID, needsSyncRefresh: false)
+                    }
+                case .available, .unavailable:
+                    break
                 }
             } else {
                 lock()
             }
             alert = error.localizedDescription
+            return .failed
         }
-        return false
     }
 
     func acknowledgeCreate(closeUnconfirmed: Bool = false, resetHistory: Bool = false) async {
@@ -2281,6 +2366,332 @@ private struct MobileVault: View {
         }
     }
 
+    @ViewBuilder
+    private var pinUnlockSection: some View {
+        Section {
+            VStack(spacing: MobileMetrics.Spacing.lg) {
+                HStack(spacing: MobileMetrics.Spacing.md) {
+                    ForEach(0..<model.pinLength.rawValue, id: \.self) { index in
+                        let filled = index < pinInput.count
+                        let fillStyle = filled ? Color.accentColor : Color.secondary.opacity(MobileMetrics.Opacity.pinDotEmpty)
+                        Circle()
+                            .fill(fillStyle)
+                            .frame(width: MobileMetrics.Control.pinDotSize, height: MobileMetrics.Control.pinDotSize)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n("auth.pin_entry_a11y"))
+                .accessibilityValue(L10n("auth.pin_progress_fmt", pinInput.count, model.pinLength.rawValue))
+                .padding(.top, MobileMetrics.Spacing.xs)
+
+                MobilePINKeypadView(
+                    disabled: model.pending,
+                    biometricSymbol: model.biometricEnrolled ? model.biometricSymbol : nil,
+                    biometricLabel: model.biometricLabel,
+                    onDigit: { digit in
+                        guard !model.pending, pinInput.count < model.pinLength.rawValue else { return }
+                        pinInput.append(digit)
+                        if pinInput.count == model.pinLength.rawValue {
+                            let candidate = pinInput
+                            pinInput = ""
+                            Task { await model.unlockWithPIN(candidate) }
+                        }
+                    },
+                    onBackspace: {
+                        guard !pinInput.isEmpty else { return }
+                        pinInput.removeLast()
+                    },
+                    onBiometrics: {
+                        Task { await model.unlockWithBiometrics() }
+                    }
+                )
+
+                Button(L10n("auth.use_master_password")) {
+                    pinInput = ""
+                    unlockWithPasswordOverride = true
+                }
+                .font(.subheadline)
+                .disabled(model.pending)
+                .accessibilityIdentifier("UseMasterPasswordButton")
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, MobileMetrics.Spacing.sm)
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    @ViewBuilder
+    private func onlineOrPasswordSignInSection(online: Bool, show2FA: Bool) -> some View {
+        Section(online ? L10n("settings.account.section") : L10n("auth.master_password_title")) {
+            if online, model.account == nil {
+                Button {
+                    startSetupQRScan()
+                } label: {
+                    Label(L10n("auth.scan_setup_qr"), systemImage: "qrcode.viewfinder")
+                }
+                .accessibilityIdentifier("ScanSetupQRButton")
+
+                if let setupScanError {
+                    Label(setupScanError, systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                TextField(L10n("auth.server_address"), text: $server, prompt: Text(verbatim: "https://claviger.pro"))
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .clavigerLTRData()
+                    .accessibilityIdentifier("VaultServer")
+                TextField(L10n("auth.email_address"), text: $email).keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .clavigerLTRData()
+                    .accessibilityIdentifier("VaultEmail")
+            }
+
+            HStack(spacing: MobileMetrics.Spacing.none) {
+                Group {
+                    if showsSignInPassword { TextField(L10n("auth.master_password"), text: $password) }
+                    else { SecureField(L10n("auth.master_password"), text: $password) }
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .clavigerLTRData()
+                .accessibilityIdentifier("VaultPassword")
+
+                MobileIconActionButton(
+                    label: showsSignInPassword ? L10n("auth.hide_master_password") : L10n("auth.show_master_password"),
+                    systemImage: showsSignInPassword ? "eye.slash" : "eye",
+                    tint: .secondary
+                ) {
+                    showsSignInPassword.toggle()
+                }
+
+                if !online && model.biometricEnrolled {
+                    MobileIconActionButton(
+                        label: L10n("auth.unlock_with_biometric_fmt", model.biometricLabel),
+                        systemImage: model.biometricSymbol
+                    ) {
+                        Task { await model.unlockWithBiometrics() }
+                    }
+                    .accessibilityIdentifier("UnlockBiometrics")
+                    .disabled(model.pending)
+                }
+            }
+
+            if online {
+                if show2FA {
+                    SecureField(L10n("auth.authenticator_code"), text: $code)
+                        .keyboardType(.numberPad)
+                        .accessibilityIdentifier("VaultTwoFactorCode")
+                } else {
+                    Button(L10n("auth.have_authenticator_code")) {
+                        showsTwoFactorField = true
+                    }
+                    .font(.subheadline)
+                }
+                Toggle(L10n("auth.enable_offline_unlock"), isOn: $remember)
+            }
+        }
+
+        Section {
+            let canSubmit = !model.pending && !password.isEmpty
+                && (!online || model.account != nil
+                    || (!server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            Button {
+                let input = (password, code)
+                let resolvedServer = model.account?.server ?? server
+                let resolvedEmail = model.account?.email ?? email
+                if !resolvedServer.isEmpty && !resolvedServer.hasPrefix("local://") {
+                    lastServerURL = resolvedServer
+                }
+                if !resolvedEmail.isEmpty {
+                    lastEmail = resolvedEmail
+                }
+                password = ""
+                code = ""
+                showsSignInPassword = false
+                Task {
+                    await model.submit(server: resolvedServer, email: resolvedEmail,
+                                       password: input.0, code: input.1, remember: remember, online: online)
+                }
+            } label: {
+                Text(online ? L10n("auth.sign_in") : L10n("auth.unlock"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!canSubmit)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+
+        if !online && model.pinEnrolled && unlockWithPasswordOverride {
+            Section {
+                Button(L10n("auth.use_quick_pin")) {
+                    password = ""
+                    showsSignInPassword = false
+                    unlockWithPasswordOverride = false
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .disabled(model.pending)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var localOnboardingSection: some View {
+        Section {
+            Picker(L10n("auth.local.action"), selection: $localVaultAction) {
+                ForEach(LocalVaultAction.allCases) { action in
+                    Text(action.title).tag(action)
+                }
+            }
+            .pickerStyle(.segmented)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        } footer: {
+            Text(L10n("auth.local.description"))
+        }
+
+        if localVaultAction == .openExisting {
+            savedLocalVaultsSection
+
+            Section(L10n("auth.local.file_header")) {
+                Button {
+                    showsLocalFileImporter = true
+                } label: {
+                    HStack {
+                        Label(selectedLocalVaultURL?.lastPathComponent ?? L10n("auth.local.choose_file"), systemImage: "folder")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .accessibilityIdentifier("ChooseLocalVaultButton")
+
+                Button {
+                    showsKeyfileImporter = true
+                } label: {
+                    HStack {
+                        Label(selectedKeyfileURL?.lastPathComponent ?? L10n("auth.local.optional_keyfile"), systemImage: "key.card")
+                        Spacer()
+                        if selectedKeyfileURL != nil {
+                            Text(L10n("common.change"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("ChooseLocalKeyfileButton")
+
+                if selectedKeyfileURL != nil {
+                    Button(L10n("auth.local.remove_keyfile"), role: .destructive) {
+                        selectedKeyfileURL = nil
+                    }
+                    .font(.caption)
+                }
+
+                HStack {
+                    Group {
+                        if showsSignInPassword { TextField(L10n("auth.master_password"), text: $password) }
+                        else { SecureField(L10n("auth.master_password"), text: $password) }
+                    }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("VaultPassword")
+                    MobileIconActionButton(
+                        label: showsSignInPassword ? L10n("auth.hide_master_password") : L10n("auth.show_master_password"),
+                        systemImage: showsSignInPassword ? "eye.slash" : "eye"
+                    ) {
+                        showsSignInPassword.toggle()
+                    }
+                }
+            }
+
+            Section {
+                Button {
+                    guard let url = selectedLocalVaultURL else { return }
+                    let secret = password
+                    let keyfile = selectedKeyfileURL
+                    password = ""
+                    showsSignInPassword = false
+                    Task { await model.openLocalVault(at: url, password: secret, keyfileURL: keyfile) }
+                } label: {
+                    Text(L10n("auth.local.open_local"))
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(model.pending || selectedLocalVaultURL == nil || password.isEmpty)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+        } else {
+            Section(L10n("auth.local.new_header")) {
+                TextField(L10n("auth.local.vault_name"), text: $localVaultName, prompt: Text(verbatim: "vault-backup.dat"))
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("LocalVaultName")
+
+                HStack {
+                    Group {
+                        if showsSignInPassword { TextField(L10n("auth.master_password"), text: $password) }
+                        else { SecureField(L10n("auth.master_password"), text: $password) }
+                    }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("VaultPassword")
+                    MobileIconActionButton(
+                        label: showsSignInPassword ? L10n("auth.hide_master_password") : L10n("auth.show_master_password"),
+                        systemImage: showsSignInPassword ? "eye.slash" : "eye"
+                    ) {
+                        showsSignInPassword.toggle()
+                    }
+                }
+
+                Group {
+                    if showsSignInPassword { TextField(L10n("auth.confirm_master_password"), text: $localConfirmPassword) }
+                    else { SecureField(L10n("auth.confirm_master_password"), text: $localConfirmPassword) }
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("ConfirmLocalVaultPassword")
+
+                if !localConfirmPassword.isEmpty && localConfirmPassword != password {
+                    Text(L10n("auth.passwords_mismatch"))
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+
+            Section {
+                Button {
+                    let name = localVaultName
+                    let secret = password
+                    password = ""
+                    localConfirmPassword = ""
+                    showsSignInPassword = false
+                    Task { await model.createLocalVault(named: name, password: secret) }
+                } label: {
+                    Text(L10n("auth.local.create_local"))
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(model.pending || password.isEmpty || password != localConfirmPassword)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+        }
+    }
+
     private var signIn: some View {
         let online = model.account == nil || signInOnline
         let showingLocalOnboarding = model.account == nil && onboardingSource == .localFile
@@ -2327,320 +2738,11 @@ private struct MobileVault: View {
             }
 
             if showingPINUnlock {
-                Section {
-                    VStack(spacing: MobileMetrics.Spacing.lg) {
-                        HStack(spacing: MobileMetrics.Spacing.md) {
-                            ForEach(0..<model.pinLength.rawValue, id: \.self) { index in
-                                Circle()
-                                    .fill(index < pinInput.count ? Color.accentColor : Color.secondary.opacity(MobileMetrics.Opacity.pinDotEmpty))
-                                    .frame(width: MobileMetrics.Control.pinDotSize, height: MobileMetrics.Control.pinDotSize)
-                            }
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(L10n("auth.pin_entry_a11y"))
-                        .accessibilityValue(L10n("auth.pin_progress_fmt", pinInput.count, model.pinLength.rawValue))
-                        .padding(.top, MobileMetrics.Spacing.xs)
-
-                        MobilePINKeypadView(
-                            disabled: model.pending,
-                            biometricSymbol: model.biometricEnrolled ? model.biometricSymbol : nil,
-                            biometricLabel: model.biometricLabel,
-                            onDigit: { digit in
-                                guard !model.pending, pinInput.count < model.pinLength.rawValue else { return }
-                                pinInput.append(digit)
-                                if pinInput.count == model.pinLength.rawValue {
-                                    let candidate = pinInput
-                                    pinInput = ""
-                                    Task { await model.unlockWithPIN(candidate) }
-                                }
-                            },
-                            onBackspace: {
-                                guard !pinInput.isEmpty else { return }
-                                pinInput.removeLast()
-                            },
-                            onBiometrics: {
-                                Task { await model.unlockWithBiometrics() }
-                            }
-                        )
-
-                        Button(L10n("auth.use_master_password")) {
-                            pinInput = ""
-                            unlockWithPasswordOverride = true
-                        }
-                        .font(.subheadline)
-                        .disabled(model.pending)
-                        .accessibilityIdentifier("UseMasterPasswordButton")
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, MobileMetrics.Spacing.sm)
-                    .listRowBackground(Color.clear)
-                }
+                pinUnlockSection
             } else if showingLocalOnboarding {
-                Section {
-                    Picker(L10n("auth.local.action"), selection: $localVaultAction) {
-                        ForEach(LocalVaultAction.allCases) { action in
-                            Text(action.title).tag(action)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                } footer: {
-                    Text(L10n("auth.local.description"))
-                }
-
-                if localVaultAction == .openExisting {
-                    savedLocalVaultsSection
-
-                    Section(L10n("auth.local.file_header")) {
-                        Button {
-                            showsLocalFileImporter = true
-                        } label: {
-                            HStack {
-                                Label(selectedLocalVaultURL?.lastPathComponent ?? L10n("auth.local.choose_file"), systemImage: "folder")
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                        .accessibilityIdentifier("ChooseLocalVaultButton")
-
-                        Button {
-                            showsKeyfileImporter = true
-                        } label: {
-                            HStack {
-                                Label(selectedKeyfileURL?.lastPathComponent ?? L10n("auth.local.optional_keyfile"), systemImage: "key.card")
-                                Spacer()
-                                if selectedKeyfileURL != nil {
-                                    Text(L10n("common.change"))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                        }
-                        .accessibilityIdentifier("ChooseLocalKeyfileButton")
-
-                        if selectedKeyfileURL != nil {
-                            Button(L10n("auth.local.remove_keyfile"), role: .destructive) {
-                                selectedKeyfileURL = nil
-                            }
-                            .font(.caption)
-                        }
-
-                        HStack {
-                            Group {
-                                if showsSignInPassword { TextField(L10n("auth.master_password"), text: $password) }
-                                else { SecureField(L10n("auth.master_password"), text: $password) }
-                            }
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("VaultPassword")
-                            MobileIconActionButton(
-                                label: showsSignInPassword ? L10n("auth.hide_master_password") : L10n("auth.show_master_password"),
-                                systemImage: showsSignInPassword ? "eye.slash" : "eye"
-                            ) {
-                                showsSignInPassword.toggle()
-                            }
-                        }
-                    }
-
-                    Section {
-                        Button {
-                            guard let url = selectedLocalVaultURL else { return }
-                            let secret = password
-                            let keyfile = selectedKeyfileURL
-                            password = ""
-                            showsSignInPassword = false
-                            Task { await model.openLocalVault(at: url, password: secret, keyfileURL: keyfile) }
-                        } label: {
-                            Text(L10n("auth.local.open_local"))
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .disabled(model.pending || selectedLocalVaultURL == nil || password.isEmpty)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                    }
-                } else {
-                    Section(L10n("auth.local.new_header")) {
-                        TextField(L10n("auth.local.vault_name"), text: $localVaultName, prompt: Text(verbatim: "vault-backup.dat"))
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("LocalVaultName")
-
-                        HStack {
-                            Group {
-                                if showsSignInPassword { TextField(L10n("auth.master_password"), text: $password) }
-                                else { SecureField(L10n("auth.master_password"), text: $password) }
-                            }
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("VaultPassword")
-                            MobileIconActionButton(
-                                label: showsSignInPassword ? L10n("auth.hide_master_password") : L10n("auth.show_master_password"),
-                                systemImage: showsSignInPassword ? "eye.slash" : "eye"
-                            ) {
-                                showsSignInPassword.toggle()
-                            }
-                        }
-
-                        Group {
-                            if showsSignInPassword { TextField(L10n("auth.confirm_master_password"), text: $localConfirmPassword) }
-                            else { SecureField(L10n("auth.confirm_master_password"), text: $localConfirmPassword) }
-                        }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("ConfirmLocalVaultPassword")
-
-                        if !localConfirmPassword.isEmpty && localConfirmPassword != password {
-                            Text(L10n("auth.passwords_mismatch"))
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                    }
-
-                    Section {
-                        Button {
-                            let name = localVaultName
-                            let secret = password
-                            password = ""
-                            localConfirmPassword = ""
-                            showsSignInPassword = false
-                            Task { await model.createLocalVault(named: name, password: secret) }
-                        } label: {
-                            Text(L10n("auth.local.create_local"))
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .disabled(model.pending || password.isEmpty || password != localConfirmPassword)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                    }
-                }
+                localOnboardingSection
             } else {
-                Section(online ? L10n("settings.account.section") : L10n("auth.master_password_title")) {
-                    if online, model.account == nil {
-                        Button {
-                            startSetupQRScan()
-                        } label: {
-                            Label(L10n("auth.scan_setup_qr"), systemImage: "qrcode.viewfinder")
-                        }
-                        .accessibilityIdentifier("ScanSetupQRButton")
-
-                        if let setupScanError {
-                            Label(setupScanError, systemImage: "exclamationmark.circle")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-
-                        TextField(L10n("auth.server_address"), text: $server, prompt: Text(verbatim: "https://claviger.pro"))
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .clavigerLTRData()
-                            .accessibilityIdentifier("VaultServer")
-                        TextField(L10n("auth.email_address"), text: $email).keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .clavigerLTRData()
-                            .accessibilityIdentifier("VaultEmail")
-                    }
-
-                    HStack(spacing: MobileMetrics.Spacing.none) {
-                        Group {
-                            if showsSignInPassword { TextField(L10n("auth.master_password"), text: $password) }
-                            else { SecureField(L10n("auth.master_password"), text: $password) }
-                        }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .clavigerLTRData()
-                        .accessibilityIdentifier("VaultPassword")
-
-                        MobileIconActionButton(
-                            label: showsSignInPassword ? L10n("auth.hide_master_password") : L10n("auth.show_master_password"),
-                            systemImage: showsSignInPassword ? "eye.slash" : "eye",
-                            tint: .secondary
-                        ) {
-                            showsSignInPassword.toggle()
-                        }
-
-                        if !online && model.biometricEnrolled {
-                            MobileIconActionButton(
-                                label: L10n("auth.unlock_with_biometric_fmt", model.biometricLabel),
-                                systemImage: model.biometricSymbol
-                            ) {
-                                Task { await model.unlockWithBiometrics() }
-                            }
-                            .accessibilityIdentifier("UnlockBiometrics")
-                            .disabled(model.pending)
-                        }
-                    }
-
-                    if online {
-                        if show2FA {
-                            SecureField(L10n("auth.authenticator_code"), text: $code)
-                                .keyboardType(.numberPad)
-                                .accessibilityIdentifier("VaultTwoFactorCode")
-                        } else {
-                            Button(L10n("auth.have_authenticator_code")) {
-                                showsTwoFactorField = true
-                            }
-                            .font(.subheadline)
-                        }
-                        Toggle(L10n("auth.enable_offline_unlock"), isOn: $remember)
-                    }
-                }
-
-                Section {
-                    let canSubmit = !model.pending && !password.isEmpty
-                        && (!online || model.account != nil
-                            || (!server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
-                    Button {
-                        let input = (password, code)
-                        let resolvedServer = model.account?.server ?? server
-                        let resolvedEmail = model.account?.email ?? email
-                        if !resolvedServer.isEmpty && !resolvedServer.hasPrefix("local://") {
-                            lastServerURL = resolvedServer
-                        }
-                        if !resolvedEmail.isEmpty {
-                            lastEmail = resolvedEmail
-                        }
-                        password = ""
-                        code = ""
-                        showsSignInPassword = false
-                        Task {
-                            await model.submit(server: resolvedServer, email: resolvedEmail,
-                                               password: input.0, code: input.1, remember: remember, online: online)
-                        }
-                    } label: {
-                        Text(online ? L10n("auth.sign_in") : L10n("auth.unlock"))
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(!canSubmit)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
-
-                if !online && model.pinEnrolled && unlockWithPasswordOverride {
-                    Section {
-                        Button(L10n("auth.use_quick_pin")) {
-                            password = ""
-                            showsSignInPassword = false
-                            unlockWithPasswordOverride = false
-                        }
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .disabled(model.pending)
-                    }
-                }
+                onlineOrPasswordSignInSection(online: online, show2FA: show2FA)
             }
 
             if model.account != nil {
@@ -2699,9 +2801,25 @@ private struct MobileVault: View {
             }
         }
         .sheet(isPresented: $showsSetupQRScanner) {
-            MobileQRScannerSheet { payload in
-                applySetupQR(payload)
-                showsSetupQRScanner = false
+            NavigationStack {
+                MobileQRScannerSheet(
+                    onScan: { payload in
+                        applySetupQR(payload)
+                        showsSetupQRScanner = false
+                    },
+                    onFailure: { message in
+                        setupScanError = message
+                        showsSetupQRScanner = false
+                    }
+                )
+                .ignoresSafeArea()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n("common.cancel")) {
+                            showsSetupQRScanner = false
+                        }
+                    }
+                }
             }
         }
         .onAppear {
@@ -5417,6 +5535,8 @@ private struct MobileCreateSheet: View {
     @State private var website = ""
     @State private var personal: [String: String] = [:]
     @State private var revealedPersonal: Set<String> = []
+    @State private var createdItemID: UUID?
+    @State private var needsSyncRefresh = false
 
     init(model: MobileSession, initialOTPAuth: OTPAuthPayload? = nil) {
         self.model = model
@@ -5437,8 +5557,10 @@ private struct MobileCreateSheet: View {
                             Text(type.label).tag(type)
                         }
                     }
+                    .disabled(createdItemID != nil)
                     .accessibilityIdentifier("CreateKind")
                     TextField(L10n("editor.item_title"), text: $name)
+                        .disabled(createdItemID != nil)
                         .accessibilityIdentifier("CreateTitle")
                 }
 
@@ -5447,6 +5569,7 @@ private struct MobileCreateSheet: View {
                         TextField(L10n("item.field.username"), text: $username)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .disabled(createdItemID != nil)
                             .accessibilityIdentifier("CreateUsername")
                         VStack(alignment: .leading, spacing: MobileMetrics.Spacing.sm) {
                             HStack(spacing: MobileMetrics.Spacing.none) {
@@ -5553,8 +5676,25 @@ private struct MobileCreateSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n("common.save")) {
                         let draft = (name, notes, details, kind == .login ? totp : nil)
+                        let existingID = createdItemID
+                        let syncFirst = needsSyncRefresh
                         Task {
-                            if await model.createItem(name: draft.0, notes: draft.1, details: draft.2, totp: draft.3) { dismiss() }
+                            switch await model.createItemOutcome(
+                                name: draft.0,
+                                notes: draft.1,
+                                details: draft.2,
+                                totp: draft.3,
+                                existingCreatedID: existingID,
+                                needsSyncRefresh: syncFirst
+                            ) {
+                            case .completed:
+                                dismiss()
+                            case .partialFailure(let savedID, let syncNeeded):
+                                createdItemID = savedID
+                                needsSyncRefresh = syncNeeded
+                            case .failed:
+                                break
+                            }
                         }
                     }
                     .disabled(!canSave)
@@ -5608,7 +5748,10 @@ private struct MobileCreateSheet: View {
     }
 
     private var canSave: Bool {
-        !model.pending && model.vault?.itemCreation == .available
+        if createdItemID != nil {
+            return !model.pending && !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return !model.pending && model.vault?.itemCreation == .available
             && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && name.utf8.count <= 2048 && notes.utf8.count <= 131_072 && details?.isValid != false
     }

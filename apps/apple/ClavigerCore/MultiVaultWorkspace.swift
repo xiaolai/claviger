@@ -285,8 +285,9 @@ public final class MountedVaultStore {
         }
 
         for vaultID in descriptors.map(\.id) {
-            guard let requested = mountedByVault.removeValue(forKey: vaultID), !requested.isEmpty,
-                  let entry = entries[vaultID] else { continue }
+            guard let entry = entries[vaultID],
+                  let requested = mountedByVault.removeValue(forKey: vaultID),
+                  !requested.isEmpty else { continue }
             do {
                 let fresh = try await entry.session.sync()
                 updatePresentation(fresh, for: vaultID)
@@ -542,7 +543,7 @@ public enum MultiVaultWorkspace {
         guard let first = nonEmpty.first else {
             return (resolvedPrimary, nil)
         }
-        if nonEmpty.count > 1 || first.match != nil || first.uri != resolvedPrimary {
+        if nonEmpty.count > 1 || first.match != 3 || first.uri != resolvedPrimary {
             return (resolvedPrimary, nonEmpty)
         }
         return (resolvedPrimary, nil)
