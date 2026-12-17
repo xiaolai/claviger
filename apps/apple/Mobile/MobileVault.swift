@@ -548,17 +548,13 @@ private final class MobileSession {
 
         let trimmedTOTP = totp?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var activeCreatedID = existingCreatedID
-        var syncNeeded = needsSyncRefresh
 
         do {
             if activeCreatedID == nil {
-                var view = try await core.createItem(name: name, notes: notes, details: details)
+                let view = try await core.createItem(name: name, notes: notes, details: details)
                 let createdOutcome = view.itemCreation
                 guard version == generation else { return .failed }
                 if case .saved(let createdID) = createdOutcome, !existingIDs.contains(createdID) {
-                    if let acknowledged = try? await core.acknowledgeCreate(closeUnconfirmed: false), version == generation {
-                        view = acknowledged
-                    }
                     vault = view
                     scheduleCredentialIndexing(for: view)
                     activeCreatedID = createdID
@@ -575,19 +571,21 @@ private final class MobileSession {
             }
 
             guard let targetID = activeCreatedID else { return .failed }
-            if syncNeeded {
+            if needsSyncRefresh {
                 do {
                     let synced = try await core.sync()
                     guard version == generation else { return .failed }
                     vault = synced
                     scheduleCredentialIndexing(for: synced)
-                    syncNeeded = false
+                    return .completed
                 } catch {
                     guard version == generation else { return .failed }
                     if let remaining = try? await core.presentation() {
+                        guard version == generation else { return .failed }
                         vault = remaining
                         scheduleCredentialIndexing(for: remaining)
                     } else {
+                        guard version == generation else { return .failed }
                         lock()
                         return .failed
                     }
@@ -612,15 +610,19 @@ private final class MobileSession {
                     }
                     guard version == generation else { return .failed }
                     let savedNeedsSync = (error as? PilotError) == .editSavedNeedsSync
-                    if savedNeedsSync, let synced = try? await core.sync(), version == generation {
+                    if savedNeedsSync, let synced = try? await core.sync() {
+                        guard version == generation else { return .failed }
                         vault = synced
                         scheduleCredentialIndexing(for: synced)
                         return .completed
                     }
-                    if let remaining = try? await core.presentation(), version == generation {
+                    guard version == generation else { return .failed }
+                    if let remaining = try? await core.presentation() {
+                        guard version == generation else { return .failed }
                         vault = remaining
                         scheduleCredentialIndexing(for: remaining)
                     } else {
+                        guard version == generation else { return .failed }
                         lock()
                         return .failed
                     }
@@ -5581,6 +5583,7 @@ private struct MobileCreateSheet: View {
                                 .textContentType(.init(rawValue: ""))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .disabled(createdItemID != nil)
                                 .accessibilityIdentifier("CreatePassword")
 
                                 MobileIconActionButton(
@@ -5598,6 +5601,7 @@ private struct MobileCreateSheet: View {
                                 ) {
                                     showsGenerator = true
                                 }
+                                .disabled(createdItemID != nil)
                                 .accessibilityIdentifier("GenerateCreatePassword")
                             }
                             if !password.isEmpty {
@@ -5611,11 +5615,13 @@ private struct MobileCreateSheet: View {
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .disabled(createdItemID != nil)
                             .accessibilityIdentifier("CreateWebsite")
                     }
 
                     Section(L10n("otp.field.section")) {
                         MobileOTPFieldEditor(totp: $totp)
+                            .disabled(needsSyncRefresh)
                     }
                 }
 
@@ -5654,6 +5660,7 @@ private struct MobileCreateSheet: View {
                 Section(L10n("item.field.notes")) {
                     TextField(L10n("item.field.note"), text: $notes, axis: .vertical)
                         .lineLimit(MobileMetrics.Control.notesMinLines...MobileMetrics.Control.notesMaxLines)
+                        .disabled(createdItemID != nil)
                         .accessibilityIdentifier("CreateNotes")
                 }
 
@@ -5749,7 +5756,7 @@ private struct MobileCreateSheet: View {
 
     private var canSave: Bool {
         if createdItemID != nil {
-            return !model.pending && !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return !model.pending && (needsSyncRefresh || !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         return !model.pending && model.vault?.itemCreation == .available
             && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

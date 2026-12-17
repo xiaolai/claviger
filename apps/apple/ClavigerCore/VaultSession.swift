@@ -3544,6 +3544,56 @@ public actor VaultSession {
         return supported
     }
 
+    func readValidatedStandardCipherForAttachmentWrite(
+        _ id: UUID,
+        original: AttachmentMutationReceipt.Cipher,
+        using transport: any VaultTransport,
+        token: String,
+        keyID: String?,
+        running: UInt64?
+    ) async throws -> ConditionalItemSnapshot {
+        let base: ConditionalItemSnapshot
+        do {
+            base = try await readStandardCipher(id, using: transport, token: token, keyID: keyID)
+        } catch let error as PilotError where error == .editUnsupported {
+            throw PilotError.editConflict
+        }
+        if let running { try checked(running) }
+        let liveCipher = try wireDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: base.cipher)
+        guard liveCipher.eligible, liveCipher.key == original.key else {
+            throw PilotError.editConflict
+        }
+        return base
+    }
+
+    func validateStandardAttachmentRemoval(
+        _ id: UUID,
+        attachmentID: String,
+        original: AttachmentMutationReceipt.Cipher,
+        using transport: any VaultTransport,
+        token: String,
+        keyID: String?,
+        running: UInt64? = nil
+    ) async throws {
+        guard VaultAttachment.validID(attachmentID),
+              let shown = original.attachments?.first(where: { $0.id == attachmentID }) else {
+            throw PilotError.editConflict
+        }
+        let base = try await readValidatedStandardCipherForAttachmentWrite(
+            id,
+            original: original,
+            using: transport,
+            token: token,
+            keyID: keyID,
+            running: running
+        )
+        let liveCipher = try wireDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: base.cipher)
+        guard let current = liveCipher.attachments?.first(where: { $0.id == attachmentID }),
+              current.matches(shown) else {
+            throw PilotError.editConflict
+        }
+    }
+
     private func performStandardAttachmentChange(
         item id: UUID,
         change: AttachmentChange,
@@ -3554,6 +3604,7 @@ public actor VaultSession {
         transport: any VaultTransport,
         running: UInt64
     ) async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool) {
+        let original = try snapshot.attachmentWriteCipher(id)
         switch change {
         case .upload(let url):
             let recoveryKey = "\(id.uuidString):\(url.standardizedFileURL.path)"
@@ -3571,10 +3622,16 @@ public actor VaultSession {
                         guard present else { throw PilotError.editConflict }
                         return (refreshed, pending.attachmentID, false)
                     }
-                    let base = try await readStandardCipher(id, using: transport, token: token, keyID: keyID)
-                    try checked(running)
-                    let attachments = (try? base.record()["attachments"] as? [[String: Any]]) ?? []
-                    let alreadyPresent = attachments.contains { ($0["id"] as? String) == pending.attachmentID }
+                    let base = try await readValidatedStandardCipherForAttachmentWrite(
+                        id,
+                        original: original,
+                        using: transport,
+                        token: token,
+                        keyID: keyID,
+                        running: running
+                    )
+                    let liveCipher = try wireDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: base.cipher)
+                    let alreadyPresent = liveCipher.attachments?.contains { $0.id == pending.attachmentID } == true
                     if alreadyPresent {
                         finish(running)
                         let refreshed = try await sync()
@@ -3586,8 +3643,14 @@ public actor VaultSession {
                 }
                 standardUploadRecovery.removeValue(forKey: recoveryKey)
             }
-            let base = try await readStandardCipher(id, using: transport, token: token, keyID: keyID)
-            try checked(running)
+            let base = try await readValidatedStandardCipherForAttachmentWrite(
+                id,
+                original: original,
+                using: transport,
+                token: token,
+                keyID: keyID,
+                running: running
+            )
             let (metadata, bytes, uploadDigest) = try await Task.detached(priority: .userInitiated) {
                 try key.sealAttachmentWithDigest(url, cipher: base.cipher)
             }.value
@@ -3633,7 +3696,15 @@ public actor VaultSession {
             standardUploadRecovery.removeValue(forKey: recoveryKey)
             return (refreshed, attachmentID, false)
         case .remove(let attachmentID):
-            guard VaultAttachment.validID(attachmentID) else { throw PilotError.unavailable }
+            try await validateStandardAttachmentRemoval(
+                id,
+                attachmentID: attachmentID,
+                original: original,
+                using: transport,
+                token: token,
+                keyID: keyID,
+                running: running
+            )
             let (_, status) = try await transport.send(.removeStandardAttachment(id, attachmentID), token: token, allowAttachmentWrite: true)
             try checked(running)
             switch status {

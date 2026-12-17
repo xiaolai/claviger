@@ -903,4 +903,120 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     let createReply = try wireDecoder().decode(CreateCipherResponse.self, from: createJSON)
     #expect(createReply.id == id)
 }
+
+@Test func sshAttachmentFallbackRevalidatesActiveCipherAndRejectsInactiveOrMismatched() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "ssh-fallback-master-password"
+    let vaultURL = dir.appendingPathComponent("ssh-att.clvg")
+    let primary = VaultSession(stateDirectory: dir.appendingPathComponent("primary"))
+    _ = try await primary.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+
+    let kp = try SSHKeySupport.generate(algorithm: .ed25519, comment: "att@example")
+    let sshOutcome = try await primary.createSSHKeyItemOutcome(
+        name: "Deploy Key",
+        privateKey: kp.privateKey,
+        publicKey: kp.publicKey,
+        fingerprint: kp.keyFingerprint
+    )
+    let sshID = try #require(sshOutcome.createdID)
+
+    let attFile = dir.appendingPathComponent("deploy.pub")
+    try Data("ssh-ed25519 AAAA test\n".utf8).write(to: attFile)
+    let upload = try await primary.changeAttachment(item: sshID, change: .upload(attFile), passwordProof: password)
+    let attID = upload.attachmentID
+
+    // External session trashes the SSH item while primary still holds an active stale snapshot.
+    let external = VaultSession(stateDirectory: dir.appendingPathComponent("external"))
+    _ = try await external.openLocalVault(at: vaultURL, password: password)
+    _ = try await external.changeItemLifecycle(sshID, action: .trash, password: password)
+    try? await external.logOut()
+
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await primary.changeAttachment(item: sshID, change: .remove(attID), passwordProof: password)
+    }
+
+    // Also validate direct fallback cipher checks against inactive/mismatched vs active standard cipher responses.
+    let activeKey = "2.itemkey|iv|mac"
+    let matchingAtt: [String: Any] = [
+        "id": attID,
+        "fileName": "2.name|iv|mac",
+        "size": "24",
+        "key": "2.attkey|iv|mac",
+    ]
+    let originalJSON = try JSONSerialization.data(withJSONObject: [
+        "id": sshID.uuidString.lowercased(),
+        "type": 5,
+        "key": activeKey,
+        "edit": true,
+        "viewPassword": true,
+        "attachments": [matchingAtt],
+    ])
+    let original = try JSONDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: originalJSON)
+
+    let activeRecord = try JSONSerialization.data(withJSONObject: [
+        "id": sshID.uuidString.lowercased(),
+        "type": 5,
+        "key": activeKey,
+        "edit": true,
+        "viewPassword": true,
+        "attachments": [matchingAtt],
+    ])
+    try await primary.validateStandardAttachmentRemoval(
+        sshID,
+        attachmentID: attID,
+        original: original,
+        using: InvalidConditionalEditFallbackTransport(standardCipherJSON: activeRecord),
+        token: "test-token",
+        keyID: nil
+    )
+
+    let trashedRecord = try JSONSerialization.data(withJSONObject: [
+        "id": sshID.uuidString.lowercased(),
+        "type": 5,
+        "key": activeKey,
+        "edit": true,
+        "viewPassword": true,
+        "deletedDate": "2026-12-17T00:00:00Z",
+        "attachments": [matchingAtt],
+    ])
+    await #expect(throws: PilotError.editConflict) {
+        try await primary.validateStandardAttachmentRemoval(
+            sshID,
+            attachmentID: attID,
+            original: original,
+            using: InvalidConditionalEditFallbackTransport(standardCipherJSON: trashedRecord),
+            token: "test-token",
+            keyID: nil
+        )
+    }
+
+    let mismatchedAttRecord = try JSONSerialization.data(withJSONObject: [
+        "id": sshID.uuidString.lowercased(),
+        "type": 5,
+        "key": activeKey,
+        "edit": true,
+        "viewPassword": true,
+        "attachments": [[
+            "id": attID,
+            "fileName": "2.other|iv|mac",
+            "size": "99",
+            "key": "2.attkey|iv|mac",
+        ]],
+    ])
+    await #expect(throws: PilotError.editConflict) {
+        try await primary.validateStandardAttachmentRemoval(
+            sshID,
+            attachmentID: attID,
+            original: original,
+            using: InvalidConditionalEditFallbackTransport(standardCipherJSON: mismatchedAttRecord),
+            token: "test-token",
+            keyID: nil
+        )
+    }
+
+    try? await primary.logOut()
+}
 #endif
