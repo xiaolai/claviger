@@ -228,6 +228,7 @@ public actor VaultSession {
     private var standardUploadAttemptToken: [String: UInt64] = [:]
     private var nextStandardUploadAttemptToken: UInt64 = 0
     private var pendingLocalCreatedItem: (accountID: UUID, itemID: UUID, draftTag: String)?
+    private var retiredLocalCreatedDrafts: [UUID: Set<String>] = [:]
     #if DEBUG || CLAVIGER_FIXTURE_BUILD
     private var failNextLocalCreatePostSync = false
     #endif
@@ -243,6 +244,7 @@ public actor VaultSession {
                 if pendingLocalCreatedItem?.accountID != currentAccount.id {
                     pendingLocalCreatedItem = nil
                 }
+                retiredLocalCreatedDrafts = retiredLocalCreatedDrafts.filter { $0.key == currentAccount.id }
             }
             let hasStored = stored != nil
             syncReadLock.withLock { state in
@@ -450,7 +452,7 @@ public actor VaultSession {
                     vaultName: nil,
                     tags: [],
                     favorite: false,
-                    reprompt: false,
+                    reprompt: inactive.reprompt,
                     lifecycleState: stateStr,
                     username: nil,
                     hasTotp: false,
@@ -2343,9 +2345,26 @@ public actor VaultSession {
         let operation = try begin()
         defer { finish(operation) }
         if stored.snapshot.account.isLocal {
+            let localAccountID = stored.snapshot.account.id
+            let localDigest = try CreateJournal.localDraftDigest(
+                name: title,
+                notes: notes,
+                details: details,
+                additionalFields: additionalDraftFields
+            )
+            let legacyLocalDigest: String? = additionalDraftFields.isEmpty ? nil : try CreateJournal.localDraftDigest(
+                name: title,
+                notes: notes,
+                details: details,
+                additionalFields: []
+            )
+            let retiredLocal = retiredLocalCreatedDrafts[localAccountID] ?? []
+            guard !retiredLocal.contains(localDigest),
+                  legacyLocalDigest.map({ !retiredLocal.contains($0) }) != false else {
+                throw PilotError.duplicateCreate
+            }
             let transport = try makeTransport(for: stored.snapshot)
             let encrypted = try NativeSDK.encryptItem(name: title, notes: notes, details: details, operation: UUID(), key: current.key)
-            let localAccountID = stored.snapshot.account.id
             let (receipt, status) = try await transport.send(.createItem(encrypted, account: localAccountID, keyID: nil),
                                                        token: token, allowItemCreate: true)
             guard status == 200 else {
@@ -2354,12 +2373,6 @@ public actor VaultSession {
             }
             struct Created: Decodable { let id: UUID }
             let created = try JSONDecoder().decode(Created.self, from: receipt)
-            let localDigest = try CreateJournal.localDraftDigest(
-                name: title,
-                notes: notes,
-                details: details,
-                additionalFields: additionalDraftFields
-            )
             // Persist the receipt before checking session validity so an auto-lock during transport keeps reconcile state intact.
             if self.stored?.snapshot.account.id == localAccountID {
                 pendingLocalCreatedItem = (
@@ -3184,10 +3197,15 @@ public actor VaultSession {
         guard opened != nil, !busy, let stored else { throw PilotError.locked }
         if stored.snapshot.account.isLocal {
             if let pending = pendingLocalCreatedItem, pending.accountID == stored.snapshot.account.id {
+                let isConfirmedInVault = opened?.vault.items.contains(where: { $0.id == pending.itemID }) == true
                 if closeUnconfirmed {
+                    guard !isConfirmedInVault else {
+                        throw PilotError.unavailable
+                    }
+                    retiredLocalCreatedDrafts[pending.accountID, default: []].insert(pending.draftTag)
                     pendingLocalCreatedItem = nil
                 } else {
-                    guard opened?.vault.items.contains(where: { $0.id == pending.itemID }) == true else {
+                    guard isConfirmedInVault else {
                         throw PilotError.unavailable
                     }
                     pendingLocalCreatedItem = nil
@@ -3359,10 +3377,13 @@ public actor VaultSession {
             favorite: favorite,
             reprompt: reprompt
         )
+        if let syncError = outcome.syncError {
+            throw syncError
+        }
         if let presentation = outcome.presentation {
             return presentation
         }
-        throw outcome.syncError ?? PilotError.network
+        throw PilotError.network
     }
 
     public func createSSHKeyItemOutcome(
@@ -3458,7 +3479,11 @@ public actor VaultSession {
         let confirmedID = createReply?.id ?? createReply?.cipher?.id
         finish(operation)
         do {
-            return SSHKeyCreateOutcome(presentation: try await sync(), createdID: confirmedID, syncError: nil)
+            let refreshed = try await sync()
+            if let confirmedID, !refreshed.items.contains(where: { $0.id == confirmedID }) {
+                return SSHKeyCreateOutcome(presentation: refreshed, createdID: confirmedID, syncError: PilotError.editConflict)
+            }
+            return SSHKeyCreateOutcome(presentation: refreshed, createdID: confirmedID, syncError: nil)
         } catch {
             return SSHKeyCreateOutcome(presentation: nil, createdID: confirmedID, syncError: error)
         }
@@ -4028,6 +4053,11 @@ public actor VaultSession {
             nextStandardUploadAttemptToken &+= 1
             let attemptToken = nextStandardUploadAttemptToken
             standardUploadAttemptToken[recoveryKey] = attemptToken
+            defer {
+                if standardUploadAttemptToken[recoveryKey] == attemptToken {
+                    standardUploadAttemptToken.removeValue(forKey: recoveryKey)
+                }
+            }
             if let pending = standardUploadRecovery[recoveryKey],
                pending.itemID == id,
                pending.accountID == nil || pending.accountID == snapshot.account.id {
@@ -5020,6 +5050,7 @@ public actor VaultSession {
         standardUploadRecovery.removeAll()
         standardUploadAttemptToken.removeAll()
         pendingLocalCreatedItem = nil
+        retiredLocalCreatedDrafts.removeAll()
         enrolled = false
         if let pinKey {
             PINUnlockStore.shared.remove(for: pinKey)
@@ -5355,6 +5386,9 @@ public actor VaultSession {
     }
     func standardUploadRecoveryAttachmentIDForTesting(_ key: String) -> String? {
         standardUploadRecovery[key]?.attachmentID
+    }
+    func standardUploadAttemptTokenCountForTesting() -> Int {
+        standardUploadAttemptToken.count
     }
     func setLocalCreatePostSyncFailureOnceForTesting() {
         failNextLocalCreatePostSync = true

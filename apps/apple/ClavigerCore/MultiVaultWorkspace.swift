@@ -688,4 +688,36 @@ public enum MultiVaultWorkspace {
                 return $0.0.localizedCaseInsensitiveCompare($1.0) == .orderedAscending
             }
     }
+
+    public static func filterInactiveItems(
+        _ items: [WorkspaceInactiveItem],
+        state: ItemLifecycleState,
+        query: String,
+        scopeVault: String?,
+        limit: Int,
+        omniSearch: (OmniSearchRequest) -> OmniSearchResponse
+    ) -> [WorkspaceInactiveItem] {
+        let stateScoped = items.filter { $0.item.state == state }
+        guard !stateScoped.isEmpty else { return [] }
+        let stripped = ItemSummary.strippingLifecycleOperators(from: query)
+        guard !stripped.isEmpty else { return stateScoped }
+        let response = omniSearch(
+            OmniSearchRequest(
+                query: stripped,
+                context: OmniSearchContext(),
+                scope: OmniSearchScope(
+                    lifecycle: state == .archived ? "archived" : "trashed",
+                    folder: nil,
+                    vault: scopeVault,
+                    kind: nil,
+                    favoritesOnly: false
+                ),
+                limit: max(limit, stateScoped.count, 200)
+            )
+        )
+        let byRef = Dictionary(stateScoped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return response.hits.compactMap { hit in
+            hit.workspaceRef.flatMap { byRef[$0] }
+        }
+    }
 }

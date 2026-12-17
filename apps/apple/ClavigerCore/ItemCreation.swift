@@ -876,9 +876,12 @@ public enum DesktopCreateCompletionExecutor {
         var proofRequired = false
 
         let initialState = await client.attachmentWriteState(item: itemID)
+        guard isStillValid() else {
+            return AttachmentSequenceResult(remaining: urls, journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+        }
         if initialState == .pending || initialState == .discardOnly {
             guard let pendingURL = activeJournalURL, urls.contains(pendingURL) else {
-                if isStillValid() { onPendingAttachmentConflict() }
+                onPendingAttachmentConflict()
                 return AttachmentSequenceResult(remaining: urls, journaledURL: activeJournalURL, proofRequired: false, terminalSessionClosed: false)
             }
         }
@@ -889,12 +892,13 @@ public enum DesktopCreateCompletionExecutor {
             }
             do {
                 let state = await client.attachmentWriteState(item: itemID)
+                guard isStillValid() else {
+                    return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+                }
                 let change: AttachmentChange
                 if state == .pending || state == .discardOnly {
                     guard activeJournalURL == url else {
-                        if isStillValid() {
-                            _ = await onAttachmentError(url, PilotError.attachmentPending)
-                        }
+                        _ = await onAttachmentError(url, PilotError.attachmentPending)
                         return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: false, terminalSessionClosed: false)
                     }
                     change = .retry
@@ -903,7 +907,10 @@ public enum DesktopCreateCompletionExecutor {
                 }
                 let receipt = try await client.changeAttachment(item: itemID, change: change, passwordProof: passwordProof)
                 if activeJournalURL == url { activeJournalURL = nil }
-                if isStillValid() { onPresentation(receipt.vault) }
+                guard isStillValid() else {
+                    return AttachmentSequenceResult(remaining: Array(urls.dropFirst(idx + 1)), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+                }
+                onPresentation(receipt.vault)
             } catch {
                 guard isStillValid() else {
                     return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
@@ -911,7 +918,13 @@ public enum DesktopCreateCompletionExecutor {
                 if await onAttachmentError(url, error) {
                     return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: true)
                 }
+                guard isStillValid() else {
+                    return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+                }
                 let postState = await client.attachmentWriteState(item: itemID)
+                guard isStillValid() else {
+                    return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+                }
                 if postState == .pending || postState == .discardOnly {
                     activeJournalURL = url
                     if (error as? PilotError) == .wrongPassword { proofRequired = true }

@@ -3234,7 +3234,10 @@ private final class MissingAfterSaveMobileClient: MobileVaultCreateClient, @unch
 
 private final class ConfigurableDesktopCompletionClient: DesktopVaultCompletionClient, @unchecked Sendable {
     var onPrepare: (() -> Void)?
+    var onAttachmentWriteState: ((Int) -> Void)?
+    var attachmentWriteStateCalls = 0
     var saveCallCount = 0
+    var changeAttachmentCallCount = 0
     var canceledDraftIDs: [UUID] = []
 
     func sync() async throws -> VaultPresentation {
@@ -3256,8 +3259,13 @@ private final class ConfigurableDesktopCompletionClient: DesktopVaultCompletionC
     func cancelItemEdit(_ ticket: UUID) async {
         canceledDraftIDs.append(ticket)
     }
-    func attachmentWriteState(item: UUID) async -> AttachmentWriteState { .available }
+    func attachmentWriteState(item: UUID) async -> AttachmentWriteState {
+        attachmentWriteStateCalls += 1
+        onAttachmentWriteState?(attachmentWriteStateCalls)
+        return .available
+    }
     func changeAttachment(item: UUID, change: AttachmentChange, passwordProof: String) async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool) {
+        changeAttachmentCallCount += 1
         fatalError("Unused")
     }
 }
@@ -3329,4 +3337,271 @@ private final class ConfigurableDesktopCompletionClient: DesktopVaultCompletionC
     #expect(ItemSummary.strippingLifecycleOperators(from: "is:trash aws") == "aws")
     #expect(ItemSummary.strippingLifecycleOperators(from: "aws is:archived type:login") == "aws type:login")
     #expect(ItemSummary.strippingLifecycleOperators(from: "\"is:trash\" aws") == "\"is:trash\" aws")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "aws | gcp is:trash") == "aws | gcp")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "aws | is:trash") == "aws")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "is:trash | aws") == "aws")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "aws | is:trash | gcp") == "aws | gcp")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "aws OR is:archived OR gcp") == "aws OR gcp")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "folder:\"Work Ops\" is:archived | gcp") == "folder:\"Work Ops\" gcp")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "folder:\"Work Ops\" | -site:\"my site.com\" is:trash") == "folder:\"Work Ops\" | -site:\"my site.com\"")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "-is:trash aws") == "-is:trash aws")
 }
+
+@MainActor
+@Test func uploadAttachmentsRechecksValidityAfterAttachmentWriteStateProbe() async {
+    let client = ConfigurableDesktopCompletionClient()
+    var valid = true
+    client.onAttachmentWriteState = { callIndex in
+        // Call 1 = preflight initialState, Call 2 = per-item probe before changeAttachment
+        if callIndex == 2 {
+            valid = false
+        }
+    }
+    let attURL = URL(fileURLWithPath: "/tmp/recheck-probe.txt")
+    let result = await DesktopCreateCompletionExecutor.uploadAttachments(
+        [attURL],
+        itemID: UUID(),
+        journaledURL: nil,
+        passwordProof: "",
+        client: client,
+        isStillValid: { valid },
+        onPresentation: { _ in },
+        onPendingAttachmentConflict: {},
+        onAttachmentError: { _, _ in false }
+    )
+    #expect(client.attachmentWriteStateCalls == 2)
+    #expect(client.changeAttachmentCallCount == 0)
+    #expect(result.remaining == [attURL])
+    #expect(!result.terminalSessionClosed)
+}
+
+@Test func inactiveItemsFilterMatchesOmniSearchQuerySemanticsAndBuckets() {
+    let engine = OmniSearchEngine()
+    let archLoginID = UUID()
+    let archNoteID = UUID()
+    let trashLoginID = UUID()
+    let trashCardID = UUID()
+    let inactive = [
+        WorkspaceInactiveItem(
+            vaultID: nil,
+            vaultName: "Primary",
+            item: InactiveVaultItem(id: archLoginID, name: "AWS Console", kind: .login, reprompt: false, state: .archived)
+        ),
+        WorkspaceInactiveItem(
+            vaultID: nil,
+            vaultName: "Primary",
+            item: InactiveVaultItem(id: archNoteID, name: "AWS Recovery Note", kind: .note, reprompt: false, state: .archived)
+        ),
+        WorkspaceInactiveItem(
+            vaultID: nil,
+            vaultName: "Primary",
+            item: InactiveVaultItem(id: trashLoginID, name: "GCP Console", kind: .login, reprompt: false, state: .trash)
+        ),
+        WorkspaceInactiveItem(
+            vaultID: nil,
+            vaultName: "Primary",
+            item: InactiveVaultItem(id: trashCardID, name: "Corp Card", kind: .card, reprompt: false, state: .trash)
+        ),
+    ]
+    let rawItems = MultiVaultWorkspace.searchRawItems(summaries: [], inactive: inactive)
+    #expect(engine.rebuild(items: rawItems))
+
+    let searchLogin = engine.search(OmniSearchRequest(query: "type:login"))
+    #expect(searchLogin.buckets.archiveCount == 1)
+    #expect(searchLogin.buckets.trashCount == 1)
+
+    let archivedLogins = MultiVaultWorkspace.filterInactiveItems(
+        inactive,
+        state: .archived,
+        query: "is:archived type:login",
+        scopeVault: nil,
+        limit: 50,
+        omniSearch: { engine.search($0) }
+    )
+    #expect(archivedLogins.map(\.item.id) == [archLoginID])
+
+    let orMatches = MultiVaultWorkspace.filterInactiveItems(
+        inactive,
+        state: .trash,
+        query: "aws | gcp is:trash",
+        scopeVault: nil,
+        limit: 50,
+        omniSearch: { engine.search($0) }
+    )
+    #expect(orMatches.map(\.item.id) == [trashLoginID])
+}
+
+#if CLAVIGER_WRITE_BUILD && (DEBUG || CLAVIGER_FIXTURE_BUILD)
+private final class MissingSyncedSSHTransport: VaultTransport, @unchecked Sendable {
+    let createdID: UUID
+    let baseSyncPayload: Data
+
+    init(createdID: UUID, baseSyncPayload: Data) {
+        self.createdID = createdID
+        self.baseSyncPayload = baseSyncPayload
+    }
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        switch operation {
+        case .createStandardCipher:
+            let body = Data("{\"id\":\"\(createdID.uuidString.lowercased())\"}".utf8)
+            return (body, 200)
+        case .sync:
+            return (baseSyncPayload, 200)
+        default:
+            return (Data(), 404)
+        }
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        throw PilotError.unavailable
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        throw PilotError.unavailable
+    }
+}
+
+@Test func localCloseUnconfirmedCheckPreservesDuplicateProtection() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(
+        at: dir.appendingPathComponent("local-close-check.clvg"),
+        password: password,
+        kdf: LocalVaultKDF(type: 0, iterations: 5000)
+    )
+
+    await session.setLocalCreatePostSyncFailureOnceForTesting()
+    let details = NewItemDetails.login(NewLogin(username: "alice", password: "secret-password-123", website: "https://example.com"))
+    let initial = try await session.submitNewItem(
+        name: "Local Close Check Item",
+        notes: "note",
+        details: details,
+        additionalDraftFields: ["folder", "none"]
+    )
+    #expect(initial.presentation.itemCreation == .uncertain)
+
+    let closed = try await session.acknowledgeCreate(closeUnconfirmed: true)
+    #expect(closed.itemCreation == .available)
+
+    // Unchanged draft must be blocked with duplicateCreate (no second UUID created), even across lock/unlock.
+    await #expect(throws: PilotError.duplicateCreate) {
+        _ = try await session.submitNewItem(
+            name: "Local Close Check Item",
+            notes: "note",
+            details: details,
+            additionalDraftFields: ["folder", "none"]
+        )
+    }
+
+    await session.lock()
+    _ = try await session.unlock(password: password)
+    await #expect(throws: PilotError.duplicateCreate) {
+        _ = try await session.submitNewItem(
+            name: "Local Close Check Item",
+            notes: "note",
+            details: details,
+            additionalDraftFields: ["folder", "none"]
+        )
+    }
+
+    // Modifying the draft creates cleanly, while total count for original name remains 1.
+    let modified = try await session.submitNewItem(
+        name: "Local Close Check Item Updated",
+        notes: "note",
+        details: details,
+        additionalDraftFields: ["folder", "none"]
+    )
+    #expect(modified.confirmedDraftID != nil)
+    _ = try await session.acknowledgeCreate(closeUnconfirmed: false)
+    let after = try await session.presentation()
+    #expect(after.items.filter { $0.name == "Local Close Check Item" }.count == 1)
+    #expect(after.items.filter { $0.name == "Local Close Check Item Updated" }.count == 1)
+    try? await session.logOut()
+}
+
+@Test func sshKeyCreateDoesNotTreatMissingItemAfterSyncAsConfirmed() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(
+        at: dir.appendingPathComponent("ssh-missing-sync.clvg"),
+        password: password,
+        kdf: LocalVaultKDF(type: 0, iterations: 5000)
+    )
+    let basePayload = try #require(await session.currentSnapshotPayloadForTest())
+    let ghostID = UUID()
+    let transport = MissingSyncedSSHTransport(createdID: ghostID, baseSyncPayload: basePayload)
+    await session.setTestTransportOverride(transport)
+
+    let kp = try SSHKeySupport.generate(algorithm: .ed25519, comment: "ghost@example")
+    let outcome = try await session.createSSHKeyItemOutcome(
+        name: "Ghost Key",
+        privateKey: kp.privateKey,
+        publicKey: kp.publicKey,
+        fingerprint: kp.keyFingerprint
+    )
+    #expect(outcome.createdID == ghostID)
+    #expect((outcome.syncError as? PilotError) == .editConflict)
+    #expect(outcome.presentation?.items.contains(where: { $0.id == ghostID }) == false)
+
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await session.createSSHKeyItem(
+            name: "Ghost Key",
+            privateKey: kp.privateKey,
+            publicKey: kp.publicKey,
+            fingerprint: kp.keyFingerprint
+        )
+    }
+    try? await session.logOut()
+}
+
+@Test func standardUploadAttemptTokenIsClearedOnSuccessAndFailure() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(
+        at: dir.appendingPathComponent("std-token-cleanup.clvg"),
+        password: password,
+        kdf: LocalVaultKDF(type: 0, iterations: 5000)
+    )
+    let created = try await session.createItem(name: "Token Cleanup Item", notes: "", details: nil)
+    let itemID = try #require(created.items.first?.id)
+    let uploadURL = dir.appendingPathComponent("cleanup.txt")
+    try Data("cleanup-bytes".utf8).write(to: uploadURL)
+
+    let basePayload = try #require(await session.currentSnapshotPayloadForTest())
+    let transport = MockCommittedStandardUploadTransport(itemID: itemID, baseSyncPayload: basePayload)
+    await session.setTestTransportOverride(transport)
+
+    // 1. Failure path clears attempt token immediately.
+    await #expect(throws: PilotError.network) {
+        _ = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    }
+    #expect(await session.standardUploadAttemptTokenCountForTesting() == 0)
+
+    // 2. Success path clears attempt token immediately.
+    transport.syncMode = .snapshotWithAttachment
+    let result = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    #expect(!result.removed)
+    #expect(await session.standardUploadAttemptTokenCountForTesting() == 0)
+    try? await session.logOut()
+}
+#endif

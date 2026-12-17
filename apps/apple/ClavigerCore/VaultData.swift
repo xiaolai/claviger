@@ -186,13 +186,27 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
         case all
     }
 
-    private static func splitLexemes(from query: String) -> [(text: String, quoted: Bool, negated: Bool)] {
+    private struct SearchLexeme {
+        let text: String
+        let raw: String
+        let quoted: Bool
+        let negated: Bool
+        let isOrOperator: Bool
+    }
+
+    private static func splitLexemes(from query: String) -> [SearchLexeme] {
         let chars = Array(query)
-        var out = [(text: String, quoted: Bool, negated: Bool)]()
+        var out = [SearchLexeme]()
         var i = 0
         while i < chars.count {
-            while i < chars.count && (chars[i].isWhitespace || chars[i] == "|") { i += 1 }
+            while i < chars.count && chars[i].isWhitespace { i += 1 }
             if i >= chars.count { break }
+            if chars[i] == "|" {
+                out.append(SearchLexeme(text: "|", raw: "|", quoted: false, negated: false, isOrOperator: true))
+                i += 1
+                continue
+            }
+            let start = i
             var negated = false
             if chars[i] == "-", i + 1 < chars.count, !chars[i + 1].isWhitespace, chars[i + 1] != "|" {
                 negated = true
@@ -206,7 +220,11 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
                     i += 1
                 }
                 if i < chars.count && chars[i] == "\"" { i += 1 }
-                if !buf.isEmpty { out.append((buf, true, negated)) }
+                let trimmed = buf.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    let rawSlice = String(chars[start..<i])
+                    out.append(SearchLexeme(text: trimmed, raw: rawSlice, quoted: true, negated: negated, isOrOperator: false))
+                }
                 continue
             }
             var buf = ""
@@ -223,7 +241,11 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
                     i += 1
                 }
             }
-            if !buf.isEmpty { out.append((buf, false, negated)) }
+            if !buf.isEmpty {
+                let rawSlice = String(chars[start..<i])
+                let isOr = !negated && buf == "OR"
+                out.append(SearchLexeme(text: buf, raw: rawSlice, quoted: false, negated: negated, isOrOperator: isOr))
+            }
         }
         return out
     }
@@ -244,7 +266,7 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
     /// True when the query's final unquoted positive `is:` lifecycle qualifier restricts hits to archived or trashed items.
     public static func explicitLifecycleTargetsInactive(in query: String) -> Bool {
         var resolved: ParsedLifecycleToken = .none
-        for lex in splitLexemes(from: query) where !lex.negated {
+        for lex in splitLexemes(from: query) where !lex.negated && !lex.isOrOperator {
             let kind = lifecycleTokenKind(of: lex.text, quoted: lex.quoted)
             if kind != .none {
                 resolved = kind
@@ -253,16 +275,34 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
         return resolved == .archivedOnly || resolved == .trashOnly
     }
 
-    /// Strips unquoted `is:archived|archive|trash|trashed|deleted|all` lifecycle operators for non-DSL filters.
+    /// Strips unquoted positive `is:archived|archive|trash|trashed|deleted|all` lifecycle operators while preserving boolean OR operators and quotes.
     public static func strippingLifecycleOperators(from query: String) -> String {
-        let kept = splitLexemes(from: query).compactMap { lex -> String? in
-            if lifecycleTokenKind(of: lex.text, quoted: lex.quoted) != .none {
-                return nil
+        var kept = [SearchLexeme]()
+        var skipNextOr = false
+        for lex in splitLexemes(from: query) {
+            let isLifecycle = !lex.negated && lifecycleTokenKind(of: lex.text, quoted: lex.quoted) != .none
+            if isLifecycle {
+                if let last = kept.last, last.isOrOperator {
+                    kept.removeLast()
+                } else {
+                    skipNextOr = true
+                }
+                continue
             }
-            let prefix = lex.negated ? "-" : ""
-            return lex.quoted ? "\(prefix)\"\(lex.text)\"" : "\(prefix)\(lex.text)"
+            if lex.isOrOperator && skipNextOr {
+                skipNextOr = false
+                continue
+            }
+            skipNextOr = false
+            if lex.isOrOperator && (kept.isEmpty || kept.last?.isOrOperator == true) {
+                continue
+            }
+            kept.append(lex)
         }
-        return kept.joined(separator: " ")
+        while kept.last?.isOrOperator == true {
+            kept.removeLast()
+        }
+        return kept.map(\.raw).joined(separator: " ")
     }
 
     public static func searchScore(for item: ItemSummary, query: String) -> Int {

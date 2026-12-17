@@ -354,12 +354,12 @@ private final class MobileSession {
             } else if authEpoch == sessionAuthRevision {
                 let hasNoAccount = await core.offlineAccount() == nil
                 let livePresentation = try? await core.presentation()
-                if isTerminalAuth || (hasNoAccount && livePresentation == nil) {
+                if authEpoch == sessionAuthRevision, isTerminalAuth || (hasNoAccount && livePresentation == nil) {
                     await cleanupAfterForcedSignOut(
                         expectedGeneration: version,
                         authEpoch: authEpoch,
                         performLogOut: isTerminalAuth,
-                        failureAlert: nil
+                        failureAlert: isTerminalAuth ? error.localizedDescription : nil
                     )
                 }
             }
@@ -696,7 +696,7 @@ private final class MobileSession {
                         expectedGeneration: version,
                         authEpoch: authEpoch,
                         performLogOut: true,
-                        failureAlert: nil
+                        failureAlert: error.localizedDescription
                     )
                 } else if let latest = try? await core.presentation() {
                     guard version == generation, !Task.isCancelled else { throw error }
@@ -707,7 +707,7 @@ private final class MobileSession {
                         expectedGeneration: version,
                         authEpoch: authEpoch,
                         performLogOut: false,
-                        failureAlert: nil
+                        failureAlert: error.localizedDescription
                     )
                 } else {
                     guard version == generation, !Task.isCancelled else { throw error }
@@ -716,12 +716,12 @@ private final class MobileSession {
             } else if authEpoch == sessionAuthRevision {
                 let hasNoAccount = await core.offlineAccount() == nil
                 let livePresentation = try? await core.presentation()
-                if isTerminalAuth || (hasNoAccount && livePresentation == nil) {
+                if authEpoch == sessionAuthRevision, isTerminalAuth || (hasNoAccount && livePresentation == nil) {
                     await cleanupAfterForcedSignOut(
                         expectedGeneration: version,
                         authEpoch: authEpoch,
                         performLogOut: isTerminalAuth,
-                        failureAlert: nil
+                        failureAlert: isTerminalAuth ? error.localizedDescription : nil
                     )
                 }
             }
@@ -1178,6 +1178,7 @@ private final class MobileSession {
         performLogOut: Bool,
         failureAlert: String?
     ) async {
+        guard authEpoch == sessionAuthRevision, !deletingCurrentVaultInProgress else { return }
         // Clear decrypted vault presentation synchronously before awaiting logout or AutoFill indexing teardown.
         let pendingIndex = version == generation
             ? clearInMemoryCredentialsSynchronouslyForForcedSignOut()
@@ -1196,12 +1197,14 @@ private final class MobileSession {
             }
         }
         await pendingIndex?.value
+        guard authEpoch == sessionAuthRevision, !deletingCurrentVaultInProgress else { return }
         let remaining = await core.offlineAccount()
         let livePresentation = try? await core.presentation()
-        if remaining == nil && livePresentation == nil {
+        guard authEpoch == sessionAuthRevision, livePresentation == nil, !deletingCurrentVaultInProgress else { return }
+        if remaining == nil {
             await credentialIndexer.clearAll()
         }
-        guard authEpoch == sessionAuthRevision, livePresentation == nil, !deletingCurrentVaultInProgress else { return }
+        guard authEpoch == sessionAuthRevision, !deletingCurrentVaultInProgress else { return }
         if let remaining {
             let pin = await core.pinState()
             let bio = await core.touchIDState()

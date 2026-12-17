@@ -564,19 +564,21 @@ struct VaultWindow: View {
         return filteredItems
     }
 
+    private var currentWorkspaceVaultScopeName: String? {
+        switch model.workspaceScope {
+        case .allVaults: return nil
+        case .primary: return model.mountedVaults.isEmpty ? nil : model.primaryVaultDisplayName
+        case .mounted(let id): return model.mountedVaults.first(where: { $0.id == id })?.name
+        }
+    }
+
     private func recomputeFilteredItems() {
         let all = model.allWorkspaceItems
         let scoped: [ItemSummary]
         var scopeFolder: String?
         var scopeKind: String?
         var scopeFavOnly = false
-        let scopeVault: String? = {
-            switch model.workspaceScope {
-            case .allVaults: return nil
-            case .primary: return model.mountedVaults.isEmpty ? nil : model.primaryVaultDisplayName
-            case .mounted(let id): return model.mountedVaults.first(where: { $0.id == id })?.name
-            }
-        }()
+        let scopeVault = currentWorkspaceVaultScopeName
 
         switch sidebar {
         case .all:
@@ -681,14 +683,14 @@ struct VaultWindow: View {
         case .trash: state = .trash
         default: return []
         }
-        let items = model.allWorkspaceInactiveItems.filter { $0.item.state == state }
-        let tokens = ItemSummary.searchTokens(from: ItemSummary.strippingLifecycleOperators(from: search))
-        guard !tokens.isEmpty else { return items }
-        return items.filter { entry in
-            tokens.allSatisfy { token in
-                entry.item.name.localizedStandardContains(token) || entry.item.kind.label.localizedStandardContains(token)
-            }
-        }
+        return MultiVaultWorkspace.filterInactiveItems(
+            model.allWorkspaceInactiveItems,
+            state: state,
+            query: search,
+            scopeVault: currentWorkspaceVaultScopeName,
+            limit: model.totalWorkspaceItemCount,
+            omniSearch: model.omniSearch
+        )
     }
 
     private var selectedInactiveItem: WorkspaceInactiveItem? {
