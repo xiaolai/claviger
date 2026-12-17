@@ -679,6 +679,10 @@ public enum MobileCreateExecutor {
                         onError(unconfirmedMessage)
                         return .reconciledOtherDraft
                     case .uncertain, .historyUnavailable:
+                        guard submission.submittedCurrentDraft else {
+                            onError(unconfirmedMessage)
+                            return .reconciledOtherDraft
+                        }
                         if trimmedTOTP.isEmpty {
                             return .completed
                         }
@@ -758,18 +762,9 @@ public enum MobileCreateExecutor {
             if let remaining {
                 onPresentation(remaining)
                 switch remaining.itemCreation {
-                case .saved:
-                    if trimmedTOTP.isEmpty { return .completed }
-                    if let savedID = activeCreatedID {
-                        onError(error.localizedDescription)
-                        return .partialFailure(createdID: savedID, needsSyncRefresh: false)
-                    }
-                    onError(unconfirmedMessage)
-                    return .unconfirmedWithPendingTOTP
-                case .uncertain, .historyUnavailable:
-                    if trimmedTOTP.isEmpty { return .completed }
-                    onError(unconfirmedMessage)
-                    return .unconfirmedWithPendingTOTP
+                case .saved, .uncertain, .historyUnavailable:
+                    onError(error.localizedDescription)
+                    return .reconciledOtherDraft
                 case .available, .unavailable:
                     break
                 }

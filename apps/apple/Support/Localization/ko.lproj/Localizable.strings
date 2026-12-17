@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "새 기록 시작";
 "vault.save_check.reset_message" = "저장하려던 항목이 금고에 있는지 확인하세요. 새로 시작하면 해당 초안의 중복 방지가 제거됩니다.";
 "vault.save_check.reset_title" = "새 저장 기록을 시작하시겠습니까?";
+"vault.save_check.previous_saved" = "이전 대기 중인 항목이 저장되었습니다. 계속하여 이 초안을 저장하세요.";
 "vault.save_check.saved" = "항목이 저장되었습니다";
 "vault.save_check.unconfirmed_online" = "저장이 확인되지 않았습니다. 온라인으로 로그인하여 항목을 확인하세요.";
 "vault.save_check.unconfirmed_sync" = "저장이 확인되지 않았습니다. 동기화하여 항목을 확인하세요.";

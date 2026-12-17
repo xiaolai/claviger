@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Start New History";
 "vault.save_check.reset_message" = "Check your vault for items you tried to save. Starting over removes duplicate protection for those drafts.";
 "vault.save_check.reset_title" = "Start new save history?";
+"vault.save_check.previous_saved" = "A previous pending item was saved. Continue to save this draft.";
 "vault.save_check.saved" = "Item saved";
 "vault.save_check.unconfirmed_online" = "Save unconfirmed. Sign in online to check for the item.";
 "vault.save_check.unconfirmed_sync" = "Save unconfirmed. Sync to check for the item.";

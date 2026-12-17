@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Begin een nieuwe geschiedenis";
 "vault.save_check.reset_message" = "Controleer of de items die je probeerde te bewaren in je kluis staan. Als je opnieuw begint, vervalt de bescherming tegen dubbele items voor die concepten.";
 "vault.save_check.reset_title" = "Een nieuwe bewaargeschiedenis beginnen?";
+"vault.save_check.previous_saved" = "Een vorig wachtend item is bewaard. Ga verder om dit concept te bewaren.";
 "vault.save_check.saved" = "Item bewaard";
 "vault.save_check.unconfirmed_online" = "Het bewaren is niet bevestigd. Log online in om te controleren of het item er staat.";
 "vault.save_check.unconfirmed_sync" = "Het bewaren is niet bevestigd. Synchroniseer om te controleren of het item er staat.";

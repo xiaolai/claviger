@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Nouvel historique";
 "vault.save_check.reset_message" = "Vérifiez dans votre coffre les éléments que vous avez tenté d’enregistrer. Recommencer supprime la protection contre les doublons pour ces brouillons.";
 "vault.save_check.reset_title" = "Démarrer un nouvel historique d’enregistrement ?";
+"vault.save_check.previous_saved" = "Un élément précédent en attente a été enregistré. Continuez pour enregistrer ce brouillon.";
 "vault.save_check.saved" = "Élément enregistré";
 "vault.save_check.unconfirmed_online" = "Enregistrement non confirmé. Connectez-vous en ligne pour vérifier l’élément.";
 "vault.save_check.unconfirmed_sync" = "Enregistrement non confirmé. Synchronisez pour vérifier l’élément.";

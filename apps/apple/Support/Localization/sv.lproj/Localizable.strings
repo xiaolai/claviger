@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Starta ny sparhistorik";
 "vault.save_check.reset_message" = "Leta i valvet efter objekt som du försökte spara. Om du börjar om försvinner dubblettskyddet för de utkasten.";
 "vault.save_check.reset_title" = "Vill du starta en ny sparhistorik?";
+"vault.save_check.previous_saved" = "Ett tidigare väntande objekt sparades. Fortsätt för att spara det här utkastet.";
 "vault.save_check.saved" = "Objektet sparades";
 "vault.save_check.unconfirmed_online" = "Det gick inte att bekräfta att objektet sparades. Anslut till nätet och logga in för att se om objektet finns.";
 "vault.save_check.unconfirmed_sync" = "Det gick inte att bekräfta att objektet sparades. Synkronisera för att se om objektet finns.";

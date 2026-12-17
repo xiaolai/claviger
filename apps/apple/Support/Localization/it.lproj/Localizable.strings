@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Avvia una nuova cronologia";
 "vault.save_check.reset_message" = "Controlla se gli elementi che hai tentato di salvare sono nella cassaforte. Se avvii una nuova cronologia, la protezione contro i duplicati verrà rimossa per quelle bozze.";
 "vault.save_check.reset_title" = "Avviare una nuova cronologia dei salvataggi?";
+"vault.save_check.previous_saved" = "Un elemento precedente in sospeso è stato salvato. Continua per salvare questa bozza.";
 "vault.save_check.saved" = "Elemento salvato";
 "vault.save_check.unconfirmed_online" = "Salvataggio non confermato. Accedi online per verificare se l’elemento è presente.";
 "vault.save_check.unconfirmed_sync" = "Salvataggio non confermato. Sincronizza per verificare se l’elemento è presente.";

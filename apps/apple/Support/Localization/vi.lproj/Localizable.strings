@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Bắt đầu lịch sử lưu mới";
 "vault.save_check.reset_message" = "Hãy kiểm tra trong kho bảo mật xem các mục bạn đã thử lưu có xuất hiện không. Khi bắt đầu lại, Claviger sẽ không còn ngăn việc lưu trùng các bản nháp đó.";
 "vault.save_check.reset_title" = "Bắt đầu lịch sử lưu mới?";
+"vault.save_check.previous_saved" = "Mục đang chờ trước đó đã được lưu. Tiếp tục để lưu bản nháp này.";
 "vault.save_check.saved" = "Đã lưu mục";
 "vault.save_check.unconfirmed_online" = "Chưa xác nhận mục đã được lưu. Hãy đăng nhập khi có kết nối mạng để kiểm tra.";
 "vault.save_check.unconfirmed_sync" = "Chưa xác nhận mục đã được lưu. Hãy đồng bộ hóa để kiểm tra.";

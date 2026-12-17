@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Iniciar nuevo historial";
 "vault.save_check.reset_message" = "Comprueba en tu bóveda los elementos que intentaste guardar. Empezar de nuevo elimina la protección contra duplicados de esos borradores.";
 "vault.save_check.reset_title" = "¿Iniciar nuevo historial de guardado?";
+"vault.save_check.previous_saved" = "Se guardó un elemento pendiente anterior. Continúa para guardar este borrador.";
 "vault.save_check.saved" = "Elemento guardado";
 "vault.save_check.unconfirmed_online" = "Guardado sin confirmar. Inicia sesión en línea para comprobar el elemento.";
 "vault.save_check.unconfirmed_sync" = "Guardado sin confirmar. Sincroniza para comprobar el elemento.";

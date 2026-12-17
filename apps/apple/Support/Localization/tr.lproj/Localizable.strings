@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Yeni kayıt geçmişi başlat";
 "vault.save_check.reset_message" = "Kaydetmeyi denediğiniz öğelerin kasada olup olmadığını denetleyin. Yeni bir geçmiş başlatırsanız bu taslakların yinelenmesini önleyen koruma kaldırılır.";
 "vault.save_check.reset_title" = "Yeni bir kayıt geçmişi başlatılsın mı?";
+"vault.save_check.previous_saved" = "Önceki bekleyen bir öğe kaydedildi. Bu taslağı kaydetmek için devam edin.";
 "vault.save_check.saved" = "Öğe kaydedildi";
 "vault.save_check.unconfirmed_online" = "Kayıt doğrulanamadı. Öğenin kaydedilip kaydedilmediğini denetlemek için çevrimiçi oturum açın.";
 "vault.save_check.unconfirmed_sync" = "Kayıt doğrulanamadı. Öğenin kaydedilip kaydedilmediğini denetlemek için kasayı eşzamanlayın.";

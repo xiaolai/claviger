@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Mulai Riwayat Baru";
 "vault.save_check.reset_message" = "Periksa apakah item yang Anda coba simpan sudah ada di brankas. Memulai riwayat baru akan menonaktifkan pencegahan duplikat untuk draf tersebut.";
 "vault.save_check.reset_title" = "Mulai riwayat penyimpanan baru?";
+"vault.save_check.previous_saved" = "Item tertunda sebelumnya telah disimpan. Lanjutkan untuk menyimpan draf ini.";
 "vault.save_check.saved" = "Item disimpan";
 "vault.save_check.unconfirmed_online" = "Penyimpanan belum terkonfirmasi. Masuk ke akun saat terhubung ke internet untuk memeriksa item.";
 "vault.save_check.unconfirmed_sync" = "Penyimpanan belum terkonfirmasi. Lakukan sinkronisasi untuk memeriksa item.";

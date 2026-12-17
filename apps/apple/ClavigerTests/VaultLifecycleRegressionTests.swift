@@ -1110,6 +1110,8 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     var cancelCalls = 0
     var nextCreateOutcome: ItemCreation = .available
     var reconciledOtherDraft = false
+    var submittedCurrentDraftOverride: Bool?
+    var submitError: Error?
     var createdID = UUID()
     var totpSaveError: Error?
     var syncError: Error?
@@ -1137,6 +1139,7 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     ) async throws -> VaultSession.NewItemSubmissionOutcome {
         createCalls += 1
         onAwaitHook?()
+        if let submitError { throw submitError }
         let pres = presentation(creation: nextCreateOutcome)
         let confirmed: UUID? = if case .saved(let savedID) = nextCreateOutcome, !reconciledOtherDraft {
             savedID
@@ -1146,7 +1149,8 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
         return VaultSession.NewItemSubmissionOutcome(
             presentation: pres,
             confirmedDraftID: confirmed,
-            reconciledOtherDraft: reconciledOtherDraft
+            reconciledOtherDraft: reconciledOtherDraft,
+            submittedCurrentDraft: submittedCurrentDraftOverride ?? !reconciledOtherDraft
         )
     }
 
@@ -1764,5 +1768,201 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     ))
     let fullActiveHits = full.hits.compactMap(\.workspaceRef).filter { activeRefs.contains($0) }
     #expect(fullActiveHits.count == 125)
+}
+
+@MainActor
+@Test func mobileCreateExecutorPreservesUnsubmittedDraftOnUncertainHistoryOrThrownSubmission() async throws {
+    // 1. Pre-existing .uncertain / .historyUnavailable that was NOT submitted for THIS draft must preserve draft (.reconciledOtherDraft), even when TOTP is empty!
+    for creation in [ItemCreation.uncertain, .historyUnavailable] {
+        let client = MockMobileCreateClient()
+        client.nextCreateOutcome = creation
+        client.reconciledOtherDraft = false
+        client.submittedCurrentDraftOverride = false
+        let outcome = await MobileCreateExecutor.execute(
+            client: client, name: "Draft B", notes: "body", details: nil, totp: nil,
+            existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+            isStillValid: { true }, onPresentation: { _ in },
+            onLock: {}, onError: { _ in },
+            unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+        )
+        #expect(outcome == .reconciledOtherDraft)
+    }
+
+    // 2. When submitNewItem throws while presentation shows .saved / .uncertain / .historyUnavailable,
+    // empty-TOTP drafts must NEVER be treated as .completed and discarded.
+    for creation in [ItemCreation.saved(UUID()), .uncertain, .historyUnavailable] {
+        let client = MockMobileCreateClient()
+        client.nextCreateOutcome = creation
+        client.submitError = PilotError.duplicateCreate
+        let outcome = await MobileCreateExecutor.execute(
+            client: client, name: "Draft C", notes: "body", details: nil, totp: nil,
+            existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+            isStillValid: { true }, onPresentation: { _ in },
+            onLock: {}, onError: { _ in },
+            unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+        )
+        #expect(outcome == .reconciledOtherDraft)
+    }
+
+    // 3. VaultSession.draftConfirmationOutcome marks pre-existing .uncertain / .historyUnavailable with submittedCurrentDraft == false as reconciledOtherDraft.
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(
+        at: dir.appendingPathComponent("confirm.clvg"),
+        password: "correct-horse-battery-staple",
+        kdf: LocalVaultKDF(type: 0, iterations: 5000)
+    )
+    let basePres = try await session.presentation()
+    for state in [ItemCreation.uncertain, .historyUnavailable] {
+        var pres = basePres
+        pres.itemCreation = state
+        let notCurrent = try await session.draftConfirmationOutcomeForTesting(
+            for: pres, name: "Draft B", notes: "", details: nil, submittedCurrentDraft: false
+        )
+        #expect(notCurrent.reconciledOtherDraft)
+        #expect(!notCurrent.submittedCurrentDraft)
+
+        let wasCurrent = try await session.draftConfirmationOutcomeForTesting(
+            for: pres, name: "Draft B", notes: "", details: nil, submittedCurrentDraft: true
+        )
+        #expect(!wasCurrent.reconciledOtherDraft)
+        #expect(wasCurrent.submittedCurrentDraft)
+    }
+    try? await session.logOut()
+}
+
+@Test func changeAttachmentRejectsStandardRecoveryUploadWhileConditionalJournalRetained() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let vaultURL = dir.appendingPathComponent("journal-vs-std.clvg")
+    let stateDir = dir.appendingPathComponent("state")
+    let session = VaultSession(stateDirectory: stateDir)
+    _ = try await session.createLocalVault(
+        at: vaultURL,
+        password: "correct-horse-battery-staple",
+        kdf: LocalVaultKDF(type: 0, iterations: 5000)
+    )
+    let created = try await session.createItem(name: "Host Item", notes: "", details: nil)
+    let itemID = try #require(created.items.first?.id)
+    let uploadURL = dir.appendingPathComponent("file.txt")
+    try Data("payload".utf8).write(to: uploadURL)
+
+    let account = try #require(await session.currentAccountForTesting)
+    let key = try #require(await session.currentKeyForTesting)
+    let journal = AttachmentRecoveryJournal(directory: stateDir, account: account)
+    let req = AttachmentMutationRequest(
+        revision: String(repeating: "a", count: 64),
+        encryptedByKeyId: nil,
+        operation: UUID().uuidString.lowercased()
+    )
+    let otherItemID = UUID()
+    try journal.write(
+        .init(plan: .init(binding: journal.binding, item: otherItemID, request: req, upload: nil, removal: "0123"), bytes: Data()),
+        key: key
+    )
+    let recoveryKey = "\(itemID.uuidString):\(uploadURL.standardizedFileURL.path)"
+    await session.setStandardUploadRecoveryForTesting(recoveryKey, pending: .init(
+        itemID: itemID,
+        attachmentID: "fedcba9876543210fedc",
+        contentDigest: String(repeating: "b", count: 64),
+        expectedEncryptedSize: 128,
+        expectedEncryptedDigest: String(repeating: "c", count: 64),
+        committedOnServer: false
+    ))
+
+    #if CLAVIGER_FIXTURE_BUILD
+    session.fixtureSetAttachmentConfigProbe { true }
+    defer { session.fixtureSetAttachmentConfigProbe(nil) }
+    #endif
+
+    await #expect(throws: PilotError.attachmentPending) {
+        _ = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    }
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+    #expect(journal.retained)
+    try? await session.logOut()
+}
+
+@MainActor
+@Test func mountedVaultStoreRefreshesPresentationOnLifecycleConflictAndCancelsInFlightMountOnTermination() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("mounted-lifecycle.clvg")
+    let external = VaultSession(stateDirectory: dir.appendingPathComponent("ext"))
+    _ = try await external.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await external.createItem(name: "Mounted Item", notes: "", details: nil)
+    let itemID = try #require(created.items.first?.id)
+
+    let primary = VaultSession(stateDirectory: dir.appendingPathComponent("primary"))
+    _ = try await primary.createLocalVault(at: dir.appendingPathComponent("primary.clvg"), password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+
+    let store = MountedVaultStore()
+    let mounted = try await store.mount(
+        url: vaultURL,
+        password: password,
+        keyfileURL: nil,
+        primaryVaultURL: dir.appendingPathComponent("primary.clvg"),
+        isStillValid: { true }
+    )
+    #expect(store.descriptors.first?.itemCount == 1)
+
+    // External session trashes itemID; mounted store's stale archive throws editConflict AND updates descriptor/inactive cache!
+    _ = try await external.changeItemLifecycle(itemID, action: .trash, password: password)
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await store.changeItemLifecycle(
+            itemID: itemID,
+            vaultID: mounted.descriptor.id,
+            action: .archive,
+            password: password,
+            primary: primary
+        )
+    }
+    #expect(store.descriptors.first?.itemCount == 0)
+    let inactive = store.mergedInactiveItems(primaryName: "Primary", primaryItems: [], scope: .allVaults)
+    #expect(inactive.contains(where: { $0.vaultID == mounted.descriptor.id && $0.item.id == itemID && $0.item.state == .trash }))
+
+    // Overlapping in-flight mount during unmountAllAndAwaitCleanup() is cancelled and rolled back cleanly.
+    let secondURL = dir.appendingPathComponent("second.clvg")
+    let secondCreator = VaultSession(stateDirectory: dir.appendingPathComponent("sec-init"))
+    _ = try await secondCreator.createLocalVault(at: secondURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    try? await secondCreator.logOut()
+
+    let tempRoot = FileManager.default.temporaryDirectory
+    let mountsBefore = Set(
+        ((try? FileManager.default.contentsOfDirectory(atPath: tempRoot.path)) ?? [])
+            .filter { $0.hasPrefix("claviger-mount-") }
+    )
+    let inFlightMountTask = Task {
+        try await store.mount(
+            url: secondURL,
+            password: password,
+            keyfileURL: nil,
+            primaryVaultURL: dir.appendingPathComponent("primary.clvg"),
+            isStillValid: { true }
+        )
+    }
+    await Task.yield()
+    await store.unmountAllAndAwaitCleanup()
+    let mountResult = await Result { try await inFlightMountTask.value }
+    if case .success = mountResult {
+        Issue.record("In-flight mount must fail/cancel when unmountAllAndAwaitCleanup runs")
+    }
+    let mountsAfter = Set(
+        ((try? FileManager.default.contentsOfDirectory(atPath: tempRoot.path)) ?? [])
+            .filter { $0.hasPrefix("claviger-mount-") }
+    )
+    #expect(mountsAfter.subtracting(mountsBefore).isEmpty)
+    #expect(store.descriptors.isEmpty)
+    #expect(!store.containsURL(secondURL))
+
+    try? await external.logOut()
+    try? await primary.logOut()
 }
 #endif

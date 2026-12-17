@@ -257,7 +257,9 @@ final class VaultModel {
             await autoEnrollTouchIDIfAppropriate(password: password)
             await refreshTouchID()
             guard current == revision, phase == .locked else { return false }
-            if isLocalVault { localVaultURL = await session.localVaultURL() }
+            let resolvedLocalURL = isLocalVault ? await session.localVaultURL() : nil
+            guard current == revision, phase == .locked else { return false }
+            if isLocalVault { localVaultURL = resolvedLocalURL }
             present(result)
             pending = false
             if result.stale {
@@ -330,10 +332,12 @@ final class VaultModel {
         do {
             let result = try await session.unlockWithTouchID()
             guard current == revision, gen == touchIDGeneration, phase == .locked else { return false }
+            let resolvedLocalURL = isLocalVault ? await session.localVaultURL() : nil
+            guard current == revision, gen == touchIDGeneration, phase == .locked else { return false }
             lastTouchIDCancelledAt = nil
             isTouchIDPromptActive = false
             touchIDTask = nil
-            if isLocalVault { localVaultURL = await session.localVaultURL() }
+            if isLocalVault { localVaultURL = resolvedLocalURL }
             present(result)
             pending = false
             if result.stale {
@@ -387,7 +391,9 @@ final class VaultModel {
             guard current == revision, phase == .locked else { return false }
             await refreshTouchID()
             guard current == revision, phase == .locked else { return false }
-            if isLocalVault { localVaultURL = await session.localVaultURL() }
+            let resolvedLocalURL = isLocalVault ? await session.localVaultURL() : nil
+            guard current == revision, phase == .locked else { return false }
+            if isLocalVault { localVaultURL = resolvedLocalURL }
             present(result)
             pending = false
             if result.stale {
@@ -658,8 +664,10 @@ final class VaultModel {
             }
             do {
                 let fresh = try await session.sync()
-                guard current == revision else { return }
-                if isLocalVault { localVaultURL = await session.localVaultURL() }
+                guard current == revision, phase == .open else { return }
+                let resolvedLocalURL = isLocalVault ? await session.localVaultURL() : nil
+                guard current == revision, phase == .open else { return }
+                if isLocalVault { localVaultURL = resolvedLocalURL }
                 lastSyncError = nil
                 present(fresh, userActivity: userInitiated)
                 await selectionCoordinator.awaitCurrentTask()
@@ -794,10 +802,14 @@ final class VaultModel {
             guard current == revision else { throw error }
             if vaultID == nil {
                 _ = await applyPrimarySessionFailure(error, revisionGuard: current)
-            } else if let vaultID, let entry = mountedVaultStore.entry(for: vaultID),
-                      (try? await entry.session.presentation()) == nil {
-                guard current == revision else { throw error }
-                unmountLocalVault(vaultID)
+            } else if let vaultID, let entry = mountedVaultStore.entry(for: vaultID) {
+                if (try? await entry.session.presentation()) == nil {
+                    guard current == revision else { throw error }
+                    unmountLocalVault(vaultID)
+                } else {
+                    guard current == revision else { throw error }
+                    applyMountedPresentationUpdate(vaultID: vaultID)
+                }
             }
             throw error
         }
@@ -877,7 +889,7 @@ final class VaultModel {
             } else {
                 guard current == revision else { return false }
                 if mountedVaultStore.entry(for: vaultID) != nil {
-                    refreshWorkspaceAfterMountedMutation()
+                    applyMountedPresentationUpdate(vaultID: vaultID)
                 }
             }
             alert = readable(error)

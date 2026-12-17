@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Rozpocznij nową historię";
 "vault.save_check.reset_message" = "Sprawdź w sejfie, czy są w nim elementy, które zostały wcześniej przesłane do zapisu. Po rozpoczęciu nowej historii te wersje robocze stracą ochronę przed duplikatami.";
 "vault.save_check.reset_title" = "Rozpocząć nową historię zapisu?";
+"vault.save_check.previous_saved" = "Poprzedni oczekujący element został zapisany. Kontynuuj, aby zapisać ten szkic.";
 "vault.save_check.saved" = "Zapisano element";
 "vault.save_check.unconfirmed_online" = "Nie potwierdzono zapisu. Zaloguj się online, aby sprawdzić, czy element jest w sejfie.";
 "vault.save_check.unconfirmed_sync" = "Nie potwierdzono zapisu. Zsynchronizuj sejf, aby sprawdzić, czy element jest w sejfie.";

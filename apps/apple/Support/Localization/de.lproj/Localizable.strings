@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Neuen Verlauf starten";
 "vault.save_check.reset_message" = "Prüfe deinen Tresor auf gespeicherte Objekte. Ein Neustart entfernt den Duplikatschutz für diese Entwürfe.";
 "vault.save_check.reset_title" = "Neuen Speicherverlauf starten?";
+"vault.save_check.previous_saved" = "Ein vorheriges ausstehendes Objekt wurde gespeichert. Fahren Sie fort, um diesen Entwurf zu speichern.";
 "vault.save_check.saved" = "Objekt gespeichert";
 "vault.save_check.unconfirmed_online" = "Speicherung unbestätigt. Melde dich online an, um das Objekt zu prüfen.";
 "vault.save_check.unconfirmed_sync" = "Speicherung unbestätigt. Synchronisiere, um das Objekt zu prüfen.";

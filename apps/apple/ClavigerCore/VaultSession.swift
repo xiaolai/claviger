@@ -2059,6 +2059,19 @@ public actor VaultSession {
         public let presentation: VaultPresentation
         public let confirmedDraftID: UUID?
         public let reconciledOtherDraft: Bool
+        public let submittedCurrentDraft: Bool
+
+        public init(
+            presentation: VaultPresentation,
+            confirmedDraftID: UUID?,
+            reconciledOtherDraft: Bool,
+            submittedCurrentDraft: Bool = false
+        ) {
+            self.presentation = presentation
+            self.confirmedDraftID = confirmedDraftID
+            self.reconciledOtherDraft = reconciledOtherDraft
+            self.submittedCurrentDraft = submittedCurrentDraft
+        }
     }
 
     public func confirmSavedDraft(
@@ -2074,7 +2087,8 @@ public actor VaultSession {
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             notes: notes,
             details: details,
-            additionalDraftFields: additionalDraftFields
+            additionalDraftFields: additionalDraftFields,
+            submittedCurrentDraft: false
         )
         return result.confirmedDraftID
         #else
@@ -2087,35 +2101,77 @@ public actor VaultSession {
         name title: String,
         notes: String,
         details: NewItemDetails?,
-        additionalDraftFields: [String]
+        additionalDraftFields: [String],
+        submittedCurrentDraft: Bool
     ) throws -> NewItemSubmissionOutcome {
         #if CLAVIGER_WRITE_BUILD
         guard let stored, opened != nil else {
-            return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: nil, reconciledOtherDraft: false)
-        }
-        guard case .saved(let savedID) = presentation.itemCreation else {
-            return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: nil, reconciledOtherDraft: false)
-        }
-        if stored.snapshot.account.isLocal {
-            return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: savedID, reconciledOtherDraft: false)
-        }
-        let journal = CreateJournal(directory: storage.directory, account: stored.snapshot.account)
-        if let entry = try journal.entry() {
-            let journalKey = try storage.createJournalKey(account: stored.snapshot.account,
-                                                           existingRequired: journal.needsKeyValidation())
-            let currentTag = try CreateJournal.draftTag(
-                name: title,
-                notes: notes,
-                details: details,
-                additionalFields: additionalDraftFields,
-                key: journalKey
+            return NewItemSubmissionOutcome(
+                presentation: presentation,
+                confirmedDraftID: nil,
+                reconciledOtherDraft: false,
+                submittedCurrentDraft: submittedCurrentDraft
             )
-            if entry.draftTag == currentTag {
-                return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: savedID, reconciledOtherDraft: false)
-            }
-            return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: nil, reconciledOtherDraft: true)
         }
-        return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: nil, reconciledOtherDraft: true)
+        switch presentation.itemCreation {
+        case .saved(let savedID):
+            if stored.snapshot.account.isLocal {
+                return NewItemSubmissionOutcome(
+                    presentation: presentation,
+                    confirmedDraftID: savedID,
+                    reconciledOtherDraft: false,
+                    submittedCurrentDraft: true
+                )
+            }
+            let journal = CreateJournal(directory: storage.directory, account: stored.snapshot.account)
+            if let entry = try journal.entry() {
+                let journalKey = try storage.createJournalKey(account: stored.snapshot.account,
+                                                               existingRequired: journal.needsKeyValidation())
+                let currentTag = try CreateJournal.draftTag(
+                    name: title,
+                    notes: notes,
+                    details: details,
+                    additionalFields: additionalDraftFields,
+                    key: journalKey
+                )
+                if entry.draftTag == currentTag {
+                    return NewItemSubmissionOutcome(
+                        presentation: presentation,
+                        confirmedDraftID: savedID,
+                        reconciledOtherDraft: false,
+                        submittedCurrentDraft: true
+                    )
+                }
+            }
+            return NewItemSubmissionOutcome(
+                presentation: presentation,
+                confirmedDraftID: nil,
+                reconciledOtherDraft: true,
+                submittedCurrentDraft: false
+            )
+        case .uncertain, .historyUnavailable:
+            if submittedCurrentDraft {
+                return NewItemSubmissionOutcome(
+                    presentation: presentation,
+                    confirmedDraftID: nil,
+                    reconciledOtherDraft: false,
+                    submittedCurrentDraft: true
+                )
+            }
+            return NewItemSubmissionOutcome(
+                presentation: presentation,
+                confirmedDraftID: nil,
+                reconciledOtherDraft: true,
+                submittedCurrentDraft: false
+            )
+        case .available, .unavailable:
+            return NewItemSubmissionOutcome(
+                presentation: presentation,
+                confirmedDraftID: nil,
+                reconciledOtherDraft: false,
+                submittedCurrentDraft: submittedCurrentDraft
+            )
+        }
         #else
         throw PilotError.editUnsupported
         #endif
@@ -2129,18 +2185,19 @@ public actor VaultSession {
     ) async throws -> NewItemSubmissionOutcome {
         #if CLAVIGER_WRITE_BUILD
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let preflight = try await createItem(
+        let preflight = try await createItemWithSubmissionState(
             name: title,
             notes: notes,
             details: details,
             additionalDraftFields: additionalDraftFields
         )
         return try draftConfirmationOutcome(
-            for: preflight,
+            for: preflight.presentation,
             name: title,
             notes: notes,
             details: details,
-            additionalDraftFields: additionalDraftFields
+            additionalDraftFields: additionalDraftFields,
+            submittedCurrentDraft: preflight.submittedCurrentDraft
         )
         #else
         throw PilotError.editUnsupported
@@ -2157,6 +2214,20 @@ public actor VaultSession {
         details: NewItemDetails?,
         additionalDraftFields: [String] = []
     ) async throws -> VaultPresentation {
+        try await createItemWithSubmissionState(
+            name: name,
+            notes: notes,
+            details: details,
+            additionalDraftFields: additionalDraftFields
+        ).presentation
+    }
+
+    private func createItemWithSubmissionState(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalDraftFields: [String] = []
+    ) async throws -> (presentation: VaultPresentation, submittedCurrentDraft: Bool) {
         #if CLAVIGER_WRITE_BUILD
         let _t = Self.logEnter("createItem")
         var _ok = false
@@ -2168,7 +2239,7 @@ public actor VaultSession {
         let fresh = try await sync()
         try checked(initialRevision)
         guard case .available = fresh.itemCreation, let current = opened, let stored, let token = current.access else {
-            return fresh
+            return (fresh, false)
         }
         let operation = try begin()
         defer { finish(operation) }
@@ -2186,13 +2257,13 @@ public actor VaultSession {
             guard result.items.contains(where: { $0.id == created.id }) else { throw PilotError.createRejected }
             result.itemCreation = .saved(created.id)
             _ok = true
-            return result
+            return (result, true)
         }
         let journal = CreateJournal(directory: storage.directory, account: stored.snapshot.account)
         let transport = try makeTransport(for: stored.snapshot)
         let encrypted = try NativeSDK.encryptItem(name: title, notes: notes, details: details, operation: UUID(), key: current.key)
         let metadata = try SyncMetadata.validated(stored.snapshot.payload)
-        guard try journal.entry() == nil else { return try presentation() }
+        guard try journal.entry() == nil else { return (try presentation(), false) }
         let retired = try journal.retiredDrafts()
         let journalKey = try storage.createJournalKey(account: stored.snapshot.account,
                                                        existingRequired: journal.needsKeyValidation())
@@ -2236,11 +2307,11 @@ public actor VaultSession {
         do {
             let result = try await sync()
             _ok = true
-            return result
+            return (result, true)
         } catch {
             let result = try presentation()
             _ok = true
-            return result
+            return (result, true)
         }
         #else
         throw PilotError.unavailable
@@ -3544,7 +3615,7 @@ public actor VaultSession {
             }
             return false
         }()
-        if !supportsConditionalAttachments || hasStandardRecovery {
+        if !journal.retained && (!supportsConditionalAttachments || hasStandardRecovery) {
             let result = try await performStandardAttachmentChange(
                 item: id,
                 change: change,
@@ -5093,6 +5164,27 @@ public actor VaultSession {
     }
     func hasStandardUploadRecoveryForTesting(_ key: String) -> Bool {
         standardUploadRecovery[key] != nil
+    }
+    func draftConfirmationOutcomeForTesting(
+        for presentation: VaultPresentation,
+        name title: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalDraftFields: [String] = [],
+        submittedCurrentDraft: Bool
+    ) throws -> NewItemSubmissionOutcome {
+        #if CLAVIGER_WRITE_BUILD
+        try draftConfirmationOutcome(
+            for: presentation,
+            name: title,
+            notes: notes,
+            details: details,
+            additionalDraftFields: additionalDraftFields,
+            submittedCurrentDraft: submittedCurrentDraft
+        )
+        #else
+        throw PilotError.editUnsupported
+        #endif
     }
     #endif
 

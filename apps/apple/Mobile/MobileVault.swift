@@ -5613,10 +5613,10 @@ private struct MobileCreateSheet: View {
                     Section {
                         if reconciledOtherDraftBlocked {
                             if case .saved = model.vault?.itemCreation {
-                                Text(L10n("vault.save_check.saved"))
+                                Label(L10n("vault.save_check.previous_saved"), systemImage: "checkmark.circle")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
-                                Button(L10n("common.done")) {
+                                Button(L10n("common.continue")) {
                                     Task {
                                         await model.acknowledgeCreate()
                                         if model.vault?.itemCreation == .available {
@@ -5626,6 +5626,20 @@ private struct MobileCreateSheet: View {
                                 }
                                 .disabled(model.pending)
                                 .accessibilityIdentifier("AcknowledgeReconciledCreate")
+                            } else if case .historyUnavailable = model.vault?.itemCreation {
+                                Label(L10n("vault.save_check.history_unavailable"), systemImage: "exclamationmark.triangle")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("vault.save_check.reset_button")) {
+                                    Task {
+                                        await model.acknowledgeCreate(resetHistory: true)
+                                        if model.vault?.itemCreation == .available {
+                                            reconciledOtherDraftBlocked = false
+                                        }
+                                    }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("ResetReconciledCreate")
                             } else {
                                 Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
                                     .font(.subheadline)
@@ -5640,6 +5654,16 @@ private struct MobileCreateSheet: View {
                                 }
                                 .disabled(model.pending)
                                 .accessibilityIdentifier("SyncReconciledCreate")
+                                Button(L10n("vault.save_check.close_button")) {
+                                    Task {
+                                        await model.acknowledgeCreate(closeUnconfirmed: true)
+                                        if model.vault?.itemCreation == .available {
+                                            reconciledOtherDraftBlocked = false
+                                        }
+                                    }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("CloseReconciledCreate")
                             }
                         } else {
                             Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")

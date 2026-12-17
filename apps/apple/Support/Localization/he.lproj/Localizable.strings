@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "התחלת היסטוריה חדשה";
 "vault.save_check.reset_message" = "כדאי לבדוק בכספת אם הפריטים שניסית לשמור כבר מופיעים בה. התחלה מחדש תבטל את ההגנה מפני כפילויות עבור הטיוטות האלה.";
 "vault.save_check.reset_title" = "להתחיל היסטוריית שמירה חדשה?";
+"vault.save_check.previous_saved" = "פריט קודם בהמתנה נשמר. המשך כדי לשמור טיוטה זו.";
 "vault.save_check.saved" = "הפריט נשמר";
 "vault.save_check.unconfirmed_online" = "השמירה לא אושרה. כדי לבדוק אם הפריט נשמר, יש להתחבר לחשבון כשהמכשיר מחובר לרשת.";
 "vault.save_check.unconfirmed_sync" = "השמירה לא אושרה. יש לסנכרן את הכספת כדי לבדוק אם הפריט נשמר.";

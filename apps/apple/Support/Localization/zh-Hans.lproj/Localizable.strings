@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "开始新记录";
 "vault.save_check.reset_message" = "请检查密码库中是否已存在你尝试保存的项目。重新开始会移除这些草稿的防重复保护。";
 "vault.save_check.reset_title" = "开始新的保存记录？";
+"vault.save_check.previous_saved" = "之前的待处理项目已保存。继续即可保存当前草稿。";
 "vault.save_check.saved" = "项目已保存";
 "vault.save_check.unconfirmed_online" = "保存尚未确认。请在线登录以检查该项目。";
 "vault.save_check.unconfirmed_sync" = "保存尚未确认。请同步以检查该项目。";

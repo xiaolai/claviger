@@ -69,9 +69,17 @@ public final class MountedVaultStore {
         public let storageDir: URL
     }
 
+    private struct InFlightMount {
+        let cancel: () -> Void
+        let wait: () async -> Void
+    }
+
     public private(set) var descriptors: [MountedVaultDescriptor] = []
     private var entries = [UUID: Entry]()
     private var pendingCleanupTasks = [UUID: Task<Void, Never>]()
+    private var inFlightMounts = [UUID: InFlightMount]()
+    private var mountGeneration: UInt64 = 0
+    private var terminating = false
 
     public init() {}
 
@@ -103,8 +111,9 @@ public final class MountedVaultStore {
         password: String,
         keyfileURL: URL?,
         primaryVaultURL: URL?,
-        isStillValid: () -> Bool
+        isStillValid: @escaping () -> Bool
     ) async throws -> (descriptor: MountedVaultDescriptor, itemCount: Int) {
+        guard !terminating else { throw PilotError.locked }
         let canonicalTarget = url.standardizedFileURL.resolvingSymlinksInPath()
         if let primaryURL = primaryVaultURL?.standardizedFileURL.resolvingSymlinksInPath(),
            primaryURL == canonicalTarget {
@@ -114,36 +123,57 @@ public final class MountedVaultStore {
             throw PilotError.invalidInput
         }
 
+        let startGeneration = mountGeneration
+        let mountToken = UUID()
         let storageDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("claviger-mount-\(UUID().uuidString)", isDirectory: true)
-        do {
-            let keyfileData: Data? = try keyfileURL.map { try LocalVaultEnvelope.coordinatedRead(at: $0) }
-            let secondarySession = VaultSession(stateDirectory: storageDir)
-            let presented = try await secondarySession.openLocalVault(at: url, password: password, keyfileData: keyfileData)
-            guard isStillValid() else {
+        let secondarySession = VaultSession(stateDirectory: storageDir)
+        let workTask = Task<(descriptor: MountedVaultDescriptor, itemCount: Int), Error> { @MainActor in
+            defer {
+                self.inFlightMounts.removeValue(forKey: mountToken)
+            }
+            do {
+                let keyfileData: Data? = try keyfileURL.map { try LocalVaultEnvelope.coordinatedRead(at: $0) }
+                try Task.checkCancellation()
+                let presented = try await secondarySession.openLocalVault(at: url, password: password, keyfileData: keyfileData)
+                guard !self.terminating,
+                      self.mountGeneration == startGeneration,
+                      !Task.isCancelled,
+                      isStillValid() else {
+                    try? await secondarySession.logOut()
+                    try? FileManager.default.removeItem(at: storageDir)
+                    throw PilotError.locked
+                }
+                if self.descriptors.contains(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath() == canonicalTarget }) {
+                    try? await secondarySession.logOut()
+                    try? FileManager.default.removeItem(at: storageDir)
+                    throw PilotError.invalidInput
+                }
+                let displayName = url.deletingPathExtension().lastPathComponent
+                let descriptor = MountedVaultDescriptor(name: displayName, url: url, itemCount: presented.items.count)
+                self.entries[descriptor.id] = Entry(
+                    descriptor: descriptor,
+                    session: secondarySession,
+                    items: presented.items,
+                    inactive: presented.inactive,
+                    storageDir: storageDir
+                )
+                self.descriptors.append(descriptor)
+                return (descriptor, presented.items.count)
+            } catch {
                 try? await secondarySession.logOut()
                 try? FileManager.default.removeItem(at: storageDir)
-                throw PilotError.locked
+                throw error
             }
-            if descriptors.contains(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath() == canonicalTarget }) {
-                try? await secondarySession.logOut()
-                try? FileManager.default.removeItem(at: storageDir)
-                throw PilotError.invalidInput
-            }
-            let displayName = url.deletingPathExtension().lastPathComponent
-            let descriptor = MountedVaultDescriptor(name: displayName, url: url, itemCount: presented.items.count)
-            entries[descriptor.id] = Entry(
-                descriptor: descriptor,
-                session: secondarySession,
-                items: presented.items,
-                inactive: presented.inactive,
-                storageDir: storageDir
-            )
-            descriptors.append(descriptor)
-            return (descriptor, presented.items.count)
-        } catch {
-            try? FileManager.default.removeItem(at: storageDir)
-            throw error
+        }
+        inFlightMounts[mountToken] = InFlightMount(
+            cancel: { workTask.cancel() },
+            wait: { _ = try? await workTask.value }
+        )
+        return try await withTaskCancellationHandler {
+            try await workTask.value
+        } onCancel: {
+            workTask.cancel()
         }
     }
 
@@ -169,6 +199,10 @@ public final class MountedVaultStore {
 
     @discardableResult
     public func unmountAll() -> [VaultSession] {
+        mountGeneration &+= 1
+        for activeMount in inFlightMounts.values {
+            activeMount.cancel()
+        }
         let removed = Array(entries.values)
         entries.removeAll()
         descriptors.removeAll()
@@ -179,8 +213,16 @@ public final class MountedVaultStore {
     }
 
     public func unmountAllAndAwaitCleanup() async {
-        _ = unmountAll()
-        while !pendingCleanupTasks.isEmpty {
+        terminating = true
+        defer { terminating = false }
+        while !entries.isEmpty || !inFlightMounts.isEmpty || !pendingCleanupTasks.isEmpty {
+            _ = unmountAll()
+            let activeMounts = Array(inFlightMounts.values)
+            for activeMount in activeMounts {
+                activeMount.cancel()
+                await activeMount.wait()
+            }
+            _ = unmountAll()
             let tasks = Array(pendingCleanupTasks.values)
             for task in tasks {
                 await task.value
@@ -363,12 +405,19 @@ public final class MountedVaultStore {
         guard let targetSession = session(forVaultID: vaultID, primary: primary) else {
             throw PilotError.unavailable
         }
-        let result = try await targetSession.changeItemLifecycle(itemID, action: action, password: password)
-        if let vaultID {
-            updatePresentation(result, for: vaultID)
-            return (result, true)
+        do {
+            let result = try await targetSession.changeItemLifecycle(itemID, action: action, password: password)
+            if let vaultID {
+                updatePresentation(result, for: vaultID)
+                return (result, true)
+            }
+            return (result, false)
+        } catch {
+            if let vaultID, let latest = try? await targetSession.presentation() {
+                updatePresentation(latest, for: vaultID)
+            }
+            throw error
         }
-        return (result, false)
     }
 }
 

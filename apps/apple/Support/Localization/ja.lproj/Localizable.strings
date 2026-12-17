@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "新しい履歴を開始";
 "vault.save_check.reset_message" = "保存しようとした項目が保管庫にあるか確認してください。やり直すとそれらの下書きの重複防止が解除されます。";
 "vault.save_check.reset_title" = "新しい保存履歴を開始しますか？";
+"vault.save_check.previous_saved" = "以前の保留中の項目を保存しました。続行してこの下書きを保存できます。";
 "vault.save_check.saved" = "項目を保存しました";
 "vault.save_check.unconfirmed_online" = "保存が未確認です。オンラインでサインインして項目を確認してください。";
 "vault.save_check.unconfirmed_sync" = "保存が未確認です。同期して項目を確認してください。";

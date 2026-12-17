@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "開始新紀錄";
 "vault.save_check.reset_message" = "請檢查密碼庫中是否已存在你嘗試儲存的項目。重新開始會移除這些草稿的防重複保護。";
 "vault.save_check.reset_title" = "開始新的儲存紀錄？";
+"vault.save_check.previous_saved" = "先前的待處理項目已儲存。繼續即可儲存目前草稿。";
 "vault.save_check.saved" = "項目已儲存";
 "vault.save_check.unconfirmed_online" = "儲存尚未確認。請線上登入以檢查該項目。";
 "vault.save_check.unconfirmed_sync" = "儲存尚未確認。請同步以檢查該項目。";

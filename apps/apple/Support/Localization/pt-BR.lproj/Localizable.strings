@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "Iniciar novo histórico";
 "vault.save_check.reset_message" = "Verifique no cofre se os itens que você tentou salvar já aparecem. Ao iniciar um novo histórico, esses rascunhos deixam de ter proteção contra duplicatas.";
 "vault.save_check.reset_title" = "Iniciar um novo histórico de salvamento?";
+"vault.save_check.previous_saved" = "Um item pendente anterior foi salvo. Continue para salvar este rascunho.";
 "vault.save_check.saved" = "Item salvo";
 "vault.save_check.unconfirmed_online" = "Salvamento pendente de confirmação. Inicie uma sessão online para verificar se o item foi salvo.";
 "vault.save_check.unconfirmed_sync" = "Salvamento pendente de confirmação. Sincronize o cofre para verificar se o item foi salvo.";

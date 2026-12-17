@@ -837,6 +837,7 @@
 "vault.save_check.reset_button" = "بدء سجل جديد";
 "vault.save_check.reset_message" = "تحقّق من وجود العناصر التي حاولت حفظها في خزنتك. عند بدء سجل جديد، لن تُمنع تلك المسودات من إنشاء عناصر مكررة.";
 "vault.save_check.reset_title" = "هل تريد بدء سجل حفظ جديد؟";
+"vault.save_check.previous_saved" = "حُفظ عنصر معلق سابق. تابع لحفظ هذه المسودة.";
 "vault.save_check.saved" = "حُفظ العنصر";
 "vault.save_check.unconfirmed_online" = "لم يتأكّد الحفظ. سجّل الدخول أثناء الاتصال بالإنترنت للتحقق من وجود العنصر.";
 "vault.save_check.unconfirmed_sync" = "لم يتأكّد الحفظ. زامن الخزنة للتحقق من وجود العنصر.";
