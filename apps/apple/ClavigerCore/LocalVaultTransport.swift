@@ -272,7 +272,7 @@ actor LocalVaultTransport: VaultTransport {
             } catch is LocalLifecycleConflict {
                 return (Data(), 409)
             }
-            return (Data(), found ? 200 : 404)
+            return (Data(), found ? 200 : 409)
 
         case .deleteStandardCipher(let id):
             guard allowItemEdit else { throw PilotError.unavailable }

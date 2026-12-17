@@ -3281,6 +3281,7 @@ private struct NewItemSheet: View {
                         }
                     }
                 }
+                Group {
                 Section(L10n("item.section.item")) {
                     Picker(L10n("common.type"), selection: $kind) {
                         Text(L10n("item.kind.login")).tag(ItemKind.login)
@@ -3429,6 +3430,8 @@ private struct NewItemSheet: View {
                         SecureField(L10n("auth.master_password_title"), text: $passwordProof)
                     }
                 }
+                }
+                .disabled(unconfirmedAttachmentDrop)
             }
             .disabled(saving || discardingAttachment)
             .formStyle(.grouped)
@@ -3771,7 +3774,7 @@ private struct EditItemSheet: View {
 
     private var passwordChanged: Bool {
         guard let draft, draft.kind == .login else { return false }
-        return password != (draft.password ?? "") && !password.isEmpty
+        return CreatedItemEditPlanner.bytesDiffer(password, draft.password ?? "") && !password.isEmpty
     }
 
     private var needsPasswordProof: Bool {

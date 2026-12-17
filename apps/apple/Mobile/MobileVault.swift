@@ -647,10 +647,18 @@ private final class MobileSession {
             vault = updated
             scheduleCredentialIndexing(for: updated)
         } catch {
-            if version == generation, !Task.isCancelled, let latest = try? await core.presentation() {
-                guard version == generation, !Task.isCancelled else { throw error }
-                vault = latest
-                scheduleCredentialIndexing(for: latest)
+            if version == generation, !Task.isCancelled {
+                let pilot = error as? PilotError
+                if pilot == .reauthenticate || pilot == .unsupportedPolicy {
+                    try? await core.logOut()
+                    lock()
+                } else if let latest = try? await core.presentation() {
+                    guard version == generation, !Task.isCancelled else { throw error }
+                    vault = latest
+                    scheduleCredentialIndexing(for: latest)
+                } else {
+                    lock()
+                }
             }
             throw error
         }
@@ -5599,7 +5607,7 @@ private struct MobileCreateSheet: View {
                         .accessibilityIdentifier("CreateNotes")
                 }
 
-                if unconfirmedCreationBlocked || reconciledOtherDraftBlocked {
+                if unconfirmedCreationBlocked || reconciledOtherDraftBlocked || (createdItemID == nil && (model.vault?.itemCreation ?? .available) != .available) {
                     Section {
                         if reconciledOtherDraftBlocked {
                             if case .saved = model.vault?.itemCreation {
@@ -5655,29 +5663,87 @@ private struct MobileCreateSheet: View {
                                 .disabled(model.pending)
                                 .accessibilityIdentifier("CloseReconciledCreate")
                             }
-                        } else if case .historyUnavailable = model.vault?.itemCreation {
-                            Label(L10n("vault.save_check.history_unavailable"), systemImage: "exclamationmark.triangle")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            Button(L10n("vault.toolbar.sync_now")) {
-                                syncAndRetryPendingTOTP()
+                        } else if unconfirmedCreationBlocked {
+                            if case .historyUnavailable = model.vault?.itemCreation {
+                                Label(L10n("vault.save_check.history_unavailable"), systemImage: "exclamationmark.triangle")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("vault.toolbar.sync_now")) {
+                                    syncAndRetryPendingTOTP()
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("SyncAndRetryPendingTOTP")
+                                Button(L10n("vault.save_check.reset_button")) {
+                                    confirmResetHistory = true
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("ResetUnconfirmedCreate")
+                            } else {
+                                Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("vault.toolbar.sync_now")) {
+                                    syncAndRetryPendingTOTP()
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("SyncAndRetryPendingTOTP")
+                                Button(L10n("vault.save_check.close_button")) {
+                                    confirmCloseCheck = true
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("CloseUnconfirmedCreate")
                             }
-                            .disabled(model.pending)
-                            .accessibilityIdentifier("SyncAndRetryPendingTOTP")
-                            Button(L10n("vault.save_check.reset_button")) {
-                                confirmResetHistory = true
+                        } else if let creationState = model.vault?.itemCreation, creationState != .available {
+                            switch creationState {
+                            case .saved:
+                                Label(L10n("vault.save_check.previous_saved"), systemImage: "checkmark.circle")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("common.continue")) {
+                                    Task { await model.acknowledgeCreate() }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("AcknowledgeReconciledCreate")
+                            case .historyUnavailable:
+                                Label(L10n("vault.save_check.history_unavailable"), systemImage: "exclamationmark.triangle")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("vault.toolbar.sync_now")) {
+                                    Task { await model.sync() }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("SyncBeforeCreate")
+                                Button(L10n("vault.save_check.reset_button")) {
+                                    confirmResetHistory = true
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("ResetReconciledCreate")
+                            case .uncertain:
+                                Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("vault.toolbar.sync_now")) {
+                                    Task { await model.sync() }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("SyncBeforeCreate")
+                                Button(L10n("vault.save_check.close_button")) {
+                                    confirmCloseCheck = true
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("CloseReconciledCreate")
+                            case .unavailable:
+                                Label(L10n("vault.status.offline_refresh_hint"), systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("vault.toolbar.sync_now")) {
+                                    Task { await model.sync() }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("SyncBeforeCreate")
+                            case .available:
+                                EmptyView()
                             }
-                            .disabled(model.pending)
-                            .accessibilityIdentifier("ResetUnconfirmedCreate")
-                        } else {
-                            Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            Button(L10n("vault.toolbar.sync_now")) {
-                                syncAndRetryPendingTOTP()
-                            }
-                            .disabled(model.pending)
-                            .accessibilityIdentifier("SyncAndRetryPendingTOTP")
                         }
                     }
                 }
@@ -5841,6 +5907,7 @@ private struct MobileCreateSheet: View {
                         needsSyncRefresh: syncFirst
                     ) {
                     case .completed:
+                        await model.acknowledgeCreate()
                         dismiss()
                     case .partialFailure(let confirmedID, let syncNeeded):
                         createdItemID = confirmedID

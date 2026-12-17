@@ -223,6 +223,9 @@ final class MobileEditorUITests: XCTestCase {
         enter(title, into: app.textFields["CreateTitle"])
         enter("One synthetic write", into: app.descendants(matching: .any)["CreateNotes"].firstMatch)
         app.buttons["SaveNewItem"].tap()
+        let syncInSheet = app.buttons["SyncAndRetryPendingTOTP"]
+        XCTAssertTrue(syncInSheet.waitForExistence(timeout: 20))
+        app.buttons["Cancel"].tap()
         let status = app.staticTexts["CreateStatus"]
         XCTAssertTrue(status.waitForExistence(timeout: 20))
         XCTAssertTrue(status.label.hasPrefix("Save unconfirmed"))

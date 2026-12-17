@@ -83,6 +83,14 @@ public final class MountedVaultStore {
     private var mountGeneration: UInt64 = 0
     private var terminating = false
 
+    #if DEBUG || CLAVIGER_FIXTURE_BUILD
+    enum MountStageForTesting: Sendable {
+        case beforeOpenVault
+        case afterOpenBeforeCommit
+    }
+    var onMountStageForTesting: (@MainActor @Sendable (MountStageForTesting) async -> Void)?
+    #endif
+
     public init(mountDirectoryRoot: URL = FileManager.default.temporaryDirectory) {
         self.mountDirectoryRoot = mountDirectoryRoot
     }
@@ -138,8 +146,18 @@ public final class MountedVaultStore {
             }
             do {
                 let keyfileData: Data? = try keyfileURL.map { try LocalVaultEnvelope.coordinatedRead(at: $0) }
+                #if DEBUG || CLAVIGER_FIXTURE_BUILD
+                if let hook = self.onMountStageForTesting {
+                    await hook(.beforeOpenVault)
+                }
+                #endif
                 try Task.checkCancellation()
                 let presented = try await secondarySession.openLocalVault(at: url, password: password, keyfileData: keyfileData)
+                #if DEBUG || CLAVIGER_FIXTURE_BUILD
+                if let hook = self.onMountStageForTesting {
+                    await hook(.afterOpenBeforeCommit)
+                }
+                #endif
                 guard !self.terminating,
                       self.mountGeneration == startGeneration,
                       !Task.isCancelled,
@@ -151,7 +169,7 @@ public final class MountedVaultStore {
                 }
                 if let preserved = self.preservedStandardUploadRecovery.removeValue(forKey: canonicalTarget),
                    !preserved.isEmpty {
-                    await secondarySession.restoreStandardUploadRecovery(preserved)
+                    secondarySession.restoreStandardUploadRecovery(preserved)
                 }
                 let displayName = url.deletingPathExtension().lastPathComponent
                 let descriptor = MountedVaultDescriptor(name: displayName, url: url, itemCount: presented.items.count)

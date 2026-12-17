@@ -221,11 +221,9 @@ public actor VaultSession {
     private let syncReadLock = OSAllocatedUnfairLock(initialState: SyncReadState())
     private nonisolated let omniSearchEngine = OmniSearchEngine()
     private var frecencyLoadedForCurrentUnlock = false
-    private var standardUploadRecovery = [String: StandardUploadPending]() {
-        didSet {
-            let snapshotRecovery = standardUploadRecovery
-            syncReadLock.withLock { $0.standardUploadRecovery = snapshotRecovery }
-        }
+    private var standardUploadRecovery: [String: StandardUploadPending] {
+        get { syncReadLock.withLock { $0.standardUploadRecovery } }
+        set { syncReadLock.withLock { $0.standardUploadRecovery = newValue } }
     }
     private var pendingLocalCreatedItem: (accountID: UUID, itemID: UUID, draftTag: String)?
     #if DEBUG || CLAVIGER_FIXTURE_BUILD
@@ -567,11 +565,13 @@ public actor VaultSession {
         syncReadLock.withLock { $0.standardUploadRecovery }
     }
 
-    func restoreStandardUploadRecovery(_ recovered: [String: StandardUploadPending]) {
-        guard let currentAccountID = stored?.snapshot.account.id else { return }
-        for (key, pending) in recovered where pending.accountID == nil || pending.accountID == currentAccountID {
-            if standardUploadRecovery[key] == nil {
-                standardUploadRecovery[key] = pending
+    nonisolated func restoreStandardUploadRecovery(_ recovered: [String: StandardUploadPending]) {
+        syncReadLock.withLock { state in
+            guard let currentAccountID = state.account?.id else { return }
+            for (key, pending) in recovered where pending.accountID == nil || pending.accountID == currentAccountID {
+                if state.standardUploadRecovery[key] == nil {
+                    state.standardUploadRecovery[key] = pending
+                }
             }
         }
     }
@@ -3686,11 +3686,6 @@ public actor VaultSession {
             throw PilotError.signInRequired
         }
         let journal = AttachmentRecoveryJournal(directory: storage.directory, account: snapshot.account)
-        if let key = opened?.key,
-           let keyID = try? SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId,
-           let journaledItem = (try? journal.read(key: key, keyID: keyID))?.plan.item {
-            standardUploadRecovery = standardUploadRecovery.filter { $0.value.itemID != journaledItem }
-        }
         try journal.clear()
         syncReadLock.withLock {
             $0.pendingAttachmentItemID = nil

@@ -1249,7 +1249,7 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     #expect(c2.saveEditCalls == 1)
     #expect(c2.syncCalls == 2)
 
-    // 3. Unconfirmed creation with non-empty TOTP never silently dismisses; empty TOTP preserves .completed.
+    // 3. Unconfirmed creation (with or without TOTP) never silently dismisses, preserving user passwords/notes.
     let c3 = MockMobileCreateClient()
     c3.nextCreateOutcome = .uncertain
     let unconfirmedTOTP = await MobileCreateExecutor.execute(
@@ -1262,13 +1262,13 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     #expect(unconfirmedTOTP == .unconfirmedWithPendingTOTP)
 
     let unconfirmedPlain = await MobileCreateExecutor.execute(
-        client: c3, name: "N", notes: "", details: nil, totp: nil,
+        client: c3, name: "N", notes: "", details: .login(NewLogin(username: "alice", password: "generated-secret-password", website: "https://example.com")), totp: nil,
         existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
         isStillValid: { true }, onPresentation: { _ in },
         onLock: {}, onError: { _ in },
         unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
     )
-    #expect(unconfirmedPlain == .completed)
+    #expect(unconfirmedPlain == .unconfirmedWithPendingTOTP)
 
     // 4. Locking during await aborts cleanly and never calls onPresentation.
     let c4 = MockMobileCreateClient()
@@ -1889,6 +1889,15 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     }
     #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
     #expect(journal.retained)
+
+    // Discarding a conditional journal on the SAME item must NOT remove standardUploadRecovery for another file on that item.
+    try journal.write(
+        .init(plan: .init(binding: journal.binding, item: itemID, request: req, upload: nil, removal: "0123"), bytes: Data()),
+        key: key
+    )
+    try await session.discardAttachmentRecovery()
+    #expect(!journal.retained)
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
     try? await session.logOut()
 }
 
@@ -1935,12 +1944,32 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     let inactive = store.mergedInactiveItems(primaryName: "Primary", primaryItems: [], scope: .allVaults)
     #expect(inactive.contains(where: { $0.vaultID == mounted.descriptor.id && $0.item.id == itemID && $0.item.state == .trash }))
 
-    // Overlapping in-flight mount during unmountAllAndAwaitCleanup() is cancelled and rolled back cleanly.
+    // External session permanently deletes itemID; stale lifecycle call throws editConflict and removes item from cache!
+    _ = try await external.emptyTrash([itemID])
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await store.changeItemLifecycle(
+            itemID: itemID,
+            vaultID: mounted.descriptor.id,
+            action: .restore,
+            password: password,
+            primary: primary
+        )
+    }
+    #expect(store.descriptors.first?.itemCount == 0)
+    let afterExternalDelete = store.mergedInactiveItems(primaryName: "Primary", primaryItems: [], scope: .allVaults)
+    #expect(!afterExternalDelete.contains(where: { $0.vaultID == mounted.descriptor.id && $0.item.id == itemID }))
+
+    // Overlapping in-flight mount during unmountAllAndAwaitCleanup() is cancelled and rolled back cleanly (deterministic barrier).
     let secondURL = dir.appendingPathComponent("second.clvg")
     let secondCreator = VaultSession(stateDirectory: dir.appendingPathComponent("sec-init"))
     _ = try await secondCreator.createLocalVault(at: secondURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
     try? await secondCreator.logOut()
 
+    let barrier = MountBarrier()
+    store.onMountStageForTesting = { stage in
+        guard stage == .beforeOpenVault else { return }
+        await barrier.signalEnteredAndWait()
+    }
     let inFlightMountTask = Task {
         try await store.mount(
             url: secondURL,
@@ -1950,12 +1979,17 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
             isStillValid: { true }
         )
     }
-    await Task.yield()
-    await store.unmountAllAndAwaitCleanup()
+    await barrier.waitUntilEntered()
+    let cleanupTask = Task {
+        await store.unmountAllAndAwaitCleanup()
+    }
+    barrier.release()
+    await cleanupTask.value
     let mountResult = await Result { try await inFlightMountTask.value }
     if case .success = mountResult {
         Issue.record("In-flight mount must fail/cancel when unmountAllAndAwaitCleanup runs")
     }
+    store.onMountStageForTesting = nil
     let remainingMounts = ((try? FileManager.default.contentsOfDirectory(atPath: mountRoot.path)) ?? [])
         .filter { $0.hasPrefix("claviger-mount-") }
     #expect(remainingMounts.isEmpty)
@@ -2546,6 +2580,35 @@ private final class ProxyFailSecondAttachmentTransport: VaultTransport, @uncheck
 }
 
 @MainActor
+private final class MountBarrier {
+    private var didEnter = false
+    private var enterWaiter: CheckedContinuation<Void, Never>?
+    private var released = false
+    private var releaseWaiter: CheckedContinuation<Void, Never>?
+
+    func signalEnteredAndWait() async {
+        didEnter = true
+        enterWaiter?.resume()
+        enterWaiter = nil
+        if !released {
+            await withCheckedContinuation { releaseWaiter = $0 }
+        }
+    }
+
+    func waitUntilEntered() async {
+        if !didEnter {
+            await withCheckedContinuation { enterWaiter = $0 }
+        }
+    }
+
+    func release() {
+        released = true
+        releaseWaiter?.resume()
+        releaseWaiter = nil
+    }
+}
+
+@MainActor
 @Test func mountedVaultStorePreservesStandardUploadRecoveryAcrossAutoLockAndRemount() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -2590,7 +2653,33 @@ private final class ProxyFailSecondAttachmentTransport: VaultTransport, @uncheck
     // Simulate desktop auto-lock unmounting all secondary sessions without clearing lock recovery.
     _ = store.unmountAll()
 
-    // Remounting the same vault restores standardUploadRecovery onto the fresh secondary VaultSession.
+    // P0-1 regression: if unmountAll runs while a remount is suspended right before committing,
+    // the canceled remount MUST NOT publish the unlocked vault AND preserved recovery stays retained.
+    let cancelBarrier = MountBarrier()
+    store.onMountStageForTesting = { stage in
+        guard stage == .afterOpenBeforeCommit else { return }
+        await cancelBarrier.signalEnteredAndWait()
+    }
+    let remountTask = Task {
+        try await store.mount(
+            url: mountedURL,
+            password: password,
+            keyfileURL: nil,
+            primaryVaultURL: primaryURL,
+            isStillValid: { true }
+        )
+    }
+    await cancelBarrier.waitUntilEntered()
+    _ = store.unmountAll()
+    cancelBarrier.release()
+    let canceledRemount = await Result { try await remountTask.value }
+    store.onMountStageForTesting = nil
+    if case .success = canceledRemount {
+        Issue.record("Canceled remount must fail closed instead of publishing into cleared workspace")
+    }
+    #expect(store.descriptors.isEmpty)
+
+    // Subsequent valid remount restores standardUploadRecovery onto the fresh secondary VaultSession.
     let remounted = try await store.mount(
         url: mountedURL,
         password: password,
@@ -2613,6 +2702,67 @@ private final class ProxyFailSecondAttachmentTransport: VaultTransport, @uncheck
     let freshSession = try #require(store.entry(for: afterQuit.descriptor.id)?.session)
     #expect(!(await freshSession.hasStandardUploadRecoveryForTesting(recoveryKey)))
     await store.unmountAllAndAwaitCleanup()
+}
+
+private final class MissingSyncedItemMobileClient: MobileVaultCreateClient, @unchecked Sendable {
+    let targetID = UUID()
+    func submitNewItem(name: String, notes: String, details: NewItemDetails?, additionalDraftFields: [String]) async throws -> VaultSession.NewItemSubmissionOutcome {
+        fatalError("Unused")
+    }
+    func sync() async throws -> VaultPresentation {
+        VaultPresentation(items: [], folders: [], collections: [], inactive: [], unavailable: 0, lastSync: .now, stale: false, itemCreation: .available)
+    }
+    func presentation() async throws -> VaultPresentation { try await sync() }
+    func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft { fatalError("Unused") }
+    func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String?) async throws -> VaultPresentation { fatalError("Unused") }
+    func cancelItemEdit(_ ticket: UUID) async {}
+}
+
+private final class MissingSyncedItemDesktopClient: DesktopVaultCompletionClient, @unchecked Sendable {
+    func sync() async throws -> VaultPresentation {
+        VaultPresentation(items: [], folders: [], collections: [], inactive: [], unavailable: 0, lastSync: .now, stale: false, itemCreation: .available)
+    }
+    func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft { fatalError("Unused") }
+    func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String?) async throws -> VaultPresentation { fatalError("Unused") }
+    func cancelItemEdit(_ ticket: UUID) async {}
+    func attachmentWriteState(item: UUID) async -> AttachmentWriteState { .available }
+    func changeAttachment(item: UUID, change: AttachmentChange, passwordProof: String) async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool) {
+        fatalError("Unused")
+    }
+}
+
+@MainActor
+@Test func mobileAndDesktopCreateRecoveryRejectsCompletedWhenSyncedItemIsAbsent() async {
+    let mobileClient = MissingSyncedItemMobileClient()
+    var mobileErrors = [String]()
+    let mobileOutcome = await MobileCreateExecutor.execute(
+        client: mobileClient, name: "Removed", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: mobileClient.targetID, needsSyncRefresh: true, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { mobileErrors.append($0) },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "save-failed"
+    )
+    #expect(mobileOutcome == .failed)
+    #expect(mobileErrors == ["save-failed"])
+
+    let desktopClient = MissingSyncedItemDesktopClient()
+    let form = CreatedItemFormState(kind: .login, name: "Removed")
+    var sawDesktopConflict = false
+    let desktopOutcome = await DesktopCreateCompletionExecutor.execute(
+        id: UUID(), currentForm: form, baseline: form,
+        needsSecondaryEdits: false, needsSyncRefresh: true,
+        pendingAttachments: [], journaledAttachmentURL: nil, passwordProof: "",
+        client: desktopClient, isStillValid: { true },
+        onPresentation: { _ in },
+        onPendingAttachmentConflict: {},
+        onSecondaryError: { err in
+            sawDesktopConflict = (err as? PilotError) == .editConflict
+            return false
+        },
+        onAttachmentError: { _, _ in false }
+    )
+    #expect(desktopOutcome == .failed)
+    #expect(sawDesktopConflict)
 }
 #endif
 #endif

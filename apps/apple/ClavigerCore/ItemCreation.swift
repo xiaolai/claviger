@@ -728,9 +728,6 @@ public enum MobileCreateExecutor {
                             onError(unconfirmedMessage)
                             return .reconciledOtherDraft
                         }
-                        if trimmedTOTP.isEmpty {
-                            return .completed
-                        }
                         onError(unconfirmedMessage)
                         return .unconfirmedWithPendingTOTP
                     case .available, .unavailable:
@@ -746,6 +743,10 @@ public enum MobileCreateExecutor {
                     let synced = try await client.sync()
                     guard isStillValid() else { return .failed }
                     onPresentation(synced)
+                    guard synced.items.contains(where: { $0.id == targetID }) else {
+                        onError(saveFailedMessage)
+                        return .failed
+                    }
                     return .completed
                 } catch {
                     guard isStillValid() else { return .failed }
@@ -785,6 +786,10 @@ public enum MobileCreateExecutor {
                     if savedNeedsSync, let synced = try? await client.sync() {
                         guard isStillValid() else { return .failed }
                         onPresentation(synced)
+                        guard synced.items.contains(where: { $0.id == targetID }) else {
+                            onError(saveFailedMessage)
+                            return .failed
+                        }
                         return .completed
                     }
                     guard isStillValid() else { return .failed }
@@ -961,6 +966,10 @@ public enum DesktopCreateCompletionExecutor {
                 let synced = try await client.sync()
                 guard isStillValid() else { return .failed }
                 onPresentation(synced)
+                guard synced.items.contains(where: { $0.id == createdID }) else {
+                    _ = await onSecondaryError(PilotError.editConflict)
+                    return .failed
+                }
                 remainingSyncRefresh = false
             } catch {
                 guard isStillValid() else { return .failed }
