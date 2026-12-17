@@ -1373,7 +1373,9 @@ struct VaultWindow: View {
     @ViewBuilder
     private var crossScopeRecoveryFooter: some View {
         let buckets = omniResponse.buckets
-        let extraAll = sidebar != .all ? max(0, buckets.allVaultCount - displayedItems.count) : 0
+        let extraAll = (sidebar != .all || model.workspaceScope != .allVaults)
+            ? max(0, buckets.allVaultCount - displayedItems.count)
+            : 0
         if extraAll > 0 || buckets.archiveCount > 0 || buckets.trashCount > 0 {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
@@ -1401,6 +1403,18 @@ struct VaultWindow: View {
         }
     }
 
+    private func recoverToCrossScope(_ target: SidebarDestination) {
+        if model.workspaceScope != .allVaults {
+            model.setWorkspaceScope(.allVaults)
+        }
+        let changedSidebar = sidebar != target || sidebarSelection != target
+        sidebar = target
+        sidebarSelection = target
+        if target == .all && !changedSidebar {
+            recomputeFilteredItems()
+        }
+    }
+
     @ViewBuilder
     private func crossScopeRecoveryButtons(
         allVaultCount: Int,
@@ -1410,8 +1424,7 @@ struct VaultWindow: View {
     ) -> some View {
         if extraAll > 0 {
             Button(L10n("nav.all_items_count", allVaultCount)) {
-                sidebar = .all
-                sidebarSelection = .all
+                recoverToCrossScope(.all)
             }
             .buttonStyle(.link)
             .lineLimit(1)
@@ -1419,8 +1432,7 @@ struct VaultWindow: View {
         }
         if archiveCount > 0 {
             Button(L10n("nav.archive_count", archiveCount)) {
-                sidebar = .archive
-                sidebarSelection = .archive
+                recoverToCrossScope(.archive)
             }
             .buttonStyle(.link)
             .lineLimit(1)
@@ -1428,8 +1440,7 @@ struct VaultWindow: View {
         }
         if trashCount > 0 {
             Button(L10n("nav.trash_count", trashCount)) {
-                sidebar = .trash
-                sidebarSelection = .trash
+                recoverToCrossScope(.trash)
             }
             .buttonStyle(.link)
             .lineLimit(1)
@@ -3271,10 +3282,8 @@ private struct NewItemSheet: View {
                             Button(L10n("vault.toolbar.sync_now")) {
                                 model.sync()
                             }
-                            if initialSubmissionAttempt == nil {
-                                Button(L10n("vault.save_check.close_button")) {
-                                    confirmCloseCreateCheck = true
-                                }
+                            Button(L10n("vault.save_check.close_button")) {
+                                confirmCloseCreateCheck = true
                             }
                         case .available, .unavailable:
                             EmptyView()

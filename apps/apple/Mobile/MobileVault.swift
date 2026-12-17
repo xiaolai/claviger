@@ -323,10 +323,18 @@ private final class MobileSession {
             if let cached {
                 vault = cached
                 scheduleCredentialIndexing(for: cached)
+            } else if let pilot = error as? PilotError,
+                      pilot == .reauthenticate || pilot == .unsupportedPolicy {
+                await cleanupAfterForcedSignOut(expectedGeneration: version, performLogOut: true)
+            } else if await core.offlineAccount() == nil {
+                await cleanupAfterForcedSignOut(expectedGeneration: version, performLogOut: false)
             } else {
+                guard version == generation else { return }
                 lock()
             }
-            alert = error.localizedDescription
+            if version == generation {
+                alert = error.localizedDescription
+            }
         }
     }
 
@@ -640,6 +648,31 @@ private final class MobileSession {
         await core.cancelItemEdit(draft.id)
     }
 
+    private func cleanupAfterForcedSignOut(expectedGeneration version: Int, performLogOut: Bool) async {
+        MobileClipboardLease.shared.clearIfOwned()
+        MobileGeneratorHistory.shared.clear()
+        toastTask?.cancel()
+        toastMessage = nil
+        let pendingIndex = credentialIndexTask
+        credentialIndexTask = nil
+        pendingIndex?.cancel()
+        if performLogOut {
+            try? await core.logOut()
+        }
+        await pendingIndex?.value
+        await credentialIndexer.clearAll()
+        guard version == generation else { return }
+        vault = nil
+        account = nil
+        isLocalVault = false
+        biometricCanEnroll = false
+        biometricEnrolled = false
+        pinEnrolled = false
+        requiresTwoFactor = false
+        pendingActiveRestoreLockGeneration = nil
+        backgroundLockTracker = BackgroundAutoLockTracker()
+    }
+
     private func runPresentationRefreshMutation(_ mutation: () async throws -> VaultPresentation) async throws {
         guard !pending, vault?.stale == false else { throw PilotError.unavailable }
         pending = true
@@ -654,13 +687,13 @@ private final class MobileSession {
             if version == generation, !Task.isCancelled {
                 let pilot = error as? PilotError
                 if pilot == .reauthenticate || pilot == .unsupportedPolicy {
-                    try? await core.logOut()
-                    guard version == generation, !Task.isCancelled else { throw error }
-                    lock()
+                    await cleanupAfterForcedSignOut(expectedGeneration: version, performLogOut: true)
                 } else if let latest = try? await core.presentation() {
                     guard version == generation, !Task.isCancelled else { throw error }
                     vault = latest
                     scheduleCredentialIndexing(for: latest)
+                } else if await core.offlineAccount() == nil {
+                    await cleanupAfterForcedSignOut(expectedGeneration: version, performLogOut: false)
                 } else {
                     guard version == generation, !Task.isCancelled else { throw error }
                     lock()

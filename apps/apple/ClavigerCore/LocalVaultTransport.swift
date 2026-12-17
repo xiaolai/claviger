@@ -231,15 +231,13 @@ actor LocalVaultTransport: VaultTransport {
             guard allowItemEdit else { throw PilotError.unavailable }
             let targetID = id.uuidString.lowercased()
             let now = Self.timestamp()
-            var found = false
             struct LocalLifecycleConflict: Error {}
             do {
                 try mutatePayload { root in
                     var ciphers = root["ciphers"] as? [[String: Any]] ?? []
                     guard let idx = ciphers.firstIndex(where: { ($0["id"] as? String)?.lowercased() == targetID }) else {
-                        return
+                        throw LocalLifecycleConflict()
                     }
-                    found = true
                     var item = ciphers[idx]
                     let currentDeleted = (item["deletedDate"] as? String)?
                         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -272,7 +270,7 @@ actor LocalVaultTransport: VaultTransport {
             } catch is LocalLifecycleConflict {
                 return (Data(), 409)
             }
-            return (Data(), found ? 200 : 409)
+            return (Data(), 200)
 
         case .deleteStandardCipher(let id):
             guard allowItemEdit else { throw PilotError.unavailable }

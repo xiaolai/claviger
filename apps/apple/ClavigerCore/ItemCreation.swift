@@ -777,6 +777,10 @@ public enum MobileCreateExecutor {
                     activeDraftID = nil
                     guard isStillValid() else { return .failed }
                     onPresentation(updated)
+                    guard updated.items.contains(where: { $0.id == targetID }) else {
+                        onError(saveFailedMessage)
+                        return .failed
+                    }
                 } catch {
                     if let activeDraftID {
                         await client.cancelItemEdit(activeDraftID)
@@ -1012,10 +1016,19 @@ public enum DesktopCreateCompletionExecutor {
                 let proofArg = passwordProof.isEmpty ? nil : passwordProof
                 let draft = try await client.prepareItemEdit(item: createdID, passwordProof: proofArg)
                 activeDraftID = draft.id
+                guard isStillValid() else {
+                    await client.cancelItemEdit(draft.id)
+                    activeDraftID = nil
+                    return false
+                }
                 let updated = try await client.saveItemEdits(draft.id, changes: changes, passwordProof: proofArg)
                 activeDraftID = nil
                 guard isStillValid() else { return false }
                 onPresentation(updated)
+                guard updated.items.contains(where: { $0.id == createdID }) else {
+                    _ = await onSecondaryError(PilotError.editConflict)
+                    return false
+                }
                 updatedBaseline = normalizedForm
                 remainingNeedsSecondary = false
                 fieldEditsOk = true

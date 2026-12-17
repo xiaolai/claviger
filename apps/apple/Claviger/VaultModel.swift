@@ -916,6 +916,7 @@ final class VaultModel {
             }
             guard current == revision else { return false }
             resetPresentation(next: nextPhase)
+            clearAutoFillIdentities()
             if nextPhase == .signedOut && !wasLocal && pilot != .reauthenticate && pilot != .unsupportedPolicy {
                 showOnlineSignIn = true
             }
@@ -1642,10 +1643,19 @@ final class VaultModel {
                 do {
                     let draft = try await session.prepareItemEdit(item: createdID, passwordProof: nil)
                     activeDraftID = draft.id
+                    guard current == revision else {
+                        await session.cancelItemEdit(draft.id)
+                        return .failed
+                    }
                     let updated = try await session.saveItemEdits(draft.id, changes: extraEdits)
                     activeDraftID = nil
+                    guard current == revision else { return .failed }
+                    present(updated, clearAlert: false)
+                    guard updated.items.contains(where: { $0.id == createdID }) else {
+                        alert = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, readable(PilotError.editConflict))
+                        return .failed
+                    }
                     secondaryEditsApplied = true
-                    if current == revision { present(updated, clearAlert: false) }
                 } catch {
                     if let activeDraftID {
                         await session.cancelItemEdit(activeDraftID)
@@ -1837,6 +1847,7 @@ final class VaultModel {
     func signOut() {
         _ = mountedVaultStore.unmountAll(clearPreservedRecovery: true)
         resetPresentation(next: .locked)
+        pendingOTPAuthPayload = nil
         clearAutoFillIdentities()
         touchIDCanEnroll = false
         touchIDEnrolled = false
@@ -1847,6 +1858,7 @@ final class VaultModel {
             do {
                 try await session.logOut()
                 guard current == revision else { return }
+                pendingOTPAuthPayload = nil
                 phase = .signedOut
                 showAuthenticator = false
                 showOnlineSignIn = false

@@ -2173,7 +2173,16 @@ public actor VaultSession {
         }
         switch presentation.itemCreation {
         case .saved(let savedID):
+            let isSavedItemVisible = presentation.items.contains(where: { $0.id == savedID })
             if stored.snapshot.account.isLocal {
+                guard isSavedItemVisible else {
+                    return NewItemSubmissionOutcome(
+                        presentation: presentation,
+                        confirmedDraftID: nil,
+                        reconciledOtherDraft: true,
+                        submittedCurrentDraft: false
+                    )
+                }
                 if let pending = pendingLocalCreatedItem, pending.accountID == stored.snapshot.account.id {
                     let currentDigest = try CreateJournal.localDraftDigest(
                         name: title,
@@ -2215,6 +2224,14 @@ public actor VaultSession {
                     key: journalKey
                 )
                 if entry.draftTag == currentTag {
+                    guard isSavedItemVisible else {
+                        return NewItemSubmissionOutcome(
+                            presentation: presentation,
+                            confirmedDraftID: nil,
+                            reconciledOtherDraft: true,
+                            submittedCurrentDraft: false
+                        )
+                    }
                     return NewItemSubmissionOutcome(
                         presentation: presentation,
                         confirmedDraftID: savedID,
@@ -2326,10 +2343,13 @@ public actor VaultSession {
         if stored.snapshot.account.isLocal {
             let transport = try makeTransport(for: stored.snapshot)
             let encrypted = try NativeSDK.encryptItem(name: title, notes: notes, details: details, operation: UUID(), key: current.key)
-            let (receipt, status) = try await transport.send(.createItem(encrypted, account: stored.snapshot.account.id, keyID: nil),
+            let localAccountID = stored.snapshot.account.id
+            let (receipt, status) = try await transport.send(.createItem(encrypted, account: localAccountID, keyID: nil),
                                                        token: token, allowItemCreate: true)
-            try checked(operation)
-            guard status == 200 else { throw PilotError.createRejected }
+            guard status == 200 else {
+                try checked(operation)
+                throw PilotError.createRejected
+            }
             struct Created: Decodable { let id: UUID }
             let created = try JSONDecoder().decode(Created.self, from: receipt)
             let localDigest = try CreateJournal.localDraftDigest(
@@ -2338,11 +2358,15 @@ public actor VaultSession {
                 details: details,
                 additionalFields: additionalDraftFields
             )
-            pendingLocalCreatedItem = (
-                accountID: stored.snapshot.account.id,
-                itemID: created.id,
-                draftTag: localDigest
-            )
+            // Persist the receipt before checking session validity so an auto-lock during transport keeps reconcile state intact.
+            if self.stored?.snapshot.account.id == localAccountID {
+                pendingLocalCreatedItem = (
+                    accountID: localAccountID,
+                    itemID: created.id,
+                    draftTag: localDigest
+                )
+            }
+            try checked(operation)
             finish(operation)
             do {
                 #if DEBUG || CLAVIGER_FIXTURE_BUILD
@@ -4174,32 +4198,53 @@ public actor VaultSession {
             try key.sealAttachmentWithDigest(url, cipher: baseCipher)
         }.value
         try checked(running)
+        let initAccountID = stored?.snapshot.account.id
         let initPayload = StandardAttachmentInit(key: metadata.key, fileName: metadata.fileName, fileSize: bytes.count)
         let (initData, initStatus) = try await transport.send(.initStandardAttachment(id, initPayload), token: token, allowAttachmentWrite: true)
-        try checked(running)
         switch initStatus {
         case 200, 201: break
-        case 401: throw PilotError.reauthenticate
-        default: throw PilotError.network
+        case 401:
+            try checked(running)
+            throw PilotError.reauthenticate
+        default:
+            try checked(running)
+            throw PilotError.network
         }
         guard let attachmentID = StandardAttachmentInit.parseAttachmentID(from: initData) else {
+            try checked(running)
             throw PilotError.invalidSnapshot
         }
-        standardUploadRecovery[recoveryKey] = StandardUploadPending(
-            accountID: stored?.snapshot.account.id,
-            itemID: id,
-            attachmentID: attachmentID,
-            contentDigest: uploadDigest,
-            expectedEncryptedSize: bytes.count,
-            expectedEncryptedDigest: metadata.sha256,
-            committedOnServer: false
-        )
+        // Record recovery before checked(running) so auto-lock after init doesn't strand the server attachment row.
+        if let activeAccount = stored?.snapshot.account.id, activeAccount == initAccountID {
+            standardUploadRecovery[recoveryKey] = StandardUploadPending(
+                accountID: initAccountID,
+                itemID: id,
+                attachmentID: attachmentID,
+                contentDigest: uploadDigest,
+                expectedEncryptedSize: bytes.count,
+                expectedEncryptedDigest: metadata.sha256,
+                committedOnServer: false
+            )
+        }
+        try checked(running)
         let dataPayload = StandardAttachmentData(fileName: metadata.fileName, bytes: bytes)
         let (_, uploadStatus) = try await transport.send(.uploadStandardAttachmentData(id, attachmentID, dataPayload), token: token, allowAttachmentWrite: true)
-        try checked(running)
         switch uploadStatus {
-        case 200, 201, 204: break
+        case 200, 201, 204:
+            if let activeAccount = stored?.snapshot.account.id, activeAccount == initAccountID {
+                standardUploadRecovery[recoveryKey] = StandardUploadPending(
+                    accountID: initAccountID,
+                    itemID: id,
+                    attachmentID: attachmentID,
+                    contentDigest: uploadDigest,
+                    expectedEncryptedSize: bytes.count,
+                    expectedEncryptedDigest: metadata.sha256,
+                    committedOnServer: true
+                )
+            }
+            try checked(running)
         case 401:
+            try checked(running)
             throw PilotError.reauthenticate
         case 400, 403, 404, 413, 422:
             if let (_, cleanupStatus) = try? await transport.send(.removeStandardAttachment(id, attachmentID), token: token, allowAttachmentWrite: true),
@@ -4208,10 +4253,12 @@ public actor VaultSession {
             }
             try checked(running)
             throw PilotError.unavailable
-        default: throw PilotError.network
+        default:
+            try checked(running)
+            throw PilotError.network
         }
         standardUploadRecovery[recoveryKey] = StandardUploadPending(
-            accountID: stored?.snapshot.account.id,
+            accountID: initAccountID,
             itemID: id,
             attachmentID: attachmentID,
             contentDigest: uploadDigest,

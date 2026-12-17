@@ -2764,5 +2764,338 @@ private final class MissingSyncedItemDesktopClient: DesktopVaultCompletionClient
     #expect(desktopOutcome == .failed)
     #expect(sawDesktopConflict)
 }
+
+@Test func draftConfirmationOutcomeRejectsMissingSavedItem() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let vaultURL = dir.appendingPathComponent("missing-saved.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: "correct-horse-battery-staple", kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await session.createItem(name: "Vanished Draft", notes: "", details: nil)
+    let savedID = try #require(created.items.first?.id)
+
+    let strippedPresentation = VaultPresentation(
+        items: [],
+        folders: created.folders,
+        collections: created.collections,
+        inactive: created.inactive,
+        unavailable: created.unavailable,
+        lastSync: created.lastSync,
+        stale: false,
+        itemCreation: .saved(savedID)
+    )
+    let outcome = try await session.draftConfirmationOutcomeForTesting(
+        for: strippedPresentation,
+        name: "Vanished Draft",
+        notes: "",
+        details: nil,
+        submittedCurrentDraft: true
+    )
+    #expect(outcome.confirmedDraftID == nil)
+    #expect(outcome.reconciledOtherDraft)
+    #expect(!outcome.submittedCurrentDraft)
+    try? await session.logOut()
+}
+
+private final class LockingLocalCreateTransport: VaultTransport, @unchecked Sendable {
+    let upstream: any VaultTransport
+    let session: VaultSession
+    var didLockDuringCreate = false
+
+    init(upstream: any VaultTransport, session: VaultSession) {
+        self.upstream = upstream
+        self.session = session
+    }
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        let result = try await upstream.performSend(
+            operation,
+            token: token,
+            allowAttachmentWrite: allowAttachmentWrite,
+            allowItemCreate: allowItemCreate,
+            allowItemEdit: allowItemEdit,
+            allowWebsitePasskey: allowWebsitePasskey
+        )
+        if case .createItem = operation, !didLockDuringCreate, result.1 == 200 {
+            didLockDuringCreate = true
+            await session.lock()
+        }
+        return result
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        try await upstream.attachmentLocation(item: item, expected: expected, token: token)
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        try await upstream.attachmentBytes(location, size: size)
+    }
+}
+
+@Test func localCreateReceiptSurvivesAutoLockDuringCreateTransport() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("local-create-lock-race.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let localTransport = try #require(await session.currentLocalTransportForTesting)
+    let lockingTransport = LockingLocalCreateTransport(upstream: localTransport, session: session)
+    await session.setTestTransportOverride(lockingTransport)
+
+    await #expect(throws: PilotError.locked) {
+        _ = try await session.createItem(name: "Race Created Item", notes: "body", details: nil)
+    }
+    #expect(lockingTransport.didLockDuringCreate)
+    await session.setTestTransportOverride(nil)
+
+    _ = try await session.openLocalVault(at: vaultURL, password: password)
+    let synced = try await session.sync()
+    #expect(synced.items.count == 1)
+    let createdID = try #require(synced.items.first?.id)
+    #expect(synced.itemCreation == .saved(createdID))
+    try? await session.logOut()
+}
+
+private final class LockingStandardInitTransport: VaultTransport, @unchecked Sendable {
+    let upstream: MockCommittedStandardUploadTransport
+    let session: VaultSession
+    var didLockAfterInit = false
+
+    init(upstream: MockCommittedStandardUploadTransport, session: VaultSession) {
+        self.upstream = upstream
+        self.session = session
+    }
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        let result = try await upstream.performSend(
+            operation,
+            token: token,
+            allowAttachmentWrite: allowAttachmentWrite,
+            allowItemCreate: allowItemCreate,
+            allowItemEdit: allowItemEdit,
+            allowWebsitePasskey: allowWebsitePasskey
+        )
+        if case .initStandardAttachment = operation, !didLockAfterInit, result.1 == 200 {
+            didLockAfterInit = true
+            await session.lock()
+        }
+        return result
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        try await upstream.attachmentLocation(item: item, expected: expected, token: token)
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        try await upstream.attachmentBytes(location, size: size)
+    }
+}
+
+@Test func standardAttachmentInitRecoveryRecordedBeforeCheckedOnAutoLock() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("std-init-lock-race.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await session.createItem(name: "Init Lock Race", notes: "", details: nil)
+    let itemID = try #require(created.items.first?.id)
+    let uploadURL = dir.appendingPathComponent("init-race.txt")
+    try Data("init-race-bytes".utf8).write(to: uploadURL)
+
+    let basePayload = try #require(await session.currentSnapshotPayloadForTest())
+    let baseMock = MockCommittedStandardUploadTransport(itemID: itemID, baseSyncPayload: basePayload)
+    let raceTransport = LockingStandardInitTransport(upstream: baseMock, session: session)
+    await session.setTestTransportOverride(raceTransport)
+
+    await #expect(throws: PilotError.locked) {
+        _ = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    }
+    #expect(raceTransport.didLockAfterInit)
+    #expect(baseMock.initCalls == 1)
+    #expect(baseMock.uploadCalls == 0)
+    let recoveryKey = "\(itemID.uuidString):\(uploadURL.standardizedFileURL.path)"
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+    try? await session.logOut()
+}
 #endif
 #endif
+
+@Test func localVaultTransportMissingLifecycleReturns409WithoutRewritingFile() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let url = dir.appendingPathComponent("lifecycle-409-no-write.claviger")
+    let accountID = UUID()
+    let empty = try LocalVaultTransport.emptySyncPayload(accountID: accountID, email: "fixture", wrappedKey: "fixture")
+    let key = SymmetricKey(size: .bits256)
+    let salt = Data(repeating: 1, count: 32).base64EncodedString()
+    let sealed = try LocalVaultEnvelope.seal(plaintext: empty, key: key, kdf: .defaultArgon2id, saltB64: salt)
+    try LocalVaultEnvelope.coordinatedAtomicWrite(sealed, to: url)
+
+    let transport = LocalVaultTransport(
+        fileURL: url,
+        envelopeKey: key,
+        kdf: .defaultArgon2id,
+        saltB64: salt,
+        payload: empty,
+        diskHash: Data(SHA256.hash(data: sealed))
+    )
+    let createdPayload = try JSONSerialization.data(withJSONObject: [
+        "type": 2,
+        "name": "Existing Note",
+        "notes": "2.abc|iv|mac",
+    ])
+    let (createdJSON, createStatus) = try await transport.send(
+        .createStandardCipher(createdPayload),
+        token: "fixture",
+        allowItemCreate: true
+    )
+    #expect(createStatus == 200)
+    struct Created: Decodable { let id: UUID }
+    let existingID = try JSONDecoder().decode(Created.self, from: createdJSON).id
+
+    let bytesBefore = try Data(contentsOf: url)
+    let (_, missingStatus) = try await transport.send(
+        .standardLifecycle(UUID(), .trash),
+        token: "fixture",
+        allowItemEdit: true
+    )
+    #expect(missingStatus == 409)
+    #expect(try Data(contentsOf: url) == bytesBefore)
+
+    let (_, conflictStatus) = try await transport.send(
+        .standardLifecycle(existingID, .restore),
+        token: "fixture",
+        allowItemEdit: true
+    )
+    #expect(conflictStatus == 409)
+    #expect(try Data(contentsOf: url) == bytesBefore)
+}
+
+private final class MissingAfterSaveMobileClient: MobileVaultCreateClient, @unchecked Sendable {
+    let targetID = UUID()
+    func submitNewItem(name: String, notes: String, details: NewItemDetails?, additionalDraftFields: [String]) async throws -> VaultSession.NewItemSubmissionOutcome {
+        fatalError("Unused")
+    }
+    func sync() async throws -> VaultPresentation {
+        VaultPresentation(items: [], folders: [], collections: [], inactive: [], unavailable: 0, lastSync: .now, stale: false, itemCreation: .available)
+    }
+    func presentation() async throws -> VaultPresentation { try await sync() }
+    func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft {
+        ItemEditDraft(
+            id: UUID(), kind: .login, name: "Edited", notes: nil, username: nil,
+            password: nil, totp: nil, uris: [], cardFields: [:], identityFields: [:],
+            customFields: [], reprompt: false, metadata: nil, passwordChangeNeedsProof: nil
+        )
+    }
+    func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String?) async throws -> VaultPresentation {
+        VaultPresentation(items: [], folders: [], collections: [], inactive: [], unavailable: 0, lastSync: .now, stale: false, itemCreation: .available)
+    }
+    func cancelItemEdit(_ ticket: UUID) async {}
+}
+
+private final class ConfigurableDesktopCompletionClient: DesktopVaultCompletionClient, @unchecked Sendable {
+    var onPrepare: (() -> Void)?
+    var saveCallCount = 0
+    var canceledDraftIDs: [UUID] = []
+
+    func sync() async throws -> VaultPresentation {
+        VaultPresentation(items: [], folders: [], collections: [], inactive: [], unavailable: 0, lastSync: .now, stale: false, itemCreation: .available)
+    }
+    func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft {
+        let draftID = UUID()
+        onPrepare?()
+        return ItemEditDraft(
+            id: draftID, kind: .login, name: "Draft", notes: nil, username: nil,
+            password: nil, totp: nil, uris: [], cardFields: [:], identityFields: [:],
+            customFields: [], reprompt: false, metadata: nil, passwordChangeNeedsProof: nil
+        )
+    }
+    func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String?) async throws -> VaultPresentation {
+        saveCallCount += 1
+        return VaultPresentation(items: [], folders: [], collections: [], inactive: [], unavailable: 0, lastSync: .now, stale: false, itemCreation: .available)
+    }
+    func cancelItemEdit(_ ticket: UUID) async {
+        canceledDraftIDs.append(ticket)
+    }
+    func attachmentWriteState(item: UUID) async -> AttachmentWriteState { .available }
+    func changeAttachment(item: UUID, change: AttachmentChange, passwordProof: String) async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool) {
+        fatalError("Unused")
+    }
+}
+
+@MainActor
+@Test func completionExecutorsRejectLockAfterPrepareAndMissingItemAfterSave() async {
+    let mobileClient = MissingAfterSaveMobileClient()
+    var mobileErrors = [String]()
+    let mobileOutcome = await MobileCreateExecutor.execute(
+        client: mobileClient, name: "VanishedAfterTOTP", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: mobileClient.targetID, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { mobileErrors.append($0) },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "save-failed"
+    )
+    #expect(mobileOutcome == .failed)
+    #expect(mobileErrors == ["save-failed"])
+
+    let baseline = CreatedItemFormState(kind: .login, name: "Edited")
+    let updated = CreatedItemFormState(kind: .login, name: "Edited", totp: "JBSWY3DPEHPK3PXP")
+
+    // 1. Auto-lock between prepareItemEdit and saveItemEdits cancels draft and avoids saveItemEdits.
+    let lockClient = ConfigurableDesktopCompletionClient()
+    var valid = true
+    lockClient.onPrepare = { valid = false }
+    let lockedOutcome = await DesktopCreateCompletionExecutor.execute(
+        id: UUID(), currentForm: updated, baseline: baseline,
+        needsSecondaryEdits: true, needsSyncRefresh: false,
+        pendingAttachments: [], journaledAttachmentURL: nil, passwordProof: "",
+        client: lockClient, isStillValid: { valid },
+        onPresentation: { _ in }, onPendingAttachmentConflict: {},
+        onSecondaryError: { _ in false }, onAttachmentError: { _, _ in false }
+    )
+    #expect(lockedOutcome == .failed)
+    #expect(lockClient.saveCallCount == 0)
+    #expect(lockClient.canceledDraftIDs.count == 1)
+
+    // 2. If saveItemEdits omits the created item from its returned presentation, completion returns .failed with conflict.
+    let missingClient = ConfigurableDesktopCompletionClient()
+    var sawConflict = false
+    let missingOutcome = await DesktopCreateCompletionExecutor.execute(
+        id: UUID(), currentForm: updated, baseline: baseline,
+        needsSecondaryEdits: true, needsSyncRefresh: false,
+        pendingAttachments: [], journaledAttachmentURL: nil, passwordProof: "",
+        client: missingClient, isStillValid: { true },
+        onPresentation: { _ in }, onPendingAttachmentConflict: {},
+        onSecondaryError: { err in
+            sawConflict = (err as? PilotError) == .editConflict
+            return false
+        },
+        onAttachmentError: { _, _ in false }
+    )
+    #expect(missingOutcome == .failed)
+    #expect(missingClient.saveCallCount == 1)
+    #expect(sawConflict)
+}
