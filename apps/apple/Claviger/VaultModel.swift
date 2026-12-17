@@ -725,9 +725,9 @@ final class VaultModel {
         pending = true
         defer { if current == revision { pending = false } }
         let draft = try await route.session.prepareItemEdit(item: item, passwordProof: password)
-        guard current == revision, phase == .open else {
+        guard current == revision, phase == .open, !Task.isCancelled else {
             await route.session.cancelItemEdit(draft.id)
-            throw PilotError.locked
+            throw Task.isCancelled ? CancellationError() : PilotError.locked
         }
         activeEditDraftSessions[draft.id] = (route.session, route.vaultID)
         activeInteractiveEditDraftID = draft.id
@@ -1406,63 +1406,29 @@ final class VaultModel {
         journaledURL: URL?,
         passwordProof: String,
         revisionGuard current: UInt64
-    ) async -> (remaining: [URL], journaledURL: URL?, proofRequired: Bool, terminalSessionClosed: Bool) {
-        guard !urls.isEmpty else { return ([], journaledURL, false, false) }
-        var activeJournalURL = journaledURL
-        var proofRequired = false
-
-        let initialState = await session.attachmentWriteState(item: itemID)
-        if initialState == .pending || initialState == .discardOnly {
-            guard let pendingURL = activeJournalURL, urls.contains(pendingURL) else {
-                if current == revision && alert == nil {
-                    alert = readable(PilotError.attachmentPending)
+    ) async -> DesktopCreateCompletionExecutor.AttachmentSequenceResult {
+        await DesktopCreateCompletionExecutor.uploadAttachments(
+            urls,
+            itemID: itemID,
+            journaledURL: journaledURL,
+            passwordProof: passwordProof,
+            client: session,
+            isStillValid: { [weak self] in self?.revision == current },
+            onPresentation: { [weak self] view in
+                self?.present(view, clearAlert: false)
+            },
+            onPendingAttachmentConflict: { [weak self] in
+                guard let self else { return }
+                if self.alert == nil {
+                    self.alert = self.readable(PilotError.attachmentPending)
                 }
-                return (urls, activeJournalURL, false, false)
+            },
+            onAttachmentError: { [weak self] url, error in
+                guard let self, self.revision == current else { return false }
+                let msg = L10n("vault.error.attachment_after_create_fmt", url.lastPathComponent, self.readable(error))
+                return await self.applyPrimarySessionFailure(error, alertMessage: msg, revisionGuard: current)
             }
-        }
-
-        for (idx, url) in urls.enumerated() {
-            guard current == revision else {
-                return (Array(urls[idx...]), activeJournalURL, proofRequired, false)
-            }
-            do {
-                let state = await session.attachmentWriteState(item: itemID)
-                let change: AttachmentChange
-                if state == .pending || state == .discardOnly {
-                    guard activeJournalURL == url else {
-                        if current == revision && alert == nil {
-                            alert = L10n("vault.error.attachment_after_create_fmt", url.lastPathComponent, readable(PilotError.attachmentPending))
-                        }
-                        return (Array(urls[idx...]), activeJournalURL, proofRequired, false)
-                    }
-                    change = .retry
-                } else {
-                    change = .upload(url)
-                }
-                let receipt = try await session.changeAttachment(item: itemID, change: change, passwordProof: passwordProof)
-                if activeJournalURL == url { activeJournalURL = nil }
-                if current == revision { present(receipt.vault, clearAlert: false) }
-            } catch {
-                guard current == revision else {
-                    return (Array(urls[idx...]), activeJournalURL, proofRequired, false)
-                }
-                let msg = L10n("vault.error.attachment_after_create_fmt", url.lastPathComponent, readable(error))
-                if await applyPrimarySessionFailure(error, alertMessage: msg, revisionGuard: current) {
-                    return (Array(urls[idx...]), activeJournalURL, proofRequired, true)
-                }
-                let postState = await session.attachmentWriteState(item: itemID)
-                if postState == .pending || postState == .discardOnly {
-                    activeJournalURL = url
-                    if (error as? PilotError) == .wrongPassword { proofRequired = true }
-                    return (Array(urls[idx...]), activeJournalURL, proofRequired, false)
-                }
-                if (error as? PilotError) == .wrongPassword {
-                    return (Array(urls[idx...]), activeJournalURL, true, false)
-                }
-                return (Array(urls[idx...]), activeJournalURL, proofRequired, false)
-            }
-        }
-        return ([], activeJournalURL, proofRequired, false)
+        )
     }
 
     private static func formState(
@@ -1529,13 +1495,14 @@ final class VaultModel {
         }
     }
 
-    func createItem(name: String, notes: String, details: NewItemDetails?,
-                    totp: String? = nil, uris: [EditableURI] = [], customFields: [EditableCustomField] = [],
-                    folderID: UUID? = nil, favorite: Bool = false, reprompt: Bool = false,
-                    pendingAttachments: [URL] = [], passwordProof: String = "") async -> ItemCreationOutcome {
+    static func draftSnapshot(
+        name: String, notes: String, details: NewItemDetails?,
+        totp: String?, uris: [EditableURI], customFields: [EditableCustomField],
+        folderID: UUID?, favorite: Bool, reprompt: Bool,
+        pendingAttachments: [URL]
+    ) -> CreatedItemDraftSnapshot {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard phase == .open, !pending, !trimmedName.isEmpty else { return .failed }
-        let baseline = Self.formState(
+        let baseline = formState(
             name: trimmedName,
             notes: notes,
             details: details,
@@ -1571,6 +1538,36 @@ final class VaultModel {
         for attachment in pendingAttachments {
             draftScope += ["attachment", attachment.standardizedFileURL.path]
         }
+        return CreatedItemDraftSnapshot(
+            name: trimmedName,
+            notes: notes,
+            details: details,
+            draftScope: draftScope,
+            baseline: baseline
+        )
+    }
+
+    func createItem(name: String, notes: String, details: NewItemDetails?,
+                    totp: String? = nil, uris: [EditableURI] = [], customFields: [EditableCustomField] = [],
+                    folderID: UUID? = nil, favorite: Bool = false, reprompt: Bool = false,
+                    pendingAttachments: [URL] = [], passwordProof: String = "",
+                    previousAttempt: CreatedItemDraftSnapshot? = nil) async -> ItemCreationOutcome {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard phase == .open, !pending, !trimmedName.isEmpty else { return .failed }
+        let currentDraft = Self.draftSnapshot(
+            name: trimmedName,
+            notes: notes,
+            details: details,
+            totp: totp,
+            uris: uris,
+            customFields: customFields,
+            folderID: folderID,
+            favorite: favorite,
+            reprompt: reprompt,
+            pendingAttachments: pendingAttachments
+        )
+        let baseline = currentDraft.baseline
+        let draftScope = currentDraft.draftScope
         activity()
         dismissDisclosure()
         let current = revision
@@ -1588,10 +1585,32 @@ final class VaultModel {
             guard current == revision else { return .failed }
             present(view, clearAlert: false)
             if submission.reconciledOtherDraft {
-                if let acknowledged = try? await session.acknowledgeCreate(closeUnconfirmed: false), current == revision {
-                    present(acknowledged, clearAlert: false)
+                if let prev = previousAttempt,
+                   case .saved(let savedID) = view.itemCreation,
+                   (try? await session.confirmSavedDraft(
+                       name: prev.name,
+                       notes: prev.notes,
+                       details: prev.details,
+                       additionalDraftFields: prev.draftScope
+                   )) == savedID {
+                    if let acknowledged = try? await session.acknowledgeCreate(closeUnconfirmed: false), current == revision {
+                        present(acknowledged, clearAlert: false)
+                    }
+                    return await executeCreateCompletion(
+                        id: savedID,
+                        currentForm: baseline,
+                        baseline: prev.baseline,
+                        needsSecondaryEdits: true,
+                        needsSyncRefresh: false,
+                        pendingAttachments: pendingAttachments,
+                        journaledAttachmentURL: nil,
+                        passwordProof: passwordProof,
+                        revisionGuard: current
+                    )
                 }
-                alert = L10n("vault.error.create_unconfirmed")
+                alert = view.itemCreation == .historyUnavailable
+                    ? L10n("vault.error.create_history_unavailable")
+                    : L10n("vault.error.create_unconfirmed")
                 return .failed
             }
             guard let createdID = submission.confirmedDraftID else {
@@ -1700,24 +1719,6 @@ final class VaultModel {
         passwordProof: String = ""
     ) async -> ItemCreationOutcome {
         let trimmedName = currentForm.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedForm = CreatedItemFormState(
-            kind: currentForm.kind,
-            name: trimmedName,
-            notes: currentForm.notes,
-            username: currentForm.username,
-            password: currentForm.password,
-            totp: currentForm.totp,
-            uris: currentForm.uris,
-            cardFields: currentForm.cardFields,
-            identityFields: currentForm.identityFields,
-            sshPrivateKey: currentForm.sshPrivateKey,
-            sshPublicKey: currentForm.sshPublicKey,
-            sshFingerprint: currentForm.sshFingerprint,
-            customFields: currentForm.customFields,
-            folderID: currentForm.folderID,
-            favorite: currentForm.favorite,
-            reprompt: currentForm.reprompt
-        )
         guard phase == .open, !pending, !trimmedName.isEmpty else {
             return .partialFailure(
                 createdID: createdID,
@@ -1735,128 +1736,62 @@ final class VaultModel {
         pending = true
         alert = nil
         defer { if current == revision { pending = false } }
+        return await executeCreateCompletion(
+            id: createdID,
+            currentForm: currentForm,
+            baseline: baseline,
+            needsSecondaryEdits: needsSecondaryEdits,
+            needsSyncRefresh: needsSyncRefresh,
+            pendingAttachments: pendingAttachments,
+            journaledAttachmentURL: journaledAttachmentURL,
+            passwordProof: passwordProof,
+            revisionGuard: current
+        )
+    }
 
-        var remainingSyncRefresh = needsSyncRefresh
-        if remainingSyncRefresh {
-            do {
-                let synced = try await session.sync()
-                guard current == revision else { return .failed }
-                present(synced, clearAlert: false)
-                remainingSyncRefresh = false
-            } catch {
-                guard current == revision else { return .failed }
-                let msg = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, readable(error))
-                if await applyPrimarySessionFailure(error, alertMessage: msg, revisionGuard: current) {
-                    return .failed
+    private func executeCreateCompletion(
+        id createdID: UUID,
+        currentForm: CreatedItemFormState,
+        baseline: CreatedItemFormState,
+        needsSecondaryEdits: Bool,
+        needsSyncRefresh: Bool,
+        pendingAttachments: [URL],
+        journaledAttachmentURL: URL?,
+        passwordProof: String,
+        revisionGuard current: UInt64
+    ) async -> ItemCreationOutcome {
+        let trimmedName = currentForm.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return await DesktopCreateCompletionExecutor.execute(
+            id: createdID,
+            currentForm: currentForm,
+            baseline: baseline,
+            needsSecondaryEdits: needsSecondaryEdits,
+            needsSyncRefresh: needsSyncRefresh,
+            pendingAttachments: pendingAttachments,
+            journaledAttachmentURL: journaledAttachmentURL,
+            passwordProof: passwordProof,
+            client: session,
+            isStillValid: { [weak self] in self?.revision == current },
+            onPresentation: { [weak self] view in
+                self?.present(view, clearAlert: false)
+            },
+            onPendingAttachmentConflict: { [weak self] in
+                guard let self else { return }
+                if self.alert == nil {
+                    self.alert = self.readable(PilotError.attachmentPending)
                 }
-                return .partialFailure(
-                    createdID: createdID,
-                    remainingAttachments: pendingAttachments,
-                    journaledAttachmentURL: journaledAttachmentURL,
-                    proofRequired: (error as? PilotError) == .wrongPassword,
-                    needsSecondaryEdits: needsSecondaryEdits,
-                    needsSyncRefresh: true,
-                    baseline: baseline
-                )
+            },
+            onSecondaryError: { [weak self] error in
+                guard let self else { return true }
+                let msg = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, self.readable(error))
+                return await self.applyPrimarySessionFailure(error, alertMessage: msg, revisionGuard: current)
+            },
+            onAttachmentError: { [weak self] url, error in
+                guard let self else { return true }
+                let msg = L10n("vault.error.attachment_after_create_fmt", url.lastPathComponent, self.readable(error))
+                return await self.applyPrimarySessionFailure(error, alertMessage: msg, revisionGuard: current)
             }
-        }
-
-        var updatedBaseline = baseline
-        var remainingNeedsSecondary = needsSecondaryEdits
-        var postEditSyncNeeded = false
-        var fieldEditsOk = false
-        var proofRequired = false
-        var remainingAttachments = pendingAttachments
-        var activeJournalURL = journaledAttachmentURL
-
-        func applyPendingFieldEdits() async -> Bool {
-            let changes = CreatedItemEditPlanner.buildBaselineDeltaEdits(
-                from: baseline,
-                to: normalizedForm,
-                includePendingCreationExtras: needsSecondaryEdits
-            )
-            if changes.isEmpty {
-                remainingNeedsSecondary = false
-                fieldEditsOk = true
-                return true
-            }
-            var activeDraftID: UUID?
-            do {
-                let proofArg = passwordProof.isEmpty ? nil : passwordProof
-                let draft = try await session.prepareItemEdit(item: createdID, passwordProof: proofArg)
-                activeDraftID = draft.id
-                let updated = try await session.saveItemEdits(draft.id, changes: changes, passwordProof: proofArg)
-                activeDraftID = nil
-                if current == revision { present(updated, clearAlert: false) }
-                updatedBaseline = normalizedForm
-                remainingNeedsSecondary = false
-                fieldEditsOk = true
-                return true
-            } catch {
-                if let activeDraftID {
-                    await session.cancelItemEdit(activeDraftID)
-                }
-                guard current == revision else { return false }
-                if (error as? PilotError) == .editSavedNeedsSync {
-                    updatedBaseline = normalizedForm
-                    remainingNeedsSecondary = false
-                    postEditSyncNeeded = true
-                }
-                let msg = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, readable(error))
-                if await applyPrimarySessionFailure(error, alertMessage: msg, revisionGuard: current) {
-                    return false
-                }
-                if (error as? PilotError) == .wrongPassword {
-                    proofRequired = true
-                }
-                return true
-            }
-        }
-
-        if activeJournalURL != nil {
-            let upload = await uploadAttachmentsSequentially(
-                remainingAttachments,
-                itemID: createdID,
-                journaledURL: activeJournalURL,
-                passwordProof: passwordProof,
-                revisionGuard: current
-            )
-            guard current == revision, !upload.terminalSessionClosed else { return .failed }
-            remainingAttachments = upload.remaining
-            activeJournalURL = upload.journaledURL
-            proofRequired = proofRequired || upload.proofRequired
-            if activeJournalURL == nil {
-                guard await applyPendingFieldEdits() else { return .failed }
-            }
-        } else {
-            guard await applyPendingFieldEdits() else { return .failed }
-            if fieldEditsOk && !postEditSyncNeeded {
-                let upload = await uploadAttachmentsSequentially(
-                    remainingAttachments,
-                    itemID: createdID,
-                    journaledURL: nil,
-                    passwordProof: passwordProof,
-                    revisionGuard: current
-                )
-                guard current == revision, !upload.terminalSessionClosed else { return .failed }
-                remainingAttachments = upload.remaining
-                activeJournalURL = upload.journaledURL
-                proofRequired = proofRequired || upload.proofRequired
-            }
-        }
-
-        if !remainingAttachments.isEmpty || !fieldEditsOk || postEditSyncNeeded {
-            return .partialFailure(
-                createdID: createdID,
-                remainingAttachments: remainingAttachments,
-                journaledAttachmentURL: activeJournalURL,
-                proofRequired: proofRequired,
-                needsSecondaryEdits: remainingNeedsSecondary,
-                needsSyncRefresh: postEditSyncNeeded,
-                baseline: updatedBaseline
-            )
-        }
-        return .completed(createdID)
+        )
     }
 
     func acknowledgeCreate(closeUnconfirmed: Bool = false, resetHistory: Bool = false) async {

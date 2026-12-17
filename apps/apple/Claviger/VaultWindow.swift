@@ -3183,10 +3183,13 @@ private struct NewItemSheet: View {
     @State private var needsSecondaryEdits = false
     @State private var needsSyncRefresh = false
     @State private var journaledAttachmentURL: URL?
+    @State private var initialSubmissionAttempt: CreatedItemDraftSnapshot?
     @State private var unconfirmedAttachmentDrop = false
     @State private var discardingAttachment = false
     @State private var saving = false
     @State private var confirmDiscard = false
+    @State private var confirmCloseCreateCheck = false
+    @State private var confirmResetCreateHistory = false
 
     private let initialOTPAuth: OTPAuthPayload?
 
@@ -3213,8 +3216,17 @@ private struct NewItemSheet: View {
         !customFields.isEmpty || !pendingAttachments.isEmpty
     }
 
+    private var creationStateReady: Bool {
+        if createdItemID != nil { return true }
+        let state = model.vault?.itemCreation ?? .available
+        if initialSubmissionAttempt != nil {
+            return state != .historyUnavailable && state != .unavailable
+        }
+        return state == .available
+    }
+
     private var canSave: Bool {
-        guard !unconfirmedAttachmentDrop else { return false }
+        guard !unconfirmedAttachmentDrop, creationStateReady else { return false }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty, !saving, !discardingAttachment else { return false }
         if needsPasswordProof && passwordProof.isEmpty { return false }
@@ -3234,6 +3246,39 @@ private struct NewItemSheet: View {
                     Section {
                         Label(alert, systemImage: "exclamationmark.circle")
                             .foregroundStyle(.red)
+                    }
+                }
+                if createdItemID == nil, let creationState = model.vault?.itemCreation, creationState != .available {
+                    Section {
+                        switch creationState {
+                        case .saved:
+                            Label(L10n("vault.save_check.previous_saved"), systemImage: "checkmark.circle")
+                                .foregroundStyle(.secondary)
+                            if initialSubmissionAttempt == nil {
+                                Button(L10n("common.continue")) {
+                                    Task { await model.acknowledgeCreate() }
+                                }
+                            }
+                        case .historyUnavailable:
+                            Label(L10n("vault.save_check.history_unavailable"), systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.secondary)
+                            Button(L10n("vault.save_check.reset_button")) {
+                                confirmResetCreateHistory = true
+                            }
+                        case .uncertain:
+                            Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
+                                .foregroundStyle(.secondary)
+                            Button(L10n("vault.toolbar.sync_now")) {
+                                model.sync()
+                            }
+                            if initialSubmissionAttempt == nil {
+                                Button(L10n("vault.save_check.close_button")) {
+                                    confirmCloseCreateCheck = true
+                                }
+                            }
+                        case .available, .unavailable:
+                            EmptyView()
+                        }
                     }
                 }
                 Section(L10n("item.section.item")) {
@@ -3410,6 +3455,32 @@ private struct NewItemSheet: View {
                 }
                 Button(L10n("common.discard_changes.keep"), role: .cancel) {}
             }
+            .alert(L10n("vault.save_check.close_title"), isPresented: $confirmCloseCreateCheck) {
+                Button(L10n("vault.save_check.keep_checking"), role: .cancel) {}
+                Button(L10n("vault.save_check.close_button")) {
+                    Task {
+                        await model.acknowledgeCreate(closeUnconfirmed: true)
+                        if model.vault?.itemCreation == .available {
+                            initialSubmissionAttempt = nil
+                        }
+                    }
+                }
+            } message: {
+                Text(L10n("vault.save_check.close_message"))
+            }
+            .alert(L10n("vault.save_check.reset_title"), isPresented: $confirmResetCreateHistory) {
+                Button(L10n("common.cancel"), role: .cancel) {}
+                Button(L10n("vault.save_check.reset_button")) {
+                    Task {
+                        await model.acknowledgeCreate(resetHistory: true)
+                        if model.vault?.itemCreation == .available {
+                            initialSubmissionAttempt = nil
+                        }
+                    }
+                }
+            } message: {
+                Text(L10n("vault.save_check.reset_message"))
+            }
         }
         .interactiveDismissDisabled(hasUnsavedInput)
         .onChange(of: needsPasswordProof) { _, needed in
@@ -3439,7 +3510,11 @@ private struct NewItemSheet: View {
     }
 
     private func applyPendingOTPAuthPayloadIfEligible() {
-        guard let payload = model.pendingOTPAuthPayload, !saving, createdItemID == nil else { return }
+        guard let payload = model.pendingOTPAuthPayload,
+              !saving,
+              !discardingAttachment,
+              !unconfirmedAttachmentDrop,
+              createdItemID == nil else { return }
         kind = .login
         totp = payload.rawValue
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -3487,6 +3562,21 @@ private struct NewItemSheet: View {
             favorite: favorite,
             reprompt: reprompt
         )
+        let previousAttempt = createdItemID == nil ? initialSubmissionAttempt : nil
+        if createdItemID == nil && kind != .sshKey && initialSubmissionAttempt == nil {
+            initialSubmissionAttempt = VaultModel.draftSnapshot(
+                name: name,
+                notes: notes,
+                details: details,
+                totp: kind == .login ? totp : nil,
+                uris: kind == .login ? uris : [],
+                customFields: mergedFields,
+                folderID: folderID,
+                favorite: favorite,
+                reprompt: reprompt,
+                pendingAttachments: pendingAttachments
+            )
+        }
         Task {
             defer { saving = false }
             let outcome: ItemCreationOutcome
@@ -3523,14 +3613,17 @@ private struct NewItemSheet: View {
                     customFields: mergedFields,
                     folderID: folderID, favorite: favorite, reprompt: reprompt,
                     pendingAttachments: pendingAttachments,
-                    passwordProof: activeProof
+                    passwordProof: activeProof,
+                    previousAttempt: previousAttempt
                 )
             }
             switch outcome {
             case .completed(let savedID):
+                initialSubmissionAttempt = nil
                 if let savedID { model.selectCreatedPrimaryItem(savedID) }
                 dismiss()
             case .partialFailure(let itemID, let remainingAttachments, let nextJournalURL, let proofRequired, let nextNeedsSecondary, let nextNeedsSyncRefresh, let nextBaseline):
+                initialSubmissionAttempt = nil
                 kind = nextBaseline.kind
                 createdItemID = itemID
                 createdBaseline = nextBaseline
@@ -3541,9 +3634,12 @@ private struct NewItemSheet: View {
                 if proofRequired { saveProofRequested = true }
                 passwordProof = ""
             case .unconfirmedAttachmentsBlocked:
+                initialSubmissionAttempt = nil
                 unconfirmedAttachmentDrop = true
             case .failed:
-                break
+                if kind != .sshKey && model.vault?.itemCreation == .available {
+                    initialSubmissionAttempt = nil
+                }
             }
         }
     }
@@ -3580,30 +3676,35 @@ private struct EditItemSheet: View {
     @State private var saving = false
     @State private var savedSuccessfully = false
     @State private var confirmDiscard = false
+    @State private var loadTask: Task<Void, Never>?
+    @State private var isDismissed = false
 
     private var pendingChanges: [ItemEdit] {
         guard let draft else { return [] }
         var changes = [ItemEdit]()
-        if name != draft.name {
+        if CreatedItemEditPlanner.bytesDiffer(name, draft.name) {
             changes.append(.name(name))
         }
         switch draft.kind {
         case .login:
-            if username != (draft.username ?? "") {
+            if CreatedItemEditPlanner.bytesDiffer(username, draft.username ?? "") {
                 changes.append(.username(username))
             }
-            if password != (draft.password ?? ""), !password.isEmpty {
+            if CreatedItemEditPlanner.bytesDiffer(password, draft.password ?? ""), !password.isEmpty {
                 changes.append(.password(password))
             }
             let trimmedTOTP = totp.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedTOTP != (draft.totp ?? "") {
+            if CreatedItemEditPlanner.bytesDiffer(trimmedTOTP, draft.totp ?? "") {
                 changes.append(trimmedTOTP.isEmpty ? .clearTotp : .totp(trimmedTOTP))
             }
             let normalizedURIs = uris.compactMap { entry -> EditableURI? in
                 let trimmed = entry.uri.trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmed.isEmpty ? nil : EditableURI(id: entry.id, uri: trimmed, match: entry.match)
             }
-            if normalizedURIs.map(\.uri) != draft.uris.map(\.uri) || normalizedURIs.map(\.match) != draft.uris.map(\.match) {
+            if normalizedURIs.count != draft.uris.count
+                || zip(normalizedURIs, draft.uris).contains(where: {
+                    CreatedItemEditPlanner.bytesDiffer($0.uri, $1.uri) || $0.match != $1.match
+                }) {
                 changes.append(.uris(normalizedURIs))
             }
         case .card:
@@ -3775,9 +3876,9 @@ private struct EditItemSheet: View {
                 } else if needsUnlockProof {
                     Section(L10n("editor.verify_master_password")) {
                         SecureField(L10n("auth.master_password_title"), text: $unlockProof)
-                            .onSubmit { Task { await loadDraft(proof: unlockProof) } }
+                            .onSubmit { startLoadDraft(proof: unlockProof) }
                         Button(L10n("editor.unlock_for_editing")) {
-                            Task { await loadDraft(proof: unlockProof) }
+                            startLoadDraft(proof: unlockProof)
                         }
                         .disabled(unlockProof.isEmpty)
                     }
@@ -3822,20 +3923,33 @@ private struct EditItemSheet: View {
             minHeight: ClavigerMetrics.Sheet.editorMinHeight,
             idealHeight: ClavigerMetrics.Sheet.editorIdealHeight
         )
-        .task {
-            await loadDraft(proof: nil)
+        .onAppear {
+            isDismissed = false
+            startLoadDraft(proof: nil)
         }
         .onDisappear {
+            isDismissed = true
+            loadTask?.cancel()
+            loadTask = nil
             if let draft, !savedSuccessfully {
                 model.cancelItemEdit(draft.id)
             }
         }
     }
 
+    private func startLoadDraft(proof: String?) {
+        loadTask?.cancel()
+        loadTask = Task { await loadDraft(proof: proof) }
+    }
+
     private func loadDraft(proof: String?) async {
         errorMessage = nil
         do {
             let loaded = try await model.prepareItemEdit(itemID, vaultID: vaultID, useExplicitVaultID: true, password: proof)
+            if Task.isCancelled || isDismissed {
+                model.cancelItemEdit(loaded.id)
+                return
+            }
             needsUnlockProof = false
             unlockProof = ""
             draft = loaded
@@ -3855,12 +3969,16 @@ private struct EditItemSheet: View {
             notes = loaded.notes ?? ""
             folderID = loaded.metadata?.folderID
             favorite = loaded.metadata?.favorite ?? false
+        } catch is CancellationError {
+            return
         } catch PilotError.wrongPassword {
+            guard !Task.isCancelled, !isDismissed else { return }
             needsUnlockProof = true
             if proof != nil {
                 errorMessage = PilotError.wrongPassword.errorDescription
             }
         } catch {
+            guard !Task.isCancelled, !isDismissed else { return }
             errorMessage = (error as? PilotError)?.errorDescription ?? L10n("editor.open_failed")
         }
     }

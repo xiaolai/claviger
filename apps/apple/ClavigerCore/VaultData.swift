@@ -536,7 +536,10 @@ public struct EditableCustomField: Identifiable, Hashable, Sendable {
     }
 
     public func matchesContent(of other: EditableCustomField) -> Bool {
-        name == other.name && value == other.value && type == other.type && linkedId == other.linkedId
+        name.utf8.elementsEqual(other.name.utf8)
+            && value.utf8.elementsEqual(other.value.utf8)
+            && type == other.type
+            && linkedId == other.linkedId
     }
 
     public static func contentMatches(_ lhs: [EditableCustomField], _ rhs: [EditableCustomField]) -> Bool {

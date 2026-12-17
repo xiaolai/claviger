@@ -140,13 +140,9 @@ public final class MountedVaultStore {
                       self.mountGeneration == startGeneration,
                       !Task.isCancelled,
                       isStillValid() else {
-                    try? await secondarySession.logOut()
-                    try? FileManager.default.removeItem(at: storageDir)
                     throw PilotError.locked
                 }
                 if self.descriptors.contains(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath() == canonicalTarget }) {
-                    try? await secondarySession.logOut()
-                    try? FileManager.default.removeItem(at: storageDir)
                     throw PilotError.invalidInput
                 }
                 let displayName = url.deletingPathExtension().lastPathComponent

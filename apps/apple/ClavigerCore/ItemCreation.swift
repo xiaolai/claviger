@@ -70,20 +70,22 @@ public struct CreatedItemFormState: Sendable, Equatable {
             return t.isEmpty ? nil : (t, entry.match)
         }
         guard lhs.kind == rhs.kind,
-              lhs.name == rhs.name,
-              lhs.notes == rhs.notes,
-              lhs.username == rhs.username,
-              lhs.password == rhs.password else { return false }
+              !CreatedItemEditPlanner.bytesDiffer(lhs.name, rhs.name),
+              !CreatedItemEditPlanner.bytesDiffer(lhs.notes, rhs.notes),
+              !CreatedItemEditPlanner.bytesDiffer(lhs.username, rhs.username),
+              !CreatedItemEditPlanner.bytesDiffer(lhs.password, rhs.password) else { return false }
         let lhsTOTP = lhs.totp.trimmingCharacters(in: .whitespacesAndNewlines)
         let rhsTOTP = rhs.totp.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard lhsTOTP == rhsTOTP,
+        guard !CreatedItemEditPlanner.bytesDiffer(lhsTOTP, rhsTOTP),
               lhsURIs.count == rhsURIs.count,
-              zip(lhsURIs, rhsURIs).allSatisfy({ $0.0 == $1.0 && $0.1 == $1.1 }) else { return false }
-        return lhs.cardFields == rhs.cardFields
-            && lhs.identityFields == rhs.identityFields
-            && lhs.sshPrivateKey == rhs.sshPrivateKey
-            && lhs.sshPublicKey == rhs.sshPublicKey
-            && lhs.sshFingerprint == rhs.sshFingerprint
+              zip(lhsURIs, rhsURIs).allSatisfy({ !CreatedItemEditPlanner.bytesDiffer($0.0, $1.0) && $0.1 == $1.1 }) else { return false }
+        return lhs.cardFields.count == rhs.cardFields.count
+            && lhs.cardFields.allSatisfy({ k, v in rhs.cardFields[k].map { !CreatedItemEditPlanner.bytesDiffer(v, $0) } ?? false })
+            && lhs.identityFields.count == rhs.identityFields.count
+            && lhs.identityFields.allSatisfy({ k, v in rhs.identityFields[k].map { !CreatedItemEditPlanner.bytesDiffer(v, $0) } ?? false })
+            && !CreatedItemEditPlanner.bytesDiffer(lhs.sshPrivateKey, rhs.sshPrivateKey)
+            && !CreatedItemEditPlanner.bytesDiffer(lhs.sshPublicKey, rhs.sshPublicKey)
+            && !CreatedItemEditPlanner.bytesDiffer(lhs.sshFingerprint, rhs.sshFingerprint)
             && EditableCustomField.contentMatches(lhs.customFields, rhs.customFields)
             && lhs.folderID == rhs.folderID
             && lhs.favorite == rhs.favorite
@@ -106,7 +108,33 @@ public enum ItemCreationOutcome: Sendable, Equatable {
     case failed
 }
 
+public struct CreatedItemDraftSnapshot: Sendable {
+    public let name: String
+    public let notes: String
+    public let details: NewItemDetails?
+    public let draftScope: [String]
+    public let baseline: CreatedItemFormState
+
+    public init(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        draftScope: [String],
+        baseline: CreatedItemFormState
+    ) {
+        self.name = name
+        self.notes = notes
+        self.details = details
+        self.draftScope = draftScope
+        self.baseline = baseline
+    }
+}
+
 public enum CreatedItemEditPlanner {
+    @inline(__always)
+    public static func bytesDiffer(_ lhs: String, _ rhs: String) -> Bool {
+        !lhs.utf8.elementsEqual(rhs.utf8)
+    }
     public static func buildCreationExtraEdits(
         details: NewItemDetails?,
         totp: String?,
@@ -151,20 +179,20 @@ public enum CreatedItemEditPlanner {
     ) -> [ItemEdit] {
         guard baseline.kind == current.kind else { return [] }
         var changes = [ItemEdit]()
-        if current.name != baseline.name {
+        if bytesDiffer(current.name, baseline.name) {
             changes.append(.name(current.name))
         }
         switch current.kind {
         case .login:
-            if current.username != baseline.username {
+            if bytesDiffer(current.username, baseline.username) {
                 changes.append(.username(current.username))
             }
-            if current.password != baseline.password {
+            if bytesDiffer(current.password, baseline.password) {
                 changes.append(current.password.isEmpty ? .clearPassword : .password(current.password))
             }
             let trimmedCurrentTOTP = current.totp.trimmingCharacters(in: .whitespacesAndNewlines)
             let trimmedBaseTOTP = baseline.totp.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedCurrentTOTP != trimmedBaseTOTP {
+            if bytesDiffer(trimmedCurrentTOTP, trimmedBaseTOTP) {
                 changes.append(trimmedCurrentTOTP.isEmpty ? .clearTotp : .totp(trimmedCurrentTOTP))
             } else if includePendingCreationExtras, !trimmedCurrentTOTP.isEmpty {
                 changes.append(.totp(trimmedCurrentTOTP))
@@ -177,8 +205,10 @@ public enum CreatedItemEditPlanner {
                 let trimmed = entry.uri.trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmed.isEmpty ? nil : EditableURI(id: entry.id, uri: trimmed, match: entry.match)
             }
-            let urisDiffer = normalizedCurrentURIs.map(\.uri) != normalizedBaseURIs.map(\.uri)
-                || normalizedCurrentURIs.map(\.match) != normalizedBaseURIs.map(\.match)
+            let urisDiffer = normalizedCurrentURIs.count != normalizedBaseURIs.count
+                || zip(normalizedCurrentURIs, normalizedBaseURIs).contains {
+                    bytesDiffer($0.uri, $1.uri) || $0.match != $1.match
+                }
             if urisDiffer {
                 changes.append(.uris(normalizedCurrentURIs))
             } else if includePendingCreationExtras {
@@ -191,7 +221,7 @@ public enum CreatedItemEditPlanner {
             for spec in NewPersonalDetails.Kind.card.inputs {
                 let newVal = current.cardFields[spec.id] ?? ""
                 let oldVal = baseline.cardFields[spec.id] ?? ""
-                if newVal != oldVal {
+                if bytesDiffer(newVal, oldVal) {
                     changes.append(.cardField(spec.id, newVal))
                 }
             }
@@ -199,24 +229,24 @@ public enum CreatedItemEditPlanner {
             for spec in NewPersonalDetails.Kind.identity.inputs {
                 let newVal = current.identityFields[spec.id] ?? ""
                 let oldVal = baseline.identityFields[spec.id] ?? ""
-                if newVal != oldVal {
+                if bytesDiffer(newVal, oldVal) {
                     changes.append(.identityField(spec.id, newVal))
                 }
             }
         case .sshKey:
-            if current.sshPrivateKey != baseline.sshPrivateKey {
+            if bytesDiffer(current.sshPrivateKey, baseline.sshPrivateKey) {
                 changes.append(.sshField("privateKey", current.sshPrivateKey))
             }
-            if current.sshPublicKey != baseline.sshPublicKey {
+            if bytesDiffer(current.sshPublicKey, baseline.sshPublicKey) {
                 changes.append(.sshField("publicKey", current.sshPublicKey))
             }
-            if current.sshFingerprint != baseline.sshFingerprint {
+            if bytesDiffer(current.sshFingerprint, baseline.sshFingerprint) {
                 changes.append(.sshField("keyFingerprint", current.sshFingerprint))
             }
         case .note:
             break
         }
-        if current.notes != baseline.notes {
+        if bytesDiffer(current.notes, baseline.notes) {
             changes.append(current.notes.isEmpty ? .clearNotes : .notes(current.notes))
         }
         if !EditableCustomField.contentMatches(current.customFields, baseline.customFields) {
@@ -501,7 +531,12 @@ struct CreateJournal {
         return current.keyIdentifier != nil || !current.retired.isEmpty
     }
 
-    static func draftTag(name: String, notes: String, details: NewItemDetails?, additionalFields: [String] = [], key: SymmetricKey) throws -> String {
+    private static func encodedDraftPayload(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalFields: [String]
+    ) throws -> Data {
         var fields = [name, notes]
         switch details {
         case .login(let login): fields += [login.username, login.password, login.website]
@@ -513,10 +548,20 @@ struct CreateJournal {
         if !additionalFields.isEmpty {
             fields += ["extra-scope"] + additionalFields
         }
-        var bytes = try JSONEncoder().encode(fields)
+        return try JSONEncoder().encode(fields)
+    }
+
+    static func draftTag(name: String, notes: String, details: NewItemDetails?, additionalFields: [String] = [], key: SymmetricKey) throws -> String {
+        var bytes = try encodedDraftPayload(name: name, notes: notes, details: details, additionalFields: additionalFields)
         defer { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }
         return HMAC<SHA256>.authenticationCode(for: bytes, using: key)
             .map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func localDraftDigest(name: String, notes: String, details: NewItemDetails?, additionalFields: [String] = []) throws -> String {
+        var bytes = try encodedDraftPayload(name: name, notes: notes, details: details, additionalFields: additionalFields)
+        defer { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }
+        return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
 
     private func state() throws -> State {
@@ -774,5 +819,268 @@ public enum MobileCreateExecutor {
             onError(error.localizedDescription)
             return .failed
         }
+    }
+}
+
+public protocol DesktopVaultCompletionClient: Sendable {
+    func sync() async throws -> VaultPresentation
+    func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft
+    func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String?) async throws -> VaultPresentation
+    func cancelItemEdit(_ ticket: UUID) async
+    func attachmentWriteState(item: UUID) async -> AttachmentWriteState
+    func changeAttachment(item: UUID, change: AttachmentChange, passwordProof: String) async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool)
+}
+
+extension VaultSession: DesktopVaultCompletionClient {}
+
+public enum DesktopCreateCompletionExecutor {
+    public struct AttachmentSequenceResult: Sendable {
+        public let remaining: [URL]
+        public let journaledURL: URL?
+        public let proofRequired: Bool
+        public let terminalSessionClosed: Bool
+
+        public init(remaining: [URL], journaledURL: URL?, proofRequired: Bool, terminalSessionClosed: Bool) {
+            self.remaining = remaining
+            self.journaledURL = journaledURL
+            self.proofRequired = proofRequired
+            self.terminalSessionClosed = terminalSessionClosed
+        }
+    }
+
+    @MainActor
+    public static func uploadAttachments(
+        _ urls: [URL],
+        itemID: UUID,
+        journaledURL: URL?,
+        passwordProof: String,
+        client: any DesktopVaultCompletionClient,
+        isStillValid: @MainActor () -> Bool,
+        onPresentation: @MainActor (VaultPresentation) -> Void,
+        onPendingAttachmentConflict: @MainActor () -> Void,
+        onAttachmentError: @MainActor (URL, Error) async -> Bool
+    ) async -> AttachmentSequenceResult {
+        guard !urls.isEmpty else {
+            return AttachmentSequenceResult(remaining: [], journaledURL: journaledURL, proofRequired: false, terminalSessionClosed: false)
+        }
+        var activeJournalURL = journaledURL
+        var proofRequired = false
+
+        let initialState = await client.attachmentWriteState(item: itemID)
+        if initialState == .pending || initialState == .discardOnly {
+            guard let pendingURL = activeJournalURL, urls.contains(pendingURL) else {
+                if isStillValid() { onPendingAttachmentConflict() }
+                return AttachmentSequenceResult(remaining: urls, journaledURL: activeJournalURL, proofRequired: false, terminalSessionClosed: false)
+            }
+        }
+
+        for (idx, url) in urls.enumerated() {
+            guard isStillValid() else {
+                return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+            }
+            do {
+                let state = await client.attachmentWriteState(item: itemID)
+                let change: AttachmentChange
+                if state == .pending || state == .discardOnly {
+                    guard activeJournalURL == url else {
+                        if isStillValid() {
+                            _ = await onAttachmentError(url, PilotError.attachmentPending)
+                        }
+                        return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: false, terminalSessionClosed: false)
+                    }
+                    change = .retry
+                } else {
+                    change = .upload(url)
+                }
+                let receipt = try await client.changeAttachment(item: itemID, change: change, passwordProof: passwordProof)
+                if activeJournalURL == url { activeJournalURL = nil }
+                if isStillValid() { onPresentation(receipt.vault) }
+            } catch {
+                guard isStillValid() else {
+                    return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+                }
+                if await onAttachmentError(url, error) {
+                    return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: true)
+                }
+                let postState = await client.attachmentWriteState(item: itemID)
+                if postState == .pending || postState == .discardOnly {
+                    activeJournalURL = url
+                    if (error as? PilotError) == .wrongPassword { proofRequired = true }
+                    return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+                }
+                if (error as? PilotError) == .wrongPassword {
+                    return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: true, terminalSessionClosed: false)
+                }
+                return AttachmentSequenceResult(remaining: Array(urls[idx...]), journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+            }
+        }
+        return AttachmentSequenceResult(remaining: [], journaledURL: activeJournalURL, proofRequired: proofRequired, terminalSessionClosed: false)
+    }
+
+    @MainActor
+    public static func execute(
+        id createdID: UUID,
+        currentForm: CreatedItemFormState,
+        baseline: CreatedItemFormState,
+        needsSecondaryEdits: Bool,
+        needsSyncRefresh: Bool,
+        pendingAttachments: [URL],
+        journaledAttachmentURL: URL?,
+        passwordProof: String,
+        client: any DesktopVaultCompletionClient,
+        isStillValid: @MainActor () -> Bool,
+        onPresentation: @MainActor (VaultPresentation) -> Void,
+        onPendingAttachmentConflict: @MainActor () -> Void,
+        onSecondaryError: @MainActor (Error) async -> Bool,
+        onAttachmentError: @MainActor (URL, Error) async -> Bool
+    ) async -> ItemCreationOutcome {
+        let trimmedName = currentForm.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedForm = CreatedItemFormState(
+            kind: currentForm.kind,
+            name: trimmedName,
+            notes: currentForm.notes,
+            username: currentForm.username,
+            password: currentForm.password,
+            totp: currentForm.totp,
+            uris: currentForm.uris,
+            cardFields: currentForm.cardFields,
+            identityFields: currentForm.identityFields,
+            sshPrivateKey: currentForm.sshPrivateKey,
+            sshPublicKey: currentForm.sshPublicKey,
+            sshFingerprint: currentForm.sshFingerprint,
+            customFields: currentForm.customFields,
+            folderID: currentForm.folderID,
+            favorite: currentForm.favorite,
+            reprompt: currentForm.reprompt
+        )
+
+        var remainingSyncRefresh = needsSyncRefresh
+        if remainingSyncRefresh {
+            do {
+                let synced = try await client.sync()
+                guard isStillValid() else { return .failed }
+                onPresentation(synced)
+                remainingSyncRefresh = false
+            } catch {
+                guard isStillValid() else { return .failed }
+                if await onSecondaryError(error) {
+                    return .failed
+                }
+                return .partialFailure(
+                    createdID: createdID,
+                    remainingAttachments: pendingAttachments,
+                    journaledAttachmentURL: journaledAttachmentURL,
+                    proofRequired: (error as? PilotError) == .wrongPassword,
+                    needsSecondaryEdits: needsSecondaryEdits,
+                    needsSyncRefresh: true,
+                    baseline: baseline
+                )
+            }
+        }
+
+        var updatedBaseline = baseline
+        var remainingNeedsSecondary = needsSecondaryEdits
+        var postEditSyncNeeded = false
+        var fieldEditsOk = false
+        var proofRequired = false
+        var remainingAttachments = pendingAttachments
+        var activeJournalURL = journaledAttachmentURL
+
+        func applyPendingFieldEdits() async -> Bool {
+            let changes = CreatedItemEditPlanner.buildBaselineDeltaEdits(
+                from: baseline,
+                to: normalizedForm,
+                includePendingCreationExtras: needsSecondaryEdits
+            )
+            if changes.isEmpty {
+                remainingNeedsSecondary = false
+                fieldEditsOk = true
+                return true
+            }
+            var activeDraftID: UUID?
+            do {
+                let proofArg = passwordProof.isEmpty ? nil : passwordProof
+                let draft = try await client.prepareItemEdit(item: createdID, passwordProof: proofArg)
+                activeDraftID = draft.id
+                let updated = try await client.saveItemEdits(draft.id, changes: changes, passwordProof: proofArg)
+                activeDraftID = nil
+                guard isStillValid() else { return false }
+                onPresentation(updated)
+                updatedBaseline = normalizedForm
+                remainingNeedsSecondary = false
+                fieldEditsOk = true
+                return true
+            } catch {
+                if let activeDraftID {
+                    await client.cancelItemEdit(activeDraftID)
+                }
+                guard isStillValid() else { return false }
+                if (error as? PilotError) == .editSavedNeedsSync {
+                    updatedBaseline = normalizedForm
+                    remainingNeedsSecondary = false
+                    postEditSyncNeeded = true
+                }
+                if await onSecondaryError(error) {
+                    return false
+                }
+                if (error as? PilotError) == .wrongPassword {
+                    proofRequired = true
+                }
+                return true
+            }
+        }
+
+        if activeJournalURL != nil {
+            let upload = await uploadAttachments(
+                remainingAttachments,
+                itemID: createdID,
+                journaledURL: activeJournalURL,
+                passwordProof: passwordProof,
+                client: client,
+                isStillValid: isStillValid,
+                onPresentation: onPresentation,
+                onPendingAttachmentConflict: onPendingAttachmentConflict,
+                onAttachmentError: onAttachmentError
+            )
+            guard isStillValid(), !upload.terminalSessionClosed else { return .failed }
+            remainingAttachments = upload.remaining
+            activeJournalURL = upload.journaledURL
+            proofRequired = proofRequired || upload.proofRequired
+            if activeJournalURL == nil {
+                guard await applyPendingFieldEdits() else { return .failed }
+            }
+        } else {
+            guard await applyPendingFieldEdits() else { return .failed }
+            if fieldEditsOk && !postEditSyncNeeded {
+                let upload = await uploadAttachments(
+                    remainingAttachments,
+                    itemID: createdID,
+                    journaledURL: nil,
+                    passwordProof: passwordProof,
+                    client: client,
+                    isStillValid: isStillValid,
+                    onPresentation: onPresentation,
+                    onPendingAttachmentConflict: onPendingAttachmentConflict,
+                    onAttachmentError: onAttachmentError
+                )
+                guard isStillValid(), !upload.terminalSessionClosed else { return .failed }
+                remainingAttachments = upload.remaining
+                activeJournalURL = upload.journaledURL
+                proofRequired = proofRequired || upload.proofRequired
+            }
+        }
+
+        if !remainingAttachments.isEmpty || !fieldEditsOk || postEditSyncNeeded {
+            return .partialFailure(
+                createdID: createdID,
+                remainingAttachments: remainingAttachments,
+                journaledAttachmentURL: activeJournalURL,
+                proofRequired: proofRequired,
+                needsSecondaryEdits: remainingNeedsSecondary,
+                needsSyncRefresh: postEditSyncNeeded,
+                baseline: updatedBaseline
+            )
+        }
+        return .completed(createdID)
     }
 }

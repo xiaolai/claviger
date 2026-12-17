@@ -636,24 +636,13 @@ private final class MobileSession {
         await core.cancelItemEdit(draft.id)
     }
 
-    func changeLifecycle(_ item: UUID, action: ItemLifecycleAction, password: String) async throws {
-        guard !pending, vault?.stale == false else { throw PilotError.unavailable }
-        pending = true
-        let version = generation
-        defer { if version == generation { pending = false } }
-        let updated = try await core.changeItemLifecycle(item, action: action, password: password)
-        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
-        vault = updated
-        scheduleCredentialIndexing(for: updated)
-    }
-
-    func permanentDelete(_ item: UUID) async throws {
+    private func runPresentationRefreshMutation(_ mutation: () async throws -> VaultPresentation) async throws {
         guard !pending, vault?.stale == false else { throw PilotError.unavailable }
         pending = true
         let version = generation
         defer { if version == generation { pending = false } }
         do {
-            let updated = try await core.permanentDelete(item)
+            let updated = try await mutation()
             guard version == generation, !Task.isCancelled else { throw PilotError.locked }
             vault = updated
             scheduleCredentialIndexing(for: updated)
@@ -667,24 +656,23 @@ private final class MobileSession {
         }
     }
 
+    func changeLifecycle(_ item: UUID, action: ItemLifecycleAction, password: String) async throws {
+        try await runPresentationRefreshMutation {
+            try await core.changeItemLifecycle(item, action: action, password: password)
+        }
+    }
+
+    func permanentDelete(_ item: UUID) async throws {
+        try await runPresentationRefreshMutation {
+            try await core.permanentDelete(item)
+        }
+    }
+
     func emptyTrash() async throws {
         let trashedIDs = (vault?.inactive ?? []).filter { $0.state == .trash }.map(\.id)
-        guard !pending, vault?.stale == false, !trashedIDs.isEmpty else { throw PilotError.unavailable }
-        pending = true
-        let version = generation
-        defer { if version == generation { pending = false } }
-        do {
-            let updated = try await core.emptyTrash(trashedIDs)
-            guard version == generation, !Task.isCancelled else { throw PilotError.locked }
-            vault = updated
-            scheduleCredentialIndexing(for: updated)
-        } catch {
-            if version == generation, !Task.isCancelled, let latest = try? await core.presentation() {
-                guard version == generation, !Task.isCancelled else { throw error }
-                vault = latest
-                scheduleCredentialIndexing(for: latest)
-            }
-            throw error
+        guard !trashedIDs.isEmpty else { throw PilotError.unavailable }
+        try await runPresentationRefreshMutation {
+            try await core.emptyTrash(trashedIDs)
         }
     }
 
@@ -5482,6 +5470,8 @@ private struct MobileCreateSheet: View {
     @State private var needsSyncRefresh = false
     @State private var unconfirmedCreationBlocked = false
     @State private var reconciledOtherDraftBlocked = false
+    @State private var confirmCloseCheck = false
+    @State private var confirmResetHistory = false
     @State private var submittedDraftSnapshot: (name: String, notes: String, details: NewItemDetails?, totp: String?)?
 
     init(model: MobileSession, initialOTPAuth: OTPAuthPayload? = nil) {
@@ -5630,13 +5620,18 @@ private struct MobileCreateSheet: View {
                                 Label(L10n("vault.save_check.history_unavailable"), systemImage: "exclamationmark.triangle")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
-                                Button(L10n("vault.save_check.reset_button")) {
+                                Button(L10n("vault.toolbar.sync_now")) {
                                     Task {
-                                        await model.acknowledgeCreate(resetHistory: true)
+                                        await model.sync()
                                         if model.vault?.itemCreation == .available {
                                             reconciledOtherDraftBlocked = false
                                         }
                                     }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("SyncReconciledCreate")
+                                Button(L10n("vault.save_check.reset_button")) {
+                                    confirmResetHistory = true
                                 }
                                 .disabled(model.pending)
                                 .accessibilityIdentifier("ResetReconciledCreate")
@@ -5655,16 +5650,25 @@ private struct MobileCreateSheet: View {
                                 .disabled(model.pending)
                                 .accessibilityIdentifier("SyncReconciledCreate")
                                 Button(L10n("vault.save_check.close_button")) {
-                                    Task {
-                                        await model.acknowledgeCreate(closeUnconfirmed: true)
-                                        if model.vault?.itemCreation == .available {
-                                            reconciledOtherDraftBlocked = false
-                                        }
-                                    }
+                                    confirmCloseCheck = true
                                 }
                                 .disabled(model.pending)
                                 .accessibilityIdentifier("CloseReconciledCreate")
                             }
+                        } else if case .historyUnavailable = model.vault?.itemCreation {
+                            Label(L10n("vault.save_check.history_unavailable"), systemImage: "exclamationmark.triangle")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Button(L10n("vault.toolbar.sync_now")) {
+                                syncAndRetryPendingTOTP()
+                            }
+                            .disabled(model.pending)
+                            .accessibilityIdentifier("SyncAndRetryPendingTOTP")
+                            Button(L10n("vault.save_check.reset_button")) {
+                                confirmResetHistory = true
+                            }
+                            .disabled(model.pending)
+                            .accessibilityIdentifier("ResetUnconfirmedCreate")
                         } else {
                             Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
                                 .font(.subheadline)
@@ -5737,6 +5741,36 @@ private struct MobileCreateSheet: View {
                     onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) },
                     onUse: { generated in password = generated }
                 )
+            }
+            .alert(L10n("vault.save_check.close_title"), isPresented: $confirmCloseCheck) {
+                Button(L10n("vault.save_check.keep_checking"), role: .cancel) {}
+                Button(L10n("vault.save_check.close_button")) {
+                    Task {
+                        await model.acknowledgeCreate(closeUnconfirmed: true)
+                        if model.vault?.itemCreation == .available {
+                            reconciledOtherDraftBlocked = false
+                            unconfirmedCreationBlocked = false
+                            submittedDraftSnapshot = nil
+                        }
+                    }
+                }
+            } message: {
+                Text(L10n("vault.save_check.close_message"))
+            }
+            .alert(L10n("vault.save_check.reset_title"), isPresented: $confirmResetHistory) {
+                Button(L10n("common.cancel"), role: .cancel) {}
+                Button(L10n("vault.save_check.reset_button")) {
+                    Task {
+                        await model.acknowledgeCreate(resetHistory: true)
+                        if model.vault?.itemCreation == .available {
+                            reconciledOtherDraftBlocked = false
+                            unconfirmedCreationBlocked = false
+                            submittedDraftSnapshot = nil
+                        }
+                    }
+                }
+            } message: {
+                Text(L10n("vault.save_check.reset_message"))
             }
         }
         .overlay {

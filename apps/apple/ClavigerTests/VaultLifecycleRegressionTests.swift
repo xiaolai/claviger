@@ -1348,6 +1348,7 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     #expect(wrongDraftPlain == .reconciledOtherDraft)
 }
 
+#if DEBUG || CLAVIGER_FIXTURE_BUILD
 @Test func attachmentWriteStateReturnsDiscardOnlyForCorruptedAndOrphanedJournals() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1965,4 +1966,381 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     try? await external.logOut()
     try? await primary.logOut()
 }
+
+@Test func createdItemEditPlannerDetectsBytewisePasswordChangesBetweenCanonicalEquivalents() throws {
+    let nfc = "caf\u{00E9}" // UTF-8: [0x63, 0x61, 0x66, 0xC3, 0xA9]
+    let nfd = "cafe\u{0301}" // UTF-8: [0x63, 0x61, 0x66, 0x65, 0xCC, 0x81]
+    #expect(nfc == nfd) // Standard String equality treats canonical forms equal!
+    #expect(CreatedItemEditPlanner.bytesDiffer(nfc, nfd))
+
+    let baseline = CreatedItemFormState(kind: .login, name: "Login", username: "alice", password: nfc)
+    let modified = CreatedItemFormState(kind: .login, name: "Login", username: "alice", password: nfd)
+    #expect(baseline != modified)
+
+    let edits = CreatedItemEditPlanner.buildBaselineDeltaEdits(
+        from: baseline,
+        to: modified,
+        includePendingCreationExtras: false
+    )
+    #expect(edits.count == 1)
+    guard case .password(let updatedPassword) = edits[0] else {
+        Issue.record("Expected bytewise .password edit when canonical UTF-8 bytes change")
+        return
+    }
+    #expect(!CreatedItemEditPlanner.bytesDiffer(updatedPassword, nfd))
+}
+
+private final class MockDesktopCompletionClient: DesktopVaultCompletionClient, @unchecked Sendable {
+    let itemID: UUID
+    var syncCalls = 0
+    var savedChanges = [[ItemEdit]]()
+    var attachmentCalls = [(item: UUID, change: AttachmentChange)]()
+    var journaledURL: URL?
+    var presentAttachments = Set<URL>()
+
+    init(itemID: UUID) {
+        self.itemID = itemID
+    }
+
+    private func presentation() -> VaultPresentation {
+        VaultPresentation(
+            items: [ItemSummary(id: itemID, name: "Desktop Partial", kind: .login, favorite: true, folderID: nil, reprompt: false, collectionIDs: [], tags: [])],
+            folders: [],
+            collections: [],
+            inactive: [],
+            unavailable: 0,
+            lastSync: .now,
+            stale: false,
+            itemCreation: .available
+        )
+    }
+
+    func sync() async throws -> VaultPresentation {
+        syncCalls += 1
+        return presentation()
+    }
+
+    func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft {
+        ItemEditDraft(
+            id: UUID(), kind: .login, name: "Desktop Partial", notes: nil, username: "alice", password: "caf\u{00E9}",
+            totp: nil, uris: [], cardFields: [:], identityFields: [:], sshFields: [:], customFields: [],
+            reprompt: false, metadata: nil, passwordChangeNeedsProof: nil
+        )
+    }
+
+    func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String?) async throws -> VaultPresentation {
+        savedChanges.append(changes)
+        return presentation()
+    }
+
+    func cancelItemEdit(_ ticket: UUID) async {}
+
+    func attachmentWriteState(item: UUID) async -> AttachmentWriteState {
+        journaledURL != nil ? .pending : .available
+    }
+
+    func changeAttachment(item: UUID, change: AttachmentChange, passwordProof: String) async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool) {
+        attachmentCalls.append((item, change))
+        switch change {
+        case .retry:
+            guard let url = journaledURL else { throw PilotError.unavailable }
+            journaledURL = nil
+            presentAttachments.insert(url)
+            return (presentation(), "att-retry", false)
+        case .upload(let url):
+            presentAttachments.insert(url)
+            return (presentation(), "att-\(url.lastPathComponent)", false)
+        case .remove(let aid):
+            return (presentation(), aid, true)
+        }
+    }
+}
+
+@MainActor
+@Test func desktopCreateCompletionExecutorResumesPartialCreateAfterFieldChangesWithoutDuplicateUploads() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    // Attachment 1 already succeeded on the prior attempt (omitted from remainingAttachments),
+    // Attachment 2 hit a recoverable journaled failure, and user changed fields + staged Attachment 3 before retry.
+    let att2 = dir.appendingPathComponent("second.txt")
+    let att3 = dir.appendingPathComponent("third.txt")
+    try Data("two".utf8).write(to: att2)
+    try Data("three".utf8).write(to: att3)
+
+    let itemID = UUID()
+    let client = MockDesktopCompletionClient(itemID: itemID)
+    client.journaledURL = att2
+
+    let baseline = CreatedItemFormState(
+        kind: .login,
+        name: "Desktop Partial",
+        username: "alice",
+        password: "caf\u{00E9}",
+        favorite: false
+    )
+    let modified = CreatedItemFormState(
+        kind: .login,
+        name: "Desktop Partial",
+        username: "alice",
+        password: "cafe\u{0301}", // canonical-equivalent NFC->NFD change
+        totp: "JBSWY3DPEHPK3PXP",
+        favorite: true
+    )
+
+    var presented = [VaultPresentation]()
+    let outcome = await DesktopCreateCompletionExecutor.execute(
+        id: itemID,
+        currentForm: modified,
+        baseline: baseline,
+        needsSecondaryEdits: true,
+        needsSyncRefresh: false,
+        pendingAttachments: [att2, att3],
+        journaledAttachmentURL: att2,
+        passwordProof: "",
+        client: client,
+        isStillValid: { true },
+        onPresentation: { presented.append($0) },
+        onPendingAttachmentConflict: { Issue.record("Unexpected pending attachment conflict") },
+        onSecondaryError: { err in
+            Issue.record("Unexpected secondary error: \(err)")
+            return false
+        },
+        onAttachmentError: { url, err in
+            Issue.record("Unexpected attachment error on \(url.lastPathComponent): \(err)")
+            return false
+        }
+    )
+
+    #expect(outcome == .completed(itemID))
+    #expect(client.attachmentCalls.count == 2)
+    if client.attachmentCalls.count == 2 {
+        if case .retry = client.attachmentCalls[0].change {} else {
+            Issue.record("Expected first attachment call to retry journaled second.txt")
+        }
+        if case .upload(let uploadedURL) = client.attachmentCalls[1].change {
+            #expect(uploadedURL == att3)
+        } else {
+            Issue.record("Expected second attachment call to upload third.txt")
+        }
+    }
+    #expect(client.savedChanges.count == 1)
+    let edits = try #require(client.savedChanges.first)
+    #expect(edits.contains(where: {
+        if case .password(let value) = $0 { return !CreatedItemEditPlanner.bytesDiffer(value, "cafe\u{0301}") }
+        return false
+    }))
+    #expect(edits.contains(where: {
+        if case .totp(let value) = $0 { return value == "JBSWY3DPEHPK3PXP" }
+        return false
+    }))
+    #expect(edits.contains(where: {
+        if case .favorite(true) = $0 { return true }
+        return false
+    }))
+    #expect(client.presentAttachments == [att2, att3])
+}
+
+@Test func localVaultCreationRetainsCommittedIDAcrossSyncFailureAndConfirmsWithoutDuplication() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(
+        at: dir.appendingPathComponent("local-retry.clvg"),
+        password: password,
+        kdf: LocalVaultKDF(type: 0, iterations: 5000)
+    )
+
+    await session.setLocalCreatePostSyncFailureOnceForTesting()
+    let initial = try await session.submitNewItem(
+        name: "Local Retry Item",
+        notes: "note",
+        details: .login(NewLogin(username: "u", password: "secret-password-123", website: "https://example.com"))
+    )
+    #expect(initial.presentation.itemCreation == .uncertain)
+    #expect(initial.confirmedDraftID == nil)
+    #expect(initial.submittedCurrentDraft)
+
+    // Mismatched draft must NOT match the committed local item on sync recovery.
+    let mismatched = try await session.submitNewItem(
+        name: "Different Local Item",
+        notes: "other",
+        details: nil
+    )
+    #expect(mismatched.reconciledOtherDraft)
+    #expect(mismatched.confirmedDraftID == nil)
+    guard case .saved(let originalID) = mismatched.presentation.itemCreation else {
+        Issue.record("Expected local sync to reconcile .saved(id), got \(mismatched.presentation.itemCreation)")
+        return
+    }
+    #expect(try await session.confirmSavedDraft(
+        name: "Local Retry Item",
+        notes: "note",
+        details: .login(NewLogin(username: "u", password: "secret-password-123", website: "https://example.com"))
+    ) == originalID)
+
+    _ = try await session.acknowledgeCreate(closeUnconfirmed: false)
+    let afterAck = try await session.presentation()
+    #expect(afterAck.itemCreation == .available)
+    #expect(afterAck.items.filter { $0.name == "Local Retry Item" }.count == 1)
+    #expect(!afterAck.items.contains(where: { $0.name == "Different Local Item" }))
+    try? await session.logOut()
+}
+
+private final class MockCommittedStandardUploadTransport: VaultTransport, @unchecked Sendable {
+    let itemID: UUID
+    let attachmentID = "0123456789abcdef0123"
+    let baseSyncPayload: Data
+    var initCalls = 0
+    var uploadCalls = 0
+    var syncMode: SyncMode = .fail500
+    var liveCipherHasAttachment = true
+    var lastUploadedEncryptedSize = 0
+    var lastUploadedFileName = "2.encname"
+    var lastUploadedKey = "2.enckey"
+
+    enum SyncMode {
+        case fail500
+        case snapshotWithoutAttachment
+        case snapshotWithAttachment
+    }
+
+    init(itemID: UUID, baseSyncPayload: Data) {
+        self.itemID = itemID
+        self.baseSyncPayload = baseSyncPayload
+    }
+
+    private func cipherDict(includeAttachment: Bool) throws -> [String: Any] {
+        let rawObj = try JSONSerialization.jsonObject(with: baseSyncPayload) as? [String: Any]
+        let ciphers = rawObj?["ciphers"] as? [[String: Any]] ?? []
+        var cipher = ciphers.first { ($0["id"] as? String)?.lowercased() == itemID.uuidString.lowercased() } ?? [
+            "id": itemID.uuidString.lowercased(),
+            "type": 1,
+            "edit": true,
+            "viewPassword": true,
+            "organizationId": NSNull(),
+            "deletedDate": NSNull(),
+            "archivedDate": NSNull(),
+            "revisionDate": "2026-01-01T00:00:00Z",
+        ]
+        if includeAttachment {
+            cipher["attachments"] = [[
+                "id": attachmentID,
+                "fileName": lastUploadedFileName,
+                "size": String(lastUploadedEncryptedSize),
+                "sizeName": "\(lastUploadedEncryptedSize) B",
+                "key": lastUploadedKey,
+                "url": NSNull(),
+            ]]
+        } else {
+            cipher.removeValue(forKey: "attachments")
+        }
+        return cipher
+    }
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        switch operation {
+        case .attachmentWriteConfig:
+            return (Data(), 404)
+        case .getStandardCipher:
+            let dict = try cipherDict(includeAttachment: liveCipherHasAttachment)
+            return (try JSONSerialization.data(withJSONObject: dict), 200)
+        case .initStandardAttachment(_, let payload):
+            initCalls += 1
+            lastUploadedEncryptedSize = payload.fileSize
+            lastUploadedFileName = payload.fileName
+            lastUploadedKey = payload.key
+            return (Data("{\"attachmentId\":\"\(attachmentID)\"}".utf8), 200)
+        case .uploadStandardAttachmentData:
+            uploadCalls += 1
+            return (Data(), 200)
+        case .sync:
+            switch syncMode {
+            case .fail500:
+                throw PilotError.network
+            case .snapshotWithoutAttachment:
+                return (baseSyncPayload, 200)
+            case .snapshotWithAttachment:
+                var obj = (try JSONSerialization.jsonObject(with: baseSyncPayload) as? [String: Any]) ?? [:]
+                let updatedCipher = try cipherDict(includeAttachment: true)
+                obj["ciphers"] = [updatedCipher]
+                return (try JSONSerialization.data(withJSONObject: obj), 200)
+            }
+        default:
+            return (Data(), 404)
+        }
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        throw PilotError.unavailable
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        throw PilotError.unavailable
+    }
+}
+
+@Test func standardAttachmentCommittedOnServerSurvivesAutoLockAndHandlesSnapshotMismatch() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("std-committed.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await session.createItem(name: "Attachment Item", notes: "", details: nil)
+    let itemID = try #require(created.items.first?.id)
+    let uploadURL = dir.appendingPathComponent("doc.txt")
+    try Data("attachment-secret-contents".utf8).write(to: uploadURL)
+
+    let basePayload = try #require(await session.currentSnapshotPayloadForTest())
+    let transport = MockCommittedStandardUploadTransport(itemID: itemID, baseSyncPayload: basePayload)
+    await session.setTestTransportOverride(transport)
+
+    // 1. Multipart upload commits on server (200), then immediate sync() fails (500 -> .network).
+    await #expect(throws: PilotError.network) {
+        _ = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    }
+    let recoveryKey = "\(itemID.uuidString):\(uploadURL.standardizedFileURL.path)"
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+    #expect(transport.uploadCalls == 1)
+
+    // 2. Auto-lock followed by unlock of the SAME vault preserves standardUploadRecovery cleanly.
+    await session.lock()
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+    _ = try await session.openLocalVault(at: vaultURL, password: password)
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+
+    // 3. Retry while sync() returns stale snapshot omitting attachment AND liveCipher still contains attachmentID:
+    // MUST throw .editConflict, retain standardUploadRecovery, and make ZERO duplicate upload!
+    transport.syncMode = .snapshotWithoutAttachment
+    transport.liveCipherHasAttachment = true
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    }
+    #expect(transport.uploadCalls == 1)
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+
+    // 4. Retry when sync() returns confirmed attachment: succeeds cleanly, clears standardUploadRecovery, ZERO extra upload!
+    transport.syncMode = .snapshotWithAttachment
+    let confirmed = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    #expect(confirmed.attachmentID == transport.attachmentID)
+    #expect(!confirmed.removed)
+    #expect(transport.uploadCalls == 1)
+    #expect(!(await session.hasStandardUploadRecoveryForTesting(recoveryKey)))
+    try? await session.logOut()
+}
+#endif
 #endif
