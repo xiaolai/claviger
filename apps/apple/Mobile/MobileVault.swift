@@ -5481,6 +5481,7 @@ private struct MobileCreateSheet: View {
     @State private var createdItemID: UUID?
     @State private var needsSyncRefresh = false
     @State private var unconfirmedCreationBlocked = false
+    @State private var submittedDraftSnapshot: (name: String, notes: String, details: NewItemDetails?, totp: String?)?
 
     init(model: MobileSession, initialOTPAuth: OTPAuthPayload? = nil) {
         self.model = model
@@ -5641,6 +5642,9 @@ private struct MobileCreateSheet: View {
                         let draft = (name, notes, details, kind == .login ? totp : nil)
                         let existingID = createdItemID
                         let syncFirst = needsSyncRefresh
+                        if existingID == nil {
+                            submittedDraftSnapshot = draft
+                        }
                         Task {
                             switch await model.createItemOutcome(
                                 name: draft.0,
@@ -5651,8 +5655,10 @@ private struct MobileCreateSheet: View {
                                 needsSyncRefresh: syncFirst
                             ) {
                             case .completed:
+                                submittedDraftSnapshot = nil
                                 dismiss()
                             case .partialFailure(let savedID, let syncNeeded):
+                                submittedDraftSnapshot = nil
                                 createdItemID = savedID
                                 needsSyncRefresh = syncNeeded
                             case .unconfirmedWithPendingTOTP:
@@ -5715,7 +5721,8 @@ private struct MobileCreateSheet: View {
     private var baseFieldsLocked: Bool { createdItemID != nil || unconfirmedCreationBlocked }
 
     private func syncAndRetryPendingTOTP() {
-        let draft = (name, notes, details, kind == .login ? totp : nil)
+        let currentTOTP = kind == .login ? totp : nil
+        let verifyDraft = submittedDraftSnapshot ?? (name, notes, details, currentTOTP)
         let syncFirst = needsSyncRefresh
         Task {
             await model.sync()
@@ -5723,18 +5730,19 @@ private struct MobileCreateSheet: View {
             switch vault.itemCreation {
             case .saved:
                 if let savedID = await model.verifySavedDraft(
-                    name: draft.0,
-                    notes: draft.1,
-                    details: draft.2,
-                    totp: draft.3
+                    name: verifyDraft.name,
+                    notes: verifyDraft.notes,
+                    details: verifyDraft.details,
+                    totp: verifyDraft.totp
                 ) {
+                    submittedDraftSnapshot = nil
                     createdItemID = savedID
                     unconfirmedCreationBlocked = false
                     switch await model.createItemOutcome(
-                        name: draft.0,
-                        notes: draft.1,
-                        details: draft.2,
-                        totp: draft.3,
+                        name: name,
+                        notes: notes,
+                        details: details,
+                        totp: currentTOTP,
                         existingCreatedID: savedID,
                         needsSyncRefresh: syncFirst
                     ) {
@@ -5752,6 +5760,7 @@ private struct MobileCreateSheet: View {
                     unconfirmedCreationBlocked = true
                 }
             case .available:
+                submittedDraftSnapshot = nil
                 unconfirmedCreationBlocked = false
             case .uncertain, .historyUnavailable, .unavailable:
                 unconfirmedCreationBlocked = true

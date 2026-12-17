@@ -3801,12 +3801,17 @@ public actor VaultSession {
                         } catch PilotError.editConflict {
                             let checkRunning = try begin()
                             defer { finish(checkRunning) }
+                            guard let freshToken = self.opened?.access else { throw PilotError.reauthenticate }
+                            let freshKey = self.opened?.key ?? key
+                            let freshKeyID = self.stored.flatMap {
+                                try? SyncMetadata.validated($0.snapshot.payload).userDecryption?.userKeyId
+                            } ?? keyID
                             let base = try await readValidatedStandardCipherForAttachmentWrite(
                                 id,
                                 original: original,
                                 using: transport,
-                                token: token,
-                                keyID: keyID,
+                                token: freshToken,
+                                keyID: freshKeyID,
                                 running: checkRunning
                             )
                             let liveCipher = try wireDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: base.cipher)
@@ -3819,8 +3824,8 @@ public actor VaultSession {
                                 url: url,
                                 recoveryKey: recoveryKey,
                                 baseCipher: base.cipher,
-                                key: key,
-                                token: token,
+                                key: freshKey,
+                                token: freshToken,
                                 transport: transport,
                                 running: checkRunning
                             )

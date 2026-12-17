@@ -143,6 +143,8 @@ final class VaultModel {
     private(set) var selectionVaultID: UUID?
     private(set) var detailVaultID: UUID?
     @ObservationIgnored private let mountedVaultStore = MountedVaultStore()
+    @ObservationIgnored private var activeReconnectingVaultURL: URL?
+    @ObservationIgnored private var activeMountingVaultURLs = Set<URL>()
     @ObservationIgnored private var workspaceOmniSearch: OmniSearchEngine?
     @ObservationIgnored private var activeAuthorizationSession: VaultSession?
     @ObservationIgnored private var activeCodeLeaseSession: VaultSession?
@@ -548,7 +550,8 @@ final class VaultModel {
     @discardableResult
     func reconnectLocalVault(at url: URL) async -> Bool {
         guard !pending, phase == .open, isLocalVault else { return false }
-        if mountedVaultStore.containsURL(url) {
+        let canonicalURL = url.standardizedFileURL.resolvingSymlinksInPath()
+        if mountedVaultStore.containsURL(canonicalURL) || activeMountingVaultURLs.contains(canonicalURL) {
             let message = readable(PilotError.invalidInput)
             lastSyncError = message
             alert = message
@@ -557,10 +560,20 @@ final class VaultModel {
         let current = revision
         pending = true
         alert = nil
-        defer { if current == revision { pending = false } }
+        activeReconnectingVaultURL = canonicalURL
+        defer {
+            activeReconnectingVaultURL = nil
+            if current == revision { pending = false }
+        }
         do {
             let result = try await session.reconnectLocalVault(at: url)
             guard current == revision else { return false }
+            guard !mountedVaultStore.containsURL(canonicalURL), !activeMountingVaultURLs.contains(canonicalURL) else {
+                let message = readable(PilotError.invalidInput)
+                lastSyncError = message
+                alert = message
+                return false
+            }
             localVaultURL = url
             server = "local://\(url.path)"
             lastSyncError = nil
@@ -1020,6 +1033,13 @@ final class VaultModel {
 
     func mountLocalVault(url: URL, password: String, keyfileURL: URL?) async throws {
         guard phase == .open else { throw PilotError.locked }
+        guard !pending else { throw PilotError.unavailable }
+        let canonicalURL = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard activeReconnectingVaultURL != canonicalURL, !activeMountingVaultURLs.contains(canonicalURL) else {
+            throw PilotError.invalidInput
+        }
+        activeMountingVaultURLs.insert(canonicalURL)
+        defer { activeMountingVaultURLs.remove(canonicalURL) }
         let initialRevision = revision
         let result = try await mountedVaultStore.mount(
             url: url,
@@ -1028,7 +1048,11 @@ final class VaultModel {
             primaryVaultURL: localVaultURL,
             isStillValid: { [weak self] in
                 guard let self else { return false }
-                return self.phase == .open && self.revision == initialRevision
+                let primaryCanonical = self.localVaultURL?.standardizedFileURL.resolvingSymlinksInPath()
+                return self.phase == .open
+                    && self.revision == initialRevision
+                    && primaryCanonical != canonicalURL
+                    && self.activeReconnectingVaultURL != canonicalURL
             }
         )
         mountedVaults = mountedVaultStore.descriptors
