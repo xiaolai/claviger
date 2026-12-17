@@ -247,18 +247,10 @@ final class NativeMessagingBridge {
         )
         switch outcome {
         case .completed(let id):
-            let fallbackID: UUID?
-            if let id {
-                fallbackID = id
-            } else if case .saved(let savedID) = model.vault?.itemCreation {
-                fallbackID = savedID
-            } else {
-                fallbackID = nil
-            }
-            return NativeMessagingSaveResult(saved: true, itemId: fallbackID, error: nil)
-        case .partialFailure(let id, _, _):
+            return NativeMessagingSaveResult(saved: true, itemId: id, error: nil)
+        case .partialFailure(let id, _, _, _):
             return NativeMessagingSaveResult(saved: false, itemId: id, error: model.alert)
-        case .failed:
+        case .unconfirmedAttachmentsBlocked, .failed:
             return NativeMessagingSaveResult(saved: false, itemId: nil, error: model.alert)
         }
     }

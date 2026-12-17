@@ -45,16 +45,21 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
     public let searchMetadata: [String]
     public let searchNotes: String?
     public let tags: [String]
+    public let vaultID: UUID?
     public let vaultName: String?
     public let creationDate: Date?
     public let revisionDate: Date?
+
+    public var workspaceKey: WorkspaceItemRef {
+        WorkspaceItemRef(vaultID: vaultID, itemID: id)
+    }
 
     public init(id: UUID, name: String, kind: ItemKind, favorite: Bool, folderID: UUID?, reprompt: Bool,
                 collectionIDs: [UUID], subtitle: String? = nil, host: String? = nil, hasTOTP: Bool = false,
                 hasPassword: Bool = false,
                 uriRules: [SavedURIRule] = [], folderName: String? = nil, collectionNames: [String] = [],
                 searchHosts: [String] = [], searchMetadata: [String] = [], searchNotes: String? = nil,
-                tags: [String] = [], vaultName: String? = nil,
+                tags: [String] = [], vaultID: UUID? = nil, vaultName: String? = nil,
                 creationDate: Date? = nil, revisionDate: Date? = nil) {
         self.id = id
         self.name = name
@@ -126,10 +131,11 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
             self.tags = cleanTags
         }
         let cleanVault = vaultName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.vaultID = vaultID
         self.vaultName = (cleanVault?.isEmpty == false) ? cleanVault : nil
     }
 
-    public func withVaultName(_ newVaultName: String?) -> ItemSummary {
+    public func withVaultName(_ newVaultName: String?, vaultID newVaultID: UUID? = nil) -> ItemSummary {
         ItemSummary(
             id: id,
             name: name,
@@ -149,6 +155,7 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
             searchMetadata: searchMetadata,
             searchNotes: searchNotes,
             tags: tags,
+            vaultID: newVaultID,
             vaultName: newVaultName,
             creationDate: creationDate,
             revisionDate: revisionDate
@@ -393,7 +400,7 @@ struct ItemLifecycleReceipt: Decodable, Sendable {
     }
 }
 
-public struct InactiveVaultItem: Identifiable, Codable, Sendable {
+public struct InactiveVaultItem: Identifiable, Hashable, Codable, Sendable {
     public let id: UUID
     public let name: String
     public let kind: ItemKind

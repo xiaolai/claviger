@@ -18,11 +18,13 @@ private enum SidebarDestination: Hashable {
 
 private struct LifecycleTarget: Identifiable {
     let id: UUID
+    let vaultID: UUID?
     let action: ItemLifecycleAction
 }
 
 private struct EditItemTarget: Identifiable {
     let id: UUID
+    let vaultID: UUID?
 }
 
 private struct LargeTypePayload: Identifiable {
@@ -48,7 +50,7 @@ struct VaultWindow: View {
     @State private var showPassword = false
     @State private var authenticator = ""
     @State private var pinEntry = ""
-    @State private var selectedInactive: UUID?
+    @State private var selectedInactive: WorkspaceItemRef?
     @State private var editItemTarget: EditItemTarget?
     @State private var largeTypePayload: LargeTypePayload?
     @State private var pendingLargeTypeItemID: UUID?
@@ -56,7 +58,7 @@ struct VaultWindow: View {
     @State private var omniResponse: OmniSearchResponse = .empty
     @State private var omniHitsByID: [UUID: OmniSearchHit] = [:]
     @State private var lifecycleTarget: LifecycleTarget?
-    @State private var permanentDeleteTarget: InactiveVaultItem?
+    @State private var permanentDeleteTarget: WorkspaceInactiveItem?
     @State private var confirmEmptyTrash = false
     @State private var didAutoTriggerTouchID = false
     @AppStorage("pref.autoPromptTouchID") private var autoPromptTouchID = false
@@ -119,13 +121,15 @@ struct VaultWindow: View {
         }
         .onChange(of: model.editItemTarget) {
             if let id = model.editItemTarget {
-                editItemTarget = EditItemTarget(id: id)
+                let targetVault = (model.selection == id ? model.selectionVaultID : nil) ?? (model.detail?.summary.id == id ? model.detailVaultID : nil)
+                editItemTarget = EditItemTarget(id: id, vaultID: targetVault)
                 model.editItemTarget = nil
             }
         }
         .onChange(of: model.archiveItemTarget) {
             if let id = model.archiveItemTarget {
-                lifecycleTarget = LifecycleTarget(id: id, action: .archive)
+                let targetVault = (model.selection == id ? model.selectionVaultID : nil) ?? (model.detail?.summary.id == id ? model.detailVaultID : nil)
+                lifecycleTarget = LifecycleTarget(id: id, vaultID: targetVault, action: .archive)
                 model.archiveItemTarget = nil
             }
         }
@@ -194,25 +198,25 @@ struct VaultWindow: View {
             MountLocalVaultSheet(model: model)
         }
         .sheet(item: $editItemTarget) { target in
-            EditItemSheet(model: model, itemID: target.id)
+            EditItemSheet(model: model, itemID: target.id, vaultID: target.vaultID)
         }
         .sheet(item: $lifecycleTarget) { target in
-            LifecycleItemSheet(model: model, itemID: target.id, action: target.action)
+            LifecycleItemSheet(model: model, itemID: target.id, vaultID: target.vaultID, action: target.action)
         }
         .sheet(item: $largeTypePayload) { payload in
             LargeTypeSheet(title: payload.title, value: payload.value, onCopy: model.copySecret)
         }
         .confirmationDialog(
-            L10n("item.delete_perm.title_fmt", permanentDeleteTarget?.name ?? ""),
+            L10n("item.delete_perm.title_fmt", permanentDeleteTarget?.item.name ?? ""),
             isPresented: Binding(
                 get: { permanentDeleteTarget != nil },
                 set: { if !$0 { permanentDeleteTarget = nil } }
             )
         ) {
             Button(L10n("item.action.delete_permanently"), role: .destructive) {
-                if let item = permanentDeleteTarget {
-                    model.permanentDelete(item.id)
-                    if selectedInactive == item.id { selectedInactive = nil }
+                if let entry = permanentDeleteTarget {
+                    model.permanentDelete(entry.item.id, vaultID: entry.vaultID)
+                    if selectedInactive == entry.id { selectedInactive = nil }
                 }
                 permanentDeleteTarget = nil
             }
@@ -221,9 +225,10 @@ struct VaultWindow: View {
             Text(L10n("item.delete_perm.message"))
         }
         .confirmationDialog(L10n("item.trash.empty.title"), isPresented: $confirmEmptyTrash) {
-            let totalTrashCount = trashCount
+            let trashedTargets = allTrashTargets
+            let totalTrashCount = trashedTargets.count
             Button(L10n("item.trash.empty.button_fmt", totalTrashCount), role: .destructive) {
-                model.emptyTrash()
+                model.emptyTrash(targets: trashedTargets)
                 selectedInactive = nil
             }
             Button(L10n("common.cancel"), role: .cancel) {}
@@ -515,11 +520,15 @@ struct VaultWindow: View {
     }
 
     private var archivedCount: Int {
-        model.allWorkspaceInactiveItems.filter { $0.state == .archived }.count
+        model.allWorkspaceInactiveItems.filter { $0.item.state == .archived }.count
+    }
+
+    private var allTrashTargets: [WorkspaceInactiveItem] {
+        model.allWorkspaceInactiveItems.filter { $0.item.state == .trash }
     }
 
     private var trashCount: Int {
-        model.allWorkspaceInactiveItems.filter { $0.state == .trash }.count
+        allTrashTargets.count
     }
 
     private var displayedItems: [ItemSummary] {
@@ -631,32 +640,35 @@ struct VaultWindow: View {
     private func stepSelection(by delta: Int) {
         let items = displayedItems
         guard !items.isEmpty else { return }
-        if let current = model.selection, let idx = items.firstIndex(where: { $0.id == current }) {
-            let next = min(max(idx + delta, 0), items.count - 1)
-            model.select(items[next].id)
+        if let current = model.selection,
+           let idx = items.firstIndex(where: { $0.id == current && $0.vaultID == model.selectionVaultID })
+                ?? items.firstIndex(where: { $0.id == current }) {
+            let nextItem = items[min(max(idx + delta, 0), items.count - 1)]
+            model.select(nextItem.id, vaultID: nextItem.vaultID, useExplicitVaultID: true)
         } else {
-            model.select(items[0].id)
+            let first = items[0]
+            model.select(first.id, vaultID: first.vaultID, useExplicitVaultID: true)
         }
     }
 
-    private var inactiveItems: [InactiveVaultItem] {
+    private var inactiveItems: [WorkspaceInactiveItem] {
         let state: ItemLifecycleState
         switch sidebar {
         case .archive: state = .archived
         case .trash: state = .trash
         default: return []
         }
-        let items = model.allWorkspaceInactiveItems.filter { $0.state == state }
+        let items = model.allWorkspaceInactiveItems.filter { $0.item.state == state }
         let tokens = ItemSummary.searchTokens(from: search)
         guard !tokens.isEmpty else { return items }
-        return items.filter { item in
+        return items.filter { entry in
             tokens.allSatisfy { token in
-                item.name.localizedStandardContains(token) || item.kind.label.localizedStandardContains(token)
+                entry.item.name.localizedStandardContains(token) || entry.item.kind.label.localizedStandardContains(token)
             }
         }
     }
 
-    private var selectedInactiveItem: InactiveVaultItem? {
+    private var selectedInactiveItem: WorkspaceInactiveItem? {
         guard let selectedInactive else { return nil }
         return inactiveItems.first(where: { $0.id == selectedInactive })
     }
@@ -812,8 +824,16 @@ struct VaultWindow: View {
         if pendingLargeTypeItemID != newID {
             pendingLargeTypeItemID = nil
         }
+        let matched = newID.flatMap { id in
+            displayedItems.first(where: { $0.id == id && $0.vaultID == model.selectionVaultID })
+                ?? displayedItems.first(where: { $0.id == id })
+        }
         Task { @MainActor in
-            model.syncSelection(newID)
+            if let matched {
+                model.syncSelection(newID, vaultID: matched.vaultID, useExplicitVaultID: true)
+            } else {
+                model.syncSelection(newID)
+            }
         }
     }
 
@@ -1135,15 +1155,22 @@ struct VaultWindow: View {
                         .padding(.vertical, ClavigerMetrics.Spacing.sm)
                     }
                     List(selection: $selectedInactive) {
-                        ForEach(inactiveItems) { item in
+                        ForEach(inactiveItems) { entry in
                             HStack(spacing: ClavigerMetrics.Spacing.md) {
-                                ItemBadgeView(name: item.name, host: nil, kind: item.kind, size: ClavigerMetrics.Badge.row)
+                                ItemBadgeView(name: entry.item.name, host: nil, kind: entry.item.kind, size: ClavigerMetrics.Badge.row)
                                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
-                                    Text(item.name).lineLimit(1)
-                                    Text(item.kind.label).font(.caption).foregroundStyle(.secondary)
+                                    Text(entry.item.name).lineLimit(1)
+                                    if !model.mountedVaults.isEmpty, let vaultName = entry.vaultName {
+                                        Text("\(entry.item.kind.label) · \(vaultName)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    } else {
+                                        Text(entry.item.kind.label).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer(minLength: ClavigerMetrics.Spacing.xs)
-                                if item.reprompt {
+                                if entry.item.reprompt {
                                     Image(systemName: "lock.shield")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -1151,11 +1178,11 @@ struct VaultWindow: View {
                             }
                             .padding(.vertical, ClavigerMetrics.Row.itemPaddingV)
                             .frame(minHeight: ClavigerMetrics.Row.itemMinHeight)
-                            .tag(item.id)
+                            .tag(entry.id)
                             .listRowSeparator(.hidden)
                             .listRowInsets(ClavigerMetrics.Row.listInsets)
                             .contextMenu {
-                                inactiveContextMenu(for: item)
+                                inactiveContextMenu(for: entry)
                             }
                         }
                     }
@@ -1389,23 +1416,23 @@ struct VaultWindow: View {
     }
 
     @ViewBuilder
-    private func inactiveContextMenu(for item: InactiveVaultItem) -> some View {
-        if item.state == .archived {
+    private func inactiveContextMenu(for entry: WorkspaceInactiveItem) -> some View {
+        if entry.item.state == .archived {
             Button(L10n("item.action.restore_to_vault_ellipsis"), systemImage: "arrow.uturn.backward") {
-                lifecycleTarget = LifecycleTarget(id: item.id, action: .unarchive)
+                lifecycleTarget = LifecycleTarget(id: entry.item.id, vaultID: entry.vaultID, action: .unarchive)
             }
             .disabled(model.pending)
             Button(L10n("item.action.move_to_trash_ellipsis"), systemImage: "trash", role: .destructive) {
-                lifecycleTarget = LifecycleTarget(id: item.id, action: .trash)
+                lifecycleTarget = LifecycleTarget(id: entry.item.id, vaultID: entry.vaultID, action: .trash)
             }
             .disabled(model.pending)
-        } else if item.state == .trash {
+        } else if entry.item.state == .trash {
             Button(L10n("common.restore.ellipsis"), systemImage: "arrow.uturn.backward") {
-                lifecycleTarget = LifecycleTarget(id: item.id, action: .restore)
+                lifecycleTarget = LifecycleTarget(id: entry.item.id, vaultID: entry.vaultID, action: .restore)
             }
             .disabled(model.pending)
             Button(L10n("item.action.delete_permanently_ellipsis"), systemImage: "trash.slash", role: .destructive) {
-                permanentDeleteTarget = item
+                permanentDeleteTarget = entry
             }
             .disabled(model.pending)
         }
@@ -1415,61 +1442,61 @@ struct VaultWindow: View {
     private func itemContextMenu(for item: ItemSummary) -> some View {
         if item.kind == .login {
             Button(L10n("app.menu.copy_username"), systemImage: "person") {
-                selectAndRequest(.copy(field: "username"), item: item.id)
+                selectAndRequest(.copy(field: "username"), item: item)
             }
             Button(L10n("app.menu.copy_password"), systemImage: "key") {
-                selectAndRequest(.copy(field: "password"), item: item.id)
+                selectAndRequest(.copy(field: "password"), item: item)
             }
             Button(L10n("app.menu.show_large_type"), systemImage: "textformat.size") {
-                if model.selection != item.id {
-                    model.select(item.id)
+                if model.selection != item.id || model.selectionVaultID != item.vaultID {
+                    model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
                 }
                 model.largeTypeItemTarget = item.id
             }
             if item.hasTOTP {
                 Button(L10n("app.menu.copy_otp"), systemImage: "clock") {
-                    selectAndRequest(.copyTOTP, item: item.id)
+                    selectAndRequest(.copyTOTP, item: item)
                 }
             }
             Divider()
         }
         Button(L10n("common.edit.ellipsis"), systemImage: "pencil") {
-            model.select(item.id)
-            model.editItemTarget = item.id
+            model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
+            editItemTarget = EditItemTarget(id: item.id, vaultID: item.vaultID)
         }
         .disabled(model.pending)
         Button(L10n("common.archive.ellipsis"), systemImage: "archivebox") {
-            model.select(item.id)
-            lifecycleTarget = LifecycleTarget(id: item.id, action: .archive)
+            model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
+            lifecycleTarget = LifecycleTarget(id: item.id, vaultID: item.vaultID, action: .archive)
         }
         .disabled(model.pending)
         Button(L10n("item.action.move_to_trash_ellipsis"), systemImage: "trash", role: .destructive) {
-            model.select(item.id)
-            lifecycleTarget = LifecycleTarget(id: item.id, action: .trash)
+            model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
+            lifecycleTarget = LifecycleTarget(id: item.id, vaultID: item.vaultID, action: .trash)
         }
         .disabled(model.pending)
     }
 
-    private func selectAndRequest(_ operation: ItemOperation, item: UUID) {
-        if model.selection != item {
-            model.select(item)
+    private func selectAndRequest(_ operation: ItemOperation, item: ItemSummary) {
+        if model.selection != item.id || model.selectionVaultID != item.vaultID {
+            model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
         }
-        model.request(operation, item: item)
+        model.request(operation, item: item.id, vaultID: item.vaultID, useExplicitVaultID: true)
     }
 
     @ViewBuilder
     private var inspectorColumn: some View {
         if sidebar == .settings {
             SettingsDetailView(category: settingsCategory, model: model)
-        } else if let inactive = selectedInactiveItem {
+        } else if let inactiveEntry = selectedInactiveItem {
             InactiveItemInspectorView(
-                item: inactive,
+                item: inactiveEntry.item,
                 pending: model.pending,
                 perform: { action in
-                    lifecycleTarget = LifecycleTarget(id: inactive.id, action: action)
+                    lifecycleTarget = LifecycleTarget(id: inactiveEntry.item.id, vaultID: inactiveEntry.vaultID, action: action)
                 },
                 onPermanentDelete: {
-                    permanentDeleteTarget = inactive
+                    permanentDeleteTarget = inactiveEntry
                 }
             )
         } else if let detail = model.detail {
@@ -1482,7 +1509,7 @@ struct VaultWindow: View {
                     search = "#\(tag)"
                 },
                 onLifecycle: { action in
-                    lifecycleTarget = LifecycleTarget(id: detail.summary.id, action: action)
+                    lifecycleTarget = LifecycleTarget(id: detail.summary.id, vaultID: model.detailVaultID, action: action)
                 }
             )
         } else {
@@ -2765,6 +2792,7 @@ private struct LifecycleItemSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: VaultModel
     let itemID: UUID
+    let vaultID: UUID?
     let action: ItemLifecycleAction
     @State private var password = ""
     @State private var errorMessage: String?
@@ -2846,7 +2874,7 @@ private struct LifecycleItemSheet: View {
         Task {
             defer { submitting = false }
             do {
-                try await model.changeItemLifecycle(itemID, action: action, password: secret)
+                try await model.changeItemLifecycle(itemID, vaultID: vaultID, action: action, password: secret)
                 password = ""
                 dismiss()
             } catch {
@@ -3116,8 +3144,10 @@ private struct NewItemSheet: View {
     @State private var pendingAttachments: [URL] = []
     @State private var notes = ""
     @State private var passwordProof = ""
+    @State private var saveProofRequested = false
     @State private var createdItemID: UUID?
-    @State private var secondaryEditsPending = true
+    @State private var journaledAttachmentURL: URL?
+    @State private var unconfirmedAttachmentDrop = false
     @State private var saving = false
     @State private var confirmDiscard = false
 
@@ -3130,11 +3160,12 @@ private struct NewItemSheet: View {
     }
 
     private var needsPasswordProof: Bool {
-        reprompt && !pendingAttachments.isEmpty && (kind == .sshKey || createdItemID != nil)
+        saveProofRequested || (reprompt && ((kind == .sshKey && !pendingAttachments.isEmpty) || createdItemID != nil))
     }
 
     private var hasUnsavedInput: Bool {
         createdItemID != nil ||
+        unconfirmedAttachmentDrop ||
         !name.isEmpty || !username.isEmpty || !password.isEmpty || !totp.isEmpty || !notes.isEmpty ||
         !uris.allSatisfy { $0.uri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ||
         !cardFields.values.allSatisfy(\.isEmpty) || !identityFields.values.allSatisfy(\.isEmpty) ||
@@ -3143,6 +3174,7 @@ private struct NewItemSheet: View {
     }
 
     private var canSave: Bool {
+        guard !unconfirmedAttachmentDrop else { return false }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty, !saving else { return false }
         if needsPasswordProof && passwordProof.isEmpty { return false }
@@ -3277,6 +3309,10 @@ private struct NewItemSheet: View {
                                     helpText: L10n("editor.staged_attachments.remove")
                                 ) {
                                     pendingAttachments.removeAll { $0 == url }
+                                    if let existingID = createdItemID, journaledAttachmentURL == url {
+                                        journaledAttachmentURL = nil
+                                        Task { await model.discardAttachmentRecovery(item: existingID) }
+                                    }
                                 }
                             }
                         }
@@ -3303,13 +3339,17 @@ private struct NewItemSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n("common.cancel")) {
-                        if hasUnsavedInput { confirmDiscard = true } else { dismiss() }
+                        if hasUnsavedInput && !unconfirmedAttachmentDrop { confirmDiscard = true } else { dismiss() }
                     }
                     .disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n("common.save"), action: save)
-                        .disabled(!canSave)
+                    if unconfirmedAttachmentDrop {
+                        Button(L10n("common.done")) { dismiss() }
+                    } else {
+                        Button(L10n("common.save"), action: save)
+                            .disabled(!canSave)
+                    }
                 }
             }
             .alert(L10n("common.discard_changes.title"), isPresented: $confirmDiscard) {
@@ -3364,15 +3404,19 @@ private struct NewItemSheet: View {
                 outcome = await model.completeCreatedItem(
                     id: existingID,
                     name: name,
+                    notes: notes,
                     details: details,
                     totp: kind == .login ? totp : nil,
                     uris: kind == .login ? uris : [],
+                    sshPrivateKey: sshPrivateKey,
+                    sshPublicKey: sshPublicKey,
+                    sshFingerprint: sshFingerprint,
                     customFields: mergedFields,
                     folderID: folderID,
                     favorite: favorite,
                     reprompt: reprompt,
-                    applySecondaryEdits: kind != .sshKey && secondaryEditsPending,
                     pendingAttachments: pendingAttachments,
+                    journaledAttachmentURL: journaledAttachmentURL,
                     passwordProof: passwordProof
                 )
             } else if kind == .sshKey {
@@ -3403,11 +3447,14 @@ private struct NewItemSheet: View {
             case .completed(let savedID):
                 if let savedID { model.select(savedID) }
                 dismiss()
-            case .partialFailure(let itemID, let remainingAttachments, let secondaryEditsApplied):
+            case .partialFailure(let itemID, let remainingAttachments, let nextJournalURL, let proofRequired):
                 createdItemID = itemID
                 pendingAttachments = remainingAttachments
-                secondaryEditsPending = !secondaryEditsApplied
+                journaledAttachmentURL = nextJournalURL
+                if proofRequired { saveProofRequested = true }
                 passwordProof = ""
+            case .unconfirmedAttachmentsBlocked:
+                unconfirmedAttachmentDrop = true
             case .failed:
                 break
             }
@@ -3419,6 +3466,7 @@ private struct EditItemSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: VaultModel
     let itemID: UUID
+    let vaultID: UUID?
     @State private var draft: ItemEditDraft?
     @State private var name = ""
     @State private var username = ""
@@ -3699,7 +3747,7 @@ private struct EditItemSheet: View {
     private func loadDraft(proof: String?) async {
         errorMessage = nil
         do {
-            let loaded = try await model.prepareItemEdit(itemID, password: proof)
+            let loaded = try await model.prepareItemEdit(itemID, vaultID: vaultID, useExplicitVaultID: true, password: proof)
             needsUnlockProof = false
             unlockProof = ""
             draft = loaded

@@ -20,6 +20,271 @@ public enum VaultWorkspaceScope: Hashable, Sendable {
     case mounted(UUID)
 }
 
+public struct WorkspaceItemRef: Hashable, Sendable {
+    public let vaultID: UUID?
+    public let itemID: UUID
+
+    public init(vaultID: UUID? = nil, itemID: UUID) {
+        self.vaultID = vaultID
+        self.itemID = itemID
+    }
+}
+
+public struct WorkspaceInactiveItem: Identifiable, Hashable, Sendable {
+    public let vaultID: UUID?
+    public let vaultName: String?
+    public let item: InactiveVaultItem
+
+    public var id: WorkspaceItemRef {
+        WorkspaceItemRef(vaultID: vaultID, itemID: item.id)
+    }
+
+    public init(vaultID: UUID? = nil, vaultName: String? = nil, item: InactiveVaultItem) {
+        self.vaultID = vaultID
+        self.vaultName = vaultName
+        self.item = item
+    }
+}
+
+@MainActor
+public final class MountedVaultStore {
+    public struct Entry {
+        public let descriptor: MountedVaultDescriptor
+        public let session: VaultSession
+        public let items: [ItemSummary]
+        public let inactive: [InactiveVaultItem]
+        public let storageDir: URL
+    }
+
+    public private(set) var descriptors: [MountedVaultDescriptor] = []
+    private var entries = [UUID: Entry]()
+
+    public init() {}
+
+    public var isEmpty: Bool { entries.isEmpty }
+
+    public func entry(for vaultID: UUID) -> Entry? {
+        entries[vaultID]
+    }
+
+    public func session(forVaultID vaultID: UUID?, primary: VaultSession) -> VaultSession? {
+        guard let vaultID else { return primary }
+        return entries[vaultID]?.session
+    }
+
+    public func containsMountedItem(_ itemID: UUID) -> Bool {
+        entries.values.contains { entry in
+            entry.items.contains(where: { $0.id == itemID }) ||
+            entry.inactive.contains(where: { $0.id == itemID })
+        }
+    }
+
+    public func mount(
+        url: URL,
+        password: String,
+        keyfileURL: URL?,
+        primaryVaultURL: URL?,
+        isStillValid: () -> Bool
+    ) async throws -> (descriptor: MountedVaultDescriptor, itemCount: Int) {
+        let canonicalTarget = url.standardizedFileURL.resolvingSymlinksInPath()
+        if let primaryURL = primaryVaultURL?.standardizedFileURL.resolvingSymlinksInPath(),
+           primaryURL == canonicalTarget {
+            throw PilotError.invalidInput
+        }
+        if descriptors.contains(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath() == canonicalTarget }) {
+            throw PilotError.invalidInput
+        }
+
+        let storageDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("claviger-mount-\(UUID().uuidString)", isDirectory: true)
+        do {
+            let keyfileData: Data? = try keyfileURL.map { try LocalVaultEnvelope.coordinatedRead(at: $0) }
+            let secondarySession = VaultSession(stateDirectory: storageDir)
+            let presented = try await secondarySession.openLocalVault(at: url, password: password, keyfileData: keyfileData)
+            guard isStillValid() else {
+                await secondarySession.lock()
+                try? FileManager.default.removeItem(at: storageDir)
+                throw PilotError.locked
+            }
+            if descriptors.contains(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath() == canonicalTarget }) {
+                await secondarySession.lock()
+                try? FileManager.default.removeItem(at: storageDir)
+                throw PilotError.invalidInput
+            }
+            let displayName = url.deletingPathExtension().lastPathComponent
+            let descriptor = MountedVaultDescriptor(name: displayName, url: url, itemCount: presented.items.count)
+            entries[descriptor.id] = Entry(
+                descriptor: descriptor,
+                session: secondarySession,
+                items: presented.items,
+                inactive: presented.inactive,
+                storageDir: storageDir
+            )
+            descriptors.append(descriptor)
+            return (descriptor, presented.items.count)
+        } catch {
+            try? FileManager.default.removeItem(at: storageDir)
+            throw error
+        }
+    }
+
+    public func unmount(_ id: UUID) -> Entry? {
+        guard let removed = entries.removeValue(forKey: id) else { return nil }
+        descriptors.removeAll { $0.id == id }
+        Task {
+            await removed.session.lock()
+            try? FileManager.default.removeItem(at: removed.storageDir)
+        }
+        return removed
+    }
+
+    public func unmountAll() -> [VaultSession] {
+        let removed = Array(entries.values)
+        entries.removeAll()
+        descriptors.removeAll()
+        for entry in removed {
+            Task {
+                await entry.session.lock()
+                try? FileManager.default.removeItem(at: entry.storageDir)
+            }
+        }
+        return removed.map(\.session)
+    }
+
+    public func updatePresentation(_ result: VaultPresentation, for vaultID: UUID) {
+        guard let existing = entries[vaultID] else { return }
+        let updatedDescriptor = MountedVaultDescriptor(
+            id: existing.descriptor.id,
+            name: existing.descriptor.name,
+            url: existing.descriptor.url,
+            itemCount: result.items.count
+        )
+        entries[vaultID] = Entry(
+            descriptor: updatedDescriptor,
+            session: existing.session,
+            items: result.items,
+            inactive: result.inactive,
+            storageDir: existing.storageDir
+        )
+        if let idx = descriptors.firstIndex(where: { $0.id == vaultID }) {
+            descriptors[idx] = updatedDescriptor
+        }
+    }
+
+    public func mergedItems(
+        primaryName: String,
+        primaryItems: [ItemSummary],
+        scope: VaultWorkspaceScope
+    ) -> [ItemSummary] {
+        let mounted = descriptors.compactMap { desc -> (descriptor: MountedVaultDescriptor, items: [ItemSummary])? in
+            guard let entry = entries[desc.id] else { return nil }
+            return (entry.descriptor, entry.items)
+        }
+        return MultiVaultWorkspace.mergedItems(
+            primaryName: primaryName,
+            primaryItems: primaryItems,
+            mountedVaults: mounted,
+            scope: scope
+        )
+    }
+
+    public func mergedInactiveItems(
+        primaryName: String,
+        primaryItems: [InactiveVaultItem],
+        scope: VaultWorkspaceScope
+    ) -> [WorkspaceInactiveItem] {
+        let mounted = descriptors.compactMap { desc -> (descriptor: MountedVaultDescriptor, inactive: [InactiveVaultItem])? in
+            guard let entry = entries[desc.id] else { return nil }
+            return (entry.descriptor, entry.inactive)
+        }
+        return MultiVaultWorkspace.mergedInactiveItems(
+            primaryName: primaryName,
+            primaryItems: primaryItems,
+            mountedVaults: mounted,
+            scope: scope
+        )
+    }
+
+    public func permanentDelete(
+        itemID: UUID,
+        vaultID: UUID?,
+        primary: VaultSession
+    ) async throws -> (presentation: VaultPresentation, mountedUpdated: Bool) {
+        guard let targetSession = session(forVaultID: vaultID, primary: primary) else {
+            throw PilotError.unavailable
+        }
+        let fresh = try await targetSession.sync()
+        if let vaultID {
+            updatePresentation(fresh, for: vaultID)
+        }
+        guard fresh.inactive.contains(where: { $0.id == itemID && $0.state == .trash }) else {
+            throw PilotError.unavailable
+        }
+        let updated = try await targetSession.permanentDelete(itemID)
+        if let vaultID {
+            updatePresentation(updated, for: vaultID)
+            return (updated, true)
+        }
+        return (updated, false)
+    }
+
+    public func emptyTrash(
+        targets: [WorkspaceInactiveItem],
+        primary: VaultSession
+    ) async throws -> (primaryResult: VaultPresentation?, mountedUpdated: Bool) {
+        let trashedTargets = targets.filter { $0.item.state == .trash }
+        guard !trashedTargets.isEmpty else { return (nil, false) }
+
+        var primaryIDs = [UUID]()
+        var mountedByVault = [UUID: [UUID]]()
+        for target in trashedTargets {
+            if let vaultID = target.vaultID {
+                mountedByVault[vaultID, default: []].append(target.item.id)
+            } else {
+                primaryIDs.append(target.item.id)
+            }
+        }
+
+        var primaryResult: VaultPresentation?
+        var mountedUpdated = false
+        if !primaryIDs.isEmpty {
+            let fresh = try await primary.sync()
+            let freshTrash = Set(fresh.inactive.filter { $0.state == .trash }.map(\.id))
+            let verified = primaryIDs.filter { freshTrash.contains($0) }
+            primaryResult = verified.isEmpty ? fresh : try await primary.emptyTrash(verified)
+        }
+        for vaultID in descriptors.map(\.id) {
+            guard let requested = mountedByVault[vaultID], !requested.isEmpty,
+                  let entry = entries[vaultID] else { continue }
+            let fresh = try await entry.session.sync()
+            let freshTrash = Set(fresh.inactive.filter { $0.state == .trash }.map(\.id))
+            let verified = requested.filter { freshTrash.contains($0) }
+            let updated = verified.isEmpty ? fresh : try await entry.session.emptyTrash(verified)
+            updatePresentation(updated, for: vaultID)
+            mountedUpdated = true
+        }
+        return (primaryResult, mountedUpdated)
+    }
+
+    public func changeItemLifecycle(
+        itemID: UUID,
+        vaultID: UUID?,
+        action: ItemLifecycleAction,
+        password: String,
+        primary: VaultSession
+    ) async throws -> (presentation: VaultPresentation, mountedUpdated: Bool) {
+        guard let targetSession = session(forVaultID: vaultID, primary: primary) else {
+            throw PilotError.unavailable
+        }
+        let result = try await targetSession.changeItemLifecycle(itemID, action: action, password: password)
+        if let vaultID {
+            updatePresentation(result, for: vaultID)
+            return (result, true)
+        }
+        return (result, false)
+    }
+}
+
 public enum VaultRouteTarget: Equatable, Sendable {
     case primary
     case mounted(UUID)
@@ -37,15 +302,15 @@ public enum MultiVaultWorkspace {
         var combined = [ItemSummary]()
         switch scope {
         case .allVaults:
-            combined.append(contentsOf: primaryItems.map { $0.withVaultName(primaryName) })
+            combined.append(contentsOf: primaryItems.map { $0.withVaultName(primaryName, vaultID: nil) })
             for mounted in mountedVaults {
-                combined.append(contentsOf: mounted.items.map { $0.withVaultName(mounted.descriptor.name) })
+                combined.append(contentsOf: mounted.items.map { $0.withVaultName(mounted.descriptor.name, vaultID: mounted.descriptor.id) })
             }
         case .primary:
-            combined.append(contentsOf: primaryItems.map { $0.withVaultName(primaryName) })
+            combined.append(contentsOf: primaryItems.map { $0.withVaultName(primaryName, vaultID: nil) })
         case .mounted(let targetID):
             if let mounted = mountedVaults.first(where: { $0.descriptor.id == targetID }) {
-                combined.append(contentsOf: mounted.items.map { $0.withVaultName(mounted.descriptor.name) })
+                combined.append(contentsOf: mounted.items.map { $0.withVaultName(mounted.descriptor.name, vaultID: mounted.descriptor.id) })
             }
         }
         return combined.sorted {
@@ -55,28 +320,31 @@ public enum MultiVaultWorkspace {
     }
 
     public static func mergedInactiveItems(
+        primaryName: String,
         primaryItems: [InactiveVaultItem],
         mountedVaults: [(descriptor: MountedVaultDescriptor, inactive: [InactiveVaultItem])],
         scope: VaultWorkspaceScope
-    ) -> [InactiveVaultItem] {
-        var combined = [InactiveVaultItem]()
-        var seen = Set<UUID>()
-        func appendUnique(_ items: [InactiveVaultItem]) {
-            for item in items where seen.insert(item.id).inserted {
-                combined.append(item)
-            }
-        }
+    ) -> [WorkspaceInactiveItem] {
+        var combined = [WorkspaceInactiveItem]()
         switch scope {
         case .allVaults:
-            appendUnique(primaryItems)
+            combined.append(contentsOf: primaryItems.map {
+                WorkspaceInactiveItem(vaultID: nil, vaultName: primaryName, item: $0)
+            })
             for mounted in mountedVaults {
-                appendUnique(mounted.inactive)
+                combined.append(contentsOf: mounted.inactive.map {
+                    WorkspaceInactiveItem(vaultID: mounted.descriptor.id, vaultName: mounted.descriptor.name, item: $0)
+                })
             }
         case .primary:
-            appendUnique(primaryItems)
+            combined.append(contentsOf: primaryItems.map {
+                WorkspaceInactiveItem(vaultID: nil, vaultName: primaryName, item: $0)
+            })
         case .mounted(let targetID):
             if let mounted = mountedVaults.first(where: { $0.descriptor.id == targetID }) {
-                appendUnique(mounted.inactive)
+                combined.append(contentsOf: mounted.inactive.map {
+                    WorkspaceInactiveItem(vaultID: mounted.descriptor.id, vaultName: mounted.descriptor.name, item: $0)
+                })
             }
         }
         return combined

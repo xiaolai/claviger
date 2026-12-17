@@ -365,7 +365,7 @@ struct AppleP1P2FeatureTests {
 
         // Wrong proof with requireProofIfProtected must fail before creating any SSH key item.
         await #expect(throws: PilotError.wrongPassword) {
-            _ = try await session.createSSHKeyItemWithID(
+            _ = try await session.createSSHKeyItemOutcome(
                 name: "Should Not Exist",
                 privateKey: ed.privateKey,
                 publicKey: ed.publicKey,
@@ -378,7 +378,7 @@ struct AppleP1P2FeatureTests {
         #expect(try await session.presentation().items.isEmpty)
 
         // Valid proof returns server-confirmed UUID and allows uploading attachments to reprompt item.
-        let created = try await session.createSSHKeyItemWithID(
+        let created = try await session.createSSHKeyItemOutcome(
             name: "Protected Bastion",
             privateKey: ed.privateKey,
             publicKey: ed.publicKey,
@@ -387,8 +387,10 @@ struct AppleP1P2FeatureTests {
             passwordProof: password,
             requireProofIfProtected: true
         )
+        #expect(created.syncError == nil)
         let confirmedID = try #require(created.createdID)
-        #expect(created.presentation.items.first(where: { $0.id == confirmedID })?.reprompt == true)
+        let presentation = try #require(created.presentation)
+        #expect(presentation.items.first(where: { $0.id == confirmedID })?.reprompt == true)
 
         await #expect(throws: PilotError.wrongPassword) {
             _ = try await session.changeAttachment(item: confirmedID, change: .upload(attachURL), passwordProof: "")

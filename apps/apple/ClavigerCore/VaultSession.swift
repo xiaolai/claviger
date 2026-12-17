@@ -2853,6 +2853,12 @@ public actor VaultSession {
         )
     }
 
+    public struct SSHKeyCreateOutcome: Sendable {
+        public let presentation: VaultPresentation?
+        public let createdID: UUID?
+        public let syncError: Error?
+    }
+
     /// Creates a real Bitwarden/Vaultwarden `type: 5` (`sshKey`) cipher on stock Vaultwarden or local `.claviger` vaults.
     public func createSSHKeyItem(
         name: String,
@@ -2865,7 +2871,7 @@ public actor VaultSession {
         favorite: Bool = false,
         reprompt: Bool = false
     ) async throws -> VaultPresentation {
-        try await createSSHKeyItemWithID(
+        let outcome = try await createSSHKeyItemOutcome(
             name: name,
             privateKey: privateKey,
             publicKey: publicKey,
@@ -2875,10 +2881,14 @@ public actor VaultSession {
             folderID: folderID,
             favorite: favorite,
             reprompt: reprompt
-        ).presentation
+        )
+        if let presentation = outcome.presentation {
+            return presentation
+        }
+        throw outcome.syncError ?? PilotError.network
     }
 
-    public func createSSHKeyItemWithID(
+    public func createSSHKeyItemOutcome(
         name: String,
         privateKey: String,
         publicKey: String,
@@ -2890,16 +2900,22 @@ public actor VaultSession {
         reprompt: Bool = false,
         passwordProof: String? = nil,
         requireProofIfProtected: Bool = false
-    ) async throws -> (presentation: VaultPresentation, createdID: UUID?) {
+    ) async throws -> SSHKeyCreateOutcome {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { throw PilotError.invalidInput }
+        let initialRevision = revision
         await waitForSyncIfNeeded()
-        guard let stored, opened?.access != nil else { throw PilotError.locked }
+        try checked(initialRevision)
+        guard let initialStored = self.stored, let initialOpened = self.opened, initialOpened.access != nil else {
+            throw PilotError.locked
+        }
         if reprompt && requireProofIfProtected {
             guard let passwordProof, !passwordProof.isEmpty else { throw PilotError.wrongPassword }
-            _ = try await verifyMasterPassword(passwordProof, snapshot: stored.snapshot)
+            _ = try await verifyMasterPassword(passwordProof, snapshot: initialStored.snapshot)
+            try checked(initialRevision)
         } else if let passwordProof, !passwordProof.isEmpty {
-            _ = try await verifyMasterPassword(passwordProof, snapshot: stored.snapshot)
+            _ = try await verifyMasterPassword(passwordProof, snapshot: initialStored.snapshot)
+            try checked(initialRevision)
         }
         guard let storedAfterProof = self.stored, let currentAfterProof = opened, let activeToken = currentAfterProof.access else {
             throw PilotError.locked
@@ -2959,7 +2975,11 @@ public actor VaultSession {
         let confirmedID = ((try? JSONSerialization.jsonObject(with: responseData) as? [String: Any])?["id"] as? String)
             .flatMap(UUID.init(uuidString:))
         finish(operation)
-        return (try await sync(), confirmedID)
+        do {
+            return SSHKeyCreateOutcome(presentation: try await sync(), createdID: confirmedID, syncError: nil)
+        } catch {
+            return SSHKeyCreateOutcome(presentation: nil, createdID: confirmedID, syncError: error)
+        }
     }
 
     public func listCLIItems() -> Result<[BiometricCLIItemSummary], BiometricCLIError> {

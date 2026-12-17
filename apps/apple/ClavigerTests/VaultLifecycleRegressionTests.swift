@@ -453,20 +453,24 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     )
     #expect(scopedMountedDelete == .mounted(mountedVaultID))
 
-    // Scenario C (Codex P1-6): mounted archived/trashed items appear in mergedInactiveItems and route restore/unarchive.
+    // Scenario C (Codex P1-6): mounted archived/trashed items appear in mergedInactiveItems with explicit vaultID.
     let mergedAllInactive = MultiVaultWorkspace.mergedInactiveItems(
+        primaryName: "Primary",
         primaryItems: [primaryTrashedCollision],
         mountedVaults: [(mountedDesc, [mountedArchived, mountedTrashed])],
         scope: .allVaults
     )
-    #expect(Set(mergedAllInactive.map(\.id)) == Set([sharedCollisionID, mountedOnlyArchivedID, mountedOnlyTrashedID]))
+    #expect(Set(mergedAllInactive.map(\.item.id)) == Set([sharedCollisionID, mountedOnlyArchivedID, mountedOnlyTrashedID]))
+    #expect(mergedAllInactive.first(where: { $0.item.id == sharedCollisionID })?.vaultID == nil)
+    #expect(mergedAllInactive.first(where: { $0.item.id == mountedOnlyTrashedID })?.vaultID == mountedVaultID)
 
     let mergedPrimaryOnly = MultiVaultWorkspace.mergedInactiveItems(
+        primaryName: "Primary",
         primaryItems: [primaryTrashedCollision],
         mountedVaults: [(mountedDesc, [mountedArchived, mountedTrashed])],
         scope: .primary
     )
-    #expect(mergedPrimaryOnly.map(\.id) == [sharedCollisionID])
+    #expect(mergedPrimaryOnly.map(\.item.id) == [sharedCollisionID])
 
     let restoreMounted = MultiVaultWorkspace.resolveLifecycleTarget(
         for: mountedOnlyTrashedID,
@@ -522,58 +526,120 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
 }
 
 #if CLAVIGER_WRITE_BUILD
-@Test func secondaryLocalSessionLifecycleIsIsolatedAndURIEditsNormalizeLeadingBlanks() async throws {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-multivault-\(UUID().uuidString)")
+@MainActor
+@Test func mountedVaultStoreRoutesMountedLifecycleUpdatesInactiveAndRejectsStaleTrash() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-multivault-store-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
 
     let fastKDF = LocalVaultKDF(type: 0, iterations: 5000)
-    let primary = VaultSession(stateDirectory: dir.appendingPathComponent("primary-state"))
-    let secondary = VaultSession(stateDirectory: dir.appendingPathComponent("secondary-state"))
+    let primaryURL = dir.appendingPathComponent("primary.claviger")
+    let backupURL = dir.appendingPathComponent("backup.claviger")
+    let password = "shared-master-password-123"
 
-    _ = try await primary.createLocalVault(
-        at: dir.appendingPathComponent("primary.claviger"),
-        password: "primary-password-123",
-        kdf: fastKDF
-    )
-    _ = try await secondary.createLocalVault(
-        at: dir.appendingPathComponent("secondary.claviger"),
-        password: "secondary-password-123",
-        kdf: fastKDF
-    )
+    let primary = VaultSession(stateDirectory: dir.appendingPathComponent("primary-state"))
+    _ = try await primary.createLocalVault(at: primaryURL, password: password, kdf: fastKDF)
 
     let normalized = MultiVaultWorkspace.normalizedLoginCreationURIs(
-        [EditableURI(uri: "   "), EditableURI(uri: "https://mounted.example.com"), EditableURI(uri: "https://alt.example.com", match: 3)],
+        [EditableURI(uri: "   "), EditableURI(uri: "https://shared.example.com"), EditableURI(uri: "https://alt.example.com", match: 3)],
         primaryWebsite: ""
     )
-    let createdSecondary = try await secondary.createItem(
-        name: "Mounted Vault Login",
+    let created = try await primary.createItem(
+        name: "Shared UUID Login",
         notes: "initial",
-        details: .login(NewLogin(username: "sec@example.com", password: "sec-password-123", website: normalized.primaryWebsite))
+        details: .login(NewLogin(username: "alice@example.com", password: "secret-password-123", website: normalized.primaryWebsite))
     )
-    let secItemID = try #require(createdSecondary.items.first?.id)
-    _ = try await secondary.acknowledgeCreate()
+    let sharedID = try #require(created.items.first?.id)
+    _ = try await primary.acknowledgeCreate()
+    let draft = try await primary.prepareItemEdit(item: sharedID, passwordProof: nil)
+    _ = try await primary.saveItemEdits(draft.id, changes: [.uris(try #require(normalized.urisToSave))])
 
-    let draft = try await secondary.prepareItemEdit(item: secItemID, passwordProof: nil)
-    let edited = try await secondary.saveItemEdits(draft.id, changes: [.uris(try #require(normalized.urisToSave))])
-    #expect(edited.items.first(where: { $0.id == secItemID })?.name == "Mounted Vault Login")
-    let detail = try await secondary.detail(for: secItemID)
-    #expect(detail.fields.contains(where: { $0.value == "https://mounted.example.com" }))
-    #expect(detail.fields.contains(where: { $0.value == "https://alt.example.com" }))
-    #expect(try await primary.presentation().items.isEmpty)
+    // Clone exact vault file on disk so both primary and backup share the exact same item UUID.
+    try FileManager.default.copyItem(at: primaryURL, to: backupURL)
 
-    let archived = try await secondary.changeItemLifecycle(secItemID, action: .archive, password: "secondary-password-123")
-    #expect(archived.inactive.contains(where: { $0.id == secItemID && $0.state == .archived }))
-    let unarchived = try await secondary.changeItemLifecycle(secItemID, action: .unarchive, password: "secondary-password-123")
-    #expect(unarchived.items.contains(where: { $0.id == secItemID }))
+    let store = MountedVaultStore()
+    // Duplicate mount of primary URL is rejected.
+    await #expect(throws: PilotError.invalidInput) {
+        _ = try await store.mount(
+            url: primaryURL,
+            password: password,
+            keyfileURL: nil,
+            primaryVaultURL: primaryURL,
+            isStillValid: { true }
+        )
+    }
 
-    let trashed = try await secondary.changeItemLifecycle(secItemID, action: .trash, password: "secondary-password-123")
-    #expect(trashed.items.isEmpty)
-    #expect(trashed.inactive.contains(where: { $0.id == secItemID && $0.state == .trash }))
+    let mounted = try await store.mount(
+        url: backupURL,
+        password: password,
+        keyfileURL: nil,
+        primaryVaultURL: primaryURL,
+        isStillValid: { true }
+    )
+    let mountedID = mounted.descriptor.id
+    #expect(mounted.itemCount == 1)
 
-    let deleted = try await secondary.permanentDelete(secItemID)
-    #expect(deleted.inactive.isEmpty)
-    await secondary.lock()
+    // Duplicate mount of already-mounted backup URL is also rejected.
+    await #expect(throws: PilotError.invalidInput) {
+        _ = try await store.mount(
+            url: backupURL,
+            password: password,
+            keyfileURL: nil,
+            primaryVaultURL: primaryURL,
+            isStillValid: { true }
+        )
+    }
+
+    // Archiving / unarchiving / trashing mounted copy updates MountedVaultStore items & inactive while leaving primary active.
+    let archived = try await store.changeItemLifecycle(
+        itemID: sharedID,
+        vaultID: mountedID,
+        action: .archive,
+        password: password,
+        primary: primary
+    )
+    #expect(archived.mountedUpdated)
+    #expect(store.entry(for: mountedID)?.items.isEmpty == true)
+    #expect(store.entry(for: mountedID)?.descriptor.itemCount == 0)
+    #expect(store.entry(for: mountedID)?.inactive.contains(where: { $0.id == sharedID && $0.state == .archived }) == true)
+    #expect(try await primary.presentation().items.contains(where: { $0.id == sharedID }))
+
+    _ = try await store.changeItemLifecycle(itemID: sharedID, vaultID: mountedID, action: .unarchive, password: password, primary: primary)
+    _ = try await store.changeItemLifecycle(itemID: sharedID, vaultID: mountedID, action: .trash, password: password, primary: primary)
+    #expect(store.entry(for: mountedID)?.inactive.contains(where: { $0.id == sharedID && $0.state == .trash }) == true)
+
+    // Stale mounted Trash defense (Codex P0-2): externally restore on disk BEFORE permanentDelete runs.
+    let external = VaultSession(stateDirectory: dir.appendingPathComponent("external-state"))
+    _ = try await external.openLocalVault(at: backupURL, password: password)
+    _ = try await external.changeItemLifecycle(sharedID, action: .restore, password: password)
+    await external.lock()
+
+    await #expect(throws: PilotError.unavailable) {
+        _ = try await store.permanentDelete(itemID: sharedID, vaultID: mountedID, primary: primary)
+    }
+    // Cached state must now be refreshed cleanly and item preserved.
+    #expect(store.entry(for: mountedID)?.items.contains(where: { $0.id == sharedID }) == true)
+    #expect(store.entry(for: mountedID)?.inactive.isEmpty == true)
+
+    // Trash BOTH copies; verify emptyTrash scoped strictly to mounted target leaves primary copy in Trash.
+    _ = try await store.changeItemLifecycle(itemID: sharedID, vaultID: mountedID, action: .trash, password: password, primary: primary)
+    let primaryTrashed = try await primary.changeItemLifecycle(sharedID, action: .trash, password: password)
+
+    let allInactive = store.mergedInactiveItems(
+        primaryName: "Primary",
+        primaryItems: primaryTrashed.inactive,
+        scope: .allVaults
+    )
+    #expect(allInactive.count == 2)
+    let mountedTrashTarget = try #require(allInactive.first(where: { $0.vaultID == mountedID }))
+
+    let emptyOutcome = try await store.emptyTrash(targets: [mountedTrashTarget], primary: primary)
+    #expect(emptyOutcome.primaryResult == nil)
+    #expect(emptyOutcome.mountedUpdated)
+    #expect(store.entry(for: mountedID)?.inactive.isEmpty == true)
+    #expect(try await primary.presentation().inactive.contains(where: { $0.id == sharedID && $0.state == .trash }))
+
+    _ = store.unmountAll()
     await primary.lock()
 }
 #endif

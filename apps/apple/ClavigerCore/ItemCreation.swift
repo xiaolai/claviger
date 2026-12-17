@@ -8,13 +8,19 @@ public enum ItemCreation: Equatable, Sendable {
 
 public enum ItemCreationOutcome: Sendable, Equatable {
     case completed(UUID?)
-    case partialFailure(createdID: UUID, remainingAttachments: [URL], secondaryEditsApplied: Bool)
+    case partialFailure(
+        createdID: UUID,
+        remainingAttachments: [URL],
+        journaledAttachmentURL: URL?,
+        proofRequired: Bool
+    )
+    case unconfirmedAttachmentsBlocked
     case failed
 }
 
 public struct NewLogin: Sendable {
-    let username: String
-    let password: String
+    public let username: String
+    public let password: String
     public let website: String
     let hasTOTP: Bool
 
@@ -82,8 +88,8 @@ public struct NewPersonalDetails: Sendable {
         var allowedKeys: Set<String> { Set(inputs.map(\.id)) }
     }
 
-    let kind: Kind
-    let fields: [String: String]
+    public let kind: Kind
+    public let fields: [String: String]
 
     public init(kind: Kind, fields: [String: String]) {
         self.kind = kind
