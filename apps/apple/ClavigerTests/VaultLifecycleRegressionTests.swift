@@ -463,8 +463,23 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
         inactive: [mountedTrashedCollision]
     )
     #expect(engine.rebuild(items: rawDocs))
-    let hits = engine.search(OmniSearchRequest(query: "Prod Gateway")).hits
-    #expect(hits.contains(where: { $0.workspaceRef == WorkspaceItemRef(vaultID: nil, itemID: sharedCollisionID) }))
+    let activeHits = engine.search(OmniSearchRequest(query: "Prod Gateway")).hits
+    let primaryHit = activeHits.first(where: { $0.workspaceRef == WorkspaceItemRef(vaultID: nil, itemID: sharedCollisionID) })
+    #expect(primaryHit != nil)
+    #expect(primaryHit?.uuid == sharedCollisionID)
+    let trashedHits = engine.search(
+        OmniSearchRequest(query: "Prod Gateway", scope: OmniSearchScope(lifecycle: "trashed"))
+    ).hits
+    let mountedHit = trashedHits.first(where: { $0.workspaceRef == WorkspaceItemRef(vaultID: mountedVaultID, itemID: sharedCollisionID) })
+    #expect(mountedHit != nil)
+    // P1-1: Primary-only consumers checking hit.uuid never see mounted hits collapse onto primary.
+    #expect(mountedHit?.uuid == nil)
+
+    // P0-1: ItemDetail.withVault preserves mounted vaultID and vaultName on inspector details.
+    let rawDetail = ItemDetail(summary: primaryActive.withVaultName(nil, vaultID: nil), fields: [], hasTOTP: false, attachments: [])
+    let taggedDetail = rawDetail.withVault(id: mountedVaultID, name: "Backup")
+    #expect(taggedDetail.summary.vaultID == mountedVaultID)
+    #expect(taggedDetail.summary.workspaceKey == WorkspaceItemRef(vaultID: mountedVaultID, itemID: sharedCollisionID))
 }
 
 @Test func createdItemRetryDeltaPlannerPreservesRemoteEditsIgnoresTransientFieldUUIDsAndBlocksKindSwitch() {
@@ -507,6 +522,27 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
         to: retryFormWithFreshIDs,
         includePendingCreationExtras: false
     ).isEmpty)
+
+    // P1-2: clearing an existing password during partial recovery emits .clearPassword instead of silently keeping old password.
+    let clearedPasswordForm = CreatedItemFormState(
+        kind: .login,
+        name: "GitHub",
+        notes: "initial note",
+        username: "alice",
+        password: "",
+        totp: "JBSWY3DPEHPK3PXP",
+        uris: [EditableURI(id: uriID2, uri: "https://github.com", match: nil)],
+        customFields: sameContentNewUUID,
+        folderID: nil,
+        favorite: true,
+        reprompt: true
+    )
+    let clearEdits = CreatedItemEditPlanner.buildBaselineDeltaEdits(
+        from: baseline,
+        to: clearedPasswordForm,
+        includePendingCreationExtras: false
+    )
+    #expect(clearEdits.contains { if case .clearPassword = $0 { true } else { false } })
 
     // Unapplied secondary edits ARE sent when includePendingCreationExtras is true, while untouched primary fields are not.
     let pendingExtras = CreatedItemEditPlanner.buildBaselineDeltaEdits(
@@ -699,6 +735,20 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
         try await Task.sleep(for: .milliseconds(25))
     }
     #expect(!FileManager.default.fileExists(atPath: mountedDir.path))
+    // P1-2 + P0-6: submitNewItem confirms new draft ID and .clearPassword removes stored password cleanly.
+    let sub = try await primary.submitNewItem(
+        name: "TOTP Recovery Login",
+        notes: "",
+        details: .login(NewLogin(username: "bob", password: "initial-pw", website: "https://totp.example.com", hasTOTP: true))
+    )
+    let newID = try #require(sub.confirmedDraftID)
+    #expect(!sub.reconciledOtherDraft)
+    let clearDraft = try await primary.prepareItemEdit(item: newID, passwordProof: nil)
+    _ = try await primary.saveItemEdits(clearDraft.id, changes: [.totp("JBSWY3DPEHPK3PXP"), .clearPassword])
+    let postClearDraft = try await primary.prepareItemEdit(item: newID, passwordProof: nil)
+    #expect((postClearDraft.password ?? "").isEmpty)
+    await primary.cancelItemEdit(postClearDraft.id)
+
     try? await primary.logOut()
 }
 #endif

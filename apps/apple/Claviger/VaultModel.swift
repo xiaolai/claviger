@@ -12,6 +12,7 @@ final class VaultModel {
     struct Verification: Identifiable {
         let id: UUID
         let item: UUID
+        let vaultID: UUID?
         let operation: ItemOperation
     }
 
@@ -634,6 +635,7 @@ final class VaultModel {
                 guard current == revision else { return }
                 lastSyncError = readable(error)
                 if let failure = error as? PilotError, [.reauthenticate, .unsupportedPolicy].contains(failure) {
+                    try? await session.logOut()
                     resetPresentation(next: .signedOut)
                     alert = readable(error)
                 } else {
@@ -834,6 +836,8 @@ final class VaultModel {
             if let entry = mountedVaultStore.entry(for: vaultID),
                (try? await entry.session.presentation()) == nil {
                 unmountLocalVault(vaultID)
+            } else if mountedVaultStore.entry(for: vaultID) != nil {
+                refreshWorkspaceAfterMountedMutation()
             }
             alert = readable(error)
             return false
@@ -849,12 +853,21 @@ final class VaultModel {
         if terminalAuth || activePresentation == nil {
             let hasLocked = (await session.lockedAccount()) != nil
             let nextPhase: Phase = (pilot == .reauthenticate || pilot == .unsupportedPolicy || !hasLocked) ? .signedOut : .locked
+            let wasLocal = isLocalVault
+            if nextPhase == .signedOut {
+                try? await session.logOut()
+            } else {
+                await session.lock()
+            }
             resetPresentation(next: nextPhase)
-            if nextPhase == .signedOut && !isLocalVault && pilot != .reauthenticate && pilot != .unsupportedPolicy {
+            if nextPhase == .signedOut && !wasLocal && pilot != .reauthenticate && pilot != .unsupportedPolicy {
                 showOnlineSignIn = true
             }
             alert = alertMessage ?? readable(error)
             return true
+        }
+        if let activePresentation {
+            present(activePresentation, userActivity: false, clearAlert: false)
         }
         alert = alertMessage ?? readable(error)
         return false
@@ -1436,7 +1449,6 @@ final class VaultModel {
             favorite: favorite,
             reprompt: reprompt
         )
-        let existingIDs = Set((vault?.items ?? []).map(\.id))
         activity()
         dismissDisclosure()
         let current = revision
@@ -1444,10 +1456,18 @@ final class VaultModel {
         alert = nil
         defer { if current == revision { pending = false } }
         do {
-            let view = try await session.createItem(name: trimmedName, notes: notes, details: details)
+            let submission = try await session.submitNewItem(name: trimmedName, notes: notes, details: details)
+            let view = submission.presentation
             guard current == revision else { return .failed }
             present(view, clearAlert: false)
-            guard case .saved(let savedID) = view.itemCreation else {
+            if submission.reconciledOtherDraft {
+                if let acknowledged = try? await session.acknowledgeCreate(closeUnconfirmed: false), current == revision {
+                    present(acknowledged, clearAlert: false)
+                }
+                alert = L10n("vault.error.create_unconfirmed")
+                return .failed
+            }
+            guard let createdID = submission.confirmedDraftID else {
                 switch view.itemCreation {
                 case .uncertain:
                     alert = L10n("vault.error.create_unconfirmed")
@@ -1458,14 +1478,6 @@ final class VaultModel {
                 }
                 return .failed
             }
-            guard !existingIDs.contains(savedID) else {
-                if let acknowledged = try? await session.acknowledgeCreate(closeUnconfirmed: false), current == revision {
-                    present(acknowledged, clearAlert: false)
-                }
-                alert = L10n("vault.error.create_unconfirmed")
-                return .failed
-            }
-            let createdID = savedID
             let extraEdits = CreatedItemEditPlanner.buildCreationExtraEdits(
                 details: details,
                 totp: totp,
@@ -1484,6 +1496,7 @@ final class VaultModel {
             )
             guard current == revision, !upload.terminalSessionClosed else { return .failed }
             var secondaryEditsApplied = extraEdits.isEmpty
+            var secondarySyncPending = false
             var proofRequired = upload.proofRequired
             if !extraEdits.isEmpty {
                 var activeDraftID: UUID?
@@ -1499,6 +1512,10 @@ final class VaultModel {
                         await session.cancelItemEdit(activeDraftID)
                     }
                     guard current == revision else { return .failed }
+                    if (error as? PilotError) == .editSavedNeedsSync {
+                        secondaryEditsApplied = true
+                        secondarySyncPending = true
+                    }
                     let msg = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, readable(error))
                     if await applyPrimarySessionFailure(error, alertMessage: msg) {
                         return .failed
@@ -1512,14 +1529,14 @@ final class VaultModel {
             if let acknowledged = try? await session.acknowledgeCreate(closeUnconfirmed: false), current == revision {
                 present(acknowledged, clearAlert: false)
             }
-            if !upload.remaining.isEmpty || !secondaryEditsApplied {
+            if !upload.remaining.isEmpty || !secondaryEditsApplied || secondarySyncPending {
                 return .partialFailure(
                     createdID: createdID,
                     remainingAttachments: upload.remaining,
                     journaledAttachmentURL: upload.journaledURL,
                     proofRequired: proofRequired,
                     needsSecondaryEdits: !secondaryEditsApplied,
-                    needsSyncRefresh: false,
+                    needsSyncRefresh: secondarySyncPending,
                     baseline: baseline
                 )
             }
@@ -1620,6 +1637,7 @@ final class VaultModel {
 
         var updatedBaseline = baseline
         var remainingNeedsSecondary = needsSecondaryEdits
+        var postEditSyncNeeded = false
         var fieldEditsOk = false
         var proofRequired = upload.proofRequired
         let changes = CreatedItemEditPlanner.buildBaselineDeltaEdits(
@@ -1647,6 +1665,11 @@ final class VaultModel {
                     await session.cancelItemEdit(activeDraftID)
                 }
                 guard current == revision else { return .failed }
+                if (error as? PilotError) == .editSavedNeedsSync {
+                    updatedBaseline = normalizedForm
+                    remainingNeedsSecondary = false
+                    postEditSyncNeeded = true
+                }
                 let msg = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, readable(error))
                 if await applyPrimarySessionFailure(error, alertMessage: msg) {
                     return .failed
@@ -1657,14 +1680,14 @@ final class VaultModel {
             }
         }
 
-        if !upload.remaining.isEmpty || !fieldEditsOk {
+        if !upload.remaining.isEmpty || !fieldEditsOk || postEditSyncNeeded {
             return .partialFailure(
                 createdID: createdID,
                 remainingAttachments: upload.remaining,
                 journaledAttachmentURL: upload.journaledURL,
                 proofRequired: proofRequired,
                 needsSecondaryEdits: remainingNeedsSecondary,
-                needsSyncRefresh: false,
+                needsSyncRefresh: postEditSyncNeeded,
                 baseline: updatedBaseline
             )
         }
@@ -1898,11 +1921,23 @@ final class VaultModel {
         )
     }
 
+    func selectCreatedPrimaryItem(_ id: UUID) {
+        if case .mounted = workspaceScope {
+            workspaceScope = .allVaults
+        }
+        select(id, vaultID: nil, useExplicitVaultID: true)
+    }
+
     func omniSearch(_ request: OmniSearchRequest) -> OmniSearchResponse {
         guard phase == .open else { return .empty }
         if let workspaceOmniSearch, !mountedVaultStore.isEmpty {
             return workspaceOmniSearch.search(request)
         }
+        return session.omniSearch(request)
+    }
+
+    func primaryOmniSearch(_ request: OmniSearchRequest) -> OmniSearchResponse {
+        guard phase == .open else { return .empty }
         return session.omniSearch(request)
     }
 
@@ -2035,8 +2070,16 @@ final class VaultModel {
             Self.logger.notice("request ignored: vault phase is \(String(describing: self.phase), privacy: .public) op=\(label, privacy: .public) item=\(idPrefix, privacy: .public)")
             return
         }
-        guard selection == item || detail?.summary.id == item else {
-            Self.logger.notice("request ignored: item mismatch for op=\(label, privacy: .public) item=\(idPrefix, privacy: .public)")
+        let targetRef = WorkspaceItemRef(
+            vaultID: useExplicitVaultID ? vaultID : selectionVaultID,
+            itemID: item
+        )
+        let matchesSelection = workspaceSelection == targetRef
+        let matchesDetail = detail.map {
+            WorkspaceItemRef(vaultID: detailVaultID, itemID: $0.summary.id) == targetRef
+        } ?? false
+        guard matchesSelection || matchesDetail else {
+            Self.logger.notice("request ignored: item/vault mismatch for op=\(label, privacy: .public) item=\(idPrefix, privacy: .public)")
             return
         }
         guard let route = resolveActiveRoute(for: item, explicitVaultID: vaultID, useExplicit: useExplicitVaultID) else {
@@ -2047,7 +2090,7 @@ final class VaultModel {
         activity()
         do {
             let result = try route.session.requestSync(operation, item: item)
-            apply(result, item: item, operation: operation, session: route.session)
+            apply(result, item: item, vaultID: route.vaultID, operation: operation, session: route.session)
             Self.logger.notice("request ok op=\(label, privacy: .public) item=\(idPrefix, privacy: .public)")
         } catch {
             let errorCode = (error as? PilotError)?.rawValue ?? String(describing: type(of: error))
@@ -2060,32 +2103,36 @@ final class VaultModel {
 
     func saveAttachment(_ attachment: VaultAttachment, item: UUID, selectedAt: UInt64, to destination: URL, proof: String?) async {
         guard phase == .open, selection == item, selectedAt == disclosureRevision, !pending else { return }
-        guard let route = resolveActiveRoute(for: item) else { return }
+        guard let route = resolveActiveRoute(for: item, explicitVaultID: selectionVaultID, useExplicit: true) else { return }
+        let expectedRef = WorkspaceItemRef(vaultID: route.vaultID, itemID: item)
         activity()
         let current = revision
         pending = true
         defer { if current == revision { pending = false } }
         do {
             let contents = try await route.session.downloadAttachment(item: item, attachment: attachment.id, passwordProof: proof)
-            guard current == revision, selectedAt == disclosureRevision, selection == item else { return }
+            guard current == revision, selectedAt == disclosureRevision, workspaceSelection == expectedRef else { return }
             try contents.write(to: destination, options: .atomic)
             status = L10n("vault.toast.attachment_saved")
         } catch {
-            guard current == revision, selectedAt == disclosureRevision, selection == item else { return }
+            guard current == revision, selectedAt == disclosureRevision, workspaceSelection == expectedRef else { return }
             alert = readable(error)
         }
     }
 
     func attachmentWriteState(item: UUID) async -> AttachmentWriteState {
         let selectedAt = disclosureRevision
-        guard let route = resolveActiveRoute(for: item) else { return .unavailable }
+        let targetRef = WorkspaceItemRef(vaultID: selectionVaultID, itemID: item)
+        guard workspaceSelection == targetRef,
+              let route = resolveActiveRoute(for: item, explicitVaultID: targetRef.vaultID, useExplicit: true) else { return .unavailable }
         let state = await route.session.attachmentWriteState(item: item)
-        return phase == .open && selection == item && selectedAt == disclosureRevision ? state : .unavailable
+        return phase == .open && workspaceSelection == targetRef && selectedAt == disclosureRevision ? state : .unavailable
     }
 
     func changeAttachment(item: UUID, selectedAt: UInt64, change: AttachmentChange, proof: String) async -> Bool {
         guard phase == .open, selection == item, selectedAt == disclosureRevision, !pending else { return false }
-        guard let route = resolveActiveRoute(for: item) else { return false }
+        let expectedRef = WorkspaceItemRef(vaultID: selectionVaultID, itemID: item)
+        guard let route = resolveActiveRoute(for: item, explicitVaultID: expectedRef.vaultID, useExplicit: true) else { return false }
         activity()
         let current = revision
         pending = true
@@ -2104,14 +2151,15 @@ final class VaultModel {
         }
         do {
             let receipt = try await route.session.changeAttachment(item: item, change: change, passwordProof: proof)
-            guard current == revision, selectedAt == disclosureRevision, selection == item else { return false }
+            guard current == revision, selectedAt == disclosureRevision, workspaceSelection == expectedRef else { return false }
             if let mountedID = route.vaultID {
                 updateMountedPresentation(receipt.vault, vaultID: mountedID)
             } else {
                 vault = receipt.vault
             }
             if let updated = route.session.detailSync(for: item) {
-                selectionCoordinator.applyExternalDetail(updated, id: item)
+                let vaultName = route.vaultID.flatMap { mountedVaultStore.entry(for: $0)?.descriptor.name } ?? primaryVaultDisplayName
+                selectionCoordinator.applyExternalDetail(updated.withVault(id: route.vaultID, name: vaultName), id: item)
             } else {
                 selectionCoordinator.reset()
             }
@@ -2129,7 +2177,9 @@ final class VaultModel {
 
     func discardAttachmentRecovery(item: UUID) async {
         guard phase == .open, (selection == item || newItemOpen), !pending else { return }
-        guard let route = newItemOpen ? (nil as UUID?, session) : resolveActiveRoute(for: item) else { return }
+        guard let route = newItemOpen
+            ? (nil as UUID?, session)
+            : resolveActiveRoute(for: item, explicitVaultID: selectionVaultID, useExplicit: true) else { return }
         let current = revision
         do {
             try await route.session.discardAttachmentRecovery()
@@ -2140,7 +2190,9 @@ final class VaultModel {
     }
 
     func authorize(_ password: String, verification: Verification, onCopy: (() -> Void)? = nil) {
-        guard let targetSession = activeAuthorizationSession ?? resolveActiveRoute(for: verification.item)?.session else {
+        let targetRef = WorkspaceItemRef(vaultID: verification.vaultID, itemID: verification.item)
+        guard let targetSession = activeAuthorizationSession
+            ?? resolveActiveRoute(for: verification.item, explicitVaultID: verification.vaultID, useExplicit: true)?.session else {
             return
         }
         let current = revision
@@ -2148,21 +2200,21 @@ final class VaultModel {
         Task {
             do {
                 let result = try await targetSession.authorize(verification.id, password: password)
-                guard current == revision, selection == verification.item, authorization == verification.id else { return }
+                guard current == revision, workspaceSelection == targetRef, authorization == verification.id else { return }
                 authorization = nil
                 activeAuthorizationSession = nil
                 self.verification = nil
                 self.verificationError = nil
-                if apply(result, item: verification.item, operation: verification.operation, session: targetSession) { onCopy?() }
+                if apply(result, item: verification.item, vaultID: verification.vaultID, operation: verification.operation, session: targetSession) { onCopy?() }
             } catch {
-                guard current == revision, selection == verification.item, authorization == verification.id else { return }
+                guard current == revision, workspaceSelection == targetRef, authorization == verification.id else { return }
                 let message = readable(error)
                 let retry = try? targetSession.requestSync(verification.operation, item: verification.item)
-                guard current == revision, selection == verification.item, authorization == verification.id else { return }
+                guard current == revision, workspaceSelection == targetRef, authorization == verification.id else { return }
                 if case .prompt(let nextID) = retry {
                     authorization = nextID
                     activeAuthorizationSession = targetSession
-                    self.verification = .init(id: nextID, item: verification.item, operation: verification.operation)
+                    self.verification = .init(id: nextID, item: verification.item, vaultID: verification.vaultID, operation: verification.operation)
                     self.verificationError = message
                 } else {
                     authorization = nil
@@ -2253,32 +2305,34 @@ final class VaultModel {
             return .missing
         }
         detailVaultID = vaultID
-        Self.logger.notice("reloadDetail ok id=\(idPrefix, privacy: .public) fields=\(result.fields.count, privacy: .public) hasTOTP=\(result.hasTOTP, privacy: .public)")
-        if result.hasTOTP, !result.summary.reprompt {
+        let targetName = vaultID.flatMap { mountedVaultStore.entry(for: $0)?.descriptor.name } ?? primaryVaultDisplayName
+        let taggedResult = result.withVault(id: vaultID, name: targetName)
+        Self.logger.notice("reloadDetail ok id=\(idPrefix, privacy: .public) fields=\(taggedResult.fields.count, privacy: .public) hasTOTP=\(taggedResult.hasTOTP, privacy: .public)")
+        if taggedResult.hasTOTP, !taggedResult.summary.reprompt {
             do {
                 let totp = try targetSession.requestSync(.showTOTP, item: id)
-                apply(totp, item: id, operation: .showTOTP, session: targetSession)
+                apply(totp, item: id, vaultID: vaultID, operation: .showTOTP, session: targetSession)
             } catch {
                 let errorCode = (error as? PilotError)?.rawValue ?? String(describing: type(of: error))
                 Self.logger.notice("reloadDetail totpError id=\(idPrefix, privacy: .public) code=\(errorCode, privacy: .public)")
             }
         }
-        return .loaded(result)
+        return .loaded(taggedResult)
     }
 
     @discardableResult
-    private func apply(_ disclosure: ItemDisclosure, item: UUID, operation: ItemOperation, session targetSession: VaultSession? = nil) -> Bool {
+    private func apply(_ disclosure: ItemDisclosure, item: UUID, vaultID: UUID? = nil, operation: ItemOperation, session targetSession: VaultSession? = nil) -> Bool {
         switch disclosure {
         case .prompt(let id):
-            guard let resolvedSession = targetSession ?? resolveActiveRoute(for: item)?.session else { return false }
+            guard let resolvedSession = targetSession ?? resolveActiveRoute(for: item, explicitVaultID: vaultID, useExplicit: true)?.session else { return false }
             authorization = id
             activeAuthorizationSession = resolvedSession
-            verification = .init(id: id, item: item, operation: operation)
+            verification = .init(id: id, item: item, vaultID: vaultID, operation: operation)
         case .value(let value):
             if case .reveal(let field) = operation { revealed[field] = value }
             else { return copy(value, label: Self.copyLabel(for: operation)) }
         case .rotating(let code, let lease):
-            guard let resolvedSession = targetSession ?? resolveActiveRoute(for: item)?.session else { return false }
+            guard let resolvedSession = targetSession ?? resolveActiveRoute(for: item, explicitVaultID: vaultID, useExplicit: true)?.session else { return false }
             self.code = code
             codeLease = lease
             activeCodeLeaseSession = resolvedSession

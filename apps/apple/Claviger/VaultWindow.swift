@@ -678,6 +678,7 @@ struct VaultWindow: View {
             .onKeyPress(.escape, action: handleEscapeKey)
             .onAppear(perform: handleVaultAppear)
             .onChange(of: model.vaultGeneration) { handleVaultDataChanged() }
+            .onChange(of: model.workspaceScope) { handleVaultDataChanged() }
             .onChange(of: model.searchRecencyGeneration) { handleVaultDataChanged() }
             .onChange(of: model.searchFocusRequest) { handleSearchFocusRequest() }
             .onChange(of: model.quickAccessOpenItemRequest?.token) { handleQuickAccessOpenRequest() }
@@ -1502,6 +1503,7 @@ struct VaultWindow: View {
                     lifecycleTarget = LifecycleTarget(id: detail.summary.id, vaultID: model.detailVaultID, action: action)
                 }
             )
+            .id(detail.summary.workspaceKey)
         } else {
             ContentUnavailableView(L10n("item.select_prompt"), systemImage: "lock.square.stack")
         }
@@ -3202,18 +3204,18 @@ private struct NewItemSheet: View {
                         Text(L10n("item.kind.ssh_key")).tag(ItemKind.sshKey)
                     }
                     .pickerStyle(.segmented)
-                    .disabled(createdItemID != nil)
+                    .disabled(saving || createdItemID != nil)
                     Menu(L10n("editor.quick_template"), systemImage: "square.grid.2x2") {
                         ForEach(QuickTemplate.allCases) { template in
                             Button(template.localizedTitle) {
-                                guard createdItemID == nil else { return }
+                                guard !saving, createdItemID == nil else { return }
                                 kind = .note
                                 if name.isEmpty { name = template.localizedTitle }
                                 customFields = template.fields
                             }
                         }
                     }
-                    .disabled(createdItemID != nil)
+                    .disabled(saving || createdItemID != nil)
                     TextField(L10n("common.name"), text: $name)
                     if let folders = model.vault?.folders, !folders.isEmpty {
                         Picker(L10n("editor.folder"), selection: $folderID) {
@@ -3353,7 +3355,7 @@ private struct NewItemSheet: View {
             }
             .alert(L10n("common.discard_changes.title"), isPresented: $confirmDiscard) {
                 Button(L10n("common.discard_changes.confirm"), role: .destructive) {
-                    if let createdItemID { model.select(createdItemID, vaultID: nil, useExplicitVaultID: true) }
+                    if let createdItemID { model.selectCreatedPrimaryItem(createdItemID) }
                     dismiss()
                 }
                 Button(L10n("common.discard_changes.keep"), role: .cancel) {}
@@ -3364,7 +3366,7 @@ private struct NewItemSheet: View {
             if !needed { passwordProof = "" }
         }
         .onChange(of: model.pendingOTPAuthPayload) { _, payload in
-            guard let payload, createdItemID == nil else { return }
+            guard let payload, !saving, createdItemID == nil else { return }
             kind = .login
             totp = payload.rawValue
             if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -3458,9 +3460,10 @@ private struct NewItemSheet: View {
             }
             switch outcome {
             case .completed(let savedID):
-                if let savedID { model.select(savedID, vaultID: nil, useExplicitVaultID: true) }
+                if let savedID { model.selectCreatedPrimaryItem(savedID) }
                 dismiss()
             case .partialFailure(let itemID, let remainingAttachments, let nextJournalURL, let proofRequired, let nextNeedsSecondary, let nextNeedsSyncRefresh, let nextBaseline):
+                kind = nextBaseline.kind
                 createdItemID = itemID
                 createdBaseline = nextBaseline
                 needsSecondaryEdits = nextNeedsSecondary

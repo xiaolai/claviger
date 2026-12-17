@@ -81,6 +81,11 @@ import Testing
     #expect(reopened.items.count == 1)
     #expect(reopened.items.first?.name == "GitHub Secret Login")
 
+    // Permanent delete refuses non-trashed (restored) items, then succeeds after trashing.
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await session.permanentDelete(itemID)
+    }
+    _ = try await session.changeItemLifecycle(itemID, action: .trash, password: masterPassword)
     let emptied = try await session.permanentDelete(itemID)
     #expect(emptied.items.isEmpty && emptied.inactive.isEmpty)
 

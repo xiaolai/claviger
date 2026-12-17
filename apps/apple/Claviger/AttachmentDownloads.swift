@@ -38,6 +38,7 @@ struct AttachmentDownloads: View {
     }
 
     private struct Selection: Equatable {
+        let vaultID: UUID?
         let item: UUID
         let generation: Int
     }
@@ -113,7 +114,7 @@ struct AttachmentDownloads: View {
                     .foregroundStyle(.red)
             }
         }
-        .task(id: Selection(item: detail.summary.id, generation: model.vaultGeneration)) {
+        .task(id: Selection(vaultID: detail.summary.vaultID, item: detail.summary.id, generation: model.vaultGeneration)) {
             writeState = .unavailable
             await updateWriteState()
         }
@@ -170,10 +171,10 @@ struct AttachmentDownloads: View {
             }
         }
         #endif
-        let item = detail.summary.id
+        let itemRef = detail.summary.workspaceKey
         let selectedAt = model.attachmentSelectionRevision
         panel.begin { result in
-            guard result == .OK, let url = panel.url, model.phase == .open, model.selection == item,
+            guard result == .OK, let url = panel.url, model.phase == .open, model.workspaceSelection == itemRef,
                   model.attachmentSelectionRevision == selectedAt else { return }
             verifyChange(.upload(url), label: L10n("attachments.upload_title"))
         }
@@ -197,13 +198,13 @@ struct AttachmentDownloads: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = attachment.name
         panel.canCreateDirectories = true
-        let item = detail.summary.id
+        let itemRef = detail.summary.workspaceKey
         let needsProof = detail.summary.reprompt
         let selectedAt = model.attachmentSelectionRevision
         panel.begin { result in
-            guard result == .OK, let url = panel.url, model.phase == .open, model.selection == item,
+            guard result == .OK, let url = panel.url, model.phase == .open, model.workspaceSelection == itemRef,
                   model.attachmentSelectionRevision == selectedAt else { return }
-            let request = SaveRequest(attachment: attachment, item: item, selectedAt: selectedAt, destination: url)
+            let request = SaveRequest(attachment: attachment, item: itemRef.itemID, selectedAt: selectedAt, destination: url)
             if needsProof { proof = .download(request) }
             else { save(request, password: nil) }
         }

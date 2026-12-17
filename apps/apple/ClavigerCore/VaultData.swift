@@ -493,6 +493,17 @@ public struct ItemDetail: Sendable {
         self.passwordHistory = passwordHistory
         self.passkeys = passkeys
     }
+
+    public func withVault(id vaultID: UUID?, name vaultName: String?) -> ItemDetail {
+        ItemDetail(
+            summary: summary.withVaultName(vaultName, vaultID: vaultID),
+            fields: fields,
+            hasTOTP: hasTOTP,
+            attachments: attachments,
+            passwordHistory: passwordHistory,
+            passkeys: passkeys
+        )
+    }
 }
 
 public struct EditableURI: Identifiable, Hashable, Sendable {
@@ -619,6 +630,7 @@ public enum ItemEdit: Sendable {
     case notes(String)
     case username(String)
     case password(String)
+    case clearPassword
     case totp(String)
     case clearTotp
     case website(String)
@@ -644,7 +656,7 @@ public enum ItemEdit: Sendable {
         case .website(let value): ["field": "website", "value": value]
         case .clearWebsite: ["field": "clearWebsite"]
         case .clearNotes: ["field": "clearNotes"]
-        case .uris, .cardField, .identityField, .sshField, .customFields, .reprompt, .folder, .favorite: nil
+        case .clearPassword, .uris, .cardField, .identityField, .sshField, .customFields, .reprompt, .folder, .favorite: nil
         }
     }
 }

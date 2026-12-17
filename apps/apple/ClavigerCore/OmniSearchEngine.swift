@@ -52,7 +52,12 @@ public struct OmniSearchHit: Codable, Hashable, Sendable {
     public let subtitleRanges: [OmniSearchHighlightRange]
     public let matchReason: OmniSearchMatchReason?
 
-    public var uuid: UUID? { MultiVaultWorkspace.parseSearchDocID(id)?.itemID }
+    public var uuid: UUID? {
+        guard let ref = MultiVaultWorkspace.parseSearchDocID(id), ref.vaultID == nil else {
+            return nil
+        }
+        return ref.itemID
+    }
     public var workspaceRef: WorkspaceItemRef? { MultiVaultWorkspace.parseSearchDocID(id) }
 
     enum CodingKeys: String, CodingKey {

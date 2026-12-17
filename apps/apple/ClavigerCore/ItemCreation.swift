@@ -159,8 +159,8 @@ public enum CreatedItemEditPlanner {
             if current.username != baseline.username {
                 changes.append(.username(current.username))
             }
-            if !current.password.isEmpty, current.password != baseline.password {
-                changes.append(.password(current.password))
+            if current.password != baseline.password {
+                changes.append(current.password.isEmpty ? .clearPassword : .password(current.password))
             }
             let trimmedCurrentTOTP = current.totp.trimmingCharacters(in: .whitespacesAndNewlines)
             let trimmedBaseTOTP = baseline.totp.trimmingCharacters(in: .whitespacesAndNewlines)

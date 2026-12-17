@@ -81,7 +81,7 @@ struct QuickAccessView: View {
             query: query,
             context: context.autofillContext,
             omniSearch: { req in
-                let response = model.omniSearch(req)
+                let response = model.primaryOmniSearch(req)
                 for hit in response.hits {
                     if let uuid = hit.uuid {
                         capturedHits[uuid] = hit
