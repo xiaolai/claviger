@@ -2724,6 +2724,8 @@ private struct MobileVault: View {
         .sheet(isPresented: $showsSetupQRScanner) {
             NavigationStack {
                 MobileQRScannerSheet(
+                    cameraDeniedKey: "auth.setup_qr.camera_denied",
+                    cameraUnavailableKey: "auth.setup_qr.camera_unavailable",
                     onScan: { payload in
                         applySetupQR(payload)
                         showsSetupQRScanner = false

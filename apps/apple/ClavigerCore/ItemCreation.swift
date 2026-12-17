@@ -702,6 +702,11 @@ public enum MobileCreateExecutor {
                 do {
                     let draft = try await client.prepareItemEdit(item: targetID, passwordProof: nil)
                     activeDraftID = draft.id
+                    guard isStillValid() else {
+                        await client.cancelItemEdit(draft.id)
+                        activeDraftID = nil
+                        return .failed
+                    }
                     let updated = try await client.saveItemEdits(draft.id, changes: [.totp(trimmedTOTP)], passwordProof: nil)
                     activeDraftID = nil
                     guard isStillValid() else { return .failed }

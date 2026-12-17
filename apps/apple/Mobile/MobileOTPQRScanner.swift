@@ -138,10 +138,19 @@ struct MobileOTPFieldEditor: View {
 }
 
 struct MobileQRScannerSheet: UIViewControllerRepresentable {
+    var cameraDeniedKey: String = "otp.error.camera_denied"
+    var cameraUnavailableKey: String = "otp.error.camera_unavailable"
     let onScan: (String) -> Void
     let onFailure: (String) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan, onFailure: onFailure) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            cameraDeniedKey: cameraDeniedKey,
+            cameraUnavailableKey: cameraUnavailableKey,
+            onScan: onScan,
+            onFailure: onFailure
+        )
+    }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let controller = DataScannerViewController(
@@ -158,13 +167,13 @@ struct MobileQRScannerSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {
         guard !uiViewController.isScanning, !context.coordinator.hasTerminated else { return }
         guard DataScannerViewController.isSupported, DataScannerViewController.isAvailable else {
-            context.coordinator.fail(with: L10n("otp.error.camera_unavailable"))
+            context.coordinator.fail(with: L10n(cameraUnavailableKey))
             return
         }
         do {
             try uiViewController.startScanning()
         } catch {
-            context.coordinator.fail(with: L10n("otp.error.camera_unavailable"))
+            context.coordinator.fail(with: L10n(cameraUnavailableKey))
         }
     }
 
@@ -173,6 +182,8 @@ struct MobileQRScannerSheet: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let cameraDeniedKey: String
+        let cameraUnavailableKey: String
         let onScan: (String) -> Void
         let onFailure: (String) -> Void
         private var delivered = false
@@ -180,7 +191,9 @@ struct MobileQRScannerSheet: UIViewControllerRepresentable {
 
         var hasTerminated: Bool { delivered || failed }
 
-        init(onScan: @escaping (String) -> Void, onFailure: @escaping (String) -> Void) {
+        init(cameraDeniedKey: String, cameraUnavailableKey: String, onScan: @escaping (String) -> Void, onFailure: @escaping (String) -> Void) {
+            self.cameraDeniedKey = cameraDeniedKey
+            self.cameraUnavailableKey = cameraUnavailableKey
             self.onScan = onScan
             self.onFailure = onFailure
         }
@@ -196,7 +209,7 @@ struct MobileQRScannerSheet: UIViewControllerRepresentable {
 
         func dataScanner(_ dataScanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
             dataScanner.stopScanning()
-            let message = error == .cameraRestricted ? L10n("otp.error.camera_denied") : L10n("otp.error.camera_unavailable")
+            let message = error == .cameraRestricted ? L10n(cameraDeniedKey) : L10n(cameraUnavailableKey)
             fail(with: message)
         }
 

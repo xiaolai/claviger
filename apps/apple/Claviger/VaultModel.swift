@@ -1366,7 +1366,7 @@ final class VaultModel {
         var proofRequired = false
 
         let initialState = await session.attachmentWriteState(item: itemID)
-        if initialState == .pending {
+        if initialState == .pending || initialState == .discardOnly {
             guard let pendingURL = activeJournalURL, urls.contains(pendingURL) else {
                 if current == revision && alert == nil {
                     alert = readable(PilotError.attachmentPending)
@@ -1382,7 +1382,7 @@ final class VaultModel {
             do {
                 let state = await session.attachmentWriteState(item: itemID)
                 let change: AttachmentChange
-                if state == .pending {
+                if state == .pending || state == .discardOnly {
                     guard activeJournalURL == url else {
                         if current == revision && alert == nil {
                             alert = L10n("vault.error.attachment_after_create_fmt", url.lastPathComponent, readable(PilotError.attachmentPending))
@@ -1404,7 +1404,8 @@ final class VaultModel {
                 if await applyPrimarySessionFailure(error, alertMessage: msg, revisionGuard: current) {
                     return (Array(urls[idx...]), activeJournalURL, proofRequired, true)
                 }
-                if await session.attachmentWriteState(item: itemID) == .pending {
+                let postState = await session.attachmentWriteState(item: itemID)
+                if postState == .pending || postState == .discardOnly {
                     activeJournalURL = url
                     if (error as? PilotError) == .wrongPassword { proofRequired = true }
                     return (Array(urls[idx...]), activeJournalURL, proofRequired, false)

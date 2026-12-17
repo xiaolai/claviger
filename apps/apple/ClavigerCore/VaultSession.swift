@@ -176,6 +176,7 @@ public actor VaultSession {
         var prompt: Prompt?
         var lease: CodeLease?
         var pendingAttachmentItemID: UUID?
+        var pendingAttachmentOwnerEligible = false
         var cachedAttachmentWriteSupport: (generation: UInt64, accountID: UUID, supported: Bool)?
         var inFlightAttachmentProbe: (generation: UInt64, accountID: UUID, task: Task<Bool, Never>)?
         #if CLAVIGER_FIXTURE_BUILD
@@ -276,6 +277,7 @@ public actor VaultSession {
         let itemsMap: [UUID: DecryptedVault.Item]
         let healthIDs: (weak: Set<UUID>, reused: Set<UUID>)
         let pendingAttachmentItemID: UUID?
+        let pendingAttachmentOwnerEligible: Bool
         if let active {
             itemsMap = Dictionary(active.vault.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             healthIDs = Self.passwordHealthIDs(in: active.vault.items)
@@ -284,16 +286,20 @@ public actor VaultSession {
                 if journal.retained {
                     let keyID = (stored?.snapshot.payload).flatMap { try? SyncMetadata.validated($0).userDecryption?.userKeyId }
                     pendingAttachmentItemID = (try? journal.read(key: active.key, keyID: keyID))?.plan.item
+                    pendingAttachmentOwnerEligible = pendingAttachmentItemID.flatMap { itemsMap[$0] }.map { $0.organizationId == nil } ?? false
                 } else {
                     pendingAttachmentItemID = nil
+                    pendingAttachmentOwnerEligible = false
                 }
             } else {
                 pendingAttachmentItemID = nil
+                pendingAttachmentOwnerEligible = false
             }
         } else {
             itemsMap = [:]
             healthIDs = ([], [])
             pendingAttachmentItemID = nil
+            pendingAttachmentOwnerEligible = false
         }
         let cancelledTask: Task<Bool, Never>? = syncReadLock.withLock { state in
             state.isBusy = currentBusy
@@ -311,6 +317,7 @@ public actor VaultSession {
                 state.isLocal = isLocal
                 state.account = account
                 state.pendingAttachmentItemID = pendingAttachmentItemID
+                state.pendingAttachmentOwnerEligible = pendingAttachmentOwnerEligible
                 state.cachedAttachmentWriteSupport = nil
             } else {
                 state.itemsByID.removeAll(keepingCapacity: false)
@@ -324,6 +331,7 @@ public actor VaultSession {
                 state.prompt = nil
                 state.lease = nil
                 state.pendingAttachmentItemID = nil
+                state.pendingAttachmentOwnerEligible = false
                 state.cachedAttachmentWriteSupport = nil
             }
             return priorProbe
@@ -3306,15 +3314,17 @@ public actor VaultSession {
         let check = syncReadLock.withLock { state -> (
             eligible: Bool,
             isStale: Bool,
+            hasAccess: Bool,
             isLocal: Bool,
             account: Account?,
             generation: UInt64,
             pendingItemID: UUID?,
+            ownerEligible: Bool,
             cached: Bool?,
             inFlight: Task<Bool, Never>?
         ) in
-            guard state.isOpen, state.hasAccess, let account = state.account else {
-                return (false, true, false, nil, state.syncGeneration, nil, nil, nil)
+            guard state.isOpen, let account = state.account else {
+                return (false, true, false, false, nil, state.syncGeneration, nil, false, nil, nil)
             }
             let eligible = (state.itemsByID[id]?.organizationId == nil) && (state.itemsByID[id] != nil)
             let cached = state.cachedAttachmentWriteSupport.flatMap {
@@ -3323,14 +3333,20 @@ public actor VaultSession {
             let inFlight = state.inFlightAttachmentProbe.flatMap {
                 $0.generation == state.syncGeneration && $0.accountID == account.id ? $0.task : nil
             }
-            return (eligible, state.isStale, account.isLocal, account, state.syncGeneration, state.pendingAttachmentItemID, cached, inFlight)
+            return (eligible, state.isStale, state.hasAccess, account.isLocal, account, state.syncGeneration, state.pendingAttachmentItemID, state.pendingAttachmentOwnerEligible, cached, inFlight)
         }
         guard let account = check.account else { return .unavailable }
         let journal = AttachmentRecoveryJournal(directory: storageDirectory, account: account)
         if journal.retained {
-            return (check.pendingItemID == id && check.eligible && !check.isStale) ? .pending : .discardOnly
+            if let pendingOwner = check.pendingItemID, check.ownerEligible {
+                if pendingOwner == id {
+                    return (!check.isStale && check.hasAccess) ? .pending : .discardOnly
+                }
+                return .unavailable
+            }
+            return .discardOnly
         }
-        guard !check.isStale, check.eligible else { return .unavailable }
+        guard check.hasAccess, !check.isStale, check.eligible else { return .unavailable }
         if check.isLocal { return .available }
         if let cached = check.cached {
             return cached ? .available : .unavailable
@@ -3413,7 +3429,10 @@ public actor VaultSession {
         }
         try AttachmentRecoveryJournal(directory: storage.directory, account: snapshot.account).clear()
         standardUploadRecovery.removeAll()
-        syncReadLock.withLock { $0.pendingAttachmentItemID = nil }
+        syncReadLock.withLock {
+            $0.pendingAttachmentItemID = nil
+            $0.pendingAttachmentOwnerEligible = false
+        }
         #else
         throw PilotError.unavailable
         #endif
@@ -3521,7 +3540,10 @@ public actor VaultSession {
         }
         try checked(running)
         try journal.clear()
-        syncReadLock.withLock { $0.pendingAttachmentItemID = nil }
+        syncReadLock.withLock {
+            $0.pendingAttachmentItemID = nil
+            $0.pendingAttachmentOwnerEligible = false
+        }
         _ok = true
         return (refreshed, changed, entry.plan.removal != nil)
         #else
@@ -3629,19 +3651,35 @@ public actor VaultSession {
         if Int(orphan.size) != pending.expectedEncryptedSize {
             verifiedPresent = false
         } else {
+            var locationResult: URL?
             do {
-                let location = try await transport.attachmentLocation(item: id, expected: orphan, token: token)
+                let resolved = try await transport.attachmentLocation(item: id, expected: orphan, token: token)
                 if let running { try checked(running) }
-                let downloaded = try await transport.attachmentBytes(location, size: pending.expectedEncryptedSize)
+                locationResult = resolved
+            } catch PilotError.unavailable {
                 if let running { try checked(running) }
-                verifiedPresent = downloaded.count == pending.expectedEncryptedSize
-                    && AttachmentWriteEncoding.digest(downloaded) == pending.expectedEncryptedDigest
-            } catch PilotError.unavailable, PilotError.attachmentIntegrity {
-                if let running { try checked(running) }
-                verifiedPresent = false
+                locationResult = nil
             } catch {
+                // Metadata/URL integrity errors before downloading bytes (e.g. missing url,
+                // header mismatch, bad URL format) must NOT be treated as proof of an empty file.
                 if let running { try checked(running) }
                 throw error
+            }
+            if let location = locationResult {
+                do {
+                    let downloaded = try await transport.attachmentBytes(location, size: pending.expectedEncryptedSize)
+                    if let running { try checked(running) }
+                    verifiedPresent = downloaded.count == pending.expectedEncryptedSize
+                        && AttachmentWriteEncoding.digest(downloaded) == pending.expectedEncryptedDigest
+                } catch PilotError.unavailable, PilotError.attachmentIntegrity {
+                    if let running { try checked(running) }
+                    verifiedPresent = false
+                } catch {
+                    if let running { try checked(running) }
+                    throw error
+                }
+            } else {
+                verifiedPresent = false
             }
         }
         if verifiedPresent {
@@ -3660,6 +3698,18 @@ public actor VaultSession {
         default:
             throw PilotError.network
         }
+    }
+
+    private func confirmStandardUploadSynced(
+        item id: UUID,
+        attachmentID: String,
+        expectedEncryptedSize: Int,
+        recoveryKey: String
+    ) throws {
+        let present = (try? item(id).attachments?.first(where: { $0.id == attachmentID }))
+            .map { $0.encryptedSize == expectedEncryptedSize } == true
+        guard present else { throw PilotError.editConflict }
+        standardUploadRecovery.removeValue(forKey: recoveryKey)
     }
 
     private func performStandardAttachmentChange(
@@ -3685,10 +3735,12 @@ public actor VaultSession {
                     if pending.committedOnServer {
                         finish(running)
                         let refreshed = try await sync()
-                        standardUploadRecovery.removeValue(forKey: recoveryKey)
-                        let present = (try? item(id).attachments?.first(where: { $0.id == pending.attachmentID }))
-                            .map { $0.encryptedSize == pending.expectedEncryptedSize } == true
-                        guard present else { throw PilotError.editConflict }
+                        try confirmStandardUploadSynced(
+                            item: id,
+                            attachmentID: pending.attachmentID,
+                            expectedEncryptedSize: pending.expectedEncryptedSize,
+                            recoveryKey: recoveryKey
+                        )
                         return (refreshed, pending.attachmentID, false)
                     }
                     let base = try await readValidatedStandardCipherForAttachmentWrite(
@@ -3713,17 +3765,46 @@ public actor VaultSession {
                         if resolution == .verifiedPresent {
                             finish(running)
                             let refreshed = try await sync()
-                            standardUploadRecovery.removeValue(forKey: recoveryKey)
-                            let present = (try? item(id).attachments?.first(where: { $0.id == pending.attachmentID }))
-                                .map { $0.encryptedSize == pending.expectedEncryptedSize } == true
-                            guard present else { throw PilotError.editConflict }
+                            try confirmStandardUploadSynced(
+                                item: id,
+                                attachmentID: pending.attachmentID,
+                                expectedEncryptedSize: pending.expectedEncryptedSize,
+                                recoveryKey: recoveryKey
+                            )
                             return (refreshed, pending.attachmentID, false)
                         }
                     } else {
                         standardUploadRecovery.removeValue(forKey: recoveryKey)
                     }
-                } else {
+                } else if pending.committedOnServer {
                     standardUploadRecovery.removeValue(forKey: recoveryKey)
+                } else {
+                    let base = try await readValidatedStandardCipherForAttachmentWrite(
+                        id,
+                        original: original,
+                        using: transport,
+                        token: token,
+                        keyID: keyID,
+                        running: running
+                    )
+                    let liveCipher = try wireDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: base.cipher)
+                    if let orphan = liveCipher.attachments?.first(where: { $0.id == pending.attachmentID }) {
+                        let resolution = try await resolveUnconfirmedStandardUpload(
+                            item: id,
+                            recoveryKey: recoveryKey,
+                            orphan: orphan,
+                            pending: pending,
+                            token: token,
+                            transport: transport,
+                            running: running
+                        )
+                        if resolution == .verifiedPresent {
+                            // Previous file bytes committed intact; safe to drop old dedup key and upload edited file.
+                            standardUploadRecovery.removeValue(forKey: recoveryKey)
+                        }
+                    } else {
+                        standardUploadRecovery.removeValue(forKey: recoveryKey)
+                    }
                 }
             }
             let base = try await readValidatedStandardCipherForAttachmentWrite(
@@ -3783,10 +3864,12 @@ public actor VaultSession {
             )
             finish(running)
             let refreshed = try await sync()
-            standardUploadRecovery.removeValue(forKey: recoveryKey)
-            let syncedMatch = (try? item(id).attachments?.first(where: { $0.id == attachmentID }))
-                .map { $0.encryptedSize == bytes.count } == true
-            guard syncedMatch else { throw PilotError.editConflict }
+            try confirmStandardUploadSynced(
+                item: id,
+                attachmentID: attachmentID,
+                expectedEncryptedSize: bytes.count,
+                recoveryKey: recoveryKey
+            )
             return (refreshed, attachmentID, false)
         case .remove(let attachmentID):
             try await validateStandardAttachmentRemoval(
@@ -4830,6 +4913,13 @@ public actor VaultSession {
             state.cachedAttachmentWriteSupport = nil
             state.inFlightAttachmentProbe?.task.cancel()
             state.inFlightAttachmentProbe = nil
+        }
+    }
+
+    public nonisolated func fixtureSetHasAccessForTesting(_ hasAccess: Bool) {
+        syncReadLock.withLock { state in
+            state.hasAccess = hasAccess
+            state.syncGeneration &+= 1
         }
     }
 

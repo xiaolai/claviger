@@ -1107,11 +1107,13 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     var syncCalls = 0
     var prepareEditCalls = 0
     var saveEditCalls = 0
+    var cancelCalls = 0
     var nextCreateOutcome: ItemCreation = .available
     var createdID = UUID()
     var totpSaveError: Error?
     var syncError: Error?
     var onAwaitHook: (() -> Void)?
+    var onPrepareHook: (() -> Void)?
 
     private func presentation(creation: ItemCreation) -> VaultPresentation {
         VaultPresentation(
@@ -1145,6 +1147,7 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
 
     func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft {
         prepareEditCalls += 1
+        onPrepareHook?()
         return ItemEditDraft(
             id: UUID(), kind: .login, name: "Login", notes: nil, username: "u", password: "p",
             totp: nil, uris: [], cardFields: [:], identityFields: [:], sshFields: [:], customFields: [],
@@ -1158,7 +1161,9 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
         return presentation(creation: .saved(createdID))
     }
 
-    func cancelItemEdit(_ ticket: UUID) async {}
+    func cancelItemEdit(_ ticket: UUID) async {
+        cancelCalls += 1
+    }
 }
 
 @MainActor
@@ -1280,6 +1285,23 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     #expect(resumed == .completed)
     #expect(c5.createCalls == 1)
     #expect(c5.saveEditCalls == 1)
+
+    // 6. Locking during prepareItemEdit aborts cleanly, cancels the draft, and never calls saveItemEdits.
+    let c6 = MockMobileCreateClient()
+    c6.nextCreateOutcome = .saved(c6.createdID)
+    var validDuringPrepare = true
+    c6.onPrepareHook = { validDuringPrepare = false }
+    let lockDuringPrepareOutcome = await MobileCreateExecutor.execute(
+        client: c6, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { validDuringPrepare }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(lockDuringPrepareOutcome == .failed)
+    #expect(c6.prepareEditCalls == 1)
+    #expect(c6.saveEditCalls == 0)
+    #expect(c6.cancelCalls == 1)
 }
 
 @Test func attachmentWriteStateReturnsDiscardOnlyForCorruptedAndOrphanedJournals() async throws {
@@ -1302,16 +1324,23 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     let vaultKey = try #require(await session.currentKeyForTesting)
     let journal = AttachmentRecoveryJournal(directory: stateDir, account: account)
 
-    // 1. Corrupted/unreadable journal surfaces .discardOnly on active items and clears cleanly via discardAttachmentRecovery().
+    // 1. Corrupted/unreadable journal surfaces .discardOnly (even offline with hasAccess == false)
+    // and clears cleanly via discardAttachmentRecovery().
     try Data("corrupt-unreadable-journal".utf8).write(to: journal.path)
     await session.lock()
     _ = try await session.openLocalVault(at: vaultURL, password: password)
     #expect(await session.attachmentWriteState(item: hostID) == .discardOnly)
+    #if CLAVIGER_FIXTURE_BUILD
+    session.fixtureSetHasAccessForTesting(false)
+    #expect(await session.attachmentWriteState(item: hostID) == .discardOnly)
+    session.fixtureSetHasAccessForTesting(true)
+    #endif
     try await session.discardAttachmentRecovery()
     #expect(!journal.retained)
     #expect(await session.attachmentWriteState(item: hostID) == .available)
 
-    // 2. Orphaned journal pointing to an item permanently deleted elsewhere surfaces .discardOnly and unblocks after discard.
+    // 2. While live owner secondID holds a valid journal, unrelated live item hostID returns .unavailable (never .discardOnly!).
+    // Once secondID is permanently deleted elsewhere and synced, hostID surfaces .discardOnly and unblocks after discard.
     let req = AttachmentMutationRequest(
         revision: String(repeating: "b", count: 64),
         encryptedByKeyId: nil,
@@ -1322,6 +1351,15 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
         bytes: Data()
     )
     try journal.write(entry, key: vaultKey)
+    _ = try await session.sync()
+    #expect(await session.attachmentWriteState(item: secondID) == .pending)
+    #expect(await session.attachmentWriteState(item: hostID) == .unavailable)
+    #if CLAVIGER_FIXTURE_BUILD
+    session.fixtureSetHasAccessForTesting(false)
+    #expect(await session.attachmentWriteState(item: secondID) == .discardOnly)
+    #expect(await session.attachmentWriteState(item: hostID) == .unavailable)
+    session.fixtureSetHasAccessForTesting(true)
+    #endif
 
     let external = VaultSession(stateDirectory: dir.appendingPathComponent("external"))
     _ = try await external.openLocalVault(at: vaultURL, password: password)
@@ -1329,7 +1367,8 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     _ = try await external.emptyTrash([secondID])
     try? await external.logOut()
 
-    _ = try await session.sync()
+    let syncedAfterExternalDelete = try await session.sync()
+    #expect(!syncedAfterExternalDelete.items.contains(where: { $0.id == secondID }))
     #expect(await session.attachmentWriteState(item: hostID) == .discardOnly)
     try await session.discardAttachmentRecovery()
     #expect(!journal.retained)
@@ -1412,10 +1451,21 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
         url: nil
     )
 
-    // 1. Transient network error during download verification preserves attachment & recovery entry without calling remove.
+    // 1. Pre-download location metadata/URL integrity error OR transient network download error preserves
+    // attachment & recovery entry WITHOUT calling removeStandardAttachment.
     let transport = MockStandardUploadTransport()
-    transport.downloadResult = .failure(PilotError.network)
+    transport.locationError = PilotError.attachmentIntegrity
     await session.setStandardUploadRecoveryForTesting(recoveryKey, pending: pending)
+    await #expect(throws: PilotError.attachmentIntegrity) {
+        _ = try await session.resolveUnconfirmedStandardUpload(
+            item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
+        )
+    }
+    #expect(transport.sendCalls.isEmpty)
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+
+    transport.locationError = nil
+    transport.downloadResult = .failure(PilotError.network)
     await #expect(throws: PilotError.network) {
         _ = try await session.resolveUnconfirmedStandardUpload(
             item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport

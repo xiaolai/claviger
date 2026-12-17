@@ -186,8 +186,29 @@ struct VaultWindow: View {
         .sheet(isPresented: $model.generatorOpen, onDismiss: { model.generatedPassword = "" }) {
             GeneratorView(model: model)
         }
-        .sheet(isPresented: $model.newItemOpen, onDismiss: { model.pendingOTPAuthPayload = nil }) {
+        .sheet(isPresented: $model.newItemOpen, onDismiss: {
+            if model.pendingOTPAuthPayload != nil,
+               model.phase == .open,
+               model.vault?.itemCreation == .available {
+                Task { @MainActor in
+                    if model.pendingOTPAuthPayload != nil,
+                       model.phase == .open,
+                       model.vault?.itemCreation == .available,
+                       !model.newItemOpen {
+                        model.newItemOpen = true
+                    }
+                }
+            }
+        }) {
             NewItemSheet(model: model, initialOTPAuth: model.pendingOTPAuthPayload)
+        }
+        .onChange(of: model.vault?.itemCreation) { _, state in
+            if state == .available,
+               model.pendingOTPAuthPayload != nil,
+               model.phase == .open,
+               !model.newItemOpen {
+                model.newItemOpen = true
+            }
         }
         .sheet(isPresented: $model.importWizardOpen) {
             VaultImportWizardSheet(model: model)
@@ -223,7 +244,7 @@ struct VaultWindow: View {
             Text(L10n("item.delete_perm.message"))
         }
         .confirmationDialog(L10n("item.trash.empty.title"), isPresented: $confirmEmptyTrash) {
-            let trashedTargets = allTrashTargets
+            let trashedTargets = permanentlyDeletableTrashTargets
             let totalTrashCount = trashedTargets.count
             Button(L10n("item.trash.empty.button_fmt", totalTrashCount), role: .destructive) {
                 model.emptyTrash(targets: trashedTargets)
@@ -231,7 +252,7 @@ struct VaultWindow: View {
             }
             Button(L10n("common.cancel"), role: .cancel) {}
         } message: {
-            Text(L10nPlural("trash.empty_confirm.message.count", count: trashCount))
+            Text(L10nPlural("trash.empty_confirm.message.count", count: permanentlyDeletableTrashTargets.count))
         }
     }
 
@@ -522,9 +543,11 @@ struct VaultWindow: View {
     }
 
     private var allTrashTargets: [WorkspaceInactiveItem] {
-        model.allWorkspaceInactiveItems.filter {
-            $0.item.state == .trash && model.supportsPermanentDelete(vaultID: $0.vaultID)
-        }
+        model.allWorkspaceInactiveItems.filter { $0.item.state == .trash }
+    }
+
+    private var permanentlyDeletableTrashTargets: [WorkspaceInactiveItem] {
+        allTrashTargets.filter { model.supportsPermanentDelete(vaultID: $0.vaultID) }
     }
 
     private var trashCount: Int {
@@ -1135,7 +1158,7 @@ struct VaultWindow: View {
             } else {
                 VStack(spacing: ClavigerMetrics.Spacing.none) {
                     if sidebar == .trash {
-                        let emptyTargets = allTrashTargets
+                        let emptyTargets = permanentlyDeletableTrashTargets
                         HStack {
                             Text(L10nPlural("trash.items_in_trash.count", count: inactiveItems.count))
                                 .font(.caption)
