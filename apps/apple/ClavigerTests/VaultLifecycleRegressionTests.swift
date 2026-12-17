@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import ClavigerCore
 
+#if CLAVIGER_WRITE_BUILD
 @Test func syncFailPreservesAndReloadsItemDetail() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -49,6 +50,7 @@ import Testing
     #expect(refreshedDetail.summary.name == "After Edit")
     #expect(refreshedDetail.fields.contains(where: { $0.id == "notes" }))
 }
+#endif
 
 @Test func lockTransitionAllowsBiometricAutoPromptAndUsesAsyncTouchID() throws {
     let thisFile = URL(fileURLWithPath: #filePath)
@@ -69,6 +71,7 @@ import Testing
     #expect(vaultStorage.contains("withCheckedThrowingContinuation"))
 }
 
+#if CLAVIGER_WRITE_BUILD
 @Test func healthReportCancellationNeverLeavesSpinnerStuck() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -137,6 +140,7 @@ import Testing
         Issue.record("Expected PilotError.locked after lock")
     } catch PilotError.locked {}
 }
+#endif
 
 @Test func titlebarConfiguratorAndSearchableAvoidPerFrameFeedbackLoop() throws {
     let thisFile = URL(fileURLWithPath: #filePath)
@@ -201,6 +205,7 @@ import Testing
     #expect(presentation.trashCount == 2)
 }
 
+#if CLAVIGER_FIXTURE_BUILD && CLAVIGER_WRITE_BUILD
 @Test func copyWorksWhileBackgroundSyncIsActive() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -266,6 +271,7 @@ import Testing
     #expect(draft.name == "Sync Edit Login")
     #expect(draft.username == "edit-user@example.com")
 }
+#endif
 
 private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     let standardCipherJSON: Data
@@ -391,3 +397,86 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     #expect(!viewSource.contains("@FocusState"))
     #expect(!viewSource.contains(".focused("))
 }
+
+@Test func stage2SimplificationAndRoutingContractsHold() throws {
+    let thisFile = URL(fileURLWithPath: #filePath)
+    let appleDir = thisFile.deletingLastPathComponent().deletingLastPathComponent()
+
+    let vaultWindow = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultWindow.swift"), encoding: .utf8)
+    #expect(vaultWindow.contains("struct CopiedCuePillView"))
+    #expect(vaultWindow.contains("enum ItemFormSpecs"))
+    #expect(vaultWindow.contains("struct LoginPasswordInputGroup"))
+    #expect(vaultWindow.contains("struct WebsiteURIsSection"))
+    #expect(vaultWindow.contains("struct CustomFieldsEditorSection"))
+    #expect(vaultWindow.contains("syncStatusPopoverContent(for:"))
+    #expect(vaultWindow.contains("TimestampParser.parse"))
+    #expect(vaultWindow.contains("!uris.allSatisfy"))
+    #expect(vaultWindow.contains("pendingAttachments: pendingAttachments"))
+
+    let vaultModel = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultModel.swift"), encoding: .utf8)
+    #expect(vaultModel.contains("private func owningSession(for itemID: UUID)"))
+    #expect(vaultModel.contains("activeAuthorizationSession"))
+    #expect(vaultModel.contains("activeCodeLeaseSession"))
+    #expect(vaultModel.contains("activeEditDraftSessions"))
+    #expect(vaultModel.contains("LocalVaultEnvelope.coordinatedRead"))
+    #expect(vaultModel.contains("FileManager.default.removeItem(at: storageDir)"))
+    #expect(vaultModel.contains("await session.cancelItemEdit(activeDraftID)"))
+
+    let clavigerApp = try String(contentsOf: appleDir.appendingPathComponent("Claviger/ClavigerApp.swift"), encoding: .utf8)
+    #expect(clavigerApp.contains(".disabled(model.phase != .open || model.isLocalVault)"))
+
+    let mobileVault = try String(contentsOf: appleDir.appendingPathComponent("Mobile/MobileVault.swift"), encoding: .utf8)
+    #expect(mobileVault.contains("await core.cancelItemEdit(draft.id)"))
+
+    let scanner = try String(contentsOf: appleDir.appendingPathComponent("Mobile/MobileOTPQRScanner.swift"), encoding: .utf8)
+    #expect(scanner.contains("dismantleUIViewController"))
+}
+
+#if CLAVIGER_WRITE_BUILD
+@Test func secondaryLocalSessionLifecycleIsIsolatedAndURIEditsNormalizeLeadingBlanks() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-multivault-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let fastKDF = LocalVaultKDF(type: 0, iterations: 5000)
+    let primary = VaultSession(stateDirectory: dir.appendingPathComponent("primary-state"))
+    let secondary = VaultSession(stateDirectory: dir.appendingPathComponent("secondary-state"))
+
+    _ = try await primary.createLocalVault(
+        at: dir.appendingPathComponent("primary.claviger"),
+        password: "primary-password-123",
+        kdf: fastKDF
+    )
+    _ = try await secondary.createLocalVault(
+        at: dir.appendingPathComponent("secondary.claviger"),
+        password: "secondary-password-123",
+        kdf: fastKDF
+    )
+
+    let createdSecondary = try await secondary.createItem(
+        name: "Mounted Vault Login",
+        notes: "initial",
+        details: .login(NewLogin(username: "sec@example.com", password: "sec-password-123", website: ""))
+    )
+    let secItemID = try #require(createdSecondary.items.first?.id)
+    _ = try await secondary.acknowledgeCreate()
+
+    let draft = try await secondary.prepareItemEdit(item: secItemID, passwordProof: nil)
+    let edited = try await secondary.saveItemEdits(draft.id, changes: [
+        .uris([EditableURI(uri: "https://mounted.example.com", match: nil)])
+    ])
+    #expect(edited.items.first(where: { $0.id == secItemID })?.name == "Mounted Vault Login")
+    let detail = try await secondary.detail(for: secItemID)
+    #expect(detail.fields.contains(where: { $0.value == "https://mounted.example.com" }))
+    #expect(try await primary.presentation().items.isEmpty)
+
+    let trashed = try await secondary.changeItemLifecycle(secItemID, action: .trash, password: "secondary-password-123")
+    #expect(trashed.items.isEmpty)
+    #expect(trashed.inactive.contains(where: { $0.id == secItemID && $0.state == .trash }))
+
+    let deleted = try await secondary.permanentDelete(secItemID)
+    #expect(deleted.inactive.isEmpty)
+    await secondary.lock()
+    await primary.lock()
+}
+#endif

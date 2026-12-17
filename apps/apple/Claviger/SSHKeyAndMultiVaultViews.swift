@@ -13,6 +13,7 @@ struct SSHKeyEditorSection: View {
     @State private var statusMessage: String?
     @State private var errorMessage: String?
     @State private var copiedPublicKey = false
+    @State private var copyResetTask: Task<Void, Never>?
 
     var body: some View {
         Section(L10n("item.kind.ssh_key")) {
@@ -57,8 +58,10 @@ struct SSHKeyEditorSection: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(publicKey, forType: .string)
                         copiedPublicKey = true
-                        Task {
+                        copyResetTask?.cancel()
+                        copyResetTask = Task {
                             try? await Task.sleep(for: .seconds(1.8))
+                            guard !Task.isCancelled else { return }
                             copiedPublicKey = false
                         }
                     }
@@ -108,6 +111,10 @@ struct SSHKeyEditorSection: View {
                     .foregroundStyle(.red)
             }
         }
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
+        }
     }
 
     private func generateKey(_ algorithm: SSHKeyAlgorithm) {
@@ -150,7 +157,11 @@ struct SSHKeyEditorSection: View {
 
     private func refreshInspectionFromPrivateKey() {
         let trimmed = privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let inspected = try? SSHKeySupport.inspect(trimmed) else { return }
+        if trimmed.isEmpty {
+            fingerprint = ""
+            return
+        }
+        guard let inspected = try? SSHKeySupport.inspect(trimmed) else { return }
         if publicKey.isEmpty { publicKey = inspected.publicKey }
         fingerprint = inspected.keyFingerprint
     }

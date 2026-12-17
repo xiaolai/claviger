@@ -198,6 +198,24 @@ struct AppleP1P2FeatureTests {
         #expect(revoked["ok"] as? Bool == false)
     }
 
+    @Test("Biometric CLI grant rejects issuance if vault locks during authorization")
+    func cliSessionGrantRejectsLockDuringBiometricPrompt() throws {
+        let sockPath = "/tmp/clv-apple-lockrace-\(getpid())-\(UInt32.random(in: 1000...9999)).sock"
+        defer { _ = unlink(sockPath) }
+
+        let server = BiometricCLIAgentServer(socketPath: sockPath)
+        let delegate = LockRaceMockBiometricCLIDelegate()
+        try server.start(delegate: delegate)
+        defer { server.stop() }
+
+        let grant = try sendFramedRPC(socketPath: sockPath, body: [
+            "version": 1, "id": "1", "method": "cli_session_grant", "params": [:]
+        ])
+        #expect(grant["ok"] as? Bool == false)
+        let err = try #require(grant["error"] as? String)
+        #expect(err.lowercased().contains("locked"))
+    }
+
     @Test("Multi-Vault workspace merges All Vaults, scopes cleanly, and aggregates tags")
     func multiVaultWorkspaceScoping() {
         let primaryItem = ItemSummary(
@@ -256,6 +274,7 @@ struct AppleP1P2FeatureTests {
         #expect((st.st_mode & 0o777) == 0o600)
     }
 
+    #if CLAVIGER_WRITE_BUILD
     @Test("SSH keygen/inspect FFI and real ItemKind.sshKey (type 5) create/edit round-trip on local .claviger vault")
     func sshKeygenAndVaultRoundtrip() async throws {
         let ed = try SSHKeySupport.generate(algorithm: .ed25519, comment: "bastion@example")
@@ -305,6 +324,7 @@ struct AppleP1P2FeatureTests {
         let updatedItem = try #require(updated.items.first(where: { $0.id == savedItem.id }))
         #expect(updatedItem.subtitle == ecdsa.keyFingerprint)
     }
+    #endif
 }
 
 private final class LockedPrefixRecorder: @unchecked Sendable {
@@ -318,6 +338,24 @@ private final class LockedPrefixRecorder: @unchecked Sendable {
     var prefixes: [String] {
         lock.withLock { values }
     }
+}
+
+private final class LockRaceMockBiometricCLIDelegate: BiometricCLIAgentDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var checks = 0
+
+    func authorizeBiometricGrant(reason: String) async -> Bool { true }
+
+    func isVaultUnlocked() async -> Bool {
+        lock.withLock {
+            checks += 1
+            return checks == 1
+        }
+    }
+
+    func listCLIItems() async -> Result<[BiometricCLIItemSummary], BiometricCLIError> { .failure(.locked) }
+    func getCLIItem(query: String, field: String?) async -> Result<BiometricCLIValue, BiometricCLIError> { .failure(.locked) }
+    func totpForCLIItem(itemID: UUID) async -> Result<BiometricCLITOTPResult, BiometricCLIError> { .failure(.locked) }
 }
 
 private final class MockBiometricCLIDelegate: BiometricCLIAgentDelegate, @unchecked Sendable {

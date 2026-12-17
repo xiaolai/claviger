@@ -11,6 +11,7 @@ final class ImportExportMigrationTests: XCTestCase {
         return dir
     }
 
+#if CLAVIGER_WRITE_BUILD
     /// B-01 + B-04: Full encrypted .claviger export requires master-password proof, writes 0600,
     /// and preserves 100% of secrets, URIs, notes, and folders on round-trip re-open.
     func testEncryptedVaultExportRequiresReauthWrites0600AndRoundTripsLosslessly() async throws {
@@ -123,6 +124,7 @@ final class ImportExportMigrationTests: XCTestCase {
         XCTAssertEqual(draft.username, "harmony@claviger.dev")
         await session.lock()
     }
+#endif
 
     /// B-10: Migration-safe validation for passkey-only logins, non-HTTPS URIs, and flexible cards.
     func testMigrationSafeItemValidation() {

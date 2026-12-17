@@ -64,14 +64,24 @@ struct MobileOTPFieldEditor: View {
             }
         }
         .sheet(isPresented: $scannerPresented) {
-            MobileQRScannerSheet { scanned in
-                if let payload = OTPAuthPayload.parse(scanned) {
-                    totp = payload.rawValue
-                    scanError = nil
-                } else {
-                    scanError = L10n("otp.error.invalid_scanned")
+            NavigationStack {
+                MobileQRScannerSheet { scanned in
+                    if let payload = OTPAuthPayload.parse(scanned) {
+                        totp = payload.rawValue
+                        scanError = nil
+                    } else {
+                        scanError = L10n("otp.error.invalid_scanned")
+                    }
+                    scannerPresented = false
                 }
-                scannerPresented = false
+                .ignoresSafeArea()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n("common.cancel")) {
+                            scannerPresented = false
+                        }
+                    }
+                }
             }
         }
         .onChange(of: selectedPhoto) {
@@ -135,11 +145,17 @@ struct MobileQRScannerSheet: UIViewControllerRepresentable {
             isHighlightingEnabled: true
         )
         controller.delegate = context.coordinator
-        try? controller.startScanning()
         return controller
     }
 
-    func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {
+        guard !uiViewController.isScanning else { return }
+        try? uiViewController.startScanning()
+    }
+
+    static func dismantleUIViewController(_ uiViewController: DataScannerViewController, coordinator: Coordinator) {
+        uiViewController.stopScanning()
+    }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let onScan: (String) -> Void

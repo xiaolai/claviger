@@ -9,7 +9,7 @@ public enum ItemCreation: Equatable, Sendable {
 public struct NewLogin: Sendable {
     let username: String
     let password: String
-    let website: String
+    public let website: String
     let hasTOTP: Bool
 
     public init(username: String, password: String, website: String, hasTOTP: Bool = false) {

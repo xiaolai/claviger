@@ -253,6 +253,7 @@ private final class SessionPasskeyMessagingDelegate: NativeMessagingVaultDelegat
     }
 }
 
+#if CLAVIGER_WRITE_BUILD
 @Test func localClavigerVaultPasskeyCreateAppend0600PermissionsAndQuickTypeSync() async throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-w2a-local-\(UUID().uuidString)", isDirectory: true)
     let stateDir = tempDir.appendingPathComponent("state", isDirectory: true)
@@ -355,6 +356,7 @@ private final class SessionPasskeyMessagingDelegate: NativeMessagingVaultDelegat
     #expect(await mockStore.passkeys.isEmpty)
     #expect(await mockStore.removeCalls == 1)
 }
+#endif
 
 @Test func stockVaultwardenPasskeyCreateAndUpdateFallbackUsesStandardCipherEndpoints() async throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-w2a-stock-\(UUID().uuidString)", isDirectory: true)

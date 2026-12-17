@@ -306,6 +306,9 @@ public final class BiometricCLIAgentServer: @unchecked Sendable {
             guard approved else {
                 return errorResponse(id: reqID, message: "Biometric authorization declined")
             }
+            guard await delegate.isVaultUnlocked() else {
+                return errorResponse(id: reqID, message: "Vault is locked")
+            }
             let token = issueGrantToken()
             return okResponse(id: reqID, result: [
                 "grantToken": token,

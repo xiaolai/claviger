@@ -106,6 +106,7 @@ struct SettingsDetailView: View {
     @State private var sshAgentActive = SSHKeySupport.isAgentSocketActive()
     @State private var copiedSSHSnippet = false
     @State private var copiedCLISnippet = false
+    @State private var copyFeedbackTasks: [String: Task<Void, Never>] = [:]
     @State private var biometricCLIRunning = BiometricCLIBridge.shared.isRunning
     #if !CLAVIGER_APP_STORE
     @State private var browserExtensionID = UserDefaults.standard.string(forKey: "pref.browserExtensionID") ?? ""
@@ -168,6 +169,10 @@ struct SettingsDetailView: View {
             if model.pinEnrolled { pinLengthChoice = model.pinLength }
             sshAgentActive = SSHKeySupport.isAgentSocketActive()
             biometricCLIRunning = BiometricCLIBridge.shared.isRunning
+        }
+        .onDisappear {
+            for task in copyFeedbackTasks.values { task.cancel() }
+            copyFeedbackTasks.removeAll()
         }
         .alert(L10n("settings.export.encrypted_title"), isPresented: $confirmExport) {
             SecureField(L10n("auth.master_password"), text: $exportPasswordProof)
@@ -848,8 +853,10 @@ struct SettingsDetailView: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(SSHKeySupport.shellExportSnippet, forType: .string)
                     copiedSSHSnippet = true
-                    Task {
+                    copyFeedbackTasks["ssh"]?.cancel()
+                    copyFeedbackTasks["ssh"] = Task {
                         try? await Task.sleep(for: .seconds(1.8))
+                        guard !Task.isCancelled else { return }
                         copiedSSHSnippet = false
                     }
                 }
@@ -892,8 +899,10 @@ struct SettingsDetailView: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString("claviger-cli list --biometric", forType: .string)
                     copiedCLISnippet = true
-                    Task {
+                    copyFeedbackTasks["cli"]?.cancel()
+                    copyFeedbackTasks["cli"] = Task {
                         try? await Task.sleep(for: .seconds(1.8))
+                        guard !Task.isCancelled else { return }
                         copiedCLISnippet = false
                     }
                 }
@@ -982,8 +991,10 @@ struct SettingsDetailView: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(ClavigerBuildInfo.copyableSummary, forType: .string)
                 copiedVersion = true
-                Task {
+                copyFeedbackTasks["version"]?.cancel()
+                copyFeedbackTasks["version"] = Task {
                     try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
                     copiedVersion = false
                 }
             }

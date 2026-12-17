@@ -533,8 +533,15 @@ private final class MobileSession {
                case .saved(let createdID) = view.itemCreation,
                !existingIDs.contains(createdID) {
                 let draft = try await core.prepareItemEdit(item: createdID, passwordProof: nil)
-                view = try await core.saveItemEdits(draft.id, changes: [.totp(totp)])
-                guard version == generation else { return false }
+                do {
+                    view = try await core.saveItemEdits(draft.id, changes: [.totp(totp)])
+                } catch {
+                    await core.cancelItemEdit(draft.id)
+                    throw error
+                }
+                if version != generation {
+                    return false
+                }
             }
             vault = view
             scheduleCredentialIndexing(for: view)

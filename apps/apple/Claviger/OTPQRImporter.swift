@@ -160,7 +160,7 @@ struct OTPFieldEditor: View {
         }
     }
 
-    private static func secureRemoveTemporaryFile(at url: URL, privateDir: URL) {
+    private nonisolated static func secureRemoveTemporaryFile(at url: URL, privateDir: URL) {
         if let handle = try? FileHandle(forWritingTo: url) {
             let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
             if fileSize > 0 {

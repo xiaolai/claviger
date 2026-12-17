@@ -431,7 +431,6 @@ struct VaultWindow: View {
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .padding(.top, ClavigerMetrics.Spacing.xs)
-            .controlSize(.large)
         }
         .frame(maxWidth: ClavigerMetrics.Sheet.authFormMaxWidth)
         .padding(ClavigerMetrics.Spacing.xxl)
@@ -1017,44 +1016,9 @@ struct VaultWindow: View {
                               ? (model.lastSyncError ?? L10n("vault.status.offline_hint"))
                               : L10n("vault.status.last_synced_fmt", ClavigerL10n.formatDate(vault.lastSync, dateStyle: .medium, timeStyle: .short)))
                         .popover(isPresented: $syncStatusPopover) {
-                            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
-                                Label(vault.stale ? L10n("vault.status.offline_snapshot") : L10n("vault.status.connected_synced"),
-                                      systemImage: vault.stale ? "clock.arrow.circlepath" : "checkmark.circle.fill")
-                                    .font(.headline)
-                                    .foregroundStyle(vault.stale ? Color.orange : Color.green)
-                                if !model.server.isEmpty {
-                                    Text(model.server)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Text(L10n("vault.status.last_sync_fmt", ClavigerL10n.formatDate(vault.lastSync, dateStyle: .medium, timeStyle: .short)))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                if vault.stale {
-                                    Text(model.lastSyncError ?? L10n("vault.status.offline_refresh_hint"))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                                    Button(L10n("vault.toolbar.sync_now"), systemImage: "arrow.clockwise") {
-                                        syncStatusPopover = false
-                                        model.sync()
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(model.pending || model.syncing)
-                                    if model.isLocalVault && vault.stale {
-                                        Button(L10n("auth.local.choose_file"), systemImage: "folder") {
-                                            syncStatusPopover = false
-                                            model.pickAndReconnectLocalVault()
-                                        }
-                                        .buttonStyle(.bordered)
-                                        .disabled(model.pending || model.syncing)
-                                    }
-                                }
-                            }
-                            .padding(ClavigerMetrics.Spacing.md)
-                            .frame(width: ClavigerMetrics.Popover.syncStatusWidth,
-                                   height: ClavigerMetrics.Popover.syncStatusHeight)
+                            syncStatusPopoverContent(for: vault)
+                                .frame(width: ClavigerMetrics.Popover.syncStatusWidth,
+                                       height: ClavigerMetrics.Popover.syncStatusHeight)
                         }
                         Spacer(minLength: ClavigerMetrics.Spacing.xs)
                         if vault.stale {
@@ -1079,6 +1043,45 @@ struct VaultWindow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private func syncStatusPopoverContent(for vault: VaultPresentation) -> some View {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.sm) {
+            Label(vault.stale ? L10n("vault.status.offline_snapshot") : L10n("vault.status.connected_synced"),
+                  systemImage: vault.stale ? "clock.arrow.circlepath" : "checkmark.circle.fill")
+                .font(.headline)
+                .foregroundStyle(vault.stale ? Color.orange : Color.green)
+            if !model.server.isEmpty {
+                Text(model.server)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(L10n("vault.status.last_sync_fmt", ClavigerL10n.formatDate(vault.lastSync, dateStyle: .medium, timeStyle: .short)))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if vault.stale {
+                Text(model.lastSyncError ?? L10n("vault.status.offline_refresh_hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                Button(L10n("vault.toolbar.sync_now"), systemImage: "arrow.clockwise") {
+                    syncStatusPopover = false
+                    model.sync()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.pending || model.syncing)
+                if model.isLocalVault && vault.stale {
+                    Button(L10n("auth.local.choose_file"), systemImage: "folder") {
+                        syncStatusPopover = false
+                        model.pickAndReconnectLocalVault()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.pending || model.syncing)
+                }
+            }
+        }
+        .padding(ClavigerMetrics.Spacing.md)
     }
 
     @ViewBuilder
@@ -1946,6 +1949,22 @@ private struct ItemInspectorView: View {
     }
 }
 
+private struct CopiedCuePillView: View {
+    var body: some View {
+        HStack(spacing: ClavigerMetrics.Spacing.xs) {
+            Image(systemName: "checkmark")
+                .font(.caption2.weight(.semibold))
+            Text(L10n("item.cue.copied"))
+                .font(.caption2.weight(.medium))
+        }
+        .foregroundStyle(Color.green)
+        .padding(.horizontal, ClavigerMetrics.Spacing.tight)
+        .padding(.vertical, ClavigerMetrics.Spacing.xxs)
+        .background(Capsule().fill(Color.green.opacity(ClavigerMetrics.Opacity.badgeTint)))
+        .fixedSize()
+    }
+}
+
 private struct InspectorFieldRow: View {
     let field: ItemField
     let itemID: UUID
@@ -2006,9 +2025,10 @@ private struct InspectorFieldRow: View {
                 valueContent
 
                 if justCopied {
-                    copiedCueView
+                    CopiedCuePillView()
+                        .accessibilityIdentifier("copied-cue-\(field.id)")
                         .transition(.opacity)
-                } else if isHovered && !isNotesField {
+                } else if isHovered && canTapOrCopyRow {
                     hoverCueView
                         .transition(.opacity)
                 }
@@ -2031,8 +2051,8 @@ private struct InspectorFieldRow: View {
         }
         .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
         .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .background(hoverBackgroundColor)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .animation(.easeOut(duration: 0.12), value: justCopied)
@@ -2041,18 +2061,18 @@ private struct InspectorFieldRow: View {
             handleHover(hovering)
         }
         .onTapGesture {
-            guard !isNotesField else { return }
+            guard canTapOrCopyRow else { return }
             triggerCopy()
         }
-        .focusable(!isNotesField)
+        .focusable(canTapOrCopyRow)
         .focusEffectDisabled()
         .onKeyPress(.return) {
-            guard !isNotesField else { return .ignored }
+            guard canTapOrCopyRow else { return .ignored }
             triggerCopy()
             return .handled
         }
         .onKeyPress(.space) {
-            guard !isNotesField else { return .ignored }
+            guard canTapOrCopyRow else { return .ignored }
             triggerCopy()
             return .handled
         }
@@ -2157,19 +2177,8 @@ private struct InspectorFieldRow: View {
         }
     }
 
-    private var copiedCueView: some View {
-        HStack(spacing: ClavigerMetrics.Spacing.xs) {
-            Image(systemName: "checkmark")
-                .font(.caption2.weight(.semibold))
-            Text(L10n("item.cue.copied"))
-                .font(.caption2.weight(.medium))
-        }
-        .foregroundStyle(Color.green)
-        .padding(.horizontal, ClavigerMetrics.Spacing.tight)
-        .padding(.vertical, ClavigerMetrics.Spacing.xxs)
-        .background(Capsule().fill(Color.green.opacity(ClavigerMetrics.Opacity.badgeTint)))
-        .fixedSize()
-        .accessibilityIdentifier("copied-cue-\(field.id)")
+    private var canTapOrCopyRow: Bool {
+        !isNotesField || (reprompt && field.secret && (shown ?? field.value) == nil)
     }
 
     @ViewBuilder
@@ -2444,11 +2453,23 @@ private struct PasswordHistoryRow: View {
         (hoverRevealed && !isLongSecret) || pinnedRevealed
     }
 
+    @MainActor
+    private enum TimestampParser {
+        static let fractional: ISO8601DateFormatter = {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return formatter
+        }()
+        static let plain = ISO8601DateFormatter()
+
+        static func parse(_ raw: String) -> Date? {
+            fractional.date(from: raw) ?? plain.date(from: raw)
+        }
+    }
+
     private var formattedDate: String {
         guard let raw = entry.lastUsedDate else { return L10n("item.field.previous_password") }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) {
+        if let date = TimestampParser.parse(raw) {
             return ClavigerL10n.formatDate(date, dateStyle: .medium, timeStyle: .short)
         }
         return raw
@@ -2473,18 +2494,8 @@ private struct PasswordHistoryRow: View {
                     .clavigerLTRData()
 
                 if justCopied {
-                    HStack(spacing: ClavigerMetrics.Spacing.xs) {
-                        Image(systemName: "checkmark")
-                            .font(.caption2.weight(.semibold))
-                        Text(L10n("item.cue.copied"))
-                            .font(.caption2.weight(.medium))
-                    }
-                    .foregroundStyle(Color.green)
-                    .padding(.horizontal, ClavigerMetrics.Spacing.tight)
-                    .padding(.vertical, ClavigerMetrics.Spacing.xxs)
-                    .background(Capsule().fill(Color.green.opacity(ClavigerMetrics.Opacity.badgeTint)))
-                    .fixedSize()
-                    .transition(.opacity)
+                    CopiedCuePillView()
+                        .transition(.opacity)
                 } else if isHovered {
                     Text(L10n("item.cue.click_to_copy"))
                         .font(.caption2)
@@ -2496,11 +2507,11 @@ private struct PasswordHistoryRow: View {
         }
         .padding(.horizontal, ClavigerMetrics.Spacing.xs)
         .padding(.vertical, ClavigerMetrics.Spacing.xxs)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: ClavigerMetrics.Radius.subtle, style: .continuous)
                 .fill((isHovered || justCopied) ? Color.primary.opacity(ClavigerMetrics.Opacity.rowHover) : .clear)
         )
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .animation(.easeOut(duration: 0.12), value: justCopied)
@@ -2656,18 +2667,8 @@ private struct TOTPRow: View {
                         .accessibilityIdentifier("item-totp")
 
                     if justCopied {
-                        HStack(spacing: ClavigerMetrics.Spacing.xs) {
-                            Image(systemName: "checkmark")
-                                .font(.caption2.weight(.semibold))
-                            Text(L10n("item.cue.copied"))
-                                .font(.caption2.weight(.medium))
-                        }
-                        .foregroundStyle(Color.green)
-                        .padding(.horizontal, ClavigerMetrics.Spacing.tight)
-                        .padding(.vertical, ClavigerMetrics.Spacing.xxs)
-                        .background(Capsule().fill(Color.green.opacity(ClavigerMetrics.Opacity.badgeTint)))
-                        .fixedSize()
-                        .transition(.opacity)
+                        CopiedCuePillView()
+                            .transition(.opacity)
                     } else if isHovered {
                         if reprompt && model.code == nil {
                             HStack(spacing: ClavigerMetrics.Spacing.xs) {
@@ -2691,8 +2692,8 @@ private struct TOTPRow: View {
             }
             .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
             .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .background((isHovered || justCopied) ? Color.primary.opacity(ClavigerMetrics.Opacity.rowHover) : .clear)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.12), value: isHovered)
             .animation(.easeOut(duration: 0.12), value: justCopied)
@@ -2924,6 +2925,172 @@ private enum QuickTemplate: String, CaseIterable, Identifiable {
     }
 }
 
+private enum ItemFormSpecs {
+    static var cardFields: [(key: String, label: String, secret: Bool)] {
+        [
+            ("cardholderName", L10n("item.field.cardholder_name"), false),
+            ("brand", L10n("item.field.card_brand"), false),
+            ("number", L10n("item.field.card_number"), true),
+            ("expMonth", L10n("item.field.exp_month"), false),
+            ("expYear", L10n("item.field.exp_year"), false),
+            ("code", L10n("item.field.security_code_cvv"), true),
+        ]
+    }
+
+    static var identityPrimary: [(key: String, label: String, secret: Bool)] {
+        [
+            ("title", L10n("item.field.title"), false),
+            ("firstName", L10n("item.field.first_name"), false),
+            ("middleName", L10n("item.field.middle_name"), false),
+            ("lastName", L10n("item.field.last_name"), false),
+            ("username", L10n("item.field.username"), false),
+            ("company", L10n("item.field.company"), false),
+            ("email", L10n("item.field.email"), false),
+            ("phone", L10n("item.field.phone"), false),
+            ("ssn", L10n("item.field.ssn_full"), true),
+            ("passportNumber", L10n("item.field.passport_number"), true),
+            ("licenseNumber", L10n("item.field.license_number"), true),
+        ]
+    }
+
+    static var identityAddress: [(key: String, label: String)] {
+        [
+            ("address1", L10n("item.field.address_1")),
+            ("address2", L10n("item.field.address_2")),
+            ("address3", L10n("item.field.address_3")),
+            ("city", L10n("item.field.city")),
+            ("state", L10n("item.field.state_province")),
+            ("postalCode", L10n("item.field.postal_code")),
+            ("country", L10n("item.field.country")),
+        ]
+    }
+}
+
+private struct LoginPasswordInputGroup: View {
+    @Binding var password: String
+    @State private var showPassword = false
+    @State private var showGenerator = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.tight) {
+            HStack(spacing: ClavigerMetrics.Spacing.tight) {
+                if showPassword {
+                    TextField(L10n("item.field.password"), text: $password)
+                        .font(.body.monospaced())
+                } else {
+                    SecureField(L10n("item.field.password"), text: $password)
+                }
+                ClavigerIconButton(
+                    title: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
+                    systemName: showPassword ? "eye.slash" : "eye",
+                    helpText: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
+                    isEmphasized: showPassword
+                ) {
+                    showPassword.toggle()
+                }
+                Button(L10n("editor.generate_password"), systemImage: "dice") {
+                    showGenerator.toggle()
+                }
+                .clavigerIconAction()
+                .help(L10n("editor.generate_password"))
+                .accessibilityLabel(L10n("editor.generate_password"))
+                .popover(isPresented: $showGenerator) {
+                    InlineGeneratorPopover(password: $password, showPassword: $showPassword)
+                        .frame(width: ClavigerMetrics.Popover.generatorWidth,
+                               height: ClavigerMetrics.Popover.generatorHeight)
+                }
+            }
+            PasswordStrengthMeter(password: password)
+        }
+    }
+}
+
+private struct WebsiteURIsSection: View {
+    @Binding var uris: [EditableURI]
+
+    var body: some View {
+        Section(L10n("item.section.websites")) {
+            ForEach($uris) { $entry in
+                HStack(spacing: ClavigerMetrics.Spacing.tight) {
+                    TextField(L10n("item.section.website"), text: $entry.uri, prompt: Text("https://example.com"))
+                        .clavigerLTRData()
+                    URIMatchPicker(match: $entry.match)
+                    ClavigerIconButton(
+                        title: L10n("editor.remove_website"),
+                        systemName: "minus.circle",
+                        helpText: L10n("editor.remove_website")
+                    ) {
+                        uris.removeAll { $0.id == entry.id }
+                    }
+                }
+            }
+            Button(L10n("editor.add_website"), systemImage: "plus") {
+                uris.append(EditableURI(uri: "", match: ClavigerPreferences.shared.defaultURIMatch))
+            }
+        }
+    }
+}
+
+private struct CustomFieldsEditorSection: View {
+    let kind: ItemKind
+    @Binding var customFields: [EditableCustomField]
+
+    var body: some View {
+        Section(L10n("item.section.custom_fields")) {
+            let linkedOptions = EditableCustomField.linkedFieldOptions(for: kind)
+            ForEach($customFields) { $field in
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
+                    HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                        TextField(L10n("common.name"), text: $field.name)
+                            .layoutPriority(1)
+                        Picker(L10n("common.type"), selection: $field.type) {
+                            Text(L10n("editor.field.text")).tag(0)
+                            Text(L10n("editor.field.hidden")).tag(1)
+                            Text(L10n("editor.field.boolean")).tag(2)
+                            if !linkedOptions.isEmpty {
+                                Text(L10n("editor.field.linked")).tag(3)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
+                        ClavigerIconButton(
+                            title: L10n("editor.field.delete"),
+                            systemName: "trash",
+                            helpText: L10n("editor.field.delete")
+                        ) {
+                            customFields.removeAll { $0.id == field.id }
+                        }
+                    }
+                    if field.type == 3, !linkedOptions.isEmpty {
+                        Picker(L10n("editor.field.linked_field"), selection: Binding(
+                            get: { field.linkedId ?? linkedOptions[0].id },
+                            set: { field.linkedId = $0 }
+                        )) {
+                            ForEach(linkedOptions, id: \.id) { opt in
+                                Text(opt.label).tag(opt.id)
+                            }
+                        }
+                        .labelsHidden()
+                    } else if field.type == 2 {
+                        Toggle(L10n("common.enabled"), isOn: Binding(
+                            get: { field.value == "true" },
+                            set: { field.value = $0 ? "true" : "false" }
+                        ))
+                    } else if field.type == 1 {
+                        SecureField(L10n("common.value"), text: $field.value)
+                    } else {
+                        TextField(L10n("common.value"), text: $field.value)
+                    }
+                }
+                .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
+            }
+            Button(L10n("editor.field.add"), systemImage: "plus") {
+                customFields.append(EditableCustomField(name: "", value: "", type: 0))
+            }
+        }
+    }
+}
+
 private struct NewItemSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: VaultModel
@@ -2934,8 +3101,6 @@ private struct NewItemSheet: View {
     @State private var reprompt = false
     @State private var username = ""
     @State private var password = ""
-    @State private var showPassword = false
-    @State private var showGenerator = false
     @State private var totp = ""
     @State private var uris: [EditableURI] = [EditableURI(uri: "", match: ClavigerPreferences.shared.defaultURIMatch)]
     @State private var cardFields: [String: String] = [:]
@@ -2960,6 +3125,7 @@ private struct NewItemSheet: View {
 
     private var hasUnsavedInput: Bool {
         !name.isEmpty || !username.isEmpty || !password.isEmpty || !totp.isEmpty || !notes.isEmpty ||
+        !uris.allSatisfy { $0.uri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ||
         !cardFields.values.allSatisfy(\.isEmpty) || !identityFields.values.allSatisfy(\.isEmpty) ||
         !sshPrivateKey.isEmpty || !sshPublicKey.isEmpty || !tags.isEmpty ||
         !customFields.isEmpty || !pendingAttachments.isEmpty
@@ -3021,90 +3187,36 @@ private struct NewItemSheet: View {
                 case .login:
                     Section(L10n("item.section.credentials")) {
                         TextField(L10n("item.field.username"), text: $username)
-                        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.tight) {
-                            HStack(spacing: ClavigerMetrics.Spacing.tight) {
-                                if showPassword {
-                                    TextField(L10n("item.field.password"), text: $password)
-                                        .font(.body.monospaced())
-                                } else {
-                                    SecureField(L10n("item.field.password"), text: $password)
-                                }
-                                ClavigerIconButton(
-                                    title: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
-                                    systemName: showPassword ? "eye.slash" : "eye",
-                                    helpText: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
-                                    isEmphasized: showPassword
-                                ) {
-                                    showPassword.toggle()
-                                }
-                                Button(L10n("editor.generate_password"), systemImage: "dice") {
-                                    showGenerator.toggle()
-                                }
-                                .clavigerIconAction()
-                                .help(L10n("editor.generate_password"))
-                                .accessibilityLabel(L10n("editor.generate_password"))
-                                .popover(isPresented: $showGenerator) {
-                                    InlineGeneratorPopover(password: $password, showPassword: $showPassword)
-                                        .frame(width: ClavigerMetrics.Popover.generatorWidth,
-                                               height: ClavigerMetrics.Popover.generatorHeight)
-                                }
-                            }
-                            PasswordStrengthMeter(password: password)
-                        }
+                        LoginPasswordInputGroup(password: $password)
                         OTPFieldEditor(totp: $totp)
                     }
-                    Section(L10n("item.section.websites")) {
-                        ForEach($uris) { $entry in
-                            HStack(spacing: ClavigerMetrics.Spacing.tight) {
-                                TextField(L10n("item.section.website"), text: $entry.uri, prompt: Text("https://example.com"))
-                                    .clavigerLTRData()
-                                URIMatchPicker(match: $entry.match)
-                                ClavigerIconButton(
-                                    title: L10n("editor.remove_website"),
-                                    systemName: "minus.circle",
-                                    helpText: L10n("editor.remove_website")
-                                ) {
-                                    uris.removeAll { $0.id == entry.id }
-                                }
-                            }
-                        }
-                        Button(L10n("editor.add_website"), systemImage: "plus") {
-                            uris.append(EditableURI(uri: "", match: ClavigerPreferences.shared.defaultURIMatch))
-                        }
-                    }
+                    WebsiteURIsSection(uris: $uris)
 
                 case .card:
                     Section(L10n("item.section.card_details")) {
-                        TextField(L10n("item.field.cardholder_name"), text: binding(for: $cardFields, key: "cardholderName"))
-                        TextField(L10n("item.field.card_brand"), text: binding(for: $cardFields, key: "brand"))
-                        SecureField(L10n("item.field.card_number"), text: binding(for: $cardFields, key: "number"))
-                        TextField(L10n("item.field.exp_month"), text: binding(for: $cardFields, key: "expMonth"))
-                        TextField(L10n("item.field.exp_year"), text: binding(for: $cardFields, key: "expYear"))
-                        SecureField(L10n("item.field.security_code_cvv"), text: binding(for: $cardFields, key: "code"))
+                        ForEach(ItemFormSpecs.cardFields, id: \.key) { spec in
+                            if spec.secret {
+                                SecureField(spec.label, text: binding(for: $cardFields, key: spec.key))
+                            } else {
+                                TextField(spec.label, text: binding(for: $cardFields, key: spec.key))
+                            }
+                        }
                     }
 
                 case .identity:
                     Section(L10n("item.kind.identity")) {
-                        TextField(L10n("item.field.title"), text: binding(for: $identityFields, key: "title"))
-                        TextField(L10n("item.field.first_name"), text: binding(for: $identityFields, key: "firstName"))
-                        TextField(L10n("item.field.middle_name"), text: binding(for: $identityFields, key: "middleName"))
-                        TextField(L10n("item.field.last_name"), text: binding(for: $identityFields, key: "lastName"))
-                        TextField(L10n("item.field.username"), text: binding(for: $identityFields, key: "username"))
-                        TextField(L10n("item.field.company"), text: binding(for: $identityFields, key: "company"))
-                        TextField(L10n("item.field.email"), text: binding(for: $identityFields, key: "email"))
-                        TextField(L10n("item.field.phone"), text: binding(for: $identityFields, key: "phone"))
-                        SecureField(L10n("item.field.ssn_full"), text: binding(for: $identityFields, key: "ssn"))
-                        SecureField(L10n("item.field.passport_number"), text: binding(for: $identityFields, key: "passportNumber"))
-                        SecureField(L10n("item.field.license_number"), text: binding(for: $identityFields, key: "licenseNumber"))
+                        ForEach(ItemFormSpecs.identityPrimary, id: \.key) { spec in
+                            if spec.secret {
+                                SecureField(spec.label, text: binding(for: $identityFields, key: spec.key))
+                            } else {
+                                TextField(spec.label, text: binding(for: $identityFields, key: spec.key))
+                            }
+                        }
                     }
                     Section(L10n("item.section.address")) {
-                        TextField(L10n("item.field.address_1"), text: binding(for: $identityFields, key: "address1"))
-                        TextField(L10n("item.field.address_2"), text: binding(for: $identityFields, key: "address2"))
-                        TextField(L10n("item.field.address_3"), text: binding(for: $identityFields, key: "address3"))
-                        TextField(L10n("item.field.city"), text: binding(for: $identityFields, key: "city"))
-                        TextField(L10n("item.field.state_province"), text: binding(for: $identityFields, key: "state"))
-                        TextField(L10n("item.field.postal_code"), text: binding(for: $identityFields, key: "postalCode"))
-                        TextField(L10n("item.field.country"), text: binding(for: $identityFields, key: "country"))
+                        ForEach(ItemFormSpecs.identityAddress, id: \.key) { spec in
+                            TextField(spec.label, text: binding(for: $identityFields, key: spec.key))
+                        }
                     }
 
                 case .sshKey:
@@ -3128,58 +3240,7 @@ private struct NewItemSheet: View {
                         .lineLimit(ClavigerMetrics.Control.notesMinLines...ClavigerMetrics.Control.notesMaxLines)
                 }
 
-                Section(L10n("item.section.custom_fields")) {
-                    let linkedOptions = EditableCustomField.linkedFieldOptions(for: kind)
-                    ForEach($customFields) { $field in
-                        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
-                            HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                                TextField(L10n("common.name"), text: $field.name)
-                                    .layoutPriority(1)
-                                Picker(L10n("common.type"), selection: $field.type) {
-                                    Text(L10n("editor.field.text")).tag(0)
-                                    Text(L10n("editor.field.hidden")).tag(1)
-                                    Text(L10n("editor.field.boolean")).tag(2)
-                                    if !linkedOptions.isEmpty {
-                                        Text(L10n("editor.field.linked")).tag(3)
-                                    }
-                                }
-                                .labelsHidden()
-                                .fixedSize(horizontal: true, vertical: false)
-                                ClavigerIconButton(
-                                    title: L10n("editor.field.delete"),
-                                    systemName: "trash",
-                                    helpText: L10n("editor.field.delete")
-                                ) {
-                                    customFields.removeAll { $0.id == field.id }
-                                }
-                            }
-                            if field.type == 3, !linkedOptions.isEmpty {
-                                Picker(L10n("editor.field.linked_field"), selection: Binding(
-                                    get: { field.linkedId ?? linkedOptions[0].id },
-                                    set: { field.linkedId = $0 }
-                                )) {
-                                    ForEach(linkedOptions, id: \.id) { opt in
-                                        Text(opt.label).tag(opt.id)
-                                    }
-                                }
-                                .labelsHidden()
-                            } else if field.type == 2 {
-                                Toggle(L10n("common.enabled"), isOn: Binding(
-                                    get: { field.value == "true" },
-                                    set: { field.value = $0 ? "true" : "false" }
-                                ))
-                            } else if field.type == 1 {
-                                SecureField(L10n("common.value"), text: $field.value)
-                            } else {
-                                TextField(L10n("common.value"), text: $field.value)
-                            }
-                        }
-                        .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
-                    }
-                    Button(L10n("editor.field.add"), systemImage: "plus") {
-                        customFields.append(EditableCustomField(name: "", value: "", type: 0))
-                    }
-                }
+                CustomFieldsEditorSection(kind: kind, customFields: $customFields)
 
                 Section(L10n("item.section.attachments")) {
                     if pendingAttachments.isEmpty {
@@ -3264,7 +3325,10 @@ private struct NewItemSheet: View {
         let details: NewItemDetails?
         switch kind {
         case .login:
-            let primaryWebsite = uris.first?.uri.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let primaryWebsite = uris
+                .lazy
+                .map { $0.uri.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? ""
             let hasTOTP = !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             details = .login(.init(username: username, password: password, website: primaryWebsite, hasTOTP: hasTOTP))
         case .card:
@@ -3287,7 +3351,8 @@ private struct NewItemSheet: View {
                     customFields: mergedFields,
                     folderID: folderID,
                     favorite: favorite,
-                    reprompt: reprompt
+                    reprompt: reprompt,
+                    pendingAttachments: pendingAttachments
                 )
                 if ok { dismiss() }
             }
@@ -3309,45 +3374,6 @@ private struct NewItemSheet: View {
 }
 
 private struct EditItemSheet: View {
-    private static var cardFieldSpecs: [(key: String, label: String, secret: Bool)] {
-        [
-            ("cardholderName", L10n("item.field.cardholder_name"), false),
-            ("brand", L10n("item.field.card_brand"), false),
-            ("number", L10n("item.field.card_number"), true),
-            ("expMonth", L10n("item.field.exp_month"), false),
-            ("expYear", L10n("item.field.exp_year"), false),
-            ("code", L10n("item.field.security_code_cvv"), true),
-        ]
-    }
-
-    private static var identityPrimarySpecs: [(key: String, label: String, secret: Bool)] {
-        [
-            ("title", L10n("item.field.title"), false),
-            ("firstName", L10n("item.field.first_name"), false),
-            ("middleName", L10n("item.field.middle_name"), false),
-            ("lastName", L10n("item.field.last_name"), false),
-            ("username", L10n("item.field.username"), false),
-            ("company", L10n("item.field.company"), false),
-            ("email", L10n("item.field.email"), false),
-            ("phone", L10n("item.field.phone"), false),
-            ("ssn", L10n("item.field.ssn_full"), true),
-            ("passportNumber", L10n("item.field.passport_number"), true),
-            ("licenseNumber", L10n("item.field.license_number"), true),
-        ]
-    }
-
-    private static var identityAddressSpecs: [(key: String, label: String)] {
-        [
-            ("address1", L10n("item.field.address_1")),
-            ("address2", L10n("item.field.address_2")),
-            ("address3", L10n("item.field.address_3")),
-            ("city", L10n("item.field.city")),
-            ("state", L10n("item.field.state_province")),
-            ("postalCode", L10n("item.field.postal_code")),
-            ("country", L10n("item.field.country")),
-        ]
-    }
-
     @Environment(\.dismiss) private var dismiss
     let model: VaultModel
     let itemID: UUID
@@ -3355,8 +3381,6 @@ private struct EditItemSheet: View {
     @State private var name = ""
     @State private var username = ""
     @State private var password = ""
-    @State private var showPassword = false
-    @State private var showGenerator = false
     @State private var totp = ""
     @State private var uris: [EditableURI] = []
     @State private var cardFields: [String: String] = [:]
@@ -3406,7 +3430,7 @@ private struct EditItemSheet: View {
                 changes.append(.uris(normalizedURIs))
             }
         case .card:
-            for spec in Self.cardFieldSpecs {
+            for spec in ItemFormSpecs.cardFields {
                 let current = cardFields[spec.key] ?? ""
                 let original = draft.cardFields[spec.key] ?? ""
                 if current != original {
@@ -3414,7 +3438,7 @@ private struct EditItemSheet: View {
                 }
             }
         case .identity:
-            let allIdentityKeys = Self.identityPrimarySpecs.map(\.key) + Self.identityAddressSpecs.map(\.key)
+            let allIdentityKeys = ItemFormSpecs.identityPrimary.map(\.key) + ItemFormSpecs.identityAddress.map(\.key)
             for key in allIdentityKeys {
                 let current = identityFields[key] ?? ""
                 let original = draft.identityFields[key] ?? ""
@@ -3501,64 +3525,14 @@ private struct EditItemSheet: View {
                     case .login:
                         Section(L10n("item.section.credentials")) {
                             TextField(L10n("item.field.username"), text: $username)
-                            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.tight) {
-                                HStack(spacing: ClavigerMetrics.Spacing.tight) {
-                                    if showPassword {
-                                        TextField(L10n("item.field.password"), text: $password)
-                                            .font(.body.monospaced())
-                                    } else {
-                                        SecureField(L10n("item.field.password"), text: $password)
-                                    }
-                                    ClavigerIconButton(
-                                        title: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
-                                        systemName: showPassword ? "eye.slash" : "eye",
-                                        helpText: showPassword ? L10n("editor.hide_password") : L10n("editor.show_password"),
-                                        isEmphasized: showPassword
-                                    ) {
-                                        showPassword.toggle()
-                                    }
-
-                                    Button(L10n("editor.generate_password"), systemImage: "dice") {
-                                        showGenerator.toggle()
-                                    }
-                                    .clavigerIconAction()
-                                    .help(L10n("editor.generate_password"))
-                                    .accessibilityLabel(L10n("editor.generate_password"))
-                                    .popover(isPresented: $showGenerator) {
-                                        InlineGeneratorPopover(password: $password, showPassword: $showPassword)
-                                            .frame(width: ClavigerMetrics.Popover.generatorWidth,
-                                                   height: ClavigerMetrics.Popover.generatorHeight)
-                                    }
-                                }
-                                PasswordStrengthMeter(password: password)
-                            }
+                            LoginPasswordInputGroup(password: $password)
                             OTPFieldEditor(totp: $totp)
                         }
-                        Section {
-                            ForEach($uris) { $entry in
-                                HStack(spacing: ClavigerMetrics.Spacing.tight) {
-                                    TextField(L10n("item.section.website"), text: $entry.uri, prompt: Text("https://example.com"))
-                                    .clavigerLTRData()
-                                    URIMatchPicker(match: $entry.match)
-                                    ClavigerIconButton(
-                                        title: L10n("editor.remove_website"),
-                                        systemName: "minus.circle",
-                                        helpText: L10n("editor.remove_website")
-                                    ) {
-                                        uris.removeAll { $0.id == entry.id }
-                                    }
-                                }
-                            }
-                            Button(L10n("editor.add_website"), systemImage: "plus") {
-                                uris.append(EditableURI(uri: "", match: ClavigerPreferences.shared.defaultURIMatch))
-                            }
-                        } header: {
-                            Text(L10n("item.section.websites"))
-                        }
+                        WebsiteURIsSection(uris: $uris)
 
                     case .card:
                         Section(L10n("item.section.card_details")) {
-                            ForEach(Self.cardFieldSpecs, id: \.key) { spec in
+                            ForEach(ItemFormSpecs.cardFields, id: \.key) { spec in
                                 if spec.secret {
                                     secretEditRow(label: spec.label, key: "card.\(spec.key)",
                                                   text: binding(for: $cardFields, key: spec.key))
@@ -3570,7 +3544,7 @@ private struct EditItemSheet: View {
 
                     case .identity:
                         Section(L10n("item.kind.identity")) {
-                            ForEach(Self.identityPrimarySpecs, id: \.key) { spec in
+                            ForEach(ItemFormSpecs.identityPrimary, id: \.key) { spec in
                                 if spec.secret {
                                     secretEditRow(label: spec.label, key: "identity.\(spec.key)",
                                                   text: binding(for: $identityFields, key: spec.key))
@@ -3580,7 +3554,7 @@ private struct EditItemSheet: View {
                             }
                         }
                         Section(L10n("item.section.address")) {
-                            ForEach(Self.identityAddressSpecs, id: \.key) { spec in
+                            ForEach(ItemFormSpecs.identityAddress, id: \.key) { spec in
                                 TextField(spec.label, text: binding(for: $identityFields, key: spec.key))
                             }
                         }
@@ -3606,58 +3580,7 @@ private struct EditItemSheet: View {
                             .lineLimit(ClavigerMetrics.Control.notesMinLines...ClavigerMetrics.Control.notesMaxLines)
                     }
 
-                    Section(L10n("item.section.custom_fields")) {
-                        let linkedOptions = EditableCustomField.linkedFieldOptions(for: draft.kind)
-                        ForEach($customFields) { $field in
-                            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
-                                HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                                    TextField(L10n("common.name"), text: $field.name)
-                                        .layoutPriority(1)
-                                    Picker(L10n("common.type"), selection: $field.type) {
-                                        Text(L10n("editor.field.text")).tag(0)
-                                        Text(L10n("editor.field.hidden")).tag(1)
-                                        Text(L10n("editor.field.boolean")).tag(2)
-                                        if !linkedOptions.isEmpty {
-                                            Text(L10n("editor.field.linked")).tag(3)
-                                        }
-                                    }
-                                    .labelsHidden()
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    ClavigerIconButton(
-                                        title: L10n("editor.field.delete"),
-                                        systemName: "trash",
-                                        helpText: L10n("editor.field.delete")
-                                    ) {
-                                        customFields.removeAll { $0.id == field.id }
-                                    }
-                                }
-                                if field.type == 3, !linkedOptions.isEmpty {
-                                    Picker(L10n("editor.field.linked_field"), selection: Binding(
-                                        get: { field.linkedId ?? linkedOptions[0].id },
-                                        set: { field.linkedId = $0 }
-                                    )) {
-                                        ForEach(linkedOptions, id: \.id) { opt in
-                                            Text(opt.label).tag(opt.id)
-                                        }
-                                    }
-                                    .labelsHidden()
-                                } else if field.type == 2 {
-                                    Toggle(L10n("common.enabled"), isOn: Binding(
-                                        get: { field.value == "true" },
-                                        set: { field.value = $0 ? "true" : "false" }
-                                    ))
-                                } else if field.type == 1 {
-                                    SecureField(L10n("common.value"), text: $field.value)
-                                } else {
-                                    TextField(L10n("common.value"), text: $field.value)
-                                }
-                            }
-                            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
-                        }
-                        Button(L10n("editor.field.add"), systemImage: "plus") {
-                            customFields.append(EditableCustomField(name: "", value: "", type: 0))
-                        }
-                    }
+                    CustomFieldsEditorSection(kind: draft.kind, customFields: $customFields)
 
                     if let detail = model.detail, detail.summary.id == itemID {
                         Section(L10n("item.section.attachments")) {

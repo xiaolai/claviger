@@ -6,7 +6,6 @@ import SwiftUI
 @MainActor
 final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
     static var explicitQuitFromMenuBar = false
-    private var closeObserver: NSObjectProtocol?
     private var keyMonitor: Any?
     private weak var vaultModel: VaultModel?
     private var openWindowHandler: (() -> Void)?
@@ -19,19 +18,23 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        closeObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let closing = notification.object as? NSWindow, Self.isMainVaultWindow(closing) else { return }
-            Task { @MainActor in
-                self?.hideToMenuBarIfNoVisibleMainWindows(excluding: closing)
-            }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWindowWillClose(_:)),
+            name: NSWindow.willCloseNotification,
+            object: nil
+        )
+    }
+
+    @objc private func handleWindowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, Self.isMainVaultWindow(closing) else { return }
+        Task { @MainActor in
+            self.hideToMenuBarIfNoVisibleMainWindows(excluding: closing)
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
         QuickAccessController.shared.shutdown()
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
@@ -464,6 +467,7 @@ struct ClavigerApp: App {
                 .keyboardShortcut("g")
                 .disabled(model.phase != .open)
                 Toggle(L10n("app.menu.live_sync"), isOn: Binding(get: { model.liveSync }, set: { model.liveSync = $0 }))
+                    .disabled(model.phase != .open || model.isLocalVault)
                 Button(L10n("app.menu.vault_health")) {
                     model.activity()
                     vaultHealthOpen = true
