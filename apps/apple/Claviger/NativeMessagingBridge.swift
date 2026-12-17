@@ -209,7 +209,7 @@ final class NativeMessagingBridge {
             return NativeMessagingSaveResult(saved: false, itemId: id, error: "An item edit is already in progress in Claviger Desktop")
         }
         do {
-            let draft = try await model.prepareItemEdit(id, password: nil)
+            let draft = try await model.prepareItemEdit(id, vaultID: nil, useExplicitVaultID: true, password: nil)
             do {
                 try await model.saveItemEdit(draft, change: .password(password))
                 return NativeMessagingSaveResult(saved: true, itemId: id)
@@ -248,7 +248,7 @@ final class NativeMessagingBridge {
         switch outcome {
         case .completed(let id):
             return NativeMessagingSaveResult(saved: true, itemId: id, error: nil)
-        case .partialFailure(let id, _, _, _):
+        case .partialFailure(let id, _, _, _, _, _, _):
             return NativeMessagingSaveResult(saved: false, itemId: id, error: model.alert)
         case .unconfirmedAttachmentsBlocked, .failed:
             return NativeMessagingSaveResult(saved: false, itemId: nil, error: model.alert)

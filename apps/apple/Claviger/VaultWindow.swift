@@ -53,10 +53,10 @@ struct VaultWindow: View {
     @State private var selectedInactive: WorkspaceItemRef?
     @State private var editItemTarget: EditItemTarget?
     @State private var largeTypePayload: LargeTypePayload?
-    @State private var pendingLargeTypeItemID: UUID?
+    @State private var pendingLargeTypeRef: WorkspaceItemRef?
     @State private var filteredItems: [ItemSummary] = []
     @State private var omniResponse: OmniSearchResponse = .empty
-    @State private var omniHitsByID: [UUID: OmniSearchHit] = [:]
+    @State private var omniHitsByRef: [WorkspaceItemRef: OmniSearchHit] = [:]
     @State private var lifecycleTarget: LifecycleTarget?
     @State private var permanentDeleteTarget: WorkspaceInactiveItem?
     @State private var confirmEmptyTrash = false
@@ -95,10 +95,10 @@ struct VaultWindow: View {
                 selectedInactive = nil
                 editItemTarget = nil
                 largeTypePayload = nil
-                pendingLargeTypeItemID = nil
+                pendingLargeTypeRef = nil
                 filteredItems = []
                 omniResponse = .empty
-                omniHitsByID = [:]
+                omniHitsByRef = [:]
                 lifecycleTarget = nil
                 if model.generatorOpen { model.generatorOpen = false }
                 if model.newItemOpen { model.newItemOpen = false }
@@ -120,36 +120,34 @@ struct VaultWindow: View {
             }
         }
         .onChange(of: model.editItemTarget) {
-            if let id = model.editItemTarget {
-                let targetVault = (model.selection == id ? model.selectionVaultID : nil) ?? (model.detail?.summary.id == id ? model.detailVaultID : nil)
-                editItemTarget = EditItemTarget(id: id, vaultID: targetVault)
+            if let target = model.editItemTarget {
+                editItemTarget = EditItemTarget(id: target.itemID, vaultID: target.vaultID)
                 model.editItemTarget = nil
             }
         }
         .onChange(of: model.archiveItemTarget) {
-            if let id = model.archiveItemTarget {
-                let targetVault = (model.selection == id ? model.selectionVaultID : nil) ?? (model.detail?.summary.id == id ? model.detailVaultID : nil)
-                lifecycleTarget = LifecycleTarget(id: id, vaultID: targetVault, action: .archive)
+            if let target = model.archiveItemTarget {
+                lifecycleTarget = LifecycleTarget(id: target.itemID, vaultID: target.vaultID, action: .archive)
                 model.archiveItemTarget = nil
             }
         }
         .onChange(of: model.largeTypeItemTarget) {
-            if let id = model.largeTypeItemTarget {
+            if let target = model.largeTypeItemTarget {
                 model.largeTypeItemTarget = nil
-                if model.detail?.summary.id == id, let shown = model.revealed["password"] {
-                    pendingLargeTypeItemID = nil
+                if model.detail?.summary.id == target.itemID, model.detailVaultID == target.vaultID, let shown = model.revealed["password"] {
+                    pendingLargeTypeRef = nil
                     largeTypePayload = LargeTypePayload(title: L10n("item.field.password"), value: shown)
                 } else {
-                    pendingLargeTypeItemID = id
-                    model.request(.reveal(field: "password"), item: id)
+                    pendingLargeTypeRef = target
+                    model.request(.reveal(field: "password"), item: target.itemID, vaultID: target.vaultID, useExplicitVaultID: true)
                 }
             }
         }
         .onChange(of: model.revealed["password"]) {
-            guard let target = pendingLargeTypeItemID,
-                  model.selection == target || model.detail?.summary.id == target,
+            guard let target = pendingLargeTypeRef,
+                  model.workspaceSelection == target || (model.detail?.summary.id == target.itemID && model.detailVaultID == target.vaultID),
                   let value = model.revealed["password"] else { return }
-            pendingLargeTypeItemID = nil
+            pendingLargeTypeRef = nil
             largeTypePayload = LargeTypePayload(title: L10n("item.field.password"), value: value)
         }
         #if CLAVIGER_FIXTURE_BUILD
@@ -576,7 +574,7 @@ struct VaultWindow: View {
         case .vaultHealth, .archive, .trash, .settings:
             filteredItems = []
             omniResponse = .empty
-            omniHitsByID = [:]
+            omniHitsByRef = [:]
             return
         }
 
@@ -596,21 +594,21 @@ struct VaultWindow: View {
             )
         )
         omniResponse = response
-        var hitsMap = [UUID: OmniSearchHit]()
+        var hitsMap = [WorkspaceItemRef: OmniSearchHit]()
         hitsMap.reserveCapacity(response.hits.count)
         for hit in response.hits {
-            if let uuid = hit.uuid {
-                hitsMap[uuid] = hit
+            if let ref = hit.workspaceRef {
+                hitsMap[ref] = hit
             }
         }
-        omniHitsByID = hitsMap
+        omniHitsByRef = hitsMap
 
-        let scopedByID = Dictionary(scoped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let scopedByRef = Dictionary(scoped.map { ($0.workspaceKey, $0) }, uniquingKeysWith: { first, _ in first })
         if response.hits.isEmpty && trimmed.isEmpty && !scoped.isEmpty {
             filteredItems = scoped
         } else {
             filteredItems = response.hits.compactMap { hit in
-                hit.uuid.flatMap { scopedByID[$0] }
+                hit.workspaceRef.flatMap { scopedByRef[$0] }
             }
         }
     }
@@ -684,7 +682,7 @@ struct VaultWindow: View {
             .onChange(of: model.searchFocusRequest) { handleSearchFocusRequest() }
             .onChange(of: model.quickAccessOpenItemRequest?.token) { handleQuickAccessOpenRequest() }
             .onChange(of: search) { handleSearchChange() }
-            .onChange(of: model.selection) { _, newID in handleSelectionChange(newID) }
+            .onChange(of: model.workspaceSelection) { _, newRef in handleWorkspaceSelectionChange(newRef) }
             .onChange(of: model.openSettingsRequest) { handleOpenSettingsRequest() }
             .onChange(of: model.openDataFoldersRequest) { handleOpenDataFoldersRequest() }
             .onChange(of: sidebarSelection) { _, newValue in handleSidebarSelectionChange(newValue) }
@@ -806,7 +804,7 @@ struct VaultWindow: View {
         search = ""
         Task { @MainActor in
             recomputeFilteredItems()
-            model.select(request.itemID)
+            model.select(request.itemID, vaultID: nil, useExplicitVaultID: true)
         }
     }
 
@@ -820,20 +818,12 @@ struct VaultWindow: View {
         }
     }
 
-    private func handleSelectionChange(_ newID: UUID?) {
-        if pendingLargeTypeItemID != newID {
-            pendingLargeTypeItemID = nil
-        }
-        let matched = newID.flatMap { id in
-            displayedItems.first(where: { $0.id == id && $0.vaultID == model.selectionVaultID })
-                ?? displayedItems.first(where: { $0.id == id })
+    private func handleWorkspaceSelectionChange(_ newRef: WorkspaceItemRef?) {
+        if pendingLargeTypeRef != newRef {
+            pendingLargeTypeRef = nil
         }
         Task { @MainActor in
-            if let matched {
-                model.syncSelection(newID, vaultID: matched.vaultID, useExplicitVaultID: true)
-            } else {
-                model.syncSelection(newID)
-            }
+            model.syncSelection(newRef?.itemID, vaultID: newRef?.vaultID, useExplicitVaultID: true)
         }
     }
 
@@ -870,8 +860,8 @@ struct VaultWindow: View {
                 model.select(nil)
                 return
             }
-            guard sidebar != .vaultHealth, let selection = model.selection else { return }
-            let stillVisible = filteredItems.contains { $0.id == selection }
+            guard sidebar != .vaultHealth, let selection = model.workspaceSelection else { return }
+            let stillVisible = filteredItems.contains { $0.workspaceKey == selection }
             if !stillVisible {
                 model.select(nil)
             }
@@ -883,7 +873,7 @@ struct VaultWindow: View {
             List(selection: $sidebarSelection) {
                 Section(L10n("nav.vaults")) {
                     Button {
-                        model.workspaceScope = .allVaults
+                        model.setWorkspaceScope(.allVaults)
                         recomputeFilteredItems()
                     } label: {
                         HStack {
@@ -900,7 +890,7 @@ struct VaultWindow: View {
                     .accessibilityIdentifier("SidebarAllVaultsButton")
 
                     Button {
-                        model.workspaceScope = .primary
+                        model.setWorkspaceScope(.primary)
                         recomputeFilteredItems()
                     } label: {
                         HStack {
@@ -918,7 +908,7 @@ struct VaultWindow: View {
 
                     ForEach(model.mountedVaults) { mounted in
                         Button {
-                            model.workspaceScope = .mounted(mounted.id)
+                            model.setWorkspaceScope(.mounted(mounted.id))
                             recomputeFilteredItems()
                         } label: {
                             HStack {
@@ -1191,7 +1181,7 @@ struct VaultWindow: View {
             }
         } else if sidebar == .vaultHealth {
             VaultHealthView(model: model, embedded: true) { id in
-                model.select(id)
+                model.select(id, vaultID: nil, useExplicitVaultID: true)
             }
         } else if sidebar == .settings {
             SettingsCategoryList(selection: $settingsCategory)
@@ -1200,16 +1190,16 @@ struct VaultWindow: View {
                 if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searchPresented {
                     omniSearchFilterBar
                 }
-                List(selection: $model.selection) {
-                    ForEach(displayedItems) { item in
-                        let hit = omniHitsByID[item.id]
+                List(selection: $model.workspaceSelection) {
+                    ForEach(displayedItems, id: \.workspaceKey) { item in
+                        let hit = omniHitsByRef[item.workspaceKey]
                         let hasReason = !item.reprompt
                             && hit?.matchReason != nil
                             && hit?.matchReason?.field != "title"
                             && !(hit?.matchReason?.snippet.isEmpty ?? true)
                         ItemListRow(item: item, hit: hit)
                             .frame(height: hasReason ? ClavigerMetrics.Row.itemWithReasonMinHeight : ClavigerMetrics.Row.itemMinHeight)
-                            .tag(item.id)
+                            .tag(item.workspaceKey)
                             .listRowSeparator(.hidden)
                             .listRowInsets(ClavigerMetrics.Row.listInsets)
                             .contextMenu {
@@ -1451,7 +1441,7 @@ struct VaultWindow: View {
                 if model.selection != item.id || model.selectionVaultID != item.vaultID {
                     model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
                 }
-                model.largeTypeItemTarget = item.id
+                model.largeTypeItemTarget = item.workspaceKey
             }
             if item.hasTOTP {
                 Button(L10n("app.menu.copy_otp"), systemImage: "clock") {
@@ -1838,7 +1828,7 @@ private struct ItemInspectorView: View {
                             accessibilityID: "edit-item"
                         ) {
                             model.activity()
-                            model.editItemTarget = detail.summary.id
+                            model.editItemTarget = detail.summary.workspaceKey
                         }
                         .disabled(model.pending)
 
@@ -1887,12 +1877,14 @@ private struct ItemInspectorView: View {
                                     InspectorFieldRow(
                                         field: field,
                                         itemID: detail.summary.id,
+                                        vaultID: detail.summary.vaultID,
                                         reprompt: detail.summary.reprompt,
                                         model: model
                                     )
                                 case .totp:
                                     TOTPRow(
                                         itemID: detail.summary.id,
+                                        vaultID: detail.summary.vaultID,
                                         reprompt: detail.summary.reprompt,
                                         model: model
                                     )
@@ -1998,6 +1990,7 @@ private struct CopiedCuePillView: View {
 private struct InspectorFieldRow: View {
     let field: ItemField
     let itemID: UUID
+    let vaultID: UUID?
     let reprompt: Bool
     let model: VaultModel
 
@@ -2143,7 +2136,7 @@ private struct InspectorFieldRow: View {
             if field.id == "password" {
                 Button(L10n("app.menu.show_large_type"), systemImage: "textformat.size") {
                     model.activity()
-                    model.largeTypeItemTarget = itemID
+                    model.largeTypeItemTarget = WorkspaceItemRef(vaultID: vaultID, itemID: itemID)
                 }
             }
             if let url = clickableURL {
@@ -2276,7 +2269,7 @@ private struct InspectorFieldRow: View {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard isHovered, !reprompt, prefs.revealSecretsOnHover, !isLongSecret else { return }
-                    model.request(.reveal(field: field.id), item: itemID)
+                    model.request(.reveal(field: field.id), item: itemID, vaultID: vaultID, useExplicitVaultID: true)
                 }
             }
         } else {
@@ -2287,7 +2280,7 @@ private struct InspectorFieldRow: View {
     }
 
     private func triggerCopy() {
-        model.request(.copy(field: field.id), item: itemID)
+        model.request(.copy(field: field.id), item: itemID, vaultID: vaultID, useExplicitVaultID: true)
         guard !reprompt else { return }
         copiedTask?.cancel()
         justCopied = true
@@ -2309,7 +2302,7 @@ private struct InspectorFieldRow: View {
         } else {
             pinnedRevealed = true
             if shown == nil {
-                model.request(.reveal(field: field.id), item: itemID)
+                model.request(.reveal(field: field.id), item: itemID, vaultID: vaultID, useExplicitVaultID: true)
             }
         }
     }
@@ -2646,6 +2639,7 @@ private struct PasswordHistoryRow: View {
 
 private struct TOTPRow: View {
     let itemID: UUID
+    let vaultID: UUID?
     let reprompt: Bool
     let model: VaultModel
 
@@ -2766,7 +2760,7 @@ private struct TOTPRow: View {
                 }
                 if reprompt && model.code == nil {
                     Button(L10n("item.action.reveal_otp"), systemImage: "eye") {
-                        model.request(.showTOTP, item: itemID)
+                        model.request(.showTOTP, item: itemID, vaultID: vaultID, useExplicitVaultID: true)
                     }
                 }
             }
@@ -2774,7 +2768,7 @@ private struct TOTPRow: View {
     }
 
     private func triggerCopy() {
-        model.request(.copyTOTP, item: itemID)
+        model.request(.copyTOTP, item: itemID, vaultID: vaultID, useExplicitVaultID: true)
         guard !(reprompt && model.code == nil) else { return }
         copiedTask?.cancel()
         justCopied = true
@@ -3146,6 +3140,9 @@ private struct NewItemSheet: View {
     @State private var passwordProof = ""
     @State private var saveProofRequested = false
     @State private var createdItemID: UUID?
+    @State private var createdBaseline: CreatedItemFormState?
+    @State private var needsSecondaryEdits = false
+    @State private var needsSyncRefresh = false
     @State private var journaledAttachmentURL: URL?
     @State private var unconfirmedAttachmentDrop = false
     @State private var saving = false
@@ -3209,12 +3206,14 @@ private struct NewItemSheet: View {
                     Menu(L10n("editor.quick_template"), systemImage: "square.grid.2x2") {
                         ForEach(QuickTemplate.allCases) { template in
                             Button(template.localizedTitle) {
+                                guard createdItemID == nil else { return }
                                 kind = .note
                                 if name.isEmpty { name = template.localizedTitle }
                                 customFields = template.fields
                             }
                         }
                     }
+                    .disabled(createdItemID != nil)
                     TextField(L10n("common.name"), text: $name)
                     if let folders = model.vault?.folders, !folders.isEmpty {
                         Picker(L10n("editor.folder"), selection: $folderID) {
@@ -3354,15 +3353,18 @@ private struct NewItemSheet: View {
             }
             .alert(L10n("common.discard_changes.title"), isPresented: $confirmDiscard) {
                 Button(L10n("common.discard_changes.confirm"), role: .destructive) {
-                    if let createdItemID { model.select(createdItemID) }
+                    if let createdItemID { model.select(createdItemID, vaultID: nil, useExplicitVaultID: true) }
                     dismiss()
                 }
                 Button(L10n("common.discard_changes.keep"), role: .cancel) {}
             }
         }
         .interactiveDismissDisabled(hasUnsavedInput)
+        .onChange(of: needsPasswordProof) { _, needed in
+            if !needed { passwordProof = "" }
+        }
         .onChange(of: model.pendingOTPAuthPayload) { _, payload in
-            guard let payload else { return }
+            guard let payload, createdItemID == nil else { return }
             kind = .login
             totp = payload.rawValue
             if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -3397,27 +3399,38 @@ private struct NewItemSheet: View {
             details = nil
         }
         let mergedFields = VaultTagParser.mergingTags(tags, into: customFields)
+        let activeProof = needsPasswordProof ? passwordProof : ""
+        let currentForm = CreatedItemFormState(
+            kind: kind,
+            name: name,
+            notes: notes,
+            username: username,
+            password: password,
+            totp: totp,
+            uris: uris,
+            cardFields: cardFields,
+            identityFields: identityFields,
+            sshPrivateKey: sshPrivateKey,
+            sshPublicKey: sshPublicKey,
+            sshFingerprint: sshFingerprint,
+            customFields: mergedFields,
+            folderID: folderID,
+            favorite: favorite,
+            reprompt: reprompt
+        )
         Task {
             defer { saving = false }
             let outcome: ItemCreationOutcome
-            if let existingID = createdItemID {
+            if let existingID = createdItemID, let baseline = createdBaseline {
                 outcome = await model.completeCreatedItem(
                     id: existingID,
-                    name: name,
-                    notes: notes,
-                    details: details,
-                    totp: kind == .login ? totp : nil,
-                    uris: kind == .login ? uris : [],
-                    sshPrivateKey: sshPrivateKey,
-                    sshPublicKey: sshPublicKey,
-                    sshFingerprint: sshFingerprint,
-                    customFields: mergedFields,
-                    folderID: folderID,
-                    favorite: favorite,
-                    reprompt: reprompt,
+                    currentForm: currentForm,
+                    baseline: baseline,
+                    needsSecondaryEdits: needsSecondaryEdits,
+                    needsSyncRefresh: needsSyncRefresh,
                     pendingAttachments: pendingAttachments,
                     journaledAttachmentURL: journaledAttachmentURL,
-                    passwordProof: passwordProof
+                    passwordProof: activeProof
                 )
             } else if kind == .sshKey {
                 outcome = await model.createSSHKeyItem(
@@ -3431,7 +3444,7 @@ private struct NewItemSheet: View {
                     favorite: favorite,
                     reprompt: reprompt,
                     pendingAttachments: pendingAttachments,
-                    passwordProof: passwordProof
+                    passwordProof: activeProof
                 )
             } else {
                 outcome = await model.createItem(
@@ -3445,10 +3458,13 @@ private struct NewItemSheet: View {
             }
             switch outcome {
             case .completed(let savedID):
-                if let savedID { model.select(savedID) }
+                if let savedID { model.select(savedID, vaultID: nil, useExplicitVaultID: true) }
                 dismiss()
-            case .partialFailure(let itemID, let remainingAttachments, let nextJournalURL, let proofRequired):
+            case .partialFailure(let itemID, let remainingAttachments, let nextJournalURL, let proofRequired, let nextNeedsSecondary, let nextNeedsSyncRefresh, let nextBaseline):
                 createdItemID = itemID
+                createdBaseline = nextBaseline
+                needsSecondaryEdits = nextNeedsSecondary
+                needsSyncRefresh = nextNeedsSyncRefresh
                 pendingAttachments = remainingAttachments
                 journaledAttachmentURL = nextJournalURL
                 if proofRequired { saveProofRequested = true }

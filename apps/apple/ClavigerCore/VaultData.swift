@@ -524,6 +524,14 @@ public struct EditableCustomField: Identifiable, Hashable, Sendable {
         self.linkedId = linkedId
     }
 
+    public func matchesContent(of other: EditableCustomField) -> Bool {
+        name == other.name && value == other.value && type == other.type && linkedId == other.linkedId
+    }
+
+    public static func contentMatches(_ lhs: [EditableCustomField], _ rhs: [EditableCustomField]) -> Bool {
+        lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.matchesContent(of: $1) }
+    }
+
     public static func linkedFieldOptions(for kind: ItemKind) -> [(id: Int, label: String)] {
         switch kind {
         case .login:

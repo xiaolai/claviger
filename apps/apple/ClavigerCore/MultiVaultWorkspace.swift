@@ -46,6 +46,19 @@ public struct WorkspaceInactiveItem: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct EmptyTrashOutcome: Sendable {
+    public let primaryResult: VaultPresentation?
+    public let updatedMountedVaults: [UUID: VaultPresentation]
+
+    public var mountedUpdated: Bool { !updatedMountedVaults.isEmpty }
+}
+
+public struct EmptyTrashPartialError: Error, @unchecked Sendable {
+    public let outcome: EmptyTrashOutcome
+    public let underlyingError: Error
+    public let failedVaultID: UUID?
+}
+
 @MainActor
 public final class MountedVaultStore {
     public struct Entry {
@@ -102,12 +115,12 @@ public final class MountedVaultStore {
             let secondarySession = VaultSession(stateDirectory: storageDir)
             let presented = try await secondarySession.openLocalVault(at: url, password: password, keyfileData: keyfileData)
             guard isStillValid() else {
-                await secondarySession.lock()
+                try? await secondarySession.logOut()
                 try? FileManager.default.removeItem(at: storageDir)
                 throw PilotError.locked
             }
             if descriptors.contains(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath() == canonicalTarget }) {
-                await secondarySession.lock()
+                try? await secondarySession.logOut()
                 try? FileManager.default.removeItem(at: storageDir)
                 throw PilotError.invalidInput
             }
@@ -132,7 +145,7 @@ public final class MountedVaultStore {
         guard let removed = entries.removeValue(forKey: id) else { return nil }
         descriptors.removeAll { $0.id == id }
         Task {
-            await removed.session.lock()
+            try? await removed.session.logOut()
             try? FileManager.default.removeItem(at: removed.storageDir)
         }
         return removed
@@ -144,7 +157,7 @@ public final class MountedVaultStore {
         descriptors.removeAll()
         for entry in removed {
             Task {
-                await entry.session.lock()
+                try? await entry.session.logOut()
                 try? FileManager.default.removeItem(at: entry.storageDir)
             }
         }
@@ -220,7 +233,7 @@ public final class MountedVaultStore {
         guard fresh.inactive.contains(where: { $0.id == itemID && $0.state == .trash }) else {
             throw PilotError.unavailable
         }
-        let updated = try await targetSession.permanentDelete(itemID)
+        let updated = try await targetSession.emptyTrash([itemID], requireTrashed: true)
         if let vaultID {
             updatePresentation(updated, for: vaultID)
             return (updated, true)
@@ -231,9 +244,11 @@ public final class MountedVaultStore {
     public func emptyTrash(
         targets: [WorkspaceInactiveItem],
         primary: VaultSession
-    ) async throws -> (primaryResult: VaultPresentation?, mountedUpdated: Bool) {
+    ) async throws -> EmptyTrashOutcome {
         let trashedTargets = targets.filter { $0.item.state == .trash }
-        guard !trashedTargets.isEmpty else { return (nil, false) }
+        guard !trashedTargets.isEmpty else {
+            return EmptyTrashOutcome(primaryResult: nil, updatedMountedVaults: [:])
+        }
 
         var primaryIDs = [UUID]()
         var mountedByVault = [UUID: [UUID]]()
@@ -246,24 +261,64 @@ public final class MountedVaultStore {
         }
 
         var primaryResult: VaultPresentation?
-        var mountedUpdated = false
+        var updatedMountedVaults = [UUID: VaultPresentation]()
+
         if !primaryIDs.isEmpty {
-            let fresh = try await primary.sync()
-            let freshTrash = Set(fresh.inactive.filter { $0.state == .trash }.map(\.id))
-            let verified = primaryIDs.filter { freshTrash.contains($0) }
-            primaryResult = verified.isEmpty ? fresh : try await primary.emptyTrash(verified)
+            do {
+                let fresh = try await primary.sync()
+                primaryResult = fresh
+                let freshTrash = Set(fresh.inactive.filter { $0.state == .trash }.map(\.id))
+                let verified = primaryIDs.filter { freshTrash.contains($0) }
+                if !verified.isEmpty {
+                    primaryResult = try await primary.emptyTrash(verified, requireTrashed: true)
+                }
+            } catch {
+                if let latest = try? await primary.presentation() {
+                    primaryResult = latest
+                }
+                throw EmptyTrashPartialError(
+                    outcome: EmptyTrashOutcome(primaryResult: primaryResult, updatedMountedVaults: updatedMountedVaults),
+                    underlyingError: error,
+                    failedVaultID: nil
+                )
+            }
         }
+
         for vaultID in descriptors.map(\.id) {
-            guard let requested = mountedByVault[vaultID], !requested.isEmpty,
+            guard let requested = mountedByVault.removeValue(forKey: vaultID), !requested.isEmpty,
                   let entry = entries[vaultID] else { continue }
-            let fresh = try await entry.session.sync()
-            let freshTrash = Set(fresh.inactive.filter { $0.state == .trash }.map(\.id))
-            let verified = requested.filter { freshTrash.contains($0) }
-            let updated = verified.isEmpty ? fresh : try await entry.session.emptyTrash(verified)
-            updatePresentation(updated, for: vaultID)
-            mountedUpdated = true
+            do {
+                let fresh = try await entry.session.sync()
+                updatePresentation(fresh, for: vaultID)
+                updatedMountedVaults[vaultID] = fresh
+                let freshTrash = Set(fresh.inactive.filter { $0.state == .trash }.map(\.id))
+                let verified = requested.filter { freshTrash.contains($0) }
+                if !verified.isEmpty {
+                    let updated = try await entry.session.emptyTrash(verified, requireTrashed: true)
+                    updatePresentation(updated, for: vaultID)
+                    updatedMountedVaults[vaultID] = updated
+                }
+            } catch {
+                if let latest = try? await entry.session.presentation() {
+                    updatePresentation(latest, for: vaultID)
+                    updatedMountedVaults[vaultID] = latest
+                }
+                throw EmptyTrashPartialError(
+                    outcome: EmptyTrashOutcome(primaryResult: primaryResult, updatedMountedVaults: updatedMountedVaults),
+                    underlyingError: error,
+                    failedVaultID: vaultID
+                )
+            }
         }
-        return (primaryResult, mountedUpdated)
+
+        if let orphanedVaultID = mountedByVault.keys.first {
+            throw EmptyTrashPartialError(
+                outcome: EmptyTrashOutcome(primaryResult: primaryResult, updatedMountedVaults: updatedMountedVaults),
+                underlyingError: PilotError.unavailable,
+                failedVaultID: orphanedVaultID
+            )
+        }
+        return EmptyTrashOutcome(primaryResult: primaryResult, updatedMountedVaults: updatedMountedVaults)
     }
 
     public func changeItemLifecycle(
@@ -350,6 +405,104 @@ public enum MultiVaultWorkspace {
         return combined
     }
 
+    public static func searchDocID(vaultID: UUID?, itemID: UUID) -> String {
+        if let vaultID {
+            return "\(vaultID.uuidString.lowercased()):\(itemID.uuidString.lowercased())"
+        }
+        return "primary:\(itemID.uuidString.lowercased())"
+    }
+
+    public static func parseSearchDocID(_ raw: String) -> WorkspaceItemRef? {
+        if let colon = raw.firstIndex(of: ":") {
+            let prefix = String(raw[..<colon])
+            let suffix = String(raw[raw.index(after: colon)...])
+            guard let itemID = UUID(uuidString: suffix) else { return nil }
+            if prefix == "primary" {
+                return WorkspaceItemRef(vaultID: nil, itemID: itemID)
+            }
+            guard let vaultID = UUID(uuidString: prefix) else { return nil }
+            return WorkspaceItemRef(vaultID: vaultID, itemID: itemID)
+        }
+        guard let itemID = UUID(uuidString: raw) else { return nil }
+        return WorkspaceItemRef(vaultID: nil, itemID: itemID)
+    }
+
+    public static func searchRawItems(
+        summaries: [ItemSummary],
+        inactive: [WorkspaceInactiveItem],
+        weakIDs: Set<UUID> = [],
+        reusedIDs: Set<UUID> = []
+    ) -> [OmniSearchRawItem] {
+        var raw = summaries.map { summary -> OmniSearchRawItem in
+            let primaryHealthMatch = summary.vaultID == nil
+            let base = OmniSearchRawItem.from(
+                summary: summary,
+                lifecycleState: "active",
+                isWeak: primaryHealthMatch && weakIDs.contains(summary.id),
+                isReused: primaryHealthMatch && reusedIDs.contains(summary.id)
+            )
+            return OmniSearchRawItem(
+                id: searchDocID(vaultID: summary.vaultID, itemID: summary.id),
+                name: base.name,
+                kind: base.kind,
+                folderName: base.folderName,
+                collectionNames: base.collectionNames,
+                vaultName: base.vaultName,
+                tags: base.tags,
+                favorite: base.favorite,
+                reprompt: base.reprompt,
+                lifecycleState: base.lifecycleState,
+                username: base.username,
+                hasTotp: base.hasTotp,
+                uris: base.uris,
+                notes: base.notes,
+                customFields: base.customFields,
+                attachmentNames: base.attachmentNames,
+                cardBrand: base.cardBrand,
+                cardHolder: base.cardHolder,
+                cardLast4: base.cardLast4,
+                identityEmail: base.identityEmail,
+                identityCompany: base.identityCompany,
+                identityFirstName: base.identityFirstName,
+                isWeak: base.isWeak,
+                isReused: base.isReused,
+                lastUsedMs: base.lastUsedMs
+            )
+        }
+        for entry in inactive {
+            raw.append(
+                OmniSearchRawItem(
+                    id: searchDocID(vaultID: entry.vaultID, itemID: entry.item.id),
+                    name: entry.item.name,
+                    kind: OmniSearchRawItem.rustKind(for: entry.item.kind),
+                    folderName: nil,
+                    collectionNames: [],
+                    vaultName: entry.vaultName,
+                    tags: [],
+                    favorite: false,
+                    reprompt: entry.item.reprompt,
+                    lifecycleState: entry.item.state == .archived ? "archived" : "trashed",
+                    username: nil,
+                    hasTotp: false,
+                    uris: [],
+                    notes: nil,
+                    customFields: [],
+                    attachmentNames: [],
+                    cardBrand: nil,
+                    cardHolder: nil,
+                    cardLast4: nil,
+                    identityEmail: nil,
+                    identityCompany: nil,
+                    identityFirstName: nil,
+                    isWeak: false,
+                    isReused: false,
+                    lastUsedMs: 0
+                )
+            )
+        }
+        return raw
+    }
+
     public static func resolveActiveVaultTarget(
         for itemID: UUID,
         scope: VaultWorkspaceScope,
@@ -370,84 +523,6 @@ public enum MultiVaultWorkspace {
                 return .primary
             }
             for entry in mounted where entry.activeIDs.contains(itemID) {
-                return .mounted(entry.id)
-            }
-            return .none
-        }
-    }
-
-    public static func resolveTrashDeleteTarget(
-        for itemID: UUID,
-        scope: VaultWorkspaceScope,
-        primaryTrashedIDs: Set<UUID>,
-        mounted: [(id: UUID, trashedIDs: Set<UUID>)]
-    ) -> VaultRouteTarget {
-        switch scope {
-        case .primary:
-            return primaryTrashedIDs.contains(itemID) ? .primary : .none
-        case .mounted(let targetID):
-            guard let entry = mounted.first(where: { $0.id == targetID }),
-                  entry.trashedIDs.contains(itemID) else {
-                return .none
-            }
-            return .mounted(targetID)
-        case .allVaults:
-            if primaryTrashedIDs.contains(itemID) {
-                return .primary
-            }
-            for entry in mounted where entry.trashedIDs.contains(itemID) {
-                return .mounted(entry.id)
-            }
-            return .none
-        }
-    }
-
-    public static func resolveLifecycleTarget(
-        for itemID: UUID,
-        action: ItemLifecycleAction,
-        scope: VaultWorkspaceScope,
-        primaryActiveIDs: Set<UUID>,
-        primaryArchivedIDs: Set<UUID>,
-        primaryTrashedIDs: Set<UUID>,
-        mounted: [(id: UUID, activeIDs: Set<UUID>, archivedIDs: Set<UUID>, trashedIDs: Set<UUID>)]
-    ) -> VaultRouteTarget {
-        func matchesPrimary() -> Bool {
-            switch action {
-            case .restore:
-                return primaryTrashedIDs.contains(itemID)
-            case .unarchive:
-                return primaryArchivedIDs.contains(itemID)
-            case .archive:
-                return primaryActiveIDs.contains(itemID)
-            case .trash:
-                return primaryActiveIDs.contains(itemID) || primaryArchivedIDs.contains(itemID)
-            }
-        }
-        func matchesMounted(_ entry: (id: UUID, activeIDs: Set<UUID>, archivedIDs: Set<UUID>, trashedIDs: Set<UUID>)) -> Bool {
-            switch action {
-            case .restore:
-                return entry.trashedIDs.contains(itemID)
-            case .unarchive:
-                return entry.archivedIDs.contains(itemID)
-            case .archive:
-                return entry.activeIDs.contains(itemID)
-            case .trash:
-                return entry.activeIDs.contains(itemID) || entry.archivedIDs.contains(itemID)
-            }
-        }
-        switch scope {
-        case .primary:
-            return matchesPrimary() ? .primary : .none
-        case .mounted(let targetID):
-            guard let entry = mounted.first(where: { $0.id == targetID }), matchesMounted(entry) else {
-                return .none
-            }
-            return .mounted(targetID)
-        case .allVaults:
-            if matchesPrimary() {
-                return .primary
-            }
-            for entry in mounted where matchesMounted(entry) {
                 return .mounted(entry.id)
             }
             return .none

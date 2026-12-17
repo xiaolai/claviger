@@ -106,7 +106,7 @@ struct AttachmentMutationReceipt: Sendable {
         let attachments: [AttachmentRecord]?
 
         var eligible: Bool {
-            type.map { (1...4).contains($0) } == true && edit == true && viewPassword == true
+            type.map { (1...5).contains($0) } == true && edit == true && viewPassword == true
                 && organizationId == nil && archivedDate == nil && deletedDate == nil
         }
     }

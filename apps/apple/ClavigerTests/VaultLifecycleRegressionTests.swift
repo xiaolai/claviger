@@ -410,7 +410,7 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     let mountedArchived = InactiveVaultItem(id: mountedOnlyArchivedID, name: "Mounted Archived", kind: .note, reprompt: false, state: .archived)
     let mountedTrashed = InactiveVaultItem(id: mountedOnlyTrashedID, name: "Mounted Trashed", kind: .login, reprompt: false, state: .trash)
 
-    // Scenario A (Codex P0-1): primary has sharedCollisionID in Trash while mounted backup still has the same UUID active.
+    // Scenario A: primary has sharedCollisionID in Trash while mounted backup still has the same UUID active.
     let activeID = MultiVaultWorkspace.resolveActiveVaultTarget(
         for: sharedCollisionID,
         scope: .allVaults,
@@ -419,24 +419,7 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     )
     #expect(activeID == .mounted(mountedVaultID))
 
-    let deleteTargetInAll = MultiVaultWorkspace.resolveTrashDeleteTarget(
-        for: sharedCollisionID,
-        scope: .allVaults,
-        primaryTrashedIDs: [sharedCollisionID],
-        mounted: [(mountedVaultID, [mountedOnlyTrashedID])]
-    )
-    #expect(deleteTargetInAll == .primary)
-
-    // Never allow trash deletion to target an item that is only active (not trashed) in a mounted backup.
-    let unsafeDeleteTarget = MultiVaultWorkspace.resolveTrashDeleteTarget(
-        for: mountedOnlyActiveID,
-        scope: .allVaults,
-        primaryTrashedIDs: [],
-        mounted: [(mountedVaultID, [mountedOnlyTrashedID])]
-    )
-    #expect(unsafeDeleteTarget == .none)
-
-    // Scenario B (primary active item collides with mounted active item): primary wins under .allVaults & .primary.
+    // Scenario B: primary active item collides with mounted active item -> primary wins under .allVaults & .primary.
     let collisionActive = MultiVaultWorkspace.resolveActiveVaultTarget(
         for: sharedCollisionID,
         scope: .allVaults,
@@ -445,15 +428,7 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     )
     #expect(collisionActive == .primary)
 
-    let scopedMountedDelete = MultiVaultWorkspace.resolveTrashDeleteTarget(
-        for: mountedOnlyTrashedID,
-        scope: .mounted(mountedVaultID),
-        primaryTrashedIDs: [sharedCollisionID],
-        mounted: [(mountedVaultID, [mountedOnlyTrashedID])]
-    )
-    #expect(scopedMountedDelete == .mounted(mountedVaultID))
-
-    // Scenario C (Codex P1-6): mounted archived/trashed items appear in mergedInactiveItems with explicit vaultID.
+    // Scenario C: mounted archived/trashed items appear in mergedInactiveItems with explicit vaultID.
     let mergedAllInactive = MultiVaultWorkspace.mergedInactiveItems(
         primaryName: "Primary",
         primaryItems: [primaryTrashedCollision],
@@ -472,27 +447,82 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     )
     #expect(mergedPrimaryOnly.map(\.item.id) == [sharedCollisionID])
 
-    let restoreMounted = MultiVaultWorkspace.resolveLifecycleTarget(
-        for: mountedOnlyTrashedID,
-        action: .restore,
-        scope: .allVaults,
-        primaryActiveIDs: [],
-        primaryArchivedIDs: [],
-        primaryTrashedIDs: [sharedCollisionID],
-        mounted: [(mountedVaultID, [mountedOnlyActiveID], [mountedOnlyArchivedID], [mountedOnlyTrashedID])]
+    // Scenario D (Codex P1-1): workspace OmniSearch composite IDs isolate colliding UUIDs across primary active & mounted trash.
+    let primaryActive = ItemSummary(
+        id: sharedCollisionID, name: "Prod Gateway", kind: .login, favorite: false,
+        folderID: nil, reprompt: false, collectionIDs: [], tags: [], vaultID: nil, vaultName: "Primary"
     )
-    #expect(restoreMounted == .mounted(mountedVaultID))
+    let mountedTrashedCollision = WorkspaceInactiveItem(
+        vaultID: mountedVaultID,
+        vaultName: "Backup",
+        item: InactiveVaultItem(id: sharedCollisionID, name: "Prod Gateway Backup", kind: .login, reprompt: false, state: .trash)
+    )
+    let engine = OmniSearchEngine()
+    let rawDocs = MultiVaultWorkspace.searchRawItems(
+        summaries: [primaryActive],
+        inactive: [mountedTrashedCollision]
+    )
+    #expect(engine.rebuild(items: rawDocs))
+    let hits = engine.search(OmniSearchRequest(query: "Prod Gateway")).hits
+    #expect(hits.contains(where: { $0.workspaceRef == WorkspaceItemRef(vaultID: nil, itemID: sharedCollisionID) }))
+}
 
-    let unarchiveMounted = MultiVaultWorkspace.resolveLifecycleTarget(
-        for: mountedOnlyArchivedID,
-        action: .unarchive,
-        scope: .allVaults,
-        primaryActiveIDs: [],
-        primaryArchivedIDs: [],
-        primaryTrashedIDs: [sharedCollisionID],
-        mounted: [(mountedVaultID, [mountedOnlyActiveID], [mountedOnlyArchivedID], [mountedOnlyTrashedID])]
+@Test func createdItemRetryDeltaPlannerPreservesRemoteEditsIgnoresTransientFieldUUIDsAndBlocksKindSwitch() {
+    let baseCustom = [EditableCustomField(id: UUID(), name: "Env", value: "prod", type: 0)]
+    let sameContentNewUUID = [EditableCustomField(id: UUID(), name: "Env", value: "prod", type: 0)]
+    let uriID1 = UUID()
+    let uriID2 = UUID()
+
+    let baseline = CreatedItemFormState(
+        kind: .login,
+        name: "GitHub",
+        notes: "initial note",
+        username: "alice",
+        password: "pw1",
+        totp: "JBSWY3DPEHPK3PXP",
+        uris: [EditableURI(id: uriID1, uri: "https://github.com", match: nil)],
+        customFields: baseCustom,
+        folderID: nil,
+        favorite: true,
+        reprompt: true
     )
-    #expect(unarchiveMounted == .mounted(mountedVaultID))
+    let retryFormWithFreshIDs = CreatedItemFormState(
+        kind: .login,
+        name: "GitHub",
+        notes: "initial note",
+        username: "alice",
+        password: "pw1",
+        totp: "JBSWY3DPEHPK3PXP",
+        uris: [EditableURI(id: uriID2, uri: "https://github.com", match: nil)],
+        customFields: sameContentNewUUID,
+        folderID: nil,
+        favorite: true,
+        reprompt: true
+    )
+
+    // P0-7 + P1-12: attachment-only retry after initial secondary save produces ZERO diff writes even with rotated UUIDs.
+    #expect(retryFormWithFreshIDs == baseline)
+    #expect(CreatedItemEditPlanner.buildBaselineDeltaEdits(
+        from: baseline,
+        to: retryFormWithFreshIDs,
+        includePendingCreationExtras: false
+    ).isEmpty)
+
+    // Unapplied secondary edits ARE sent when includePendingCreationExtras is true, while untouched primary fields are not.
+    let pendingExtras = CreatedItemEditPlanner.buildBaselineDeltaEdits(
+        from: baseline,
+        to: retryFormWithFreshIDs,
+        includePendingCreationExtras: true
+    )
+    #expect(!pendingExtras.isEmpty)
+
+    // P0-6: mismatched kind after partial creation never emits nullifying diffs.
+    let wrongKindForm = CreatedItemFormState(kind: .note, name: "GitHub")
+    #expect(CreatedItemEditPlanner.buildBaselineDeltaEdits(
+        from: baseline,
+        to: wrongKindForm,
+        includePendingCreationExtras: true
+    ).isEmpty)
 }
 
 @Test func loginCreationURINormalizationHandlesLeadingBlanksAndMatchModes() {
@@ -608,14 +638,21 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     _ = try await store.changeItemLifecycle(itemID: sharedID, vaultID: mountedID, action: .trash, password: password, primary: primary)
     #expect(store.entry(for: mountedID)?.inactive.contains(where: { $0.id == sharedID && $0.state == .trash }) == true)
 
-    // Stale mounted Trash defense (Codex P0-2): externally restore on disk BEFORE permanentDelete runs.
+    // Stale mounted Trash defense (Codex P0-2 & P0-4): externally restore on disk BEFORE permanentDelete OR emptyTrash runs.
     let external = VaultSession(stateDirectory: dir.appendingPathComponent("external-state"))
     _ = try await external.openLocalVault(at: backupURL, password: password)
     _ = try await external.changeItemLifecycle(sharedID, action: .restore, password: password)
-    await external.lock()
+    try? await external.logOut()
 
     await #expect(throws: PilotError.unavailable) {
         _ = try await store.permanentDelete(itemID: sharedID, vaultID: mountedID, primary: primary)
+    }
+    // Atomic LocalVaultTransport guard refuses deleting a non-trashed item inside emptyTrash(..., requireTrashed: true).
+    if let mountedSession = store.entry(for: mountedID)?.session {
+        await #expect(throws: PilotError.editConflict) {
+            _ = try await mountedSession.emptyTrash([sharedID], requireTrashed: true)
+        }
+        #expect(try await mountedSession.presentation().items.contains(where: { $0.id == sharedID }))
     }
     // Cached state must now be refreshed cleanly and item preserved.
     #expect(store.entry(for: mountedID)?.items.contains(where: { $0.id == sharedID }) == true)
@@ -639,7 +676,29 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     #expect(store.entry(for: mountedID)?.inactive.isEmpty == true)
     #expect(try await primary.presentation().inactive.contains(where: { $0.id == sharedID && $0.state == .trash }))
 
-    _ = store.unmountAll()
-    await primary.lock()
+    // P1-3: Partial emptyTrash failure after primary commits returns EmptyTrashPartialError with primaryResult preserved.
+    let primaryTrashTarget = try #require(allInactive.first(where: { $0.vaultID == nil }))
+    let missingMountedTrashTarget = WorkspaceInactiveItem(
+        vaultID: UUID(),
+        vaultName: "Unmounted",
+        item: InactiveVaultItem(id: UUID(), name: "Ghost", kind: .note, reprompt: false, state: .trash)
+    )
+    do {
+        _ = try await store.emptyTrash(targets: [primaryTrashTarget, missingMountedTrashTarget], primary: primary)
+        Issue.record("Expected EmptyTrashPartialError when unmounted vault target is present")
+    } catch let partial as EmptyTrashPartialError {
+        #expect(partial.outcome.primaryResult?.inactive.isEmpty == true)
+        #expect((partial.underlyingError as? PilotError) == .unavailable)
+    }
+
+    // P1-11: Unmounting removes the temporary storage directory and its Keychain snapshot entry.
+    let mountedDir = try #require(store.entry(for: mountedID)?.storageDir)
+    #expect(store.unmount(mountedID) != nil)
+    for _ in 0..<40 {
+        if !FileManager.default.fileExists(atPath: mountedDir.path) { break }
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(!FileManager.default.fileExists(atPath: mountedDir.path))
+    try? await primary.logOut()
 }
 #endif

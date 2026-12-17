@@ -129,24 +129,25 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
 
-        let summary = model.vault?.items.first(where: { $0.id == itemID })
+        let summary = model.allWorkspaceItems.first(where: { $0.id == itemID && $0.vaultID == model.selectionVaultID }) ?? model.detail?.summary
+        let targetVaultID = model.selectionVaultID ?? model.detailVaultID
         switch action {
         case .copyUsername:
             let hasUsername = model.detail?.fields.contains(where: { $0.id == "username" })
                 ?? (summary?.kind == .login)
             guard hasUsername else { return false }
-            model.request(.copy(field: "username"), item: itemID)
+            model.request(.copy(field: "username"), item: itemID, vaultID: targetVaultID, useExplicitVaultID: true)
             return true
         case .copyPassword:
             let hasPassword = model.detail?.fields.contains(where: { $0.id == "password" })
                 ?? (summary?.kind == .login)
             guard hasPassword else { return false }
-            model.request(.copy(field: "password"), item: itemID)
+            model.request(.copy(field: "password"), item: itemID, vaultID: targetVaultID, useExplicitVaultID: true)
             return true
         case .copyOTP:
             let hasTOTP = model.detail?.hasTOTP ?? summary?.hasTOTP ?? false
             guard hasTOTP else { return false }
-            model.request(.copyTOTP, item: itemID)
+            model.request(.copyTOTP, item: itemID, vaultID: targetVaultID, useExplicitVaultID: true)
             return true
         }
     }
@@ -489,46 +490,46 @@ struct ClavigerApp: App {
             }
             CommandMenu(L10n("app.menu.item")) {
                 Button(L10n("app.menu.copy_username")) {
-                    if let id = model.selection ?? model.detail?.summary.id {
-                        model.request(.copy(field: "username"), item: id)
+                    if let target = model.workspaceSelection ?? model.detail?.summary.workspaceKey {
+                        model.request(.copy(field: "username"), item: target.itemID, vaultID: target.vaultID, useExplicitVaultID: true)
                     }
                 }
                 .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "username" }) != true)
                 Button(L10n("app.menu.copy_password")) {
-                    if let id = model.selection ?? model.detail?.summary.id {
-                        model.request(.copy(field: "password"), item: id)
+                    if let target = model.workspaceSelection ?? model.detail?.summary.workspaceKey {
+                        model.request(.copy(field: "password"), item: target.itemID, vaultID: target.vaultID, useExplicitVaultID: true)
                     }
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "password" }) != true)
                 Button(L10n("app.menu.show_large_type")) {
-                    if let id = model.selection ?? model.detail?.summary.id {
+                    if let target = model.workspaceSelection ?? model.detail?.summary.workspaceKey {
                         model.activity()
-                        model.largeTypeItemTarget = id
+                        model.largeTypeItemTarget = target
                     }
                 }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(model.phase != .open || model.detail?.fields.contains(where: { $0.id == "password" }) != true)
                 Button(L10n("app.menu.copy_otp")) {
-                    if let id = model.selection ?? model.detail?.summary.id {
-                        model.request(.copyTOTP, item: id)
+                    if let target = model.workspaceSelection ?? model.detail?.summary.workspaceKey {
+                        model.request(.copyTOTP, item: target.itemID, vaultID: target.vaultID, useExplicitVaultID: true)
                     }
                 }
                 .keyboardShortcut("c", modifiers: [.command, .option])
                 .disabled(model.phase != .open || model.detail?.hasTOTP != true)
                 Divider()
                 Button(L10n("app.menu.edit_item")) {
-                    if let id = model.selection {
+                    if let target = model.workspaceSelection {
                         model.activity()
-                        model.editItemTarget = id
+                        model.editItemTarget = target
                     }
                 }
                 .keyboardShortcut("e", modifiers: [.command])
                 .disabled(model.phase != .open || model.selection == nil || model.pending)
                 Button(L10n("app.menu.archive_item")) {
-                    if let id = model.selection {
+                    if let target = model.workspaceSelection {
                         model.activity()
-                        model.archiveItemTarget = id
+                        model.archiveItemTarget = target
                     }
                 }
                 .keyboardShortcut(.delete, modifiers: [.command])

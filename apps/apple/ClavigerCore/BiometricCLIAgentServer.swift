@@ -231,6 +231,7 @@ public final class BiometricCLIAgentServer: @unchecked Sendable {
         let fd = listenFD
         listenFD = -1
         running = false
+        revocationGeneration &+= 1
         grants.removeAll()
         lock.unlock()
 

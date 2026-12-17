@@ -234,6 +234,34 @@ struct AppleP1P2FeatureTests {
         #expect(err.lowercased().contains("changed"))
     }
 
+    @Test("Biometric CLI grant rejects issuance if server stops during authorization")
+    func cliSessionGrantRejectsStopDuringAuthorization() throws {
+        let sockPath = "/tmp/clv-apple-stoprace-\(getpid())-\(UInt32.random(in: 1000...9999)).sock"
+        defer { _ = unlink(sockPath) }
+
+        let server = BiometricCLIAgentServer(socketPath: sockPath)
+        let delegate = StopRaceMockBiometricCLIDelegate(server: server)
+        try server.start(delegate: delegate)
+        defer { server.stop() }
+
+        let grant = try sendFramedRPC(socketPath: sockPath, body: [
+            "version": 1, "id": "1", "method": "cli_session_grant", "params": [:]
+        ])
+        #expect(grant["ok"] as? Bool == false)
+        let err = try #require(grant["error"] as? String)
+        #expect(err.lowercased().contains("changed"))
+    }
+
+    @Test("Conditional attachment receipt accepts SSH key ciphers (type 5)")
+    func attachmentMutationReceiptAcceptsSSHKeyType5() throws {
+        let cipherID = UUID()
+        let payload = """
+        {"id":"\(cipherID.uuidString.lowercased())","type":5,"edit":true,"viewPassword":true,"attachments":[]}
+        """.data(using: .utf8)!
+        let cipher = try JSONDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: payload)
+        #expect(cipher.eligible)
+    }
+
     @Test("Multi-Vault workspace merges All Vaults, scopes cleanly, and aggregates tags")
     func multiVaultWorkspaceScoping() {
         let primaryItem = ItemSummary(
@@ -443,6 +471,24 @@ private final class RevokeRaceMockBiometricCLIDelegate: BiometricCLIAgentDelegat
 
     func authorizeBiometricGrant(reason: String) async -> Bool {
         server.revokeAllGrants()
+        return true
+    }
+
+    func isVaultUnlocked() async -> Bool { true }
+    func listCLIItems() async -> Result<[BiometricCLIItemSummary], BiometricCLIError> { .failure(.locked) }
+    func getCLIItem(query: String, field: String?) async -> Result<BiometricCLIValue, BiometricCLIError> { .failure(.locked) }
+    func totpForCLIItem(itemID: UUID) async -> Result<BiometricCLITOTPResult, BiometricCLIError> { .failure(.locked) }
+}
+
+private final class StopRaceMockBiometricCLIDelegate: BiometricCLIAgentDelegate, @unchecked Sendable {
+    private let server: BiometricCLIAgentServer
+
+    init(server: BiometricCLIAgentServer) {
+        self.server = server
+    }
+
+    func authorizeBiometricGrant(reason: String) async -> Bool {
+        server.stop()
         return true
     }
 

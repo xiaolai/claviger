@@ -52,7 +52,8 @@ public struct OmniSearchHit: Codable, Hashable, Sendable {
     public let subtitleRanges: [OmniSearchHighlightRange]
     public let matchReason: OmniSearchMatchReason?
 
-    public var uuid: UUID? { UUID(uuidString: id) }
+    public var uuid: UUID? { MultiVaultWorkspace.parseSearchDocID(id)?.itemID }
+    public var workspaceRef: WorkspaceItemRef? { MultiVaultWorkspace.parseSearchDocID(id) }
 
     enum CodingKeys: String, CodingKey {
         case id

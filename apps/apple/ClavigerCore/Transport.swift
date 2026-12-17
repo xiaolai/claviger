@@ -90,7 +90,7 @@ public struct VaultEndpoint: Equatable, Sendable {
         case patchItemEdit(UUID, ConditionalItemEditRequest)
         case getStandardCipher(UUID)
         case putStandardCipher(UUID, Data)
-        case deleteStandardCipher(UUID)
+        case deleteStandardCipher(UUID, requireTrashed: Bool = false)
         case createFolder(String)
         case renameFolder(UUID, String)
         case deleteFolder(UUID)
@@ -119,7 +119,7 @@ public struct VaultEndpoint: Equatable, Sendable {
             case .importCiphers: "/api/ciphers/import"
             case .getItemEdit(let id), .patchItemEdit(let id, _):
                 "/api/ciphers/\(id.uuidString.lowercased())/claviger-edit-v1"
-            case .getStandardCipher(let id), .putStandardCipher(let id, _), .deleteStandardCipher(let id):
+            case .getStandardCipher(let id), .putStandardCipher(let id, _), .deleteStandardCipher(let id, _):
                 "/api/ciphers/\(id.uuidString.lowercased())"
             case .createFolder: "/api/folders"
             case .renameFolder(let id, _), .deleteFolder(let id):

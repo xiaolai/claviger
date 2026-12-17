@@ -287,7 +287,7 @@ struct VaultHealthView: View {
             if let onSelectItem {
                 onSelectItem(item.id)
             } else {
-                model.select(item.id)
+                model.select(item.id, vaultID: nil, useExplicitVaultID: true)
                 dismiss()
             }
         } label: {

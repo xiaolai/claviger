@@ -65,15 +65,21 @@ struct MobileOTPFieldEditor: View {
         }
         .sheet(isPresented: $scannerPresented) {
             NavigationStack {
-                MobileQRScannerSheet { scanned in
-                    if let payload = OTPAuthPayload.parse(scanned) {
-                        totp = payload.rawValue
-                        scanError = nil
-                    } else {
-                        scanError = L10n("otp.error.invalid_scanned")
+                MobileQRScannerSheet(
+                    onScan: { scanned in
+                        if let payload = OTPAuthPayload.parse(scanned) {
+                            totp = payload.rawValue
+                            scanError = nil
+                        } else {
+                            scanError = L10n("otp.error.invalid_scanned")
+                        }
+                        scannerPresented = false
+                    },
+                    onFailure: { message in
+                        scanError = message
+                        scannerPresented = false
                     }
-                    scannerPresented = false
-                }
+                )
                 .ignoresSafeArea()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -133,8 +139,9 @@ struct MobileOTPFieldEditor: View {
 
 struct MobileQRScannerSheet: UIViewControllerRepresentable {
     let onScan: (String) -> Void
+    let onFailure: (String) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan) }
+    func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan, onFailure: onFailure) }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let controller = DataScannerViewController(
@@ -149,8 +156,16 @@ struct MobileQRScannerSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {
-        guard !uiViewController.isScanning else { return }
-        try? uiViewController.startScanning()
+        guard !uiViewController.isScanning, !context.coordinator.hasTerminated else { return }
+        guard DataScannerViewController.isSupported, DataScannerViewController.isAvailable else {
+            context.coordinator.fail(with: L10n("otp.error.camera_unavailable"))
+            return
+        }
+        do {
+            try uiViewController.startScanning()
+        } catch {
+            context.coordinator.fail(with: L10n("otp.error.camera_unavailable"))
+        }
     }
 
     static func dismantleUIViewController(_ uiViewController: DataScannerViewController, coordinator: Coordinator) {
@@ -159,12 +174,34 @@ struct MobileQRScannerSheet: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let onScan: (String) -> Void
+        let onFailure: (String) -> Void
         private var delivered = false
+        private var failed = false
 
-        init(onScan: @escaping (String) -> Void) { self.onScan = onScan }
+        var hasTerminated: Bool { delivered || failed }
+
+        init(onScan: @escaping (String) -> Void, onFailure: @escaping (String) -> Void) {
+            self.onScan = onScan
+            self.onFailure = onFailure
+        }
+
+        func fail(with message: String) {
+            guard !delivered, !failed else { return }
+            failed = true
+            let callback = onFailure
+            Task { @MainActor in
+                callback(message)
+            }
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didBecomeUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            dataScanner.stopScanning()
+            let message = error == .cameraRestricted ? L10n("otp.error.camera_denied") : L10n("otp.error.camera_unavailable")
+            fail(with: message)
+        }
 
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
-            guard !delivered else { return }
+            guard !delivered, !failed else { return }
             for item in addedItems {
                 if case .barcode(let barcode) = item, let payload = barcode.payloadStringValue {
                     delivered = true

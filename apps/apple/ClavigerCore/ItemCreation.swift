@@ -6,16 +6,241 @@ public enum ItemCreation: Equatable, Sendable {
     case unavailable, historyUnavailable, available, uncertain, saved(UUID)
 }
 
+public struct CreatedItemFormState: Sendable, Equatable {
+    public let kind: ItemKind
+    public let name: String
+    public let notes: String
+    public let username: String
+    public let password: String
+    public let totp: String
+    public let uris: [EditableURI]
+    public let cardFields: [String: String]
+    public let identityFields: [String: String]
+    public let sshPrivateKey: String
+    public let sshPublicKey: String
+    public let sshFingerprint: String
+    public let customFields: [EditableCustomField]
+    public let folderID: UUID?
+    public let favorite: Bool
+    public let reprompt: Bool
+
+    public init(
+        kind: ItemKind,
+        name: String,
+        notes: String = "",
+        username: String = "",
+        password: String = "",
+        totp: String = "",
+        uris: [EditableURI] = [],
+        cardFields: [String: String] = [:],
+        identityFields: [String: String] = [:],
+        sshPrivateKey: String = "",
+        sshPublicKey: String = "",
+        sshFingerprint: String = "",
+        customFields: [EditableCustomField] = [],
+        folderID: UUID? = nil,
+        favorite: Bool = false,
+        reprompt: Bool = false
+    ) {
+        self.kind = kind
+        self.name = name
+        self.notes = notes
+        self.username = username
+        self.password = password
+        self.totp = totp
+        self.uris = uris
+        self.cardFields = cardFields
+        self.identityFields = identityFields
+        self.sshPrivateKey = sshPrivateKey
+        self.sshPublicKey = sshPublicKey
+        self.sshFingerprint = sshFingerprint
+        self.customFields = customFields
+        self.folderID = folderID
+        self.favorite = favorite
+        self.reprompt = reprompt
+    }
+
+    public static func == (lhs: CreatedItemFormState, rhs: CreatedItemFormState) -> Bool {
+        let lhsURIs = lhs.uris.compactMap { entry -> (String, Int?)? in
+            let t = entry.uri.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : (t, entry.match)
+        }
+        let rhsURIs = rhs.uris.compactMap { entry -> (String, Int?)? in
+            let t = entry.uri.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : (t, entry.match)
+        }
+        guard lhs.kind == rhs.kind,
+              lhs.name == rhs.name,
+              lhs.notes == rhs.notes,
+              lhs.username == rhs.username,
+              lhs.password == rhs.password else { return false }
+        let lhsTOTP = lhs.totp.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rhsTOTP = rhs.totp.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard lhsTOTP == rhsTOTP,
+              lhsURIs.count == rhsURIs.count,
+              zip(lhsURIs, rhsURIs).allSatisfy({ $0.0 == $1.0 && $0.1 == $1.1 }) else { return false }
+        return lhs.cardFields == rhs.cardFields
+            && lhs.identityFields == rhs.identityFields
+            && lhs.sshPrivateKey == rhs.sshPrivateKey
+            && lhs.sshPublicKey == rhs.sshPublicKey
+            && lhs.sshFingerprint == rhs.sshFingerprint
+            && EditableCustomField.contentMatches(lhs.customFields, rhs.customFields)
+            && lhs.folderID == rhs.folderID
+            && lhs.favorite == rhs.favorite
+            && lhs.reprompt == rhs.reprompt
+    }
+}
+
 public enum ItemCreationOutcome: Sendable, Equatable {
     case completed(UUID?)
     case partialFailure(
         createdID: UUID,
         remainingAttachments: [URL],
         journaledAttachmentURL: URL?,
-        proofRequired: Bool
+        proofRequired: Bool,
+        needsSecondaryEdits: Bool,
+        needsSyncRefresh: Bool,
+        baseline: CreatedItemFormState
     )
     case unconfirmedAttachmentsBlocked
     case failed
+}
+
+public enum CreatedItemEditPlanner {
+    public static func buildCreationExtraEdits(
+        details: NewItemDetails?,
+        totp: String?,
+        uris: [EditableURI],
+        customFields: [EditableCustomField],
+        folderID: UUID?,
+        favorite: Bool,
+        reprompt: Bool
+    ) -> [ItemEdit] {
+        var extraEdits = [ItemEdit]()
+        if let totp = totp?.trimmingCharacters(in: .whitespacesAndNewlines), !totp.isEmpty {
+            extraEdits.append(.totp(totp))
+        }
+        let primaryWebsite: String = {
+            if case .login(let login) = details {
+                return login.website
+            }
+            return ""
+        }()
+        if let urisToSave = MultiVaultWorkspace.normalizedLoginCreationURIs(uris, primaryWebsite: primaryWebsite).urisToSave {
+            extraEdits.append(.uris(urisToSave))
+        }
+        if !customFields.isEmpty {
+            extraEdits.append(.customFields(customFields))
+        }
+        if let folderID {
+            extraEdits.append(.folder(folderID))
+        }
+        if favorite {
+            extraEdits.append(.favorite(true))
+        }
+        if reprompt {
+            extraEdits.append(.reprompt(true))
+        }
+        return extraEdits
+    }
+
+    public static func buildBaselineDeltaEdits(
+        from baseline: CreatedItemFormState,
+        to current: CreatedItemFormState,
+        includePendingCreationExtras: Bool
+    ) -> [ItemEdit] {
+        guard baseline.kind == current.kind else { return [] }
+        var changes = [ItemEdit]()
+        if current.name != baseline.name {
+            changes.append(.name(current.name))
+        }
+        switch current.kind {
+        case .login:
+            if current.username != baseline.username {
+                changes.append(.username(current.username))
+            }
+            if !current.password.isEmpty, current.password != baseline.password {
+                changes.append(.password(current.password))
+            }
+            let trimmedCurrentTOTP = current.totp.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedBaseTOTP = baseline.totp.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedCurrentTOTP != trimmedBaseTOTP {
+                changes.append(trimmedCurrentTOTP.isEmpty ? .clearTotp : .totp(trimmedCurrentTOTP))
+            } else if includePendingCreationExtras, !trimmedCurrentTOTP.isEmpty {
+                changes.append(.totp(trimmedCurrentTOTP))
+            }
+            let normalizedCurrentURIs = current.uris.compactMap { entry -> EditableURI? in
+                let trimmed = entry.uri.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : EditableURI(id: entry.id, uri: trimmed, match: entry.match)
+            }
+            let normalizedBaseURIs = baseline.uris.compactMap { entry -> EditableURI? in
+                let trimmed = entry.uri.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : EditableURI(id: entry.id, uri: trimmed, match: entry.match)
+            }
+            let urisDiffer = normalizedCurrentURIs.map(\.uri) != normalizedBaseURIs.map(\.uri)
+                || normalizedCurrentURIs.map(\.match) != normalizedBaseURIs.map(\.match)
+            if urisDiffer {
+                changes.append(.uris(normalizedCurrentURIs))
+            } else if includePendingCreationExtras {
+                let primaryWebsite = MultiVaultWorkspace.normalizedLoginCreationURIs(current.uris, primaryWebsite: "").primaryWebsite
+                if let urisToSave = MultiVaultWorkspace.normalizedLoginCreationURIs(current.uris, primaryWebsite: primaryWebsite).urisToSave {
+                    changes.append(.uris(urisToSave))
+                }
+            }
+        case .card:
+            for spec in NewPersonalDetails.Kind.card.inputs {
+                let newVal = current.cardFields[spec.id] ?? ""
+                let oldVal = baseline.cardFields[spec.id] ?? ""
+                if newVal != oldVal {
+                    changes.append(.cardField(spec.id, newVal))
+                }
+            }
+        case .identity:
+            for spec in NewPersonalDetails.Kind.identity.inputs {
+                let newVal = current.identityFields[spec.id] ?? ""
+                let oldVal = baseline.identityFields[spec.id] ?? ""
+                if newVal != oldVal {
+                    changes.append(.identityField(spec.id, newVal))
+                }
+            }
+        case .sshKey:
+            if current.sshPrivateKey != baseline.sshPrivateKey {
+                changes.append(.sshField("privateKey", current.sshPrivateKey))
+            }
+            if current.sshPublicKey != baseline.sshPublicKey {
+                changes.append(.sshField("publicKey", current.sshPublicKey))
+            }
+            if current.sshFingerprint != baseline.sshFingerprint {
+                changes.append(.sshField("keyFingerprint", current.sshFingerprint))
+            }
+        case .note:
+            break
+        }
+        if current.notes != baseline.notes {
+            changes.append(current.notes.isEmpty ? .clearNotes : .notes(current.notes))
+        }
+        if !EditableCustomField.contentMatches(current.customFields, baseline.customFields) {
+            changes.append(.customFields(current.customFields))
+        } else if includePendingCreationExtras && !current.customFields.isEmpty {
+            changes.append(.customFields(current.customFields))
+        }
+        if current.reprompt != baseline.reprompt {
+            changes.append(.reprompt(current.reprompt))
+        } else if includePendingCreationExtras && current.reprompt {
+            changes.append(.reprompt(true))
+        }
+        if current.folderID != baseline.folderID {
+            changes.append(.folder(current.folderID))
+        } else if includePendingCreationExtras, let folderID = current.folderID {
+            changes.append(.folder(folderID))
+        }
+        if current.favorite != baseline.favorite {
+            changes.append(.favorite(current.favorite))
+        } else if includePendingCreationExtras && current.favorite {
+            changes.append(.favorite(true))
+        }
+        return changes
+    }
 }
 
 public struct NewLogin: Sendable {

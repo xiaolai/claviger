@@ -255,12 +255,21 @@ actor LocalVaultTransport: VaultTransport {
             }
             return (Data(), found ? 200 : 404)
 
-        case .deleteStandardCipher(let id):
+        case .deleteStandardCipher(let id, let requireTrashed):
             guard allowItemEdit else { throw PilotError.unavailable }
             let targetID = id.uuidString.lowercased()
+            var rejectedNotTrashed = false
             try mutatePayload { root in
                 var ciphers = root["ciphers"] as? [[String: Any]] ?? []
                 guard let index = ciphers.firstIndex(where: { ($0["id"] as? String)?.lowercased() == targetID }) else { return }
+                if requireTrashed {
+                    let deleted = (ciphers[index]["deletedDate"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    guard !deleted.isEmpty else {
+                        rejectedNotTrashed = true
+                        return
+                    }
+                }
                 let removed = ciphers.remove(at: index)
                 if let attachments = removed["attachments"] as? [[String: Any]],
                    var blobs = root["localAttachments"] as? [String: String] {
@@ -268,6 +277,9 @@ actor LocalVaultTransport: VaultTransport {
                     root["localAttachments"] = blobs
                 }
                 root["ciphers"] = ciphers
+            }
+            if rejectedNotTrashed {
+                return (Data(), 409)
             }
             return (Data(), 204)
 
