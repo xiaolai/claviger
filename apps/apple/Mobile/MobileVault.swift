@@ -518,6 +518,21 @@ private final class MobileSession {
     }
 
     #if CLAVIGER_WRITE_BUILD
+    func verifySavedDraft(name: String, notes: String, details: NewItemDetails?, totp: String?) async -> UUID? {
+        let trimmedTOTP = totp?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let draftFields = trimmedTOTP.isEmpty ? [] : ["totp", trimmedTOTP]
+        if let matched = try? await core.confirmSavedDraft(
+            name: name,
+            notes: notes,
+            details: details,
+            additionalDraftFields: draftFields
+        ) {
+            return matched
+        }
+        alert = L10n("vault.error.create_unconfirmed")
+        return nil
+    }
+
     func createItemOutcome(
         name: String,
         notes: String,
@@ -5706,26 +5721,35 @@ private struct MobileCreateSheet: View {
             await model.sync()
             guard let vault = model.vault else { return }
             switch vault.itemCreation {
-            case .saved(let savedID):
-                createdItemID = savedID
-                unconfirmedCreationBlocked = false
-                switch await model.createItemOutcome(
+            case .saved:
+                if let savedID = await model.verifySavedDraft(
                     name: draft.0,
                     notes: draft.1,
                     details: draft.2,
-                    totp: draft.3,
-                    existingCreatedID: savedID,
-                    needsSyncRefresh: syncFirst
+                    totp: draft.3
                 ) {
-                case .completed:
-                    dismiss()
-                case .partialFailure(let confirmedID, let syncNeeded):
-                    createdItemID = confirmedID
-                    needsSyncRefresh = syncNeeded
-                case .unconfirmedWithPendingTOTP:
+                    createdItemID = savedID
+                    unconfirmedCreationBlocked = false
+                    switch await model.createItemOutcome(
+                        name: draft.0,
+                        notes: draft.1,
+                        details: draft.2,
+                        totp: draft.3,
+                        existingCreatedID: savedID,
+                        needsSyncRefresh: syncFirst
+                    ) {
+                    case .completed:
+                        dismiss()
+                    case .partialFailure(let confirmedID, let syncNeeded):
+                        createdItemID = confirmedID
+                        needsSyncRefresh = syncNeeded
+                    case .unconfirmedWithPendingTOTP:
+                        unconfirmedCreationBlocked = true
+                    case .failed:
+                        break
+                    }
+                } else {
                     unconfirmedCreationBlocked = true
-                case .failed:
-                    break
                 }
             case .available:
                 unconfirmedCreationBlocked = false

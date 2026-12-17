@@ -2052,6 +2052,66 @@ public actor VaultSession {
         public let reconciledOtherDraft: Bool
     }
 
+    public func confirmSavedDraft(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalDraftFields: [String] = []
+    ) throws -> UUID? {
+        #if CLAVIGER_WRITE_BUILD
+        let current = try presentation()
+        let result = try draftConfirmationOutcome(
+            for: current,
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            notes: notes,
+            details: details,
+            additionalDraftFields: additionalDraftFields
+        )
+        return result.confirmedDraftID
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    private func draftConfirmationOutcome(
+        for presentation: VaultPresentation,
+        name title: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalDraftFields: [String]
+    ) throws -> NewItemSubmissionOutcome {
+        #if CLAVIGER_WRITE_BUILD
+        guard let stored, opened != nil else {
+            return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: nil, reconciledOtherDraft: false)
+        }
+        guard case .saved(let savedID) = presentation.itemCreation else {
+            return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: nil, reconciledOtherDraft: false)
+        }
+        if stored.snapshot.account.isLocal {
+            return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: savedID, reconciledOtherDraft: false)
+        }
+        let journal = CreateJournal(directory: storage.directory, account: stored.snapshot.account)
+        if let entry = try journal.entry() {
+            let journalKey = try storage.createJournalKey(account: stored.snapshot.account,
+                                                           existingRequired: journal.needsKeyValidation())
+            let currentTag = try CreateJournal.draftTag(
+                name: title,
+                notes: notes,
+                details: details,
+                additionalFields: additionalDraftFields,
+                key: journalKey
+            )
+            if entry.draftTag == currentTag {
+                return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: savedID, reconciledOtherDraft: false)
+            }
+            return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: nil, reconciledOtherDraft: true)
+        }
+        return NewItemSubmissionOutcome(presentation: presentation, confirmedDraftID: nil, reconciledOtherDraft: true)
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
     public func submitNewItem(
         name: String,
         notes: String,
@@ -2066,32 +2126,13 @@ public actor VaultSession {
             details: details,
             additionalDraftFields: additionalDraftFields
         )
-        guard let stored, opened != nil else {
-            return NewItemSubmissionOutcome(presentation: preflight, confirmedDraftID: nil, reconciledOtherDraft: false)
-        }
-        guard case .saved(let savedID) = preflight.itemCreation else {
-            return NewItemSubmissionOutcome(presentation: preflight, confirmedDraftID: nil, reconciledOtherDraft: false)
-        }
-        if stored.snapshot.account.isLocal {
-            return NewItemSubmissionOutcome(presentation: preflight, confirmedDraftID: savedID, reconciledOtherDraft: false)
-        }
-        let journal = CreateJournal(directory: storage.directory, account: stored.snapshot.account)
-        if let entry = try journal.entry() {
-            let journalKey = try storage.createJournalKey(account: stored.snapshot.account,
-                                                           existingRequired: journal.needsKeyValidation())
-            let currentTag = try CreateJournal.draftTag(
-                name: title,
-                notes: notes,
-                details: details,
-                additionalFields: additionalDraftFields,
-                key: journalKey
-            )
-            if entry.draftTag == currentTag {
-                return NewItemSubmissionOutcome(presentation: preflight, confirmedDraftID: savedID, reconciledOtherDraft: false)
-            }
-            return NewItemSubmissionOutcome(presentation: preflight, confirmedDraftID: nil, reconciledOtherDraft: true)
-        }
-        return NewItemSubmissionOutcome(presentation: preflight, confirmedDraftID: nil, reconciledOtherDraft: true)
+        return try draftConfirmationOutcome(
+            for: preflight,
+            name: title,
+            notes: notes,
+            details: details,
+            additionalDraftFields: additionalDraftFields
+        )
         #else
         throw PilotError.editUnsupported
         #endif
@@ -3675,7 +3716,7 @@ public actor VaultSession {
         let verifiedPresent: Bool
         if let location = locationResult {
             do {
-                let downloaded = try await transport.attachmentBytes(location, size: pending.expectedEncryptedSize)
+                let downloaded = try await transport.downloadedAttachmentBytes(location, maxBytes: pending.expectedEncryptedSize)
                 if let running { try checked(running) }
                 verifiedPresent = downloaded.count == pending.expectedEncryptedSize
                     && AttachmentWriteEncoding.digest(downloaded) == pending.expectedEncryptedDigest
@@ -3749,13 +3790,41 @@ public actor VaultSession {
                     if pending.committedOnServer {
                         finish(running)
                         let refreshed = try await sync()
-                        try confirmStandardUploadSynced(
-                            item: id,
-                            attachmentID: pending.attachmentID,
-                            expectedEncryptedSize: pending.expectedEncryptedSize,
-                            recoveryKey: recoveryKey
-                        )
-                        return (refreshed, pending.attachmentID, false)
+                        do {
+                            try confirmStandardUploadSynced(
+                                item: id,
+                                attachmentID: pending.attachmentID,
+                                expectedEncryptedSize: pending.expectedEncryptedSize,
+                                recoveryKey: recoveryKey
+                            )
+                            return (refreshed, pending.attachmentID, false)
+                        } catch PilotError.editConflict {
+                            let checkRunning = try begin()
+                            defer { finish(checkRunning) }
+                            let base = try await readValidatedStandardCipherForAttachmentWrite(
+                                id,
+                                original: original,
+                                using: transport,
+                                token: token,
+                                keyID: keyID,
+                                running: checkRunning
+                            )
+                            let liveCipher = try wireDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: base.cipher)
+                            if liveCipher.attachments?.contains(where: { $0.id == pending.attachmentID }) == true {
+                                throw PilotError.editConflict
+                            }
+                            standardUploadRecovery.removeValue(forKey: recoveryKey)
+                            return try await uploadStandardAttachmentFresh(
+                                item: id,
+                                url: url,
+                                recoveryKey: recoveryKey,
+                                baseCipher: base.cipher,
+                                key: key,
+                                token: token,
+                                transport: transport,
+                                running: checkRunning
+                            )
+                        }
                     }
                     let base = try await readValidatedStandardCipherForAttachmentWrite(
                         id,
@@ -3829,62 +3898,16 @@ public actor VaultSession {
                 keyID: keyID,
                 running: running
             )
-            let (metadata, bytes, uploadDigest) = try await Task.detached(priority: .userInitiated) {
-                try key.sealAttachmentWithDigest(url, cipher: base.cipher)
-            }.value
-            try checked(running)
-            let initPayload = StandardAttachmentInit(key: metadata.key, fileName: metadata.fileName, fileSize: bytes.count)
-            let (initData, initStatus) = try await transport.send(.initStandardAttachment(id, initPayload), token: token, allowAttachmentWrite: true)
-            try checked(running)
-            switch initStatus {
-            case 200, 201: break
-            case 401: throw PilotError.reauthenticate
-            default: throw PilotError.network
-            }
-            guard let attachmentID = StandardAttachmentInit.parseAttachmentID(from: initData) else {
-                throw PilotError.invalidSnapshot
-            }
-            standardUploadRecovery[recoveryKey] = StandardUploadPending(
-                itemID: id,
-                attachmentID: attachmentID,
-                contentDigest: uploadDigest,
-                expectedEncryptedSize: bytes.count,
-                expectedEncryptedDigest: metadata.sha256,
-                committedOnServer: false
-            )
-            let dataPayload = StandardAttachmentData(fileName: metadata.fileName, bytes: bytes)
-            let (_, uploadStatus) = try await transport.send(.uploadStandardAttachmentData(id, attachmentID, dataPayload), token: token, allowAttachmentWrite: true)
-            try checked(running)
-            switch uploadStatus {
-            case 200, 201, 204: break
-            case 401:
-                throw PilotError.reauthenticate
-            case 400, 403, 404, 413, 422:
-                if let (_, cleanupStatus) = try? await transport.send(.removeStandardAttachment(id, attachmentID), token: token, allowAttachmentWrite: true),
-                   [200, 204, 404].contains(cleanupStatus) {
-                    standardUploadRecovery.removeValue(forKey: recoveryKey)
-                }
-                try checked(running)
-                throw PilotError.unavailable
-            default: throw PilotError.network
-            }
-            standardUploadRecovery[recoveryKey] = StandardUploadPending(
-                itemID: id,
-                attachmentID: attachmentID,
-                contentDigest: uploadDigest,
-                expectedEncryptedSize: bytes.count,
-                expectedEncryptedDigest: metadata.sha256,
-                committedOnServer: true
-            )
-            finish(running)
-            let refreshed = try await sync()
-            try confirmStandardUploadSynced(
+            return try await uploadStandardAttachmentFresh(
                 item: id,
-                attachmentID: attachmentID,
-                expectedEncryptedSize: bytes.count,
-                recoveryKey: recoveryKey
+                url: url,
+                recoveryKey: recoveryKey,
+                baseCipher: base.cipher,
+                key: key,
+                token: token,
+                transport: transport,
+                running: running
             )
-            return (refreshed, attachmentID, false)
         case .remove(let attachmentID):
             try await validateStandardAttachmentRemoval(
                 id,
@@ -3910,6 +3933,74 @@ public actor VaultSession {
         case .retry:
             throw PilotError.unavailable
         }
+    }
+
+    private func uploadStandardAttachmentFresh(
+        item id: UUID,
+        url: URL,
+        recoveryKey: String,
+        baseCipher: Data,
+        key: LocalVaultKey,
+        token: String,
+        transport: any VaultTransport,
+        running: UInt64
+    ) async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool) {
+        let (metadata, bytes, uploadDigest) = try await Task.detached(priority: .userInitiated) {
+            try key.sealAttachmentWithDigest(url, cipher: baseCipher)
+        }.value
+        try checked(running)
+        let initPayload = StandardAttachmentInit(key: metadata.key, fileName: metadata.fileName, fileSize: bytes.count)
+        let (initData, initStatus) = try await transport.send(.initStandardAttachment(id, initPayload), token: token, allowAttachmentWrite: true)
+        try checked(running)
+        switch initStatus {
+        case 200, 201: break
+        case 401: throw PilotError.reauthenticate
+        default: throw PilotError.network
+        }
+        guard let attachmentID = StandardAttachmentInit.parseAttachmentID(from: initData) else {
+            throw PilotError.invalidSnapshot
+        }
+        standardUploadRecovery[recoveryKey] = StandardUploadPending(
+            itemID: id,
+            attachmentID: attachmentID,
+            contentDigest: uploadDigest,
+            expectedEncryptedSize: bytes.count,
+            expectedEncryptedDigest: metadata.sha256,
+            committedOnServer: false
+        )
+        let dataPayload = StandardAttachmentData(fileName: metadata.fileName, bytes: bytes)
+        let (_, uploadStatus) = try await transport.send(.uploadStandardAttachmentData(id, attachmentID, dataPayload), token: token, allowAttachmentWrite: true)
+        try checked(running)
+        switch uploadStatus {
+        case 200, 201, 204: break
+        case 401:
+            throw PilotError.reauthenticate
+        case 400, 403, 404, 413, 422:
+            if let (_, cleanupStatus) = try? await transport.send(.removeStandardAttachment(id, attachmentID), token: token, allowAttachmentWrite: true),
+               [200, 204, 404].contains(cleanupStatus) {
+                standardUploadRecovery.removeValue(forKey: recoveryKey)
+            }
+            try checked(running)
+            throw PilotError.unavailable
+        default: throw PilotError.network
+        }
+        standardUploadRecovery[recoveryKey] = StandardUploadPending(
+            itemID: id,
+            attachmentID: attachmentID,
+            contentDigest: uploadDigest,
+            expectedEncryptedSize: bytes.count,
+            expectedEncryptedDigest: metadata.sha256,
+            committedOnServer: true
+        )
+        finish(running)
+        let refreshed = try await sync()
+        try confirmStandardUploadSynced(
+            item: id,
+            attachmentID: attachmentID,
+            expectedEncryptedSize: bytes.count,
+            recoveryKey: recoveryKey
+        )
+        return (refreshed, attachmentID, false)
     }
 
     private func prepareAttachmentChange(item id: UUID, change: AttachmentChange, snapshot: Snapshot,

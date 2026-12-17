@@ -3184,6 +3184,7 @@ private struct NewItemSheet: View {
     @State private var needsSyncRefresh = false
     @State private var journaledAttachmentURL: URL?
     @State private var unconfirmedAttachmentDrop = false
+    @State private var discardingAttachment = false
     @State private var saving = false
     @State private var confirmDiscard = false
 
@@ -3215,7 +3216,7 @@ private struct NewItemSheet: View {
     private var canSave: Bool {
         guard !unconfirmedAttachmentDrop else { return false }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty, !saving else { return false }
+        guard !trimmedName.isEmpty, !saving, !discardingAttachment else { return false }
         if needsPasswordProof && passwordProof.isEmpty { return false }
         if kind == .login { return !password.isEmpty || !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         if kind == .sshKey { return !sshPrivateKey.isEmpty || !sshPublicKey.isEmpty }
@@ -3349,12 +3350,20 @@ private struct NewItemSheet: View {
                                     systemName: "xmark.circle",
                                     helpText: L10n("editor.staged_attachments.remove")
                                 ) {
-                                    pendingAttachments.removeAll { $0 == url }
                                     if let existingID = createdItemID, journaledAttachmentURL == url {
-                                        journaledAttachmentURL = nil
-                                        Task { await model.discardAttachmentRecovery(item: existingID, vaultID: nil) }
+                                        Task { @MainActor in
+                                            discardingAttachment = true
+                                            defer { discardingAttachment = false }
+                                            if await model.discardAttachmentRecovery(item: existingID, vaultID: nil) {
+                                                pendingAttachments.removeAll { $0 == url }
+                                                journaledAttachmentURL = nil
+                                            }
+                                        }
+                                    } else {
+                                        pendingAttachments.removeAll { $0 == url }
                                     }
                                 }
+                                .disabled(saving || discardingAttachment)
                             }
                         }
                     }
@@ -3376,14 +3385,14 @@ private struct NewItemSheet: View {
                     }
                 }
             }
-            .disabled(saving)
+            .disabled(saving || discardingAttachment)
             .formStyle(.grouped)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n("common.cancel")) {
                         if hasUnsavedInput && !unconfirmedAttachmentDrop { confirmDiscard = true } else { dismiss() }
                     }
-                    .disabled(saving)
+                    .disabled(saving || discardingAttachment)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if unconfirmedAttachmentDrop {

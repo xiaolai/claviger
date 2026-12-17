@@ -119,6 +119,7 @@ struct SSHKeyEditorSection: View {
         .onDisappear {
             copyResetTask?.cancel()
             copyResetTask = nil
+            copiedPublicKey = false
         }
     }
 

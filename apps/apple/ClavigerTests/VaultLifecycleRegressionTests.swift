@@ -1109,6 +1109,7 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     var saveEditCalls = 0
     var cancelCalls = 0
     var nextCreateOutcome: ItemCreation = .available
+    var reconciledOtherDraft = false
     var createdID = UUID()
     var totpSaveError: Error?
     var syncError: Error?
@@ -1128,10 +1129,25 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
         )
     }
 
-    func createItem(name: String, notes: String, details: NewItemDetails?) async throws -> VaultPresentation {
+    func submitNewItem(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalDraftFields: [String]
+    ) async throws -> VaultSession.NewItemSubmissionOutcome {
         createCalls += 1
         onAwaitHook?()
-        return presentation(creation: nextCreateOutcome)
+        let pres = presentation(creation: nextCreateOutcome)
+        let confirmed: UUID? = if case .saved(let savedID) = nextCreateOutcome, !reconciledOtherDraft {
+            savedID
+        } else {
+            nil
+        }
+        return VaultSession.NewItemSubmissionOutcome(
+            presentation: pres,
+            confirmedDraftID: confirmed,
+            reconciledOtherDraft: reconciledOtherDraft
+        )
     }
 
     func sync() async throws -> VaultPresentation {
@@ -1302,6 +1318,20 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     #expect(c6.prepareEditCalls == 1)
     #expect(c6.saveEditCalls == 0)
     #expect(c6.cancelCalls == 1)
+
+    // 7. Reconciling another draft's saved ID must NEVER target that unrelated item with this draft's pending TOTP!
+    let c7 = MockMobileCreateClient()
+    c7.nextCreateOutcome = .saved(c7.createdID)
+    c7.reconciledOtherDraft = true
+    let wrongDraftOutcome = await MobileCreateExecutor.execute(
+        client: c7, name: "Login B", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(wrongDraftOutcome == .unconfirmedWithPendingTOTP)
+    #expect(c7.saveEditCalls == 0)
 }
 
 @Test func attachmentWriteStateReturnsDiscardOnlyForCorruptedAndOrphanedJournals() async throws {
@@ -1435,6 +1465,12 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     }
 
     func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        let data = try await downloadedAttachmentBytes(location, maxBytes: size)
+        guard data.count == size else { throw PilotError.attachmentIntegrity }
+        return data
+    }
+
+    func downloadedAttachmentBytes(_ location: URL, maxBytes: Int) async throws -> Data {
         try downloadResult.get()
     }
 }
@@ -1524,7 +1560,18 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     #expect(present == .verifiedPresent)
     #expect(transport.sendCalls.isEmpty)
 
-    // 3. Confirmed 404 (.unavailable) attempts cleanup; HTTP 500 retains standardUploadRecovery (blocks duplicate upload!).
+    // 4. Short partial blob returned cleanly on HTTP 200 triggers orphan cleanup and clears recovery.
+    transport.downloadResult = .success(Data("short".utf8))
+    transport.removeStatus = 200
+    let partialCleaned = try await session.resolveUnconfirmedStandardUpload(
+        item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
+    )
+    #expect(partialCleaned == .cleanedUp)
+    #expect(transport.sendCalls.count == 1)
+    #expect(!(await session.hasStandardUploadRecoveryForTesting(recoveryKey)))
+
+    // 5. Confirmed 404 (.unavailable) attempts cleanup; HTTP 500 retains standardUploadRecovery (blocks duplicate upload!).
+    await session.setStandardUploadRecoveryForTesting(recoveryKey, pending: pending)
     transport.downloadResult = .failure(PilotError.unavailable)
     transport.removeStatus = 500
     await #expect(throws: PilotError.network) {
@@ -1532,16 +1579,106 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
             item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
         )
     }
-    #expect(transport.sendCalls.count == 1)
+    #expect(transport.sendCalls.count == 2)
     #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
 
-    // 4. Confirmed cleanup 200 clears standardUploadRecovery cleanly.
+    // 6. Confirmed cleanup 200 clears standardUploadRecovery cleanly.
     transport.removeStatus = 200
     let cleaned = try await session.resolveUnconfirmedStandardUpload(
         item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
     )
     #expect(cleaned == .cleanedUp)
     #expect(!(await session.hasStandardUploadRecoveryForTesting(recoveryKey)))
+    try? await session.logOut()
+}
+
+@MainActor
+@Test func attachmentWriteCipherIgnoresMalformedUnrelatedCiphersAndCapsSealMetadataSize() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let vaultURL = dir.appendingPathComponent("cipher-isolation.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: "correct-horse-battery-staple", kdf: LocalVaultKDF(type: 0, iterations: 5000))
+
+    let largeNotes = String(repeating: "ssh-metadata-padding-", count: 600) // > 12 KB
+    let created = try await session.createItem(name: "Large SSH", notes: largeNotes, details: nil)
+    let targetID = try #require(created.items.first?.id)
+
+    // Malformed attachment metadata on an UNRELATED cipher (numeric size, missing fileName) must not fail snapshot probe for targetID.
+    let malformedSnapshotPayload = """
+    {
+      "ciphers": [
+        {
+          "id": "\(UUID().uuidString.lowercased())",
+          "type": 1,
+          "edit": true,
+          "viewPassword": true,
+          "organizationId": null,
+          "deletedDate": null,
+          "archivedDate": null,
+          "partialData": null,
+          "data": null,
+          "attachments": [{"id": "0123456789abcdef0123", "size": 123}]
+        },
+        {
+          "id": "\(targetID.uuidString.lowercased())",
+          "type": 5,
+          "edit": true,
+          "viewPassword": true,
+          "organizationId": null,
+          "deletedDate": null,
+          "archivedDate": null,
+          "partialData": null,
+          "data": null,
+          "notes": "\(largeNotes)"
+        }
+      ]
+    }
+    """.data(using: .utf8)!
+    let account = try #require(await session.currentAccountForTesting)
+    let snap = Snapshot(
+        account: account,
+        settings: LocalVaultKDF(type: 0, iterations: 5000).passwordSettings,
+        wrappedKey: "",
+        payload: malformedSnapshotPayload
+    )
+    let isolatedCipher = try snap.attachmentWriteCipher(targetID)
+    #expect(isolatedCipher.id == targetID)
+    #expect(isolatedCipher.type == 5)
+
+    // Large (> 12 KB) cipher JSON must seal cleanly because sealAttachmentWithDigest strips oversized non-policy fields.
+    let largeFile = dir.appendingPathComponent("secret.txt")
+    try Data("ssh-attachment-body".utf8).write(to: largeFile)
+    let key = try #require(await session.currentKeyForTesting)
+    let giantCipherData = try JSONSerialization.data(withJSONObject: [
+        "id": targetID.uuidString.lowercased(),
+        "type": 5,
+        "edit": true,
+        "viewPassword": true,
+        "organizationId": NSNull(),
+        "archivedDate": NSNull(),
+        "deletedDate": NSNull(),
+        "partialData": NSNull(),
+        "data": NSNull(),
+        "notes": largeNotes,
+    ])
+    #expect(giantCipherData.count > 8192)
+    let (meta, sealed, _) = try key.sealAttachmentWithDigest(largeFile, cipher: giantCipherData)
+    #expect(!meta.fileName.isEmpty)
+    #expect(!sealed.isEmpty)
+
+    // Browser Exact URI match (match: 3) produces urisToSave == nil (preserving Exact matching).
+    let exact = MultiVaultWorkspace.normalizedLoginCreationURIs(
+        [EditableURI(uri: "https://app.example.com/login", match: 3)],
+        primaryWebsite: "https://app.example.com/login"
+    )
+    #expect(exact.urisToSave == nil)
+    // MountedVaultStore detects alias URLs cleanly.
+    let store = MountedVaultStore()
+    _ = try await store.mount(url: vaultURL, password: "correct-horse-battery-staple", keyfileURL: nil, primaryVaultURL: dir.appendingPathComponent("other.clvg"), isStillValid: { true })
+    #expect(store.containsURL(vaultURL))
     try? await session.logOut()
 }
 

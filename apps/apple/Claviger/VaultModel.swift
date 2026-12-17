@@ -548,6 +548,12 @@ final class VaultModel {
     @discardableResult
     func reconnectLocalVault(at url: URL) async -> Bool {
         guard !pending, phase == .open, isLocalVault else { return false }
+        if mountedVaultStore.containsURL(url) {
+            let message = readable(PilotError.invalidInput)
+            lastSyncError = message
+            alert = message
+            return false
+        }
         let current = revision
         pending = true
         alert = nil
@@ -2304,23 +2310,26 @@ final class VaultModel {
         }
     }
 
-    func discardAttachmentRecovery(item: UUID, vaultID: UUID?) async {
+    @discardableResult
+    func discardAttachmentRecovery(item: UUID, vaultID: UUID?) async -> Bool {
         let expectedRef = WorkspaceItemRef(vaultID: vaultID, itemID: item)
-        guard phase == .open, !pending else { return }
+        guard phase == .open, !pending else { return false }
         let route: (vaultID: UUID?, session: VaultSession)
         if newItemOpen, vaultID == nil {
             route = (nil, session)
         } else {
             guard workspaceSelection == expectedRef,
-                  let resolved = resolveActiveRoute(for: item, explicitVaultID: vaultID, useExplicit: true) else { return }
+                  let resolved = resolveActiveRoute(for: item, explicitVaultID: vaultID, useExplicit: true) else { return false }
             route = resolved
         }
         let current = revision
         do {
             try await route.session.discardAttachmentRecovery()
             if current == revision { status = L10n("vault.toast.attachment_recovery_discarded") }
+            return true
         } catch {
             if current == revision { alert = readable(error) }
+            return false
         }
     }
 

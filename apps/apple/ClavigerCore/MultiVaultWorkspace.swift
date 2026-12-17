@@ -85,6 +85,11 @@ public final class MountedVaultStore {
         return entries[vaultID]?.session
     }
 
+    public func containsURL(_ url: URL) -> Bool {
+        let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
+        return descriptors.contains { $0.url.standardizedFileURL.resolvingSymlinksInPath() == canonical }
+    }
+
     public func containsMountedItem(_ itemID: UUID) -> Bool {
         entries.values.contains { entry in
             entry.items.contains(where: { $0.id == itemID }) ||

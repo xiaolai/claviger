@@ -173,6 +173,9 @@ struct SettingsDetailView: View {
         .onDisappear {
             for task in copyFeedbackTasks.values { task.cancel() }
             copyFeedbackTasks.removeAll()
+            copiedVersion = false
+            copiedSSHSnippet = false
+            copiedCLISnippet = false
         }
         .alert(L10n("settings.export.encrypted_title"), isPresented: $confirmExport) {
             SecureField(L10n("auth.master_password"), text: $exportPasswordProof)

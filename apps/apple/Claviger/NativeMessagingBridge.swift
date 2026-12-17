@@ -246,7 +246,7 @@ final class NativeMessagingBridge {
             name: resolvedName,
             notes: "",
             details: .login(login),
-            uris: [EditableURI(uri: website)]
+            uris: [EditableURI(uri: website, match: 3)]
         )
         switch outcome {
         case .completed(let id):

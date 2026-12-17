@@ -374,9 +374,14 @@ protocol VaultTransport: Sendable {
                      allowItemEdit: Bool, allowWebsitePasskey: Bool) async throws -> (Data, Int)
     func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL
     func attachmentBytes(_ location: URL, size: Int) async throws -> Data
+    func downloadedAttachmentBytes(_ location: URL, maxBytes: Int) async throws -> Data
 }
 
 extension VaultTransport {
+    func downloadedAttachmentBytes(_ location: URL, maxBytes: Int) async throws -> Data {
+        try await attachmentBytes(location, size: maxBytes)
+    }
+
     func send(_ operation: VaultEndpoint.Operation, token: String? = nil,
               allowAttachmentWrite: Bool = false, allowItemCreate: Bool = false,
               allowItemEdit: Bool = false, allowWebsitePasskey: Bool = false) async throws -> (Data, Int) {
@@ -426,10 +431,14 @@ final class ReadOnlyTransport: VaultTransport, Sendable {
     }
 
     func attachmentBytes(_ url: URL, size: Int) async throws -> Data {
-        guard (1...VaultAttachment.maximumSize).contains(size) else { throw PilotError.attachmentIntegrity }
-        let encrypted = try await attachmentResponse(URLRequest(url: url), limit: size, allowsAuthenticationFailure: false)
+        let encrypted = try await downloadedAttachmentBytes(url, maxBytes: size)
         guard encrypted.count == size else { throw PilotError.attachmentIntegrity }
         return encrypted
+    }
+
+    func downloadedAttachmentBytes(_ url: URL, maxBytes: Int) async throws -> Data {
+        guard (1...VaultAttachment.maximumSize).contains(maxBytes) else { throw PilotError.attachmentIntegrity }
+        return try await attachmentResponse(URLRequest(url: url), limit: maxBytes, allowsAuthenticationFailure: false)
     }
 
     private func attachmentResponse(_ request: URLRequest, limit: Int, allowsAuthenticationFailure: Bool) async throws -> Data {

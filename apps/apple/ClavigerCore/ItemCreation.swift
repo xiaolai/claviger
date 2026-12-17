@@ -615,7 +615,12 @@ public enum MobileItemCreationOutcome: Sendable, Equatable {
 }
 
 public protocol MobileVaultCreateClient: Sendable {
-    func createItem(name: String, notes: String, details: NewItemDetails?) async throws -> VaultPresentation
+    func submitNewItem(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalDraftFields: [String]
+    ) async throws -> VaultSession.NewItemSubmissionOutcome
     func sync() async throws -> VaultPresentation
     func presentation() async throws -> VaultPresentation
     func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft
@@ -623,11 +628,7 @@ public protocol MobileVaultCreateClient: Sendable {
     func cancelItemEdit(_ ticket: UUID) async
 }
 
-extension VaultSession: MobileVaultCreateClient {
-    public func createItem(name: String, notes: String, details: NewItemDetails?) async throws -> VaultPresentation {
-        try await createItem(name: name, notes: notes, details: details, additionalDraftFields: [])
-    }
-}
+extension VaultSession: MobileVaultCreateClient {}
 
 public enum MobileCreateExecutor {
     @MainActor
@@ -648,20 +649,40 @@ public enum MobileCreateExecutor {
         saveFailedMessage: String
     ) async -> MobileItemCreationOutcome {
         let trimmedTOTP = totp?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let draftFields = trimmedTOTP.isEmpty ? [] : ["totp", trimmedTOTP]
         var activeCreatedID = existingCreatedID
 
         do {
             if activeCreatedID == nil {
-                let view = try await client.createItem(name: name, notes: notes, details: details)
+                let submission = try await client.submitNewItem(
+                    name: name,
+                    notes: notes,
+                    details: details,
+                    additionalDraftFields: draftFields
+                )
+                let view = submission.presentation
                 let createdOutcome = view.itemCreation
                 guard isStillValid() else { return .failed }
                 onPresentation(view)
-                if case .saved(let createdID) = createdOutcome, !existingItemIDs.contains(createdID) {
-                    activeCreatedID = createdID
+                if let confirmedID = submission.confirmedDraftID, !existingItemIDs.contains(confirmedID) {
+                    activeCreatedID = confirmedID
+                } else if submission.reconciledOtherDraft {
+                    if trimmedTOTP.isEmpty {
+                        return .completed
+                    }
+                    onError(unconfirmedMessage)
+                    return .unconfirmedWithPendingTOTP
                 } else {
                     switch createdOutcome {
                     case .saved:
-                        return .completed
+                        if submission.confirmedDraftID != nil {
+                            return .completed
+                        }
+                        if trimmedTOTP.isEmpty {
+                            return .completed
+                        }
+                        onError(unconfirmedMessage)
+                        return .unconfirmedWithPendingTOTP
                     case .uncertain, .historyUnavailable:
                         if trimmedTOTP.isEmpty {
                             return .completed

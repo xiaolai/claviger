@@ -141,9 +141,16 @@ struct AttachmentMutationReceipt: Sendable {
 
 extension Snapshot {
     func attachmentWriteCipher(_ id: UUID) throws -> AttachmentMutationReceipt.Cipher {
-        struct Records: Decodable { let ciphers: [AttachmentMutationReceipt.Cipher] }
-        let matches = try wireDecoder().decode(Records.self, from: payload).ciphers.filter { $0.id == id }
-        guard matches.count == 1, let item = matches.first, item.eligible else { throw PilotError.unavailable }
+        guard let root = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              let rawCiphers = (root["ciphers"] as? [[String: Any]]) ?? (root["Ciphers"] as? [[String: Any]]) else {
+            throw PilotError.invalidSnapshot
+        }
+        let target = id.uuidString.lowercased()
+        let matching = rawCiphers.filter { (($0["id"] as? String) ?? ($0["Id"] as? String))?.lowercased() == target }
+        guard matching.count == 1 else { throw PilotError.unavailable }
+        let encoded = try JSONSerialization.data(withJSONObject: matching[0])
+        let item = try wireDecoder().decode(AttachmentMutationReceipt.Cipher.self, from: encoded)
+        guard item.eligible else { throw PilotError.unavailable }
         return item
     }
 }
@@ -282,9 +289,24 @@ extension LocalVaultKey {
     func sealAttachmentWithDigest(_ source: URL, cipher: Data) throws -> (AttachmentUploadMetadata, Data, String) {
         let access = source.startAccessingSecurityScopedResource()
         defer { if access { source.stopAccessingSecurityScopedResource() } }
+        guard let rawCipher = try JSONSerialization.jsonObject(with: cipher) as? [String: Any] else {
+            throw PilotError.attachmentIntegrity
+        }
+        // Only forward the fields native seal_attachment inspects so large cipher bodies
+        // (e.g. notes, sshKey blobs, custom fields, existing attachments) stay well within 8192 bytes.
+        let allowedKeys: [String] = [
+            "id", "type", "key", "edit", "viewPassword",
+            "organizationId", "archivedDate", "deletedDate", "partialData", "data",
+        ]
+        var minimalCipher = [String: Any]()
+        for fieldKey in allowedKeys {
+            if let value = rawCipher[fieldKey] {
+                minimalCipher[fieldKey] = value
+            }
+        }
         let input = try JSONSerialization.data(withJSONObject: [
             "name": source.lastPathComponent,
-            "cipher": JSONSerialization.jsonObject(with: cipher),
+            "cipher": minimalCipher,
         ])
         var plain = try AttachmentWriteEncoding.read(source, maximum: VaultAttachment.maximumSize - 64)
         defer { plain.resetBytes(in: plain.indices) }
