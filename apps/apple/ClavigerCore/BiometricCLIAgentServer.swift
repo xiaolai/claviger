@@ -101,6 +101,7 @@ public final class BiometricCLIAgentServer: @unchecked Sendable {
     private var acceptThread: Thread?
     private weak var delegate: BiometricCLIAgentDelegate?
     private var grants = [String: Date]()
+    private var revocationGeneration: UInt64 = 0
 
     public let socketPath: String
     public let grantTTL: TimeInterval
@@ -141,7 +142,10 @@ public final class BiometricCLIAgentServer: @unchecked Sendable {
     }
 
     public func revokeAllGrants() {
-        lock.withLock { grants.removeAll() }
+        lock.withLock {
+            revocationGeneration &+= 1
+            grants.removeAll()
+        }
     }
 
     public func start(delegate: BiometricCLIAgentDelegate) throws {
@@ -298,6 +302,7 @@ public final class BiometricCLIAgentServer: @unchecked Sendable {
         }
 
         if method == "cli_session_grant" {
+            let initialGeneration = lock.withLock { revocationGeneration }
             let unlocked = await delegate.isVaultUnlocked()
             guard unlocked else {
                 return errorResponse(id: reqID, message: "Vault is locked")
@@ -309,7 +314,9 @@ public final class BiometricCLIAgentServer: @unchecked Sendable {
             guard await delegate.isVaultUnlocked() else {
                 return errorResponse(id: reqID, message: "Vault is locked")
             }
-            let token = issueGrantToken()
+            guard let token = issueGrantToken(expectedGeneration: initialGeneration) else {
+                return errorResponse(id: reqID, message: "Vault session changed during authorization")
+            }
             return okResponse(id: reqID, result: [
                 "grantToken": token,
                 "expiresIn": Int(grantTTL),
@@ -393,17 +400,18 @@ public final class BiometricCLIAgentServer: @unchecked Sendable {
         }
     }
 
-    private func issueGrantToken() -> String {
+    private func issueGrantToken(expectedGeneration: UInt64) -> String? {
         var raw = [UInt8](repeating: 0, count: 32)
         _ = SecRandomCopyBytes(kSecRandomDefault, raw.count, &raw)
         let token = raw.map { String(format: "%02x", $0) }.joined()
         let expiry = Date().addingTimeInterval(grantTTL)
-        lock.withLock {
+        return lock.withLock {
+            guard revocationGeneration == expectedGeneration else { return nil }
             let now = Date()
             grants = grants.filter { $0.value > now }
             grants[token] = expiry
+            return token
         }
-        return token
     }
 
     private func validateGrantToken(_ token: String) -> Bool {

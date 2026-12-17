@@ -6,6 +6,12 @@ public enum ItemCreation: Equatable, Sendable {
     case unavailable, historyUnavailable, available, uncertain, saved(UUID)
 }
 
+public enum ItemCreationOutcome: Sendable, Equatable {
+    case completed(UUID?)
+    case partialFailure(createdID: UUID, remainingAttachments: [URL], secondaryEditsApplied: Bool)
+    case failed
+}
+
 public struct NewLogin: Sendable {
     let username: String
     let password: String

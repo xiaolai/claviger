@@ -527,10 +527,11 @@ private final class MobileSession {
         defer { if version == generation { pending = false } }
         do {
             var view = try await core.createItem(name: name, notes: notes, details: details)
+            let createdOutcome = view.itemCreation
             guard version == generation else { return false }
             if let totp = totp?.trimmingCharacters(in: .whitespacesAndNewlines),
                !totp.isEmpty,
-               case .saved(let createdID) = view.itemCreation,
+               case .saved(let createdID) = createdOutcome,
                !existingIDs.contains(createdID) {
                 let draft = try await core.prepareItemEdit(item: createdID, passwordProof: nil)
                 do {
@@ -545,7 +546,7 @@ private final class MobileSession {
             }
             vault = view
             scheduleCredentialIndexing(for: view)
-            switch view.itemCreation {
+            switch createdOutcome {
             case .saved, .uncertain, .historyUnavailable: return true
             case .available, .unavailable: alert = L10n("vault.error.item_save_failed")
             }

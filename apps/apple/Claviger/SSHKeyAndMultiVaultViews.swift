@@ -53,6 +53,11 @@ struct SSHKeyEditorSection: View {
                 TextField(L10n("ssh.public_key_placeholder"), text: $publicKey)
                     .font(.callout.monospaced())
                     .clavigerLTRData()
+                    .onChange(of: publicKey) {
+                        if privateKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            refreshInspectionFromPrivateKey()
+                        }
+                    }
                 if !publicKey.isEmpty {
                     Button(copiedPublicKey ? L10n("common.copied") : L10n("common.copy"), systemImage: copiedPublicKey ? "checkmark" : "doc.on.doc") {
                         NSPasteboard.general.clearContents()
@@ -156,14 +161,19 @@ struct SSHKeyEditorSection: View {
     }
 
     private func refreshInspectionFromPrivateKey() {
-        let trimmed = privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            fingerprint = ""
+        let trimmedPrivate = privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedPrivate.isEmpty {
+            guard let inspected = try? SSHKeySupport.inspect(trimmedPrivate) else { return }
+            if publicKey.isEmpty { publicKey = inspected.publicKey }
+            fingerprint = inspected.keyFingerprint
             return
         }
-        guard let inspected = try? SSHKeySupport.inspect(trimmed) else { return }
-        if publicKey.isEmpty { publicKey = inspected.publicKey }
-        fingerprint = inspected.keyFingerprint
+        let trimmedPublic = publicKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedPublic.isEmpty, let inspected = try? SSHKeySupport.inspect(trimmedPublic) {
+            fingerprint = inspected.keyFingerprint
+        } else {
+            fingerprint = ""
+        }
     }
 }
 

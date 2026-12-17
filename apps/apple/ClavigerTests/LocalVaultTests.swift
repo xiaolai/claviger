@@ -525,6 +525,8 @@ import Testing
         fileName: "after.csv",
         format: .applePasswordsCSV
     )
+    let importedAfterReconnect = try await session.importPlan(postReconnectPlan)
+    #expect(importedAfterReconnect.importedCount == 1)
     try await session.logOut()
 }
 #endif

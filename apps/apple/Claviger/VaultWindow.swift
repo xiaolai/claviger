@@ -511,20 +511,23 @@ struct VaultWindow: View {
     }
 
     private var favoritesCount: Int {
-        model.vault?.favoritesCount ?? 0
+        model.allWorkspaceItems.filter(\.favorite).count
     }
 
     private var archivedCount: Int {
-        model.vault?.archivedCount ?? 0
+        model.allWorkspaceInactiveItems.filter { $0.state == .archived }.count
     }
 
     private var trashCount: Int {
-        model.vault?.trashCount ?? 0
+        model.allWorkspaceInactiveItems.filter { $0.state == .trash }.count
     }
 
     private var displayedItems: [ItemSummary] {
-        if filteredItems.isEmpty, sidebar == .all, search.isEmpty, let all = model.vault?.items, !all.isEmpty {
-            return all
+        if filteredItems.isEmpty, sidebar == .all, search.isEmpty {
+            let all = model.allWorkspaceItems
+            if !all.isEmpty {
+                return all
+            }
         }
         return filteredItems
     }
@@ -643,7 +646,7 @@ struct VaultWindow: View {
         case .trash: state = .trash
         default: return []
         }
-        let items = (model.vault?.inactive ?? []).filter { $0.state == state }
+        let items = model.allWorkspaceInactiveItems.filter { $0.state == state }
         let tokens = ItemSummary.searchTokens(from: search)
         guard !tokens.isEmpty else { return items }
         return items.filter { item in
@@ -3112,6 +3115,9 @@ private struct NewItemSheet: View {
     @State private var customFields: [EditableCustomField] = []
     @State private var pendingAttachments: [URL] = []
     @State private var notes = ""
+    @State private var passwordProof = ""
+    @State private var createdItemID: UUID?
+    @State private var secondaryEditsPending = true
     @State private var saving = false
     @State private var confirmDiscard = false
 
@@ -3123,7 +3129,12 @@ private struct NewItemSheet: View {
         _totp = State(initialValue: initialOTPAuth?.rawValue ?? "")
     }
 
+    private var needsPasswordProof: Bool {
+        reprompt && !pendingAttachments.isEmpty && (kind == .sshKey || createdItemID != nil)
+    }
+
     private var hasUnsavedInput: Bool {
+        createdItemID != nil ||
         !name.isEmpty || !username.isEmpty || !password.isEmpty || !totp.isEmpty || !notes.isEmpty ||
         !uris.allSatisfy { $0.uri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ||
         !cardFields.values.allSatisfy(\.isEmpty) || !identityFields.values.allSatisfy(\.isEmpty) ||
@@ -3134,6 +3145,7 @@ private struct NewItemSheet: View {
     private var canSave: Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty, !saving else { return false }
+        if needsPasswordProof && passwordProof.isEmpty { return false }
         if kind == .login { return !password.isEmpty || !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         if kind == .sshKey { return !sshPrivateKey.isEmpty || !sshPublicKey.isEmpty }
         return true
@@ -3161,6 +3173,7 @@ private struct NewItemSheet: View {
                         Text(L10n("item.kind.ssh_key")).tag(ItemKind.sshKey)
                     }
                     .pickerStyle(.segmented)
+                    .disabled(createdItemID != nil)
                     Menu(L10n("editor.quick_template"), systemImage: "square.grid.2x2") {
                         ForEach(QuickTemplate.allCases) { template in
                             Button(template.localizedTitle) {
@@ -3280,6 +3293,11 @@ private struct NewItemSheet: View {
                         }
                     }
                 }
+                if needsPasswordProof {
+                    Section(L10n("editor.verify_master_password")) {
+                        SecureField(L10n("auth.master_password_title"), text: $passwordProof)
+                    }
+                }
             }
             .formStyle(.grouped)
             .toolbar {
@@ -3295,7 +3313,10 @@ private struct NewItemSheet: View {
                 }
             }
             .alert(L10n("common.discard_changes.title"), isPresented: $confirmDiscard) {
-                Button(L10n("common.discard_changes.confirm"), role: .destructive) { dismiss() }
+                Button(L10n("common.discard_changes.confirm"), role: .destructive) {
+                    if let createdItemID { model.select(createdItemID) }
+                    dismiss()
+                }
                 Button(L10n("common.discard_changes.keep"), role: .cancel) {}
             }
         }
@@ -3325,10 +3346,7 @@ private struct NewItemSheet: View {
         let details: NewItemDetails?
         switch kind {
         case .login:
-            let primaryWebsite = uris
-                .lazy
-                .map { $0.uri.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .first { !$0.isEmpty } ?? ""
+            let primaryWebsite = MultiVaultWorkspace.normalizedLoginCreationURIs(uris, primaryWebsite: "").primaryWebsite
             let hasTOTP = !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             details = .login(.init(username: username, password: password, website: primaryWebsite, hasTOTP: hasTOTP))
         case .card:
@@ -3339,10 +3357,26 @@ private struct NewItemSheet: View {
             details = nil
         }
         let mergedFields = VaultTagParser.mergingTags(tags, into: customFields)
-        if kind == .sshKey {
-            Task {
-                defer { saving = false }
-                let ok = await model.createSSHKeyItem(
+        Task {
+            defer { saving = false }
+            let outcome: ItemCreationOutcome
+            if let existingID = createdItemID {
+                outcome = await model.completeCreatedItem(
+                    id: existingID,
+                    name: name,
+                    details: details,
+                    totp: kind == .login ? totp : nil,
+                    uris: kind == .login ? uris : [],
+                    customFields: mergedFields,
+                    folderID: folderID,
+                    favorite: favorite,
+                    reprompt: reprompt,
+                    applySecondaryEdits: kind != .sshKey && secondaryEditsPending,
+                    pendingAttachments: pendingAttachments,
+                    passwordProof: passwordProof
+                )
+            } else if kind == .sshKey {
+                outcome = await model.createSSHKeyItem(
                     name: name,
                     privateKey: sshPrivateKey,
                     publicKey: sshPublicKey,
@@ -3352,23 +3386,31 @@ private struct NewItemSheet: View {
                     folderID: folderID,
                     favorite: favorite,
                     reprompt: reprompt,
+                    pendingAttachments: pendingAttachments,
+                    passwordProof: passwordProof
+                )
+            } else {
+                outcome = await model.createItem(
+                    name: name, notes: notes, details: details,
+                    totp: kind == .login ? totp : nil,
+                    uris: kind == .login ? uris : [],
+                    customFields: mergedFields,
+                    folderID: folderID, favorite: favorite, reprompt: reprompt,
                     pendingAttachments: pendingAttachments
                 )
-                if ok { dismiss() }
             }
-            return
-        }
-        Task {
-            defer { saving = false }
-            let ok = await model.createItem(
-                name: name, notes: notes, details: details,
-                totp: kind == .login ? totp : nil,
-                uris: kind == .login ? uris : [],
-                customFields: mergedFields,
-                folderID: folderID, favorite: favorite, reprompt: reprompt,
-                pendingAttachments: pendingAttachments
-            )
-            if ok { dismiss() }
+            switch outcome {
+            case .completed(let savedID):
+                if let savedID { model.select(savedID) }
+                dismiss()
+            case .partialFailure(let itemID, let remainingAttachments, let secondaryEditsApplied):
+                createdItemID = itemID
+                pendingAttachments = remainingAttachments
+                secondaryEditsPending = !secondaryEditsApplied
+                passwordProof = ""
+            case .failed:
+                break
+            }
         }
     }
 }

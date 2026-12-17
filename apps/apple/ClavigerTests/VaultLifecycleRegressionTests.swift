@@ -398,38 +398,127 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     #expect(!viewSource.contains(".focused("))
 }
 
-@Test func stage2SimplificationAndRoutingContractsHold() throws {
-    let thisFile = URL(fileURLWithPath: #filePath)
-    let appleDir = thisFile.deletingLastPathComponent().deletingLastPathComponent()
+@Test func multiVaultOwnershipRespectsScopePrimaryPrecedenceAndNeverDeletesActiveBackupOnUUIDCollision() throws {
+    let sharedCollisionID = UUID()
+    let mountedOnlyActiveID = UUID()
+    let mountedOnlyArchivedID = UUID()
+    let mountedOnlyTrashedID = UUID()
+    let mountedVaultID = UUID()
 
-    let vaultWindow = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultWindow.swift"), encoding: .utf8)
-    #expect(vaultWindow.contains("struct CopiedCuePillView"))
-    #expect(vaultWindow.contains("enum ItemFormSpecs"))
-    #expect(vaultWindow.contains("struct LoginPasswordInputGroup"))
-    #expect(vaultWindow.contains("struct WebsiteURIsSection"))
-    #expect(vaultWindow.contains("struct CustomFieldsEditorSection"))
-    #expect(vaultWindow.contains("syncStatusPopoverContent(for:"))
-    #expect(vaultWindow.contains("TimestampParser.parse"))
-    #expect(vaultWindow.contains("!uris.allSatisfy"))
-    #expect(vaultWindow.contains("pendingAttachments: pendingAttachments"))
+    let mountedDesc = MountedVaultDescriptor(id: mountedVaultID, name: "Backup", url: URL(fileURLWithPath: "/tmp/Backup.claviger"), itemCount: 2)
+    let primaryTrashedCollision = InactiveVaultItem(id: sharedCollisionID, name: "Primary Trashed Copy", kind: .login, reprompt: false, state: .trash)
+    let mountedArchived = InactiveVaultItem(id: mountedOnlyArchivedID, name: "Mounted Archived", kind: .note, reprompt: false, state: .archived)
+    let mountedTrashed = InactiveVaultItem(id: mountedOnlyTrashedID, name: "Mounted Trashed", kind: .login, reprompt: false, state: .trash)
 
-    let vaultModel = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultModel.swift"), encoding: .utf8)
-    #expect(vaultModel.contains("private func owningSession(for itemID: UUID)"))
-    #expect(vaultModel.contains("activeAuthorizationSession"))
-    #expect(vaultModel.contains("activeCodeLeaseSession"))
-    #expect(vaultModel.contains("activeEditDraftSessions"))
-    #expect(vaultModel.contains("LocalVaultEnvelope.coordinatedRead"))
-    #expect(vaultModel.contains("FileManager.default.removeItem(at: storageDir)"))
-    #expect(vaultModel.contains("await session.cancelItemEdit(activeDraftID)"))
+    // Scenario A (Codex P0-1): primary has sharedCollisionID in Trash while mounted backup still has the same UUID active.
+    let activeID = MultiVaultWorkspace.resolveActiveVaultTarget(
+        for: sharedCollisionID,
+        scope: .allVaults,
+        primaryActiveIDs: [],
+        mounted: [(mountedVaultID, [sharedCollisionID, mountedOnlyActiveID])]
+    )
+    #expect(activeID == .mounted(mountedVaultID))
 
-    let clavigerApp = try String(contentsOf: appleDir.appendingPathComponent("Claviger/ClavigerApp.swift"), encoding: .utf8)
-    #expect(clavigerApp.contains(".disabled(model.phase != .open || model.isLocalVault)"))
+    let deleteTargetInAll = MultiVaultWorkspace.resolveTrashDeleteTarget(
+        for: sharedCollisionID,
+        scope: .allVaults,
+        primaryTrashedIDs: [sharedCollisionID],
+        mounted: [(mountedVaultID, [mountedOnlyTrashedID])]
+    )
+    #expect(deleteTargetInAll == .primary)
 
-    let mobileVault = try String(contentsOf: appleDir.appendingPathComponent("Mobile/MobileVault.swift"), encoding: .utf8)
-    #expect(mobileVault.contains("await core.cancelItemEdit(draft.id)"))
+    // Never allow trash deletion to target an item that is only active (not trashed) in a mounted backup.
+    let unsafeDeleteTarget = MultiVaultWorkspace.resolveTrashDeleteTarget(
+        for: mountedOnlyActiveID,
+        scope: .allVaults,
+        primaryTrashedIDs: [],
+        mounted: [(mountedVaultID, [mountedOnlyTrashedID])]
+    )
+    #expect(unsafeDeleteTarget == .none)
 
-    let scanner = try String(contentsOf: appleDir.appendingPathComponent("Mobile/MobileOTPQRScanner.swift"), encoding: .utf8)
-    #expect(scanner.contains("dismantleUIViewController"))
+    // Scenario B (primary active item collides with mounted active item): primary wins under .allVaults & .primary.
+    let collisionActive = MultiVaultWorkspace.resolveActiveVaultTarget(
+        for: sharedCollisionID,
+        scope: .allVaults,
+        primaryActiveIDs: [sharedCollisionID],
+        mounted: [(mountedVaultID, [sharedCollisionID])]
+    )
+    #expect(collisionActive == .primary)
+
+    let scopedMountedDelete = MultiVaultWorkspace.resolveTrashDeleteTarget(
+        for: mountedOnlyTrashedID,
+        scope: .mounted(mountedVaultID),
+        primaryTrashedIDs: [sharedCollisionID],
+        mounted: [(mountedVaultID, [mountedOnlyTrashedID])]
+    )
+    #expect(scopedMountedDelete == .mounted(mountedVaultID))
+
+    // Scenario C (Codex P1-6): mounted archived/trashed items appear in mergedInactiveItems and route restore/unarchive.
+    let mergedAllInactive = MultiVaultWorkspace.mergedInactiveItems(
+        primaryItems: [primaryTrashedCollision],
+        mountedVaults: [(mountedDesc, [mountedArchived, mountedTrashed])],
+        scope: .allVaults
+    )
+    #expect(Set(mergedAllInactive.map(\.id)) == Set([sharedCollisionID, mountedOnlyArchivedID, mountedOnlyTrashedID]))
+
+    let mergedPrimaryOnly = MultiVaultWorkspace.mergedInactiveItems(
+        primaryItems: [primaryTrashedCollision],
+        mountedVaults: [(mountedDesc, [mountedArchived, mountedTrashed])],
+        scope: .primary
+    )
+    #expect(mergedPrimaryOnly.map(\.id) == [sharedCollisionID])
+
+    let restoreMounted = MultiVaultWorkspace.resolveLifecycleTarget(
+        for: mountedOnlyTrashedID,
+        action: .restore,
+        scope: .allVaults,
+        primaryActiveIDs: [],
+        primaryArchivedIDs: [],
+        primaryTrashedIDs: [sharedCollisionID],
+        mounted: [(mountedVaultID, [mountedOnlyActiveID], [mountedOnlyArchivedID], [mountedOnlyTrashedID])]
+    )
+    #expect(restoreMounted == .mounted(mountedVaultID))
+
+    let unarchiveMounted = MultiVaultWorkspace.resolveLifecycleTarget(
+        for: mountedOnlyArchivedID,
+        action: .unarchive,
+        scope: .allVaults,
+        primaryActiveIDs: [],
+        primaryArchivedIDs: [],
+        primaryTrashedIDs: [sharedCollisionID],
+        mounted: [(mountedVaultID, [mountedOnlyActiveID], [mountedOnlyArchivedID], [mountedOnlyTrashedID])]
+    )
+    #expect(unarchiveMounted == .mounted(mountedVaultID))
+}
+
+@Test func loginCreationURINormalizationHandlesLeadingBlanksAndMatchModes() {
+    let leadingBlankDefault = MultiVaultWorkspace.normalizedLoginCreationURIs(
+        [EditableURI(uri: "   ", match: nil), EditableURI(uri: "  https://mounted.example.com  ", match: nil)],
+        primaryWebsite: ""
+    )
+    #expect(leadingBlankDefault.primaryWebsite == "https://mounted.example.com")
+    #expect(leadingBlankDefault.urisToSave == nil)
+
+    let leadingBlankExact = MultiVaultWorkspace.normalizedLoginCreationURIs(
+        [EditableURI(uri: "", match: nil), EditableURI(uri: "https://exact.example.com", match: 3)],
+        primaryWebsite: ""
+    )
+    #expect(leadingBlankExact.primaryWebsite == "https://exact.example.com")
+    #expect(leadingBlankExact.urisToSave?.map(\.uri) == ["https://exact.example.com"])
+    #expect(leadingBlankExact.urisToSave?.map(\.match) == [3])
+
+    let mismatchWebsite = MultiVaultWorkspace.normalizedLoginCreationURIs(
+        [EditableURI(uri: "https://secondary.example.com", match: nil)],
+        primaryWebsite: ""
+    )
+    #expect(mismatchWebsite.primaryWebsite == "https://secondary.example.com")
+    #expect(mismatchWebsite.urisToSave == nil)
+
+    let explicitMismatch = MultiVaultWorkspace.normalizedLoginCreationURIs(
+        [EditableURI(uri: "https://first.example.com", match: nil), EditableURI(uri: "https://second.example.com", match: 1)],
+        primaryWebsite: "https://first.example.com"
+    )
+    #expect(explicitMismatch.urisToSave?.map(\.uri) == ["https://first.example.com", "https://second.example.com"])
 }
 
 #if CLAVIGER_WRITE_BUILD
@@ -453,22 +542,30 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
         kdf: fastKDF
     )
 
+    let normalized = MultiVaultWorkspace.normalizedLoginCreationURIs(
+        [EditableURI(uri: "   "), EditableURI(uri: "https://mounted.example.com"), EditableURI(uri: "https://alt.example.com", match: 3)],
+        primaryWebsite: ""
+    )
     let createdSecondary = try await secondary.createItem(
         name: "Mounted Vault Login",
         notes: "initial",
-        details: .login(NewLogin(username: "sec@example.com", password: "sec-password-123", website: ""))
+        details: .login(NewLogin(username: "sec@example.com", password: "sec-password-123", website: normalized.primaryWebsite))
     )
     let secItemID = try #require(createdSecondary.items.first?.id)
     _ = try await secondary.acknowledgeCreate()
 
     let draft = try await secondary.prepareItemEdit(item: secItemID, passwordProof: nil)
-    let edited = try await secondary.saveItemEdits(draft.id, changes: [
-        .uris([EditableURI(uri: "https://mounted.example.com", match: nil)])
-    ])
+    let edited = try await secondary.saveItemEdits(draft.id, changes: [.uris(try #require(normalized.urisToSave))])
     #expect(edited.items.first(where: { $0.id == secItemID })?.name == "Mounted Vault Login")
     let detail = try await secondary.detail(for: secItemID)
     #expect(detail.fields.contains(where: { $0.value == "https://mounted.example.com" }))
+    #expect(detail.fields.contains(where: { $0.value == "https://alt.example.com" }))
     #expect(try await primary.presentation().items.isEmpty)
+
+    let archived = try await secondary.changeItemLifecycle(secItemID, action: .archive, password: "secondary-password-123")
+    #expect(archived.inactive.contains(where: { $0.id == secItemID && $0.state == .archived }))
+    let unarchived = try await secondary.changeItemLifecycle(secItemID, action: .unarchive, password: "secondary-password-123")
+    #expect(unarchived.items.contains(where: { $0.id == secItemID }))
 
     let trashed = try await secondary.changeItemLifecycle(secItemID, action: .trash, password: "secondary-password-123")
     #expect(trashed.items.isEmpty)

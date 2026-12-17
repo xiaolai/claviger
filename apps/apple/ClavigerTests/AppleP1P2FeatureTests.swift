@@ -216,6 +216,24 @@ struct AppleP1P2FeatureTests {
         #expect(err.lowercased().contains("locked"))
     }
 
+    @Test("Biometric CLI grant rejects issuance if revokeAllGrants races during authorization")
+    func cliSessionGrantRejectsConcurrentRevokeDuringAuthorization() throws {
+        let sockPath = "/tmp/clv-apple-revrace-\(getpid())-\(UInt32.random(in: 1000...9999)).sock"
+        defer { _ = unlink(sockPath) }
+
+        let server = BiometricCLIAgentServer(socketPath: sockPath)
+        let delegate = RevokeRaceMockBiometricCLIDelegate(server: server)
+        try server.start(delegate: delegate)
+        defer { server.stop() }
+
+        let grant = try sendFramedRPC(socketPath: sockPath, body: [
+            "version": 1, "id": "1", "method": "cli_session_grant", "params": [:]
+        ])
+        #expect(grant["ok"] as? Bool == false)
+        let err = try #require(grant["error"] as? String)
+        #expect(err.lowercased().contains("changed"))
+    }
+
     @Test("Multi-Vault workspace merges All Vaults, scopes cleanly, and aggregates tags")
     func multiVaultWorkspaceScoping() {
         let primaryItem = ItemSummary(
@@ -324,6 +342,62 @@ struct AppleP1P2FeatureTests {
         let updatedItem = try #require(updated.items.first(where: { $0.id == savedItem.id }))
         #expect(updatedItem.subtitle == ecdsa.keyFingerprint)
     }
+
+    @Test("Protected SSH key creation validates proof pre-create, returns confirmed ID, and attaches with proof")
+    func protectedSSHKeyCreateWithIDAndAttachment() async throws {
+        let ed = try SSHKeySupport.generate(algorithm: .ed25519, comment: "protected@example")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-ssh-att-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let vaultURL = dir.appendingPathComponent("ssh-protected.claviger")
+        let attachURL = dir.appendingPathComponent("cert.pub")
+        try Data("ssh-cert-data".utf8).write(to: attachURL)
+
+        let session = VaultSession(stateDirectory: dir.appendingPathComponent("state", isDirectory: true))
+        let password = "SSH-Protected-Master-2026!"
+        _ = try await session.createLocalVault(
+            at: vaultURL,
+            password: password,
+            keyfileData: nil,
+            kdf: LocalVaultKDF(type: 0, iterations: 5000)
+        )
+
+        // Wrong proof with requireProofIfProtected must fail before creating any SSH key item.
+        await #expect(throws: PilotError.wrongPassword) {
+            _ = try await session.createSSHKeyItemWithID(
+                name: "Should Not Exist",
+                privateKey: ed.privateKey,
+                publicKey: ed.publicKey,
+                fingerprint: ed.keyFingerprint,
+                reprompt: true,
+                passwordProof: "wrong-password",
+                requireProofIfProtected: true
+            )
+        }
+        #expect(try await session.presentation().items.isEmpty)
+
+        // Valid proof returns server-confirmed UUID and allows uploading attachments to reprompt item.
+        let created = try await session.createSSHKeyItemWithID(
+            name: "Protected Bastion",
+            privateKey: ed.privateKey,
+            publicKey: ed.publicKey,
+            fingerprint: ed.keyFingerprint,
+            reprompt: true,
+            passwordProof: password,
+            requireProofIfProtected: true
+        )
+        let confirmedID = try #require(created.createdID)
+        #expect(created.presentation.items.first(where: { $0.id == confirmedID })?.reprompt == true)
+
+        await #expect(throws: PilotError.wrongPassword) {
+            _ = try await session.changeAttachment(item: confirmedID, change: .upload(attachURL), passwordProof: "")
+        }
+        let uploaded = try await session.changeAttachment(item: confirmedID, change: .upload(attachURL), passwordProof: password)
+        #expect(!uploaded.removed)
+        let downloaded = try await session.downloadAttachment(item: confirmedID, attachment: uploaded.attachmentID, passwordProof: password)
+        #expect(downloaded == Data("ssh-cert-data".utf8))
+    }
     #endif
 }
 
@@ -353,6 +427,24 @@ private final class LockRaceMockBiometricCLIDelegate: BiometricCLIAgentDelegate,
         }
     }
 
+    func listCLIItems() async -> Result<[BiometricCLIItemSummary], BiometricCLIError> { .failure(.locked) }
+    func getCLIItem(query: String, field: String?) async -> Result<BiometricCLIValue, BiometricCLIError> { .failure(.locked) }
+    func totpForCLIItem(itemID: UUID) async -> Result<BiometricCLITOTPResult, BiometricCLIError> { .failure(.locked) }
+}
+
+private final class RevokeRaceMockBiometricCLIDelegate: BiometricCLIAgentDelegate, @unchecked Sendable {
+    private let server: BiometricCLIAgentServer
+
+    init(server: BiometricCLIAgentServer) {
+        self.server = server
+    }
+
+    func authorizeBiometricGrant(reason: String) async -> Bool {
+        server.revokeAllGrants()
+        return true
+    }
+
+    func isVaultUnlocked() async -> Bool { true }
     func listCLIItems() async -> Result<[BiometricCLIItemSummary], BiometricCLIError> { .failure(.locked) }
     func getCLIItem(query: String, field: String?) async -> Result<BiometricCLIValue, BiometricCLIError> { .failure(.locked) }
     func totpForCLIItem(itemID: UUID) async -> Result<BiometricCLITOTPResult, BiometricCLIError> { .failure(.locked) }

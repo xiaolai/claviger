@@ -994,7 +994,7 @@ enum FixtureLocalSoak {
         let createdUser = "created-user@claviger.invalid"
         let createdPass = "created-pass-9876"
         let createdNotes = "Created during live soak"
-        let createSubmitted = await model.createItem(
+        let createOutcome = await model.createItem(
             name: createdTitle,
             notes: createdNotes,
             details: .login(NewLogin(username: createdUser, password: createdPass, website: "https://created.claviger.invalid")),
@@ -1002,6 +1002,10 @@ enum FixtureLocalSoak {
             uris: [EditableURI(uri: "https://created.claviger.invalid", match: nil)],
             favorite: true
         )
+        let createSubmitted: Bool = {
+            if case .completed = createOutcome { return true }
+            return false
+        }()
         let createdItemID = model.vault?.items.first(where: { $0.name == createdTitle })?.id
         var createPersistedAfterRelock = false
         var createError = ""

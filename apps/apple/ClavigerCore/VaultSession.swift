@@ -2865,19 +2865,54 @@ public actor VaultSession {
         favorite: Bool = false,
         reprompt: Bool = false
     ) async throws -> VaultPresentation {
+        try await createSSHKeyItemWithID(
+            name: name,
+            privateKey: privateKey,
+            publicKey: publicKey,
+            fingerprint: fingerprint,
+            notes: notes,
+            customFields: customFields,
+            folderID: folderID,
+            favorite: favorite,
+            reprompt: reprompt
+        ).presentation
+    }
+
+    public func createSSHKeyItemWithID(
+        name: String,
+        privateKey: String,
+        publicKey: String,
+        fingerprint: String,
+        notes: String = "",
+        customFields: [EditableCustomField] = [],
+        folderID: UUID? = nil,
+        favorite: Bool = false,
+        reprompt: Bool = false,
+        passwordProof: String? = nil,
+        requireProofIfProtected: Bool = false
+    ) async throws -> (presentation: VaultPresentation, createdID: UUID?) {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { throw PilotError.invalidInput }
         await waitForSyncIfNeeded()
-        guard let stored, let current = opened, let token = current.access else { throw PilotError.locked }
+        guard let stored, opened?.access != nil else { throw PilotError.locked }
+        if reprompt && requireProofIfProtected {
+            guard let passwordProof, !passwordProof.isEmpty else { throw PilotError.wrongPassword }
+            _ = try await verifyMasterPassword(passwordProof, snapshot: stored.snapshot)
+        } else if let passwordProof, !passwordProof.isEmpty {
+            _ = try await verifyMasterPassword(passwordProof, snapshot: stored.snapshot)
+        }
+        guard let storedAfterProof = self.stored, let currentAfterProof = opened, let activeToken = currentAfterProof.access else {
+            throw PilotError.locked
+        }
         let operation = try begin()
         defer { finish(operation) }
 
         func encryptString(_ plain: String) throws -> String {
             let opID = UUID()
             if plain.utf8.count <= 2048 {
-                return try NativeSDK.encryptItem(name: plain, notes: "", details: nil, operation: opID, key: current.key).name
+                return try NativeSDK.encryptItem(name: plain, notes: "", details: nil, operation: opID, key: currentAfterProof.key).name
             } else {
-                return try NativeSDK.encryptItem(name: "x", notes: plain, details: nil, operation: opID, key: current.key).notes
+                return try NativeSDK.encryptItem(name: "x", notes: plain, details: nil, operation: opID, key: currentAfterProof.key).notes
             }
         }
 
@@ -2914,15 +2949,17 @@ public actor VaultSession {
             cipher["fields"] = encodedFields
         }
 
-        let keyID = try SyncMetadata.validated(stored.snapshot.payload).userDecryption?.userKeyId
-        Self.prepareStandardCipherPayload(&cipher, encryptedFor: stored.snapshot.account.id, encryptedByKeyID: keyID)
+        let keyID = try SyncMetadata.validated(storedAfterProof.snapshot.payload).userDecryption?.userKeyId
+        Self.prepareStandardCipherPayload(&cipher, encryptedFor: storedAfterProof.snapshot.account.id, encryptedByKeyID: keyID)
         let body = try JSONSerialization.data(withJSONObject: cipher, options: .sortedKeys)
-        let transport = try makeTransport(for: stored.snapshot)
-        let (_, status) = try await transport.send(.createStandardCipher(body), token: token, allowItemCreate: true)
+        let transport = try makeTransport(for: storedAfterProof.snapshot)
+        let (responseData, status) = try await transport.send(.createStandardCipher(body), token: activeToken, allowItemCreate: true)
         try checked(operation)
         guard status == 200 || status == 201 else { throw PilotError.unavailable }
+        let confirmedID = ((try? JSONSerialization.jsonObject(with: responseData) as? [String: Any])?["id"] as? String)
+            .flatMap(UUID.init(uuidString:))
         finish(operation)
-        return try await sync()
+        return (try await sync(), confirmedID)
     }
 
     public func listCLIItems() -> Result<[BiometricCLIItemSummary], BiometricCLIError> {

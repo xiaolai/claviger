@@ -239,19 +239,28 @@ final class NativeMessagingBridge {
         guard login.isValid else {
             return NativeMessagingSaveResult(saved: false, error: "Invalid login payload")
         }
-        let saved = await model.createItem(
+        let outcome = await model.createItem(
             name: resolvedName,
             notes: "",
             details: .login(login),
             uris: [EditableURI(uri: website)]
         )
-        let createdID: UUID?
-        if case .saved(let id) = model.vault?.itemCreation {
-            createdID = id
-        } else {
-            createdID = nil
+        switch outcome {
+        case .completed(let id):
+            let fallbackID: UUID?
+            if let id {
+                fallbackID = id
+            } else if case .saved(let savedID) = model.vault?.itemCreation {
+                fallbackID = savedID
+            } else {
+                fallbackID = nil
+            }
+            return NativeMessagingSaveResult(saved: true, itemId: fallbackID, error: nil)
+        case .partialFailure(let id, _, _):
+            return NativeMessagingSaveResult(saved: false, itemId: id, error: model.alert)
+        case .failed:
+            return NativeMessagingSaveResult(saved: false, itemId: nil, error: model.alert)
         }
-        return NativeMessagingSaveResult(saved: saved, itemId: createdID, error: saved ? nil : model.alert)
     }
 
     fileprivate func activeTabUpdated(_ tab: NativeMessagingActiveTab) {
