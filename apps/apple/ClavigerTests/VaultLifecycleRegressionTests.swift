@@ -1339,8 +1339,19 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     #expect(!journal.retained)
     #expect(await session.attachmentWriteState(item: hostID) == .available)
 
-    // 2. While live owner secondID holds a valid journal, unrelated live item hostID returns .unavailable (never .discardOnly!).
-    // Once secondID is permanently deleted elsewhere and synced, hostID surfaces .discardOnly and unblocks after discard.
+    // 2. While live owner secondID holds a freshly written journal (even BEFORE any subsequent sync!),
+    // secondID surfaces .pending and unrelated live item hostID returns .unavailable (never .discardOnly!).
+    // Also verify discarding secondID's conditional journal NEVER clears an unrelated item's standardUploadRecovery!
+    let sshItemID = UUID()
+    let sshRecoveryKey = "\(sshItemID.uuidString):/tmp/id_ed25519.pub"
+    await session.setStandardUploadRecoveryForTesting(sshRecoveryKey, pending: .init(
+        itemID: sshItemID,
+        attachmentID: "fedcba9876543210fedc",
+        contentDigest: String(repeating: "c", count: 64),
+        expectedEncryptedSize: 64,
+        expectedEncryptedDigest: String(repeating: "d", count: 64),
+        committedOnServer: false
+    ))
     let req = AttachmentMutationRequest(
         revision: String(repeating: "b", count: 64),
         encryptedByKeyId: nil,
@@ -1351,7 +1362,7 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
         bytes: Data()
     )
     try journal.write(entry, key: vaultKey)
-    _ = try await session.sync()
+    await session.recordPendingAttachmentItemForTesting(secondID)
     #expect(await session.attachmentWriteState(item: secondID) == .pending)
     #expect(await session.attachmentWriteState(item: hostID) == .unavailable)
     #if CLAVIGER_FIXTURE_BUILD
@@ -1360,6 +1371,12 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     #expect(await session.attachmentWriteState(item: hostID) == .unavailable)
     session.fixtureSetHasAccessForTesting(true)
     #endif
+    try await session.discardAttachmentRecovery()
+    #expect(await session.hasStandardUploadRecoveryForTesting(sshRecoveryKey))
+    try journal.write(entry, key: vaultKey)
+    _ = try await session.sync()
+    #expect(await session.attachmentWriteState(item: secondID) == .pending)
+    #expect(await session.attachmentWriteState(item: hostID) == .unavailable)
 
     let external = VaultSession(stateDirectory: dir.appendingPathComponent("external"))
     _ = try await external.openLocalVault(at: vaultURL, password: password)
@@ -1451,11 +1468,27 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
         url: nil
     )
 
-    // 1. Pre-download location metadata/URL integrity error OR transient network download error preserves
-    // attachment & recovery entry WITHOUT calling removeStandardAttachment.
+    // 1. Metadata size mismatch, pre-download location error, attachmentIntegrity header rejection, OR transient network error
+    // preserves attachment & recovery entry WITHOUT calling removeStandardAttachment.
     let transport = MockStandardUploadTransport()
-    transport.locationError = PilotError.attachmentIntegrity
     await session.setStandardUploadRecoveryForTesting(recoveryKey, pending: pending)
+
+    let mismatchedSizeOrphan = AttachmentRecord(
+        id: attachmentID,
+        fileName: "2.encname",
+        size: String(sealedBytes.count + 100),
+        key: "2.enckey",
+        url: nil
+    )
+    await #expect(throws: PilotError.attachmentIntegrity) {
+        _ = try await session.resolveUnconfirmedStandardUpload(
+            item: itemID, recoveryKey: recoveryKey, orphan: mismatchedSizeOrphan, pending: pending, token: "tok", transport: transport
+        )
+    }
+    #expect(transport.sendCalls.isEmpty)
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+
+    transport.locationError = PilotError.attachmentIntegrity
     await #expect(throws: PilotError.attachmentIntegrity) {
         _ = try await session.resolveUnconfirmedStandardUpload(
             item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
@@ -1465,6 +1498,15 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
 
     transport.locationError = nil
+    transport.downloadResult = .failure(PilotError.attachmentIntegrity)
+    await #expect(throws: PilotError.attachmentIntegrity) {
+        _ = try await session.resolveUnconfirmedStandardUpload(
+            item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
+        )
+    }
+    #expect(transport.sendCalls.isEmpty)
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+
     transport.downloadResult = .failure(PilotError.network)
     await #expect(throws: PilotError.network) {
         _ = try await session.resolveUnconfirmedStandardUpload(

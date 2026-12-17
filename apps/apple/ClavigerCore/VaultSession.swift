@@ -182,6 +182,7 @@ public actor VaultSession {
         #if CLAVIGER_FIXTURE_BUILD
         var attachmentConfigProbeOverride: (@Sendable () async -> Bool)?
         var attachmentConfigProbeCount = 0
+        var attachmentSnapshotDecodeCount = 0
         #endif
     }
 
@@ -3427,8 +3428,13 @@ public actor VaultSession {
         guard !busy, opened != nil, let snapshot = stored?.snapshot else {
             throw PilotError.signInRequired
         }
-        try AttachmentRecoveryJournal(directory: storage.directory, account: snapshot.account).clear()
-        standardUploadRecovery.removeAll()
+        let journal = AttachmentRecoveryJournal(directory: storage.directory, account: snapshot.account)
+        if let key = opened?.key,
+           let keyID = try? SyncMetadata.validated(snapshot.payload).userDecryption?.userKeyId,
+           let journaledItem = (try? journal.read(key: key, keyID: keyID))?.plan.item {
+            standardUploadRecovery = standardUploadRecovery.filter { $0.value.itemID != journaledItem }
+        }
+        try journal.clear()
         syncReadLock.withLock {
             $0.pendingAttachmentItemID = nil
             $0.pendingAttachmentOwnerEligible = false
@@ -3506,7 +3512,10 @@ public actor VaultSession {
             entry = prepared
             try checked(running)
             try journal.write(entry, key: key)
-            syncReadLock.withLock { $0.pendingAttachmentItemID = entry.plan.item }
+            syncReadLock.withLock { state in
+                state.pendingAttachmentItemID = entry.plan.item
+                state.pendingAttachmentOwnerEligible = state.itemsByID[entry.plan.item].map { $0.organizationId == nil } ?? false
+            }
         }
         let outgoing = try entry.operation()
         let response: (Data, Int)
@@ -3645,42 +3654,40 @@ public actor VaultSession {
         running: UInt64? = nil
     ) async throws -> UnconfirmedUploadResolution {
         // Vaultwarden v2 init inserts the DB attachment row before multipart bytes arrive.
-        // Only delete an unconfirmed attachment if verification proves bytes are absent or corrupt;
-        // transient download errors or failed cleanup preserve standardUploadRecovery.
+        // Only delete an unconfirmed attachment when HTTP 404/410 proves it is absent or cleanly
+        // downloaded 200 bytes fail size/digest checks; metadata mismatches, header errors, or
+        // transient failures preserve standardUploadRecovery and never delete committed attachments.
+        guard let advertisedSize = Int(orphan.size), advertisedSize == pending.expectedEncryptedSize else {
+            throw PilotError.attachmentIntegrity
+        }
+        var locationResult: URL?
+        do {
+            let resolved = try await transport.attachmentLocation(item: id, expected: orphan, token: token)
+            if let running { try checked(running) }
+            locationResult = resolved
+        } catch PilotError.unavailable {
+            if let running { try checked(running) }
+            locationResult = nil
+        } catch {
+            if let running { try checked(running) }
+            throw error
+        }
         let verifiedPresent: Bool
-        if Int(orphan.size) != pending.expectedEncryptedSize {
-            verifiedPresent = false
-        } else {
-            var locationResult: URL?
+        if let location = locationResult {
             do {
-                let resolved = try await transport.attachmentLocation(item: id, expected: orphan, token: token)
+                let downloaded = try await transport.attachmentBytes(location, size: pending.expectedEncryptedSize)
                 if let running { try checked(running) }
-                locationResult = resolved
+                verifiedPresent = downloaded.count == pending.expectedEncryptedSize
+                    && AttachmentWriteEncoding.digest(downloaded) == pending.expectedEncryptedDigest
             } catch PilotError.unavailable {
                 if let running { try checked(running) }
-                locationResult = nil
+                verifiedPresent = false
             } catch {
-                // Metadata/URL integrity errors before downloading bytes (e.g. missing url,
-                // header mismatch, bad URL format) must NOT be treated as proof of an empty file.
                 if let running { try checked(running) }
                 throw error
             }
-            if let location = locationResult {
-                do {
-                    let downloaded = try await transport.attachmentBytes(location, size: pending.expectedEncryptedSize)
-                    if let running { try checked(running) }
-                    verifiedPresent = downloaded.count == pending.expectedEncryptedSize
-                        && AttachmentWriteEncoding.digest(downloaded) == pending.expectedEncryptedDigest
-                } catch PilotError.unavailable, PilotError.attachmentIntegrity {
-                    if let running { try checked(running) }
-                    verifiedPresent = false
-                } catch {
-                    if let running { try checked(running) }
-                    throw error
-                }
-            } else {
-                verifiedPresent = false
-            }
+        } else {
+            verifiedPresent = false
         }
         if verifiedPresent {
             return .verifiedPresent
@@ -3712,6 +3719,13 @@ public actor VaultSession {
         standardUploadRecovery.removeValue(forKey: recoveryKey)
     }
 
+    private func decodeAttachmentWriteCipher(_ id: UUID, from snapshot: Snapshot) throws -> AttachmentMutationReceipt.Cipher {
+        #if CLAVIGER_FIXTURE_BUILD
+        syncReadLock.withLock { $0.attachmentSnapshotDecodeCount += 1 }
+        #endif
+        return try snapshot.attachmentWriteCipher(id)
+    }
+
     private func performStandardAttachmentChange(
         item id: UUID,
         change: AttachmentChange,
@@ -3722,7 +3736,7 @@ public actor VaultSession {
         transport: any VaultTransport,
         running: UInt64
     ) async throws -> (vault: VaultPresentation, attachmentID: String, removed: Bool) {
-        let original = try snapshot.attachmentWriteCipher(id)
+        let original = try decodeAttachmentWriteCipher(id, from: snapshot)
         switch change {
         case .upload(let url):
             let recoveryKey = "\(id.uuidString):\(url.standardizedFileURL.path)"
@@ -3901,7 +3915,7 @@ public actor VaultSession {
     private func prepareAttachmentChange(item id: UUID, change: AttachmentChange, snapshot: Snapshot,
         key: LocalVaultKey, keyID: String?, token: String, transport: any VaultTransport, binding: String,
         running: UInt64) async throws -> AttachmentRecoveryJournal.Entry? {
-        let original = try snapshot.attachmentWriteCipher(id)
+        let original = try decodeAttachmentWriteCipher(id, from: snapshot)
         let (data, status) = try await transport.send(.attachmentRevision(id), token: token, allowAttachmentWrite: true)
         try checked(running)
         if status == 404, original.type == 5 {
@@ -4928,17 +4942,25 @@ public actor VaultSession {
     }
 
     public nonisolated func fixtureAttachmentSnapshotDecodeCount() -> Int {
-        AttachmentWriteFixtureCounters.snapshotDecodeCount.withLock { $0 }
+        syncReadLock.withLock { $0.attachmentSnapshotDecodeCount }
     }
 
     public nonisolated func fixtureResetAttachmentCounters() {
-        syncReadLock.withLock { $0.attachmentConfigProbeCount = 0 }
-        AttachmentWriteFixtureCounters.snapshotDecodeCount.withLock { $0 = 0 }
+        syncReadLock.withLock {
+            $0.attachmentConfigProbeCount = 0
+            $0.attachmentSnapshotDecodeCount = 0
+        }
     }
     #endif
 
     var currentAccountForTesting: Account? { stored?.snapshot.account }
     var currentKeyForTesting: LocalVaultKey? { opened?.key }
+    func recordPendingAttachmentItemForTesting(_ itemID: UUID) {
+        syncReadLock.withLock { state in
+            state.pendingAttachmentItemID = itemID
+            state.pendingAttachmentOwnerEligible = state.itemsByID[itemID].map { $0.organizationId == nil } ?? false
+        }
+    }
     func setStandardUploadRecoveryForTesting(_ key: String, pending: StandardUploadPending) {
         standardUploadRecovery[key] = pending
     }
