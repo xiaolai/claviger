@@ -5,7 +5,7 @@ import Foundation
 import os
 
 public enum AttachmentWriteState: Equatable, Sendable {
-    case unavailable, available, pending
+    case unavailable, available, pending, discardOnly
 }
 
 public enum AttachmentChange: Sendable {
@@ -204,7 +204,7 @@ struct AttachmentRecoveryJournal {
         binding = AttachmentWriteEncoding.digest(Data([account.server, account.id.uuidString].joined(separator: "\u{0}").utf8))
     }
 
-    private var path: URL { directory.appendingPathComponent("attachment-recovery-\(binding).sealed") }
+    var path: URL { directory.appendingPathComponent("attachment-recovery-\(binding).sealed") }
 
     func read(key: LocalVaultKey, keyID: String?) throws -> Entry? {
         let data: Data

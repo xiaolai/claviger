@@ -1258,5 +1258,251 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     )
     #expect(lockedOutcome == .failed)
     #expect(!restoredAfterLock)
+
+    // 5. After .unconfirmedWithPendingTOTP, syncing in-sheet resolves .saved(id) and finishes TOTP write.
+    let c5 = MockMobileCreateClient()
+    c5.nextCreateOutcome = .uncertain
+    let blocked = await MobileCreateExecutor.execute(
+        client: c5, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(blocked == .unconfirmedWithPendingTOTP)
+    let resumed = await MobileCreateExecutor.execute(
+        client: c5, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: c5.createdID, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(resumed == .completed)
+    #expect(c5.createCalls == 1)
+    #expect(c5.saveEditCalls == 1)
+}
+
+@Test func attachmentWriteStateReturnsDiscardOnlyForCorruptedAndOrphanedJournals() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let vaultURL = dir.appendingPathComponent("discard-only.clvg")
+    let stateDir = dir.appendingPathComponent("state")
+    let password = "correct-horse-battery-staple"
+    let session = VaultSession(stateDirectory: stateDir)
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await session.createItem(name: "Host Item", notes: "", details: nil)
+    let hostID = try #require(created.items.first?.id)
+    let second = try await session.createItem(name: "Orphan Owner", notes: "", details: nil)
+    let secondID = try #require(second.items.first(where: { $0.id != hostID })?.id)
+    #expect(await session.attachmentWriteState(item: hostID) == .available)
+
+    let account = try #require(await session.currentAccountForTesting)
+    let vaultKey = try #require(await session.currentKeyForTesting)
+    let journal = AttachmentRecoveryJournal(directory: stateDir, account: account)
+
+    // 1. Corrupted/unreadable journal surfaces .discardOnly on active items and clears cleanly via discardAttachmentRecovery().
+    try Data("corrupt-unreadable-journal".utf8).write(to: journal.path)
+    await session.lock()
+    _ = try await session.openLocalVault(at: vaultURL, password: password)
+    #expect(await session.attachmentWriteState(item: hostID) == .discardOnly)
+    try await session.discardAttachmentRecovery()
+    #expect(!journal.retained)
+    #expect(await session.attachmentWriteState(item: hostID) == .available)
+
+    // 2. Orphaned journal pointing to an item permanently deleted elsewhere surfaces .discardOnly and unblocks after discard.
+    let req = AttachmentMutationRequest(
+        revision: String(repeating: "b", count: 64),
+        encryptedByKeyId: nil,
+        operation: UUID().uuidString.lowercased()
+    )
+    let entry = AttachmentRecoveryJournal.Entry(
+        plan: .init(binding: journal.binding, item: secondID, request: req, upload: nil, removal: "0123456789abcdef0123"),
+        bytes: Data()
+    )
+    try journal.write(entry, key: vaultKey)
+
+    let external = VaultSession(stateDirectory: dir.appendingPathComponent("external"))
+    _ = try await external.openLocalVault(at: vaultURL, password: password)
+    _ = try await external.changeItemLifecycle(secondID, action: .trash, password: password)
+    _ = try await external.emptyTrash([secondID])
+    try? await external.logOut()
+
+    _ = try await session.sync()
+    #expect(await session.attachmentWriteState(item: hostID) == .discardOnly)
+    try await session.discardAttachmentRecovery()
+    #expect(!journal.retained)
+    #expect(await session.attachmentWriteState(item: hostID) == .available)
+
+    // 3. Verify rawCipherIDs extracts cipher IDs even when Restore permission is false / projection omits them.
+    let rawJSON = """
+    {
+      "ciphers": [
+        {"id": "\(hostID.uuidString.lowercased())", "deletedDate": "2026-01-01T00:00:00Z", "permissions": {"restore": false}},
+        {"Id": "\(secondID.uuidString.lowercased())", "deletedDate": null}
+      ]
+    }
+    """.data(using: .utf8)
+    let parsedIDs = VaultSession.rawCipherIDs(in: rawJSON)
+    #expect(parsedIDs.contains(hostID))
+    #expect(parsedIDs.contains(secondID))
+    try? await session.logOut()
+}
+
+private final class MockStandardUploadTransport: VaultTransport, @unchecked Sendable {
+    var locationError: Error?
+    var downloadResult: Result<Data, Error> = .success(Data())
+    var removeStatus = 200
+    var sendCalls = [VaultEndpoint.Operation]()
+
+    func waitForVaultChange(token: String) async throws {}
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        sendCalls.append(operation)
+        if case .removeStandardAttachment = operation {
+            return (Data(), removeStatus)
+        }
+        return (Data(), 200)
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        if let locationError { throw locationError }
+        return URL(string: "https://example.invalid/attachments/\(item.uuidString.lowercased())/\(expected.id)")!
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        try downloadResult.get()
+    }
+}
+
+@Test func standardUploadRecoveryPreservesCommittedFileOnTransientErrorAndRequiresConfirmedCleanup() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let vaultURL = dir.appendingPathComponent("std-recovery.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: "correct-horse-battery-staple", kdf: LocalVaultKDF(type: 0, iterations: 5000))
+
+    let itemID = UUID()
+    let attachmentID = "0123456789abcdef0123"
+    let sealedBytes = Data("sealed-ciphertext".utf8)
+    let recoveryKey = "\(itemID.uuidString):/tmp/doc.txt"
+    let pending = VaultSession.StandardUploadPending(
+        itemID: itemID,
+        attachmentID: attachmentID,
+        contentDigest: String(repeating: "a", count: 64),
+        expectedEncryptedSize: sealedBytes.count,
+        expectedEncryptedDigest: AttachmentWriteEncoding.digest(sealedBytes),
+        committedOnServer: false
+    )
+    let orphan = AttachmentRecord(
+        id: attachmentID,
+        fileName: "2.encname",
+        size: String(sealedBytes.count),
+        key: "2.enckey",
+        url: nil
+    )
+
+    // 1. Transient network error during download verification preserves attachment & recovery entry without calling remove.
+    let transport = MockStandardUploadTransport()
+    transport.downloadResult = .failure(PilotError.network)
+    await session.setStandardUploadRecoveryForTesting(recoveryKey, pending: pending)
+    await #expect(throws: PilotError.network) {
+        _ = try await session.resolveUnconfirmedStandardUpload(
+            item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
+        )
+    }
+    #expect(transport.sendCalls.isEmpty)
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+
+    // 2. Subsequent successful verification resolves .verifiedPresent with zero DELETE calls.
+    transport.downloadResult = .success(sealedBytes)
+    let present = try await session.resolveUnconfirmedStandardUpload(
+        item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
+    )
+    #expect(present == .verifiedPresent)
+    #expect(transport.sendCalls.isEmpty)
+
+    // 3. Confirmed 404 (.unavailable) attempts cleanup; HTTP 500 retains standardUploadRecovery (blocks duplicate upload!).
+    transport.downloadResult = .failure(PilotError.unavailable)
+    transport.removeStatus = 500
+    await #expect(throws: PilotError.network) {
+        _ = try await session.resolveUnconfirmedStandardUpload(
+            item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
+        )
+    }
+    #expect(transport.sendCalls.count == 1)
+    #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
+
+    // 4. Confirmed cleanup 200 clears standardUploadRecovery cleanly.
+    transport.removeStatus = 200
+    let cleaned = try await session.resolveUnconfirmedStandardUpload(
+        item: itemID, recoveryKey: recoveryKey, orphan: orphan, pending: pending, token: "tok", transport: transport
+    )
+    #expect(cleaned == .cleanedUp)
+    #expect(!(await session.hasStandardUploadRecoveryForTesting(recoveryKey)))
+    try? await session.logOut()
+}
+
+@Test func allLifecycleScopedSearchTotalLimitPreventsInactiveMatchesHidingActiveHits() throws {
+    // Reproduce Codex P1-7: two same-named vaults each containing 125 archived exact "alpha" hits
+    // and 125 active "xxalphayy" hits; active hits must NOT be truncated when querying is:all.
+    let vaultA = UUID()
+    let vaultB = UUID()
+    var activeSummaries = [ItemSummary]()
+    var archivedEntries = [WorkspaceInactiveItem]()
+
+    for i in 0..<125 {
+        let activeID = UUID()
+        activeSummaries.append(ItemSummary(
+            id: activeID, name: "xxalphayy \(i)", kind: .login, favorite: false,
+            folderID: nil, reprompt: false, collectionIDs: [], tags: [],
+            vaultID: vaultA, vaultName: "Shared"
+        ))
+        archivedEntries.append(WorkspaceInactiveItem(
+            vaultID: vaultA,
+            vaultName: "Shared",
+            item: InactiveVaultItem(id: UUID(), name: "alpha", kind: .login, reprompt: false, state: .archived)
+        ))
+        archivedEntries.append(WorkspaceInactiveItem(
+            vaultID: vaultB,
+            vaultName: "Shared",
+            item: InactiveVaultItem(id: UUID(), name: "alpha", kind: .login, reprompt: false, state: .archived)
+        ))
+    }
+
+    let rawItems = MultiVaultWorkspace.searchRawItems(summaries: activeSummaries, inactive: archivedEntries)
+    let engine = OmniSearchEngine()
+    #expect(engine.rebuild(items: rawItems))
+
+    // With active-only limit (200), the 250 archived exact "alpha" hits starve ALL active matches!
+    let truncated = engine.search(OmniSearchRequest(
+        query: "is:all alpha",
+        context: OmniSearchContext(),
+        scope: OmniSearchScope(lifecycle: nil, folder: nil, vault: "Shared", kind: nil, favoritesOnly: false),
+        limit: 200
+    ))
+    let activeRefs = Set(activeSummaries.map(\.workspaceKey))
+    let truncatedActiveHits = truncated.hits.compactMap(\.workspaceRef).filter { activeRefs.contains($0) }
+    #expect(truncatedActiveHits.isEmpty)
+
+    // With total record limit (active + inactive = 375), EVERY active substring match survives!
+    let full = engine.search(OmniSearchRequest(
+        query: "is:all alpha",
+        context: OmniSearchContext(),
+        scope: OmniSearchScope(lifecycle: nil, folder: nil, vault: "Shared", kind: nil, favoritesOnly: false),
+        limit: max(rawItems.count, 200)
+    ))
+    let fullActiveHits = full.hits.compactMap(\.workspaceRef).filter { activeRefs.contains($0) }
+    #expect(fullActiveHits.count == 125)
 }
 #endif

@@ -780,8 +780,12 @@ final class VaultModel {
         }
     }
 
+    func supportsPermanentDelete(vaultID: UUID?) -> Bool {
+        vaultID != nil || isLocalVault
+    }
+
     func permanentDelete(_ item: UUID, vaultID: UUID? = nil) {
-        guard phase == .open, !pending else { return }
+        guard phase == .open, !pending, supportsPermanentDelete(vaultID: vaultID) else { return }
         activity()
         dismissDisclosure()
         let current = revision
@@ -806,7 +810,7 @@ final class VaultModel {
     }
 
     func emptyTrash(targets: [WorkspaceInactiveItem]) {
-        let trashedTargets = targets.filter { $0.item.state == .trash }
+        let trashedTargets = targets.filter { $0.item.state == .trash && supportsPermanentDelete(vaultID: $0.vaultID) }
         guard phase == .open, !pending, !trashedTargets.isEmpty else { return }
         activity()
         dismissDisclosure()
@@ -1067,7 +1071,13 @@ final class VaultModel {
     }
 
     var totalWorkspaceItemCount: Int {
-        (vault?.items.count ?? 0) + mountedVaultStore.descriptors.reduce(0) { $0 + $1.itemCount }
+        let active = (vault?.items.count ?? 0) + mountedVaultStore.descriptors.reduce(0) { $0 + $1.itemCount }
+        let inactive = mountedVaultStore.mergedInactiveItems(
+            primaryName: primaryVaultDisplayName,
+            primaryItems: vault?.inactive ?? [],
+            scope: .allVaults
+        ).count
+        return active + inactive
     }
 
     private func rebuildWorkspaceSearchIndex() {

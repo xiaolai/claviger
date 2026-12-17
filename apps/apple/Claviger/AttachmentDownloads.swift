@@ -98,6 +98,9 @@ struct AttachmentDownloads: View {
                         .disabled(model.pending)
                     Button(L10n("attachments.discard_recovery_ellipsis"), role: .destructive) { confirmDiscard = true }
                         .disabled(model.pending)
+                } else if writeState == .discardOnly {
+                    Button(L10n("attachments.discard_recovery_ellipsis"), role: .destructive) { confirmDiscard = true }
+                        .disabled(model.pending)
                 }
             }
 

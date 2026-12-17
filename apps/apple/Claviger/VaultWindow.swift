@@ -522,7 +522,9 @@ struct VaultWindow: View {
     }
 
     private var allTrashTargets: [WorkspaceInactiveItem] {
-        model.allWorkspaceInactiveItems.filter { $0.item.state == .trash }
+        model.allWorkspaceInactiveItems.filter {
+            $0.item.state == .trash && model.supportsPermanentDelete(vaultID: $0.vaultID)
+        }
     }
 
     private var trashCount: Int {
@@ -1133,17 +1135,20 @@ struct VaultWindow: View {
             } else {
                 VStack(spacing: ClavigerMetrics.Spacing.none) {
                     if sidebar == .trash {
+                        let emptyTargets = allTrashTargets
                         HStack {
                             Text(L10nPlural("trash.items_in_trash.count", count: inactiveItems.count))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button(L10n("item.trash.empty.ellipsis"), role: .destructive) {
-                                confirmEmptyTrash = true
+                            if !emptyTargets.isEmpty {
+                                Button(L10n("item.trash.empty.ellipsis"), role: .destructive) {
+                                    confirmEmptyTrash = true
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                                .disabled(model.pending)
                             }
-                            .buttonStyle(.borderless)
-                            .font(.caption)
-                            .disabled(model.pending)
                         }
                         .padding(.horizontal, ClavigerMetrics.Spacing.md)
                         .padding(.vertical, ClavigerMetrics.Spacing.sm)
@@ -1425,10 +1430,12 @@ struct VaultWindow: View {
                 lifecycleTarget = LifecycleTarget(id: entry.item.id, vaultID: entry.vaultID, action: .restore)
             }
             .disabled(model.pending)
-            Button(L10n("item.action.delete_permanently_ellipsis"), systemImage: "trash.slash", role: .destructive) {
-                permanentDeleteTarget = entry
+            if model.supportsPermanentDelete(vaultID: entry.vaultID) {
+                Button(L10n("item.action.delete_permanently_ellipsis"), systemImage: "trash.slash", role: .destructive) {
+                    permanentDeleteTarget = entry
+                }
+                .disabled(model.pending)
             }
-            .disabled(model.pending)
         }
     }
 
@@ -1486,6 +1493,7 @@ struct VaultWindow: View {
             InactiveItemInspectorView(
                 item: inactiveEntry.item,
                 pending: model.pending,
+                allowsPermanentDelete: model.supportsPermanentDelete(vaultID: inactiveEntry.vaultID),
                 perform: { action in
                     lifecycleTarget = LifecycleTarget(id: inactiveEntry.item.id, vaultID: inactiveEntry.vaultID, action: action)
                 },
@@ -1602,6 +1610,7 @@ struct VaultWindow: View {
 private struct InactiveItemInspectorView: View {
     let item: InactiveVaultItem
     let pending: Bool
+    let allowsPermanentDelete: Bool
     let perform: (ItemLifecycleAction) -> Void
     let onPermanentDelete: () -> Void
 
@@ -1640,10 +1649,12 @@ private struct InactiveItemInspectorView: View {
                         perform(.restore)
                     }
                     .disabled(pending)
-                    Button(L10n("item.action.delete_permanently_ellipsis"), systemImage: "trash.slash", role: .destructive) {
-                        onPermanentDelete()
+                    if allowsPermanentDelete {
+                        Button(L10n("item.action.delete_permanently_ellipsis"), systemImage: "trash.slash", role: .destructive) {
+                            onPermanentDelete()
+                        }
+                        .disabled(pending)
                     }
-                    .disabled(pending)
                 }
             }
         }

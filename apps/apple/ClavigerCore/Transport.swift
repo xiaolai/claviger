@@ -437,7 +437,9 @@ final class ReadOnlyTransport: VaultTransport, Sendable {
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, http.url == request.url else { throw PilotError.network }
         if http.statusCode == 401 && allowsAuthenticationFailure { throw PilotError.reauthenticate }
-        guard http.statusCode == 200, http.expectedContentLength <= Int64(limit) else {
+        if http.statusCode == 404 || http.statusCode == 410 { throw PilotError.unavailable }
+        if http.statusCode != 200 { throw PilotError.network }
+        guard http.expectedContentLength <= Int64(limit) else {
             throw PilotError.attachmentIntegrity
         }
         var result = Data()

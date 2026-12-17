@@ -469,10 +469,10 @@ private final class MobileSession {
     }
 
     func attachmentWriteState(item: UUID) async -> AttachmentWriteState {
-        guard vault?.stale == false else { return .unavailable }
+        guard vault != nil else { return .unavailable }
         let version = generation
         let state = await core.attachmentWriteState(item: item)
-        return version == generation && vault?.stale == false ? state : .unavailable
+        return version == generation && vault != nil ? state : .unavailable
     }
 
     func changeAttachment(_ change: AttachmentChange, item: UUID, proof: String, requestedAt: Int) async throws -> Bool {
@@ -496,7 +496,7 @@ private final class MobileSession {
     }
 
     func discardAttachmentRecovery(requestedAt: Int) async throws {
-        guard requestedAt == generation, !pending, vault?.stale == false else { throw PilotError.locked }
+        guard requestedAt == generation, !pending, vault != nil else { throw PilotError.locked }
         pending = true
         defer { if requestedAt == generation { pending = false } }
         try await core.discardAttachmentRecovery()
@@ -5080,6 +5080,7 @@ private struct MobileAttachments: View {
     }
 
     private var canAct: Bool { model.vault?.stale == false && !model.pending && transfer == nil }
+    private var canDiscardRecovery: Bool { model.vault != nil && !model.pending && transfer == nil }
 
     var body: some View {
         Group {
@@ -5142,7 +5143,11 @@ private struct MobileAttachments: View {
                                 .accessibilityIdentifier("RetryAttachmentChange")
                                 .disabled(!canAct)
                             Button(L10n("attachments.discard_recovery_ellipsis"), role: .destructive) { confirmDiscard = true }
-                                .disabled(!canAct)
+                                .disabled(!canDiscardRecovery)
+                        } else if writeState == .discardOnly {
+                            Button(L10n("attachments.discard_recovery_ellipsis"), role: .destructive) { confirmDiscard = true }
+                                .accessibilityIdentifier("DiscardAttachmentRecovery")
+                                .disabled(!canDiscardRecovery)
                         }
                     }
                     if let message { Text(message).foregroundStyle(.secondary).accessibilityIdentifier("AttachmentStatus") }
@@ -5224,7 +5229,7 @@ private struct MobileAttachments: View {
     }
 
     private func discardRecovery() {
-        guard canAct else { return }
+        guard canDiscardRecovery else { return }
         let generation = model.attachmentGeneration
         transfer = Task {
             defer { transfer = nil }
@@ -5479,10 +5484,10 @@ private struct MobileCreateSheet: View {
                             Text(type.label).tag(type)
                         }
                     }
-                    .disabled(createdItemID != nil)
+                    .disabled(baseFieldsLocked)
                     .accessibilityIdentifier("CreateKind")
                     TextField(L10n("editor.item_title"), text: $name)
-                        .disabled(createdItemID != nil)
+                        .disabled(baseFieldsLocked)
                         .accessibilityIdentifier("CreateTitle")
                 }
 
@@ -5491,7 +5496,7 @@ private struct MobileCreateSheet: View {
                         TextField(L10n("item.field.username"), text: $username)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .disabled(createdItemID != nil)
+                            .disabled(baseFieldsLocked)
                             .accessibilityIdentifier("CreateUsername")
                         VStack(alignment: .leading, spacing: MobileMetrics.Spacing.sm) {
                             HStack(spacing: MobileMetrics.Spacing.none) {
@@ -5503,7 +5508,7 @@ private struct MobileCreateSheet: View {
                                 .textContentType(.init(rawValue: ""))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                                .disabled(createdItemID != nil)
+                                .disabled(baseFieldsLocked)
                                 .accessibilityIdentifier("CreatePassword")
 
                                 MobileIconActionButton(
@@ -5521,7 +5526,7 @@ private struct MobileCreateSheet: View {
                                 ) {
                                     showsGenerator = true
                                 }
-                                .disabled(createdItemID != nil)
+                                .disabled(baseFieldsLocked)
                                 .accessibilityIdentifier("GenerateCreatePassword")
                             }
                             if !password.isEmpty {
@@ -5535,13 +5540,13 @@ private struct MobileCreateSheet: View {
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .disabled(createdItemID != nil)
+                            .disabled(baseFieldsLocked)
                             .accessibilityIdentifier("CreateWebsite")
                     }
 
                     Section(L10n("otp.field.section")) {
                         MobileOTPFieldEditor(totp: $totp)
-                            .disabled(needsSyncRefresh || unconfirmedCreationBlocked)
+                            .disabled(needsSyncRefresh)
                     }
                 }
 
@@ -5559,6 +5564,7 @@ private struct MobileCreateSheet: View {
                                 }
                                 .keyboardType(kind == .card && ["number", "expMonth", "expYear", "code"].contains(field.id)
                                               ? .numberPad : .default)
+                                .disabled(baseFieldsLocked)
                                 .accessibilityIdentifier("CreatePersonal.\(field.id)")
 
                                 if field.secret {
@@ -5580,8 +5586,21 @@ private struct MobileCreateSheet: View {
                 Section(L10n("item.field.notes")) {
                     TextField(L10n("item.field.note"), text: $notes, axis: .vertical)
                         .lineLimit(MobileMetrics.Control.notesMinLines...MobileMetrics.Control.notesMaxLines)
-                        .disabled(createdItemID != nil)
+                        .disabled(baseFieldsLocked)
                         .accessibilityIdentifier("CreateNotes")
+                }
+
+                if unconfirmedCreationBlocked {
+                    Section {
+                        Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Button(L10n("vault.toolbar.sync_now")) {
+                            syncAndRetryPendingTOTP()
+                        }
+                        .disabled(model.pending)
+                        .accessibilityIdentifier("SyncAndRetryPendingTOTP")
+                    }
                 }
 
                 if let alert = model.alert {
@@ -5593,7 +5612,7 @@ private struct MobileCreateSheet: View {
                 }
             }
             .privacySensitive()
-            .disabled(model.pending || unconfirmedCreationBlocked)
+            .disabled(model.pending)
             .navigationTitle(L10n("item.action.new"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -5674,6 +5693,44 @@ private struct MobileCreateSheet: View {
             return .login(NewLogin(username: username, password: password, website: website, hasTOTP: hasTOTP))
         }
         return personalKind.map { .personal(NewPersonalDetails(kind: $0, fields: personal)) }
+    }
+
+    private var baseFieldsLocked: Bool { createdItemID != nil || unconfirmedCreationBlocked }
+
+    private func syncAndRetryPendingTOTP() {
+        let draft = (name, notes, details, kind == .login ? totp : nil)
+        let syncFirst = needsSyncRefresh
+        Task {
+            await model.sync()
+            guard let vault = model.vault else { return }
+            switch vault.itemCreation {
+            case .saved(let savedID):
+                createdItemID = savedID
+                unconfirmedCreationBlocked = false
+                switch await model.createItemOutcome(
+                    name: draft.0,
+                    notes: draft.1,
+                    details: draft.2,
+                    totp: draft.3,
+                    existingCreatedID: savedID,
+                    needsSyncRefresh: syncFirst
+                ) {
+                case .completed:
+                    dismiss()
+                case .partialFailure(let confirmedID, let syncNeeded):
+                    createdItemID = confirmedID
+                    needsSyncRefresh = syncNeeded
+                case .unconfirmedWithPendingTOTP:
+                    unconfirmedCreationBlocked = true
+                case .failed:
+                    break
+                }
+            case .available:
+                unconfirmedCreationBlocked = false
+            case .uncertain, .historyUnavailable, .unavailable:
+                unconfirmedCreationBlocked = true
+            }
+        }
     }
 
     private var canSave: Bool {
@@ -5785,7 +5842,7 @@ private struct MobileLifecycleSheet: View {
         Section(title) {
             let items = model.vault?.inactive.filter { $0.state == state } ?? []
             if items.isEmpty { Text(L10n("common.empty")).foregroundStyle(.secondary) }
-            if state == .trash && !items.isEmpty {
+            if state == .trash && !items.isEmpty && model.isLocalVault {
                 Button(L10n("item.trash.empty.button_fmt", items.count), systemImage: "trash.slash", role: .destructive) {
                     confirmEmptyTrash = true
                 }
@@ -5798,13 +5855,15 @@ private struct MobileLifecycleSheet: View {
                     if state == .trash {
                         HStack(spacing: MobileMetrics.Spacing.lg) {
                             action(item.id, item.name, .restore, L10n("common.restore"))
-                            Button(L10n("item.action.delete_permanently"), role: .destructive) {
-                                permanentDeleteTarget = item
-                                message = nil
+                            if model.isLocalVault {
+                                Button(L10n("item.action.delete_permanently"), role: .destructive) {
+                                    permanentDeleteTarget = item
+                                    message = nil
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(model.pending || model.vault?.stale != false)
+                                .accessibilityIdentifier("PermanentDeleteItemButton")
                             }
-                            .buttonStyle(.borderless)
-                            .disabled(model.pending || model.vault?.stale != false)
-                            .accessibilityIdentifier("PermanentDeleteItemButton")
                         }
                     } else {
                         HStack(spacing: MobileMetrics.Spacing.lg) {
