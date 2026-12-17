@@ -606,3 +606,157 @@ enum DurableVaultFile {
         guard fsync(descriptor) == 0 else { throw PilotError.storage }
     }
 }
+
+public enum MobileItemCreationOutcome: Sendable, Equatable {
+    case completed
+    case partialFailure(createdID: UUID, needsSyncRefresh: Bool)
+    case unconfirmedWithPendingTOTP
+    case failed
+}
+
+public protocol MobileVaultCreateClient: Sendable {
+    func createItem(name: String, notes: String, details: NewItemDetails?) async throws -> VaultPresentation
+    func sync() async throws -> VaultPresentation
+    func presentation() async throws -> VaultPresentation
+    func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft
+    func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String?) async throws -> VaultPresentation
+    func cancelItemEdit(_ ticket: UUID) async
+}
+
+extension VaultSession: MobileVaultCreateClient {
+    public func createItem(name: String, notes: String, details: NewItemDetails?) async throws -> VaultPresentation {
+        try await createItem(name: name, notes: notes, details: details, additionalDraftFields: [])
+    }
+}
+
+public enum MobileCreateExecutor {
+    @MainActor
+    public static func execute(
+        client: any MobileVaultCreateClient,
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        totp: String?,
+        existingCreatedID: UUID?,
+        needsSyncRefresh: Bool,
+        existingItemIDs: Set<UUID>,
+        isStillValid: @MainActor () -> Bool,
+        onPresentation: @MainActor (VaultPresentation) -> Void,
+        onLock: @MainActor () -> Void,
+        onError: @MainActor (String) -> Void,
+        unconfirmedMessage: String,
+        saveFailedMessage: String
+    ) async -> MobileItemCreationOutcome {
+        let trimmedTOTP = totp?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var activeCreatedID = existingCreatedID
+
+        do {
+            if activeCreatedID == nil {
+                let view = try await client.createItem(name: name, notes: notes, details: details)
+                let createdOutcome = view.itemCreation
+                guard isStillValid() else { return .failed }
+                onPresentation(view)
+                if case .saved(let createdID) = createdOutcome, !existingItemIDs.contains(createdID) {
+                    activeCreatedID = createdID
+                } else {
+                    switch createdOutcome {
+                    case .saved:
+                        return .completed
+                    case .uncertain, .historyUnavailable:
+                        if trimmedTOTP.isEmpty {
+                            return .completed
+                        }
+                        onError(unconfirmedMessage)
+                        return .unconfirmedWithPendingTOTP
+                    case .available, .unavailable:
+                        onError(saveFailedMessage)
+                        return .failed
+                    }
+                }
+            }
+
+            guard let targetID = activeCreatedID else { return .failed }
+            if needsSyncRefresh {
+                do {
+                    let synced = try await client.sync()
+                    guard isStillValid() else { return .failed }
+                    onPresentation(synced)
+                    return .completed
+                } catch {
+                    guard isStillValid() else { return .failed }
+                    if let remaining = try? await client.presentation() {
+                        guard isStillValid() else { return .failed }
+                        onPresentation(remaining)
+                    } else {
+                        guard isStillValid() else { return .failed }
+                        onLock()
+                        return .failed
+                    }
+                    onError(error.localizedDescription)
+                    return .partialFailure(createdID: targetID, needsSyncRefresh: true)
+                }
+            }
+
+            if !trimmedTOTP.isEmpty {
+                var activeDraftID: UUID?
+                do {
+                    let draft = try await client.prepareItemEdit(item: targetID, passwordProof: nil)
+                    activeDraftID = draft.id
+                    let updated = try await client.saveItemEdits(draft.id, changes: [.totp(trimmedTOTP)], passwordProof: nil)
+                    activeDraftID = nil
+                    guard isStillValid() else { return .failed }
+                    onPresentation(updated)
+                } catch {
+                    if let activeDraftID {
+                        await client.cancelItemEdit(activeDraftID)
+                    }
+                    guard isStillValid() else { return .failed }
+                    let savedNeedsSync = (error as? PilotError) == .editSavedNeedsSync
+                    if savedNeedsSync, let synced = try? await client.sync() {
+                        guard isStillValid() else { return .failed }
+                        onPresentation(synced)
+                        return .completed
+                    }
+                    guard isStillValid() else { return .failed }
+                    if let remaining = try? await client.presentation() {
+                        guard isStillValid() else { return .failed }
+                        onPresentation(remaining)
+                    } else {
+                        guard isStillValid() else { return .failed }
+                        onLock()
+                        return .failed
+                    }
+                    onError(error.localizedDescription)
+                    return .partialFailure(createdID: targetID, needsSyncRefresh: savedNeedsSync)
+                }
+            }
+            return .completed
+        } catch {
+            let remaining = try? await client.presentation()
+            guard isStillValid() else { return .failed }
+            if let remaining {
+                onPresentation(remaining)
+                switch remaining.itemCreation {
+                case .saved:
+                    if trimmedTOTP.isEmpty { return .completed }
+                    if let savedID = activeCreatedID {
+                        onError(error.localizedDescription)
+                        return .partialFailure(createdID: savedID, needsSyncRefresh: false)
+                    }
+                    onError(unconfirmedMessage)
+                    return .unconfirmedWithPendingTOTP
+                case .uncertain, .historyUnavailable:
+                    if trimmedTOTP.isEmpty { return .completed }
+                    onError(unconfirmedMessage)
+                    return .unconfirmedWithPendingTOTP
+                case .available, .unavailable:
+                    break
+                }
+            } else {
+                onLock()
+            }
+            onError(error.localizedDescription)
+            return .failed
+        }
+    }
+}

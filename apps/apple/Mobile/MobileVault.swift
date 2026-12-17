@@ -518,16 +518,6 @@ private final class MobileSession {
     }
 
     #if CLAVIGER_WRITE_BUILD
-    enum MobileItemCreationOutcome: Equatable {
-        case completed
-        case partialFailure(createdID: UUID, needsSyncRefresh: Bool)
-        case failed
-    }
-
-    func createItem(name: String, notes: String, details: NewItemDetails?, totp: String? = nil) async -> Bool {
-        await createItemOutcome(name: name, notes: notes, details: details, totp: totp) == .completed
-    }
-
     func createItemOutcome(
         name: String,
         notes: String,
@@ -545,114 +535,25 @@ private final class MobileSession {
         alert = nil
         let version = generation
         defer { if version == generation { pending = false } }
-
-        let trimmedTOTP = totp?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        var activeCreatedID = existingCreatedID
-
-        do {
-            if activeCreatedID == nil {
-                let view = try await core.createItem(name: name, notes: notes, details: details)
-                let createdOutcome = view.itemCreation
-                guard version == generation else { return .failed }
-                if case .saved(let createdID) = createdOutcome, !existingIDs.contains(createdID) {
-                    vault = view
-                    scheduleCredentialIndexing(for: view)
-                    activeCreatedID = createdID
-                } else {
-                    vault = view
-                    scheduleCredentialIndexing(for: view)
-                    switch createdOutcome {
-                    case .saved, .uncertain, .historyUnavailable: return .completed
-                    case .available, .unavailable:
-                        alert = L10n("vault.error.item_save_failed")
-                        return .failed
-                    }
-                }
-            }
-
-            guard let targetID = activeCreatedID else { return .failed }
-            if needsSyncRefresh {
-                do {
-                    let synced = try await core.sync()
-                    guard version == generation else { return .failed }
-                    vault = synced
-                    scheduleCredentialIndexing(for: synced)
-                    return .completed
-                } catch {
-                    guard version == generation else { return .failed }
-                    if let remaining = try? await core.presentation() {
-                        guard version == generation else { return .failed }
-                        vault = remaining
-                        scheduleCredentialIndexing(for: remaining)
-                    } else {
-                        guard version == generation else { return .failed }
-                        lock()
-                        return .failed
-                    }
-                    alert = error.localizedDescription
-                    return .partialFailure(createdID: targetID, needsSyncRefresh: true)
-                }
-            }
-
-            if !trimmedTOTP.isEmpty {
-                var activeDraftID: UUID?
-                do {
-                    let draft = try await core.prepareItemEdit(item: targetID, passwordProof: nil)
-                    activeDraftID = draft.id
-                    let updated = try await core.saveItemEdits(draft.id, changes: [.totp(trimmedTOTP)])
-                    activeDraftID = nil
-                    guard version == generation else { return .failed }
-                    vault = updated
-                    scheduleCredentialIndexing(for: updated)
-                } catch {
-                    if let activeDraftID {
-                        await core.cancelItemEdit(activeDraftID)
-                    }
-                    guard version == generation else { return .failed }
-                    let savedNeedsSync = (error as? PilotError) == .editSavedNeedsSync
-                    if savedNeedsSync, let synced = try? await core.sync() {
-                        guard version == generation else { return .failed }
-                        vault = synced
-                        scheduleCredentialIndexing(for: synced)
-                        return .completed
-                    }
-                    guard version == generation else { return .failed }
-                    if let remaining = try? await core.presentation() {
-                        guard version == generation else { return .failed }
-                        vault = remaining
-                        scheduleCredentialIndexing(for: remaining)
-                    } else {
-                        guard version == generation else { return .failed }
-                        lock()
-                        return .failed
-                    }
-                    alert = error.localizedDescription
-                    return .partialFailure(createdID: targetID, needsSyncRefresh: savedNeedsSync)
-                }
-            }
-            return .completed
-        } catch {
-            let remaining = try? await core.presentation()
-            guard version == generation else { return .failed }
-            if let remaining {
-                vault = remaining
-                scheduleCredentialIndexing(for: remaining)
-                switch remaining.itemCreation {
-                case .saved, .uncertain, .historyUnavailable:
-                    if trimmedTOTP.isEmpty { return .completed }
-                    if let savedID = activeCreatedID {
-                        alert = error.localizedDescription
-                        return .partialFailure(createdID: savedID, needsSyncRefresh: false)
-                    }
-                case .available, .unavailable:
-                    break
-                }
-            } else {
-                lock()
-            }
-            alert = error.localizedDescription
-            return .failed
-        }
+        return await MobileCreateExecutor.execute(
+            client: core,
+            name: name,
+            notes: notes,
+            details: details,
+            totp: totp,
+            existingCreatedID: existingCreatedID,
+            needsSyncRefresh: needsSyncRefresh,
+            existingItemIDs: existingIDs,
+            isStillValid: { self.generation == version },
+            onPresentation: { view in
+                self.vault = view
+                self.scheduleCredentialIndexing(for: view)
+            },
+            onLock: { self.lock() },
+            onError: { message in self.alert = message },
+            unconfirmedMessage: L10n("vault.error.create_unconfirmed"),
+            saveFailedMessage: L10n("vault.error.item_save_failed")
+        )
     }
 
     func acknowledgeCreate(closeUnconfirmed: Bool = false, resetHistory: Bool = false) async {
@@ -736,10 +637,19 @@ private final class MobileSession {
         pending = true
         let version = generation
         defer { if version == generation { pending = false } }
-        let updated = try await core.permanentDelete(item)
-        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
-        vault = updated
-        scheduleCredentialIndexing(for: updated)
+        do {
+            let updated = try await core.permanentDelete(item)
+            guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+            vault = updated
+            scheduleCredentialIndexing(for: updated)
+        } catch {
+            if version == generation, !Task.isCancelled, let latest = try? await core.presentation() {
+                guard version == generation, !Task.isCancelled else { throw error }
+                vault = latest
+                scheduleCredentialIndexing(for: latest)
+            }
+            throw error
+        }
     }
 
     func emptyTrash() async throws {
@@ -748,10 +658,19 @@ private final class MobileSession {
         pending = true
         let version = generation
         defer { if version == generation { pending = false } }
-        let updated = try await core.emptyTrash(trashedIDs)
-        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
-        vault = updated
-        scheduleCredentialIndexing(for: updated)
+        do {
+            let updated = try await core.emptyTrash(trashedIDs)
+            guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+            vault = updated
+            scheduleCredentialIndexing(for: updated)
+        } catch {
+            if version == generation, !Task.isCancelled, let latest = try? await core.presentation() {
+                guard version == generation, !Task.isCancelled else { throw error }
+                vault = latest
+                scheduleCredentialIndexing(for: latest)
+            }
+            throw error
+        }
     }
 
     func createFolder(name: String) async throws {
@@ -5539,6 +5458,7 @@ private struct MobileCreateSheet: View {
     @State private var revealedPersonal: Set<String> = []
     @State private var createdItemID: UUID?
     @State private var needsSyncRefresh = false
+    @State private var unconfirmedCreationBlocked = false
 
     init(model: MobileSession, initialOTPAuth: OTPAuthPayload? = nil) {
         self.model = model
@@ -5621,7 +5541,7 @@ private struct MobileCreateSheet: View {
 
                     Section(L10n("otp.field.section")) {
                         MobileOTPFieldEditor(totp: $totp)
-                            .disabled(needsSyncRefresh)
+                            .disabled(needsSyncRefresh || unconfirmedCreationBlocked)
                     }
                 }
 
@@ -5673,7 +5593,7 @@ private struct MobileCreateSheet: View {
                 }
             }
             .privacySensitive()
-            .disabled(model.pending)
+            .disabled(model.pending || unconfirmedCreationBlocked)
             .navigationTitle(L10n("item.action.new"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -5699,6 +5619,8 @@ private struct MobileCreateSheet: View {
                             case .partialFailure(let savedID, let syncNeeded):
                                 createdItemID = savedID
                                 needsSyncRefresh = syncNeeded
+                            case .unconfirmedWithPendingTOTP:
+                                unconfirmedCreationBlocked = true
                             case .failed:
                                 break
                             }
@@ -5755,6 +5677,7 @@ private struct MobileCreateSheet: View {
     }
 
     private var canSave: Bool {
+        guard !unconfirmedCreationBlocked else { return false }
         if createdItemID != nil {
             return !model.pending && (needsSyncRefresh || !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }

@@ -1066,6 +1066,10 @@ final class VaultModel {
         }
     }
 
+    var totalWorkspaceItemCount: Int {
+        (vault?.items.count ?? 0) + mountedVaultStore.descriptors.reduce(0) { $0 + $1.itemCount }
+    }
+
     private func rebuildWorkspaceSearchIndex() {
         guard !mountedVaultStore.isEmpty else {
             workspaceOmniSearch = nil
@@ -1082,12 +1086,22 @@ final class VaultModel {
             primaryItems: vault?.inactive ?? [],
             scope: .allVaults
         )
-        let healthIDs = session.passwordHealthIDs()
+        var weakRefs = Set<WorkspaceItemRef>()
+        var reusedRefs = Set<WorkspaceItemRef>()
+        let primaryHealth = session.passwordHealthIDs()
+        for id in primaryHealth.weak { weakRefs.insert(WorkspaceItemRef(vaultID: nil, itemID: id)) }
+        for id in primaryHealth.reused { reusedRefs.insert(WorkspaceItemRef(vaultID: nil, itemID: id)) }
+        for desc in mountedVaultStore.descriptors {
+            guard let entry = mountedVaultStore.entry(for: desc.id) else { continue }
+            let mountedHealth = entry.session.passwordHealthIDs()
+            for id in mountedHealth.weak { weakRefs.insert(WorkspaceItemRef(vaultID: desc.id, itemID: id)) }
+            for id in mountedHealth.reused { reusedRefs.insert(WorkspaceItemRef(vaultID: desc.id, itemID: id)) }
+        }
         let rawItems = MultiVaultWorkspace.searchRawItems(
             summaries: items,
             inactive: inactive,
-            weakIDs: healthIDs.weak,
-            reusedIDs: healthIDs.reused
+            weakRefs: weakRefs,
+            reusedRefs: reusedRefs
         )
         _ = engine.rebuild(items: rawItems)
         workspaceOmniSearch = engine
@@ -1461,7 +1475,7 @@ final class VaultModel {
     func createItem(name: String, notes: String, details: NewItemDetails?,
                     totp: String? = nil, uris: [EditableURI] = [], customFields: [EditableCustomField] = [],
                     folderID: UUID? = nil, favorite: Bool = false, reprompt: Bool = false,
-                    pendingAttachments: [URL] = []) async -> ItemCreationOutcome {
+                    pendingAttachments: [URL] = [], passwordProof: String = "") async -> ItemCreationOutcome {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard phase == .open, !pending, !trimmedName.isEmpty else { return .failed }
         let baseline = Self.formState(
@@ -1543,18 +1557,10 @@ final class VaultModel {
                 favorite: favorite,
                 reprompt: reprompt
             )
-            let upload = await uploadAttachmentsSequentially(
-                pendingAttachments,
-                itemID: createdID,
-                journaledURL: nil,
-                passwordProof: "",
-                revisionGuard: current
-            )
-            guard current == revision, !upload.terminalSessionClosed else { return .failed }
             var secondaryEditsApplied = extraEdits.isEmpty
             var secondarySyncPending = false
-            var proofRequired = upload.proofRequired
-            if !extraEdits.isEmpty && upload.journaledURL == nil {
+            var proofRequired = false
+            if !extraEdits.isEmpty {
                 var activeDraftID: UUID?
                 do {
                     let draft = try await session.prepareItemEdit(item: createdID, passwordProof: nil)
@@ -1582,14 +1588,30 @@ final class VaultModel {
                 }
             }
             guard current == revision else { return .failed }
+            var remainingAttachments = pendingAttachments
+            var journaledAttachmentURL: URL?
+            if secondaryEditsApplied && !secondarySyncPending {
+                let upload = await uploadAttachmentsSequentially(
+                    pendingAttachments,
+                    itemID: createdID,
+                    journaledURL: nil,
+                    passwordProof: passwordProof,
+                    revisionGuard: current
+                )
+                guard current == revision, !upload.terminalSessionClosed else { return .failed }
+                remainingAttachments = upload.remaining
+                journaledAttachmentURL = upload.journaledURL
+                proofRequired = proofRequired || upload.proofRequired
+            }
+            guard current == revision else { return .failed }
             if let acknowledged = try? await session.acknowledgeCreate(closeUnconfirmed: false), current == revision {
                 present(acknowledged, clearAlert: false)
             }
-            if !upload.remaining.isEmpty || !secondaryEditsApplied || secondarySyncPending {
+            if !remainingAttachments.isEmpty || !secondaryEditsApplied || secondarySyncPending {
                 return .partialFailure(
                     createdID: createdID,
-                    remainingAttachments: upload.remaining,
-                    journaledAttachmentURL: upload.journaledURL,
+                    remainingAttachments: remainingAttachments,
+                    journaledAttachmentURL: journaledAttachmentURL,
                     proofRequired: proofRequired,
                     needsSecondaryEdits: !secondaryEditsApplied,
                     needsSyncRefresh: secondarySyncPending,
@@ -1682,29 +1704,25 @@ final class VaultModel {
             }
         }
 
-        let upload = await uploadAttachmentsSequentially(
-            pendingAttachments,
-            itemID: createdID,
-            journaledURL: journaledAttachmentURL,
-            passwordProof: passwordProof,
-            revisionGuard: current
-        )
-        guard current == revision, !upload.terminalSessionClosed else { return .failed }
-
         var updatedBaseline = baseline
         var remainingNeedsSecondary = needsSecondaryEdits
         var postEditSyncNeeded = false
         var fieldEditsOk = false
-        var proofRequired = upload.proofRequired
-        let changes = CreatedItemEditPlanner.buildBaselineDeltaEdits(
-            from: baseline,
-            to: normalizedForm,
-            includePendingCreationExtras: needsSecondaryEdits
-        )
-        if changes.isEmpty {
-            remainingNeedsSecondary = false
-            fieldEditsOk = true
-        } else if upload.journaledURL == nil {
+        var proofRequired = false
+        var remainingAttachments = pendingAttachments
+        var activeJournalURL = journaledAttachmentURL
+
+        func applyPendingFieldEdits() async -> Bool {
+            let changes = CreatedItemEditPlanner.buildBaselineDeltaEdits(
+                from: baseline,
+                to: normalizedForm,
+                includePendingCreationExtras: needsSecondaryEdits
+            )
+            if changes.isEmpty {
+                remainingNeedsSecondary = false
+                fieldEditsOk = true
+                return true
+            }
             var activeDraftID: UUID?
             do {
                 let proofArg = passwordProof.isEmpty ? nil : passwordProof
@@ -1716,11 +1734,12 @@ final class VaultModel {
                 updatedBaseline = normalizedForm
                 remainingNeedsSecondary = false
                 fieldEditsOk = true
+                return true
             } catch {
                 if let activeDraftID {
                     await session.cancelItemEdit(activeDraftID)
                 }
-                guard current == revision else { return .failed }
+                guard current == revision else { return false }
                 if (error as? PilotError) == .editSavedNeedsSync {
                     updatedBaseline = normalizedForm
                     remainingNeedsSecondary = false
@@ -1728,19 +1747,52 @@ final class VaultModel {
                 }
                 let msg = L10n("vault.error.secondary_fields_failed_fmt", trimmedName, readable(error))
                 if await applyPrimarySessionFailure(error, alertMessage: msg, revisionGuard: current) {
-                    return .failed
+                    return false
                 }
                 if (error as? PilotError) == .wrongPassword {
                     proofRequired = true
                 }
+                return true
             }
         }
 
-        if !upload.remaining.isEmpty || !fieldEditsOk || postEditSyncNeeded {
+        if activeJournalURL != nil {
+            let upload = await uploadAttachmentsSequentially(
+                remainingAttachments,
+                itemID: createdID,
+                journaledURL: activeJournalURL,
+                passwordProof: passwordProof,
+                revisionGuard: current
+            )
+            guard current == revision, !upload.terminalSessionClosed else { return .failed }
+            remainingAttachments = upload.remaining
+            activeJournalURL = upload.journaledURL
+            proofRequired = proofRequired || upload.proofRequired
+            if activeJournalURL == nil {
+                guard await applyPendingFieldEdits() else { return .failed }
+            }
+        } else {
+            guard await applyPendingFieldEdits() else { return .failed }
+            if fieldEditsOk && !postEditSyncNeeded {
+                let upload = await uploadAttachmentsSequentially(
+                    remainingAttachments,
+                    itemID: createdID,
+                    journaledURL: nil,
+                    passwordProof: passwordProof,
+                    revisionGuard: current
+                )
+                guard current == revision, !upload.terminalSessionClosed else { return .failed }
+                remainingAttachments = upload.remaining
+                activeJournalURL = upload.journaledURL
+                proofRequired = proofRequired || upload.proofRequired
+            }
+        }
+
+        if !remainingAttachments.isEmpty || !fieldEditsOk || postEditSyncNeeded {
             return .partialFailure(
                 createdID: createdID,
-                remainingAttachments: upload.remaining,
-                journaledAttachmentURL: upload.journaledURL,
+                remainingAttachments: remainingAttachments,
+                journaledAttachmentURL: activeJournalURL,
                 proofRequired: proofRequired,
                 needsSecondaryEdits: remainingNeedsSecondary,
                 needsSyncRefresh: postEditSyncNeeded,

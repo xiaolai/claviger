@@ -258,25 +258,25 @@ actor LocalVaultTransport: VaultTransport {
         case .deleteStandardCipher(let id):
             guard allowItemEdit else { throw PilotError.unavailable }
             let targetID = id.uuidString.lowercased()
-            var rejectedNotTrashed = false
-            try mutatePayload { root in
-                var ciphers = root["ciphers"] as? [[String: Any]] ?? []
-                guard let index = ciphers.firstIndex(where: { ($0["id"] as? String)?.lowercased() == targetID }) else { return }
-                let deleted = (ciphers[index]["deletedDate"] as? String)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                guard !deleted.isEmpty else {
-                    rejectedNotTrashed = true
-                    return
+            struct LocalDeleteConflict: Error {}
+            do {
+                try mutatePayload { root in
+                    var ciphers = root["ciphers"] as? [[String: Any]] ?? []
+                    guard let index = ciphers.firstIndex(where: { ($0["id"] as? String)?.lowercased() == targetID }) else { return }
+                    let deleted = (ciphers[index]["deletedDate"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    guard !deleted.isEmpty else {
+                        throw LocalDeleteConflict()
+                    }
+                    let removed = ciphers.remove(at: index)
+                    if let attachments = removed["attachments"] as? [[String: Any]],
+                       var blobs = root["localAttachments"] as? [String: String] {
+                        for id in attachments.compactMap({ $0["id"] as? String }) { blobs.removeValue(forKey: id) }
+                        root["localAttachments"] = blobs
+                    }
+                    root["ciphers"] = ciphers
                 }
-                let removed = ciphers.remove(at: index)
-                if let attachments = removed["attachments"] as? [[String: Any]],
-                   var blobs = root["localAttachments"] as? [String: String] {
-                    for id in attachments.compactMap({ $0["id"] as? String }) { blobs.removeValue(forKey: id) }
-                    root["localAttachments"] = blobs
-                }
-                root["ciphers"] = ciphers
-            }
-            if rejectedNotTrashed {
+            } catch is LocalDeleteConflict {
                 return (Data(), 409)
             }
             return (Data(), 204)

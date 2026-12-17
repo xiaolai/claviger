@@ -233,12 +233,19 @@ public final class MountedVaultStore {
         guard fresh.inactive.contains(where: { $0.id == itemID && $0.state == .trash }) else {
             throw PilotError.unavailable
         }
-        let updated = try await targetSession.emptyTrash([itemID])
-        if let vaultID {
-            updatePresentation(updated, for: vaultID)
-            return (updated, true)
+        do {
+            let updated = try await targetSession.emptyTrash([itemID])
+            if let vaultID {
+                updatePresentation(updated, for: vaultID)
+                return (updated, true)
+            }
+            return (updated, false)
+        } catch {
+            if let vaultID, let latest = try? await targetSession.presentation() {
+                updatePresentation(latest, for: vaultID)
+            }
+            throw error
         }
-        return (updated, false)
     }
 
     public func emptyTrash(
@@ -431,16 +438,16 @@ public enum MultiVaultWorkspace {
     public static func searchRawItems(
         summaries: [ItemSummary],
         inactive: [WorkspaceInactiveItem],
-        weakIDs: Set<UUID> = [],
-        reusedIDs: Set<UUID> = []
+        weakRefs: Set<WorkspaceItemRef> = [],
+        reusedRefs: Set<WorkspaceItemRef> = []
     ) -> [OmniSearchRawItem] {
         var raw = summaries.map { summary -> OmniSearchRawItem in
-            let primaryHealthMatch = summary.vaultID == nil
+            let ref = summary.workspaceKey
             let base = OmniSearchRawItem.from(
                 summary: summary,
                 lifecycleState: "active",
-                isWeak: primaryHealthMatch && weakIDs.contains(summary.id),
-                isReused: primaryHealthMatch && reusedIDs.contains(summary.id)
+                isWeak: weakRefs.contains(ref),
+                isReused: reusedRefs.contains(ref)
             )
             return OmniSearchRawItem(
                 id: searchDocID(vaultID: summary.vaultID, itemID: summary.id),

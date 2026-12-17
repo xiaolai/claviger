@@ -239,6 +239,9 @@ final class NativeMessagingBridge {
         guard login.isValid else {
             return NativeMessagingSaveResult(saved: false, error: "Invalid login payload")
         }
+        guard !model.hasActiveInteractiveItemEdit else {
+            return NativeMessagingSaveResult(saved: false, error: "An item edit is already in progress in Claviger Desktop")
+        }
         let outcome = await model.createItem(
             name: resolvedName,
             notes: "",

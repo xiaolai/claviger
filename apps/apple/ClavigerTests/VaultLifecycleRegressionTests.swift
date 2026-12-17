@@ -875,12 +875,47 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     #expect(health.reused.contains(id1))
 
     let pres = try await session.presentation()
-    let merged = MultiVaultWorkspace.mergedItems(primaryName: "Primary", primaryItems: pres.items, mountedVaults: [], scope: .allVaults)
-    let raw = MultiVaultWorkspace.searchRawItems(summaries: merged, inactive: [], weakIDs: health.weak, reusedIDs: health.reused)
+    let mountedID = UUID()
+    let mountedWeakItem = ItemSummary(
+        id: UUID(),
+        name: "Mounted Weak Login",
+        kind: .login,
+        favorite: false,
+        folderID: nil,
+        reprompt: false,
+        collectionIDs: [],
+        tags: [],
+        vaultID: mountedID,
+        vaultName: "Mounted"
+    )
+    let merged = MultiVaultWorkspace.mergedItems(
+        primaryName: "Primary",
+        primaryItems: pres.items,
+        mountedVaults: [(MountedVaultDescriptor(id: mountedID, name: "Mounted", url: vaultURL, itemCount: 1), [mountedWeakItem])],
+        scope: .allVaults
+    )
+    let weakRefs = Set(health.weak.map { WorkspaceItemRef(vaultID: nil, itemID: $0) } + [mountedWeakItem.workspaceKey])
+    let reusedRefs = Set(health.reused.map { WorkspaceItemRef(vaultID: nil, itemID: $0) })
+    let raw = MultiVaultWorkspace.searchRawItems(summaries: merged, inactive: [], weakRefs: weakRefs, reusedRefs: reusedRefs)
     let engine = OmniSearchEngine()
     _ = engine.rebuild(items: raw)
-    #expect(engine.search(OmniSearchRequest(query: "is:weak", limit: 10)).hits.contains { $0.uuid == id1 })
+    let weakHits = engine.search(OmniSearchRequest(query: "is:weak", limit: 10)).hits
+    #expect(weakHits.contains { $0.uuid == id1 })
+    #expect(weakHits.contains { $0.workspaceRef == mountedWeakItem.workspaceKey })
     #expect(engine.search(OmniSearchRequest(query: "is:reused", limit: 10)).hits.contains { $0.uuid == id1 })
+
+    // Also verify a >2048-byte default-match URL saves cleanly through create + follow-up URI edit.
+    let longURL = "https://long.example.com/" + String(repeating: "a", count: 2040)
+    #expect(longURL.utf8.count > 2048)
+    let longLoginDetails = NewItemDetails.login(NewLogin(username: "u3", password: "StrongPassword!12345", website: longURL, hasTOTP: false))
+    let longCreated = try await session.createItem(name: "Long URL Login", notes: "", details: longLoginDetails)
+    let longID = try #require(longCreated.items.first(where: { $0.name == "Long URL Login" })?.id)
+    let longDraft = try await session.prepareItemEdit(item: longID, passwordProof: nil)
+    _ = try await session.saveItemEdits(longDraft.id, changes: [.uris([EditableURI(uri: longURL, match: nil)])])
+    let verifyLongDraft = try await session.prepareItemEdit(item: longID, passwordProof: nil)
+    #expect(verifyLongDraft.uris.first?.uri == longURL)
+    #expect(verifyLongDraft.uris.first?.match == nil)
+    await session.cancelItemEdit(verifyLongDraft.id)
 
     try? await session.logOut()
 }
@@ -1018,5 +1053,210 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     }
 
     try? await primary.logOut()
+}
+
+@Test func rejectedLocalDeletePreservesExactFileBytesAndCrossItemAttachmentJournalIsolated() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let vaultURL = dir.appendingPathComponent("no-rewrite.clvg")
+    let stateDir = dir.appendingPathComponent("state")
+    let password = "correct-horse-battery-staple"
+    let session = VaultSession(stateDirectory: stateDir)
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await session.createItem(name: "Active A", notes: "a", details: nil)
+    let itemA = try #require(created.items.first?.id)
+    let createdB = try await session.createItem(name: "Active B", notes: "b", details: nil)
+    let itemB = try #require(createdB.items.first(where: { $0.id != itemA })?.id)
+
+    let beforeBytes = try Data(contentsOf: vaultURL)
+    _ = try await session.changeItemLifecycle(itemA, action: .trash, password: password)
+    let external = VaultSession(stateDirectory: dir.appendingPathComponent("external"))
+    _ = try await external.openLocalVault(at: vaultURL, password: password)
+    _ = try await external.changeItemLifecycle(itemA, action: .restore, password: password)
+    try? await external.logOut()
+
+    let restoredBytes = try Data(contentsOf: vaultURL)
+    #expect(restoredBytes != beforeBytes)
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await session.emptyTrash([itemA])
+    }
+    let afterRejectedDeleteBytes = try Data(contentsOf: vaultURL)
+    #expect(afterRejectedDeleteBytes == restoredBytes)
+
+    // Verify AttachmentRecoveryJournal written for itemA stays scoped strictly to itemA (not itemB).
+    let account = Account(server: "https://mock.example.com", id: UUID(), email: "a@example.com", device: UUID())
+    let journal = AttachmentRecoveryJournal(directory: stateDir, account: account)
+    let dummyKey = try LocalVaultKey(protectedBytes: Data(repeating: 0x42, count: 64))
+    let req = AttachmentMutationRequest(revision: String(repeating: "a", count: 64), encryptedByKeyId: nil, operation: UUID().uuidString.lowercased())
+    let entry = AttachmentRecoveryJournal.Entry(
+        plan: .init(binding: journal.binding, item: itemA, request: req, upload: nil, removal: "0123456789abcdef0123"),
+        bytes: Data()
+    )
+    try journal.write(entry, key: dummyKey)
+    let readBack = try journal.read(key: dummyKey, keyID: nil)
+    #expect(readBack?.plan.item == itemA)
+    #expect(readBack?.plan.item != itemB)
+    try? journal.clear()
+    try? await session.logOut()
+}
+
+private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked Sendable {
+    var createCalls = 0
+    var syncCalls = 0
+    var prepareEditCalls = 0
+    var saveEditCalls = 0
+    var nextCreateOutcome: ItemCreation = .available
+    var createdID = UUID()
+    var totpSaveError: Error?
+    var syncError: Error?
+    var onAwaitHook: (() -> Void)?
+
+    private func presentation(creation: ItemCreation) -> VaultPresentation {
+        VaultPresentation(
+            items: [ItemSummary(id: createdID, name: "Login", kind: .login, favorite: false, folderID: nil, reprompt: false, collectionIDs: [], tags: [])],
+            folders: [],
+            collections: [],
+            inactive: [],
+            unavailable: 0,
+            lastSync: .now,
+            stale: false,
+            itemCreation: creation
+        )
+    }
+
+    func createItem(name: String, notes: String, details: NewItemDetails?) async throws -> VaultPresentation {
+        createCalls += 1
+        onAwaitHook?()
+        return presentation(creation: nextCreateOutcome)
+    }
+
+    func sync() async throws -> VaultPresentation {
+        syncCalls += 1
+        if let syncError { throw syncError }
+        return presentation(creation: .available)
+    }
+
+    func presentation() async throws -> VaultPresentation {
+        onAwaitHook?()
+        return presentation(creation: nextCreateOutcome)
+    }
+
+    func prepareItemEdit(item: UUID, passwordProof: String?) async throws -> ItemEditDraft {
+        prepareEditCalls += 1
+        return ItemEditDraft(
+            id: UUID(), kind: .login, name: "Login", notes: nil, username: "u", password: "p",
+            totp: nil, uris: [], cardFields: [:], identityFields: [:], sshFields: [:], customFields: [],
+            reprompt: false, metadata: nil, passwordChangeNeedsProof: nil
+        )
+    }
+
+    func saveItemEdits(_ ticket: UUID, changes: [ItemEdit], passwordProof: String?) async throws -> VaultPresentation {
+        saveEditCalls += 1
+        if let totpSaveError { throw totpSaveError }
+        return presentation(creation: .saved(createdID))
+    }
+
+    func cancelItemEdit(_ ticket: UUID) async {}
+}
+
+@MainActor
+@Test func mobileCreateExecutorCoversTOTPRetrySyncOnlyUncertainAndLockRace() async {
+    // 1. Failed TOTP write returns partialFailure(needsSyncRefresh: false), then retry edits only TOTP (createCalls stays 1).
+    let c1 = MockMobileCreateClient()
+    c1.nextCreateOutcome = .saved(c1.createdID)
+    c1.totpSaveError = PilotError.network
+    var presentations = [VaultPresentation]()
+    var alerts = [String]()
+    let firstOutcome = await MobileCreateExecutor.execute(
+        client: c1, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { presentations.append($0) },
+        onLock: {}, onError: { alerts.append($0) },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(firstOutcome == .partialFailure(createdID: c1.createdID, needsSyncRefresh: false))
+    #expect(c1.createCalls == 1)
+    #expect(c1.saveEditCalls == 1)
+    #expect(presentations.last?.itemCreation == .saved(c1.createdID))
+    #expect(!alerts.isEmpty)
+
+    c1.totpSaveError = nil
+    let retryEditOutcome = await MobileCreateExecutor.execute(
+        client: c1, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: c1.createdID, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(retryEditOutcome == .completed)
+    #expect(c1.createCalls == 1)
+    #expect(c1.saveEditCalls == 2)
+
+    // 2. editSavedNeedsSync + failed sync returns partialFailure(needsSyncRefresh: true); retry runs ONLY sync().
+    let c2 = MockMobileCreateClient()
+    c2.nextCreateOutcome = .saved(c2.createdID)
+    c2.totpSaveError = PilotError.editSavedNeedsSync
+    c2.syncError = PilotError.network
+    let syncNeededOutcome = await MobileCreateExecutor.execute(
+        client: c2, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(syncNeededOutcome == .partialFailure(createdID: c2.createdID, needsSyncRefresh: true))
+    #expect(c2.saveEditCalls == 1)
+
+    c2.syncError = nil
+    c2.totpSaveError = PilotError.network // Must NOT re-run TOTP edit on needsSyncRefresh retry!
+    let retrySyncOutcome = await MobileCreateExecutor.execute(
+        client: c2, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: c2.createdID, needsSyncRefresh: true, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(retrySyncOutcome == .completed)
+    #expect(c2.saveEditCalls == 1)
+    #expect(c2.syncCalls == 2)
+
+    // 3. Unconfirmed creation with non-empty TOTP never silently dismisses; empty TOTP preserves .completed.
+    let c3 = MockMobileCreateClient()
+    c3.nextCreateOutcome = .uncertain
+    let unconfirmedTOTP = await MobileCreateExecutor.execute(
+        client: c3, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(unconfirmedTOTP == .unconfirmedWithPendingTOTP)
+
+    let unconfirmedPlain = await MobileCreateExecutor.execute(
+        client: c3, name: "N", notes: "", details: nil, totp: nil,
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(unconfirmedPlain == .completed)
+
+    // 4. Locking during await aborts cleanly and never calls onPresentation.
+    let c4 = MockMobileCreateClient()
+    c4.nextCreateOutcome = .saved(c4.createdID)
+    var valid = true
+    var restoredAfterLock = false
+    c4.onAwaitHook = { valid = false }
+    let lockedOutcome = await MobileCreateExecutor.execute(
+        client: c4, name: "L", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { valid }, onPresentation: { _ in restoredAfterLock = true },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(lockedOutcome == .failed)
+    #expect(!restoredAfterLock)
 }
 #endif

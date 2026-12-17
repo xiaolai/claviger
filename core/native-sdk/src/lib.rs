@@ -1720,7 +1720,7 @@ fn encrypt_item_edit(
         "totp"
             if value.len() <= 1024 && member(item, "type").as_u64() == Some(1) => {}
         "website"
-            if value.len() <= 2048 && member(item, "type").as_u64() == Some(1) => {}
+            if value.len() <= 8192 && member(item, "type").as_u64() == Some(1) => {}
         "customName" if value.len() <= 256 => {}
         "customValue" if value.len() <= 4096 => {}
         "changePassword"

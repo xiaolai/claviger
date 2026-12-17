@@ -194,7 +194,7 @@ struct MobileQRScannerSheet: UIViewControllerRepresentable {
             }
         }
 
-        func dataScanner(_ dataScanner: DataScannerViewController, didBecomeUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+        func dataScanner(_ dataScanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
             dataScanner.stopScanning()
             let message = error == .cameraRestricted ? L10n("otp.error.camera_denied") : L10n("otp.error.camera_unavailable")
             fail(with: message)

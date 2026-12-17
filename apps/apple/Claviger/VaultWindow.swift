@@ -590,7 +590,7 @@ struct VaultWindow: View {
                     kind: scopeKind,
                     favoritesOnly: scopeFavOnly
                 ),
-                limit: max(all.count, 200)
+                limit: max(model.totalWorkspaceItemCount, 200)
             )
         )
         omniResponse = response
@@ -3165,7 +3165,7 @@ private struct NewItemSheet: View {
     }
 
     private var needsPasswordProof: Bool {
-        saveProofRequested || (reprompt && ((kind == .sshKey && !pendingAttachments.isEmpty) || createdItemID != nil))
+        saveProofRequested || (reprompt && (!pendingAttachments.isEmpty || createdItemID != nil))
     }
 
     private var hasUnsavedInput: Bool {
@@ -3479,7 +3479,8 @@ private struct NewItemSheet: View {
                     uris: kind == .login ? uris : [],
                     customFields: mergedFields,
                     folderID: folderID, favorite: favorite, reprompt: reprompt,
-                    pendingAttachments: pendingAttachments
+                    pendingAttachments: pendingAttachments,
+                    passwordProof: activeProof
                 )
             }
             switch outcome {
