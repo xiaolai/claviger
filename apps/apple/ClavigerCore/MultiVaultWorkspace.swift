@@ -71,6 +71,7 @@ public final class MountedVaultStore {
 
     public private(set) var descriptors: [MountedVaultDescriptor] = []
     private var entries = [UUID: Entry]()
+    private var pendingCleanupTasks = [UUID: Task<Void, Never>]()
 
     public init() {}
 
@@ -146,27 +147,45 @@ public final class MountedVaultStore {
         }
     }
 
+    private func scheduleCleanup(for entry: Entry) -> Task<Void, Never> {
+        let token = UUID()
+        let session = entry.session
+        let storageDir = entry.storageDir
+        let task = Task { [weak self] in
+            try? await session.logOut()
+            try? FileManager.default.removeItem(at: storageDir)
+            _ = self?.pendingCleanupTasks.removeValue(forKey: token)
+        }
+        pendingCleanupTasks[token] = task
+        return task
+    }
+
     public func unmount(_ id: UUID) -> Entry? {
         guard let removed = entries.removeValue(forKey: id) else { return nil }
         descriptors.removeAll { $0.id == id }
-        Task {
-            try? await removed.session.logOut()
-            try? FileManager.default.removeItem(at: removed.storageDir)
-        }
+        _ = scheduleCleanup(for: removed)
         return removed
     }
 
+    @discardableResult
     public func unmountAll() -> [VaultSession] {
         let removed = Array(entries.values)
         entries.removeAll()
         descriptors.removeAll()
         for entry in removed {
-            Task {
-                try? await entry.session.logOut()
-                try? FileManager.default.removeItem(at: entry.storageDir)
-            }
+            _ = scheduleCleanup(for: entry)
         }
         return removed.map(\.session)
+    }
+
+    public func unmountAllAndAwaitCleanup() async {
+        _ = unmountAll()
+        while !pendingCleanupTasks.isEmpty {
+            let tasks = Array(pendingCleanupTasks.values)
+            for task in tasks {
+                await task.value
+            }
+        }
     }
 
     public func updatePresentation(_ result: VaultPresentation, for vaultID: UUID) {

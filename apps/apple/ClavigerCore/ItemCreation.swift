@@ -611,6 +611,7 @@ public enum MobileItemCreationOutcome: Sendable, Equatable {
     case completed
     case partialFailure(createdID: UUID, needsSyncRefresh: Bool)
     case unconfirmedWithPendingTOTP
+    case reconciledOtherDraft
     case failed
 }
 
@@ -667,22 +668,16 @@ public enum MobileCreateExecutor {
                 if let confirmedID = submission.confirmedDraftID, !existingItemIDs.contains(confirmedID) {
                     activeCreatedID = confirmedID
                 } else if submission.reconciledOtherDraft {
-                    if trimmedTOTP.isEmpty {
-                        return .completed
-                    }
                     onError(unconfirmedMessage)
-                    return .unconfirmedWithPendingTOTP
+                    return .reconciledOtherDraft
                 } else {
                     switch createdOutcome {
                     case .saved:
                         if submission.confirmedDraftID != nil {
                             return .completed
                         }
-                        if trimmedTOTP.isEmpty {
-                            return .completed
-                        }
                         onError(unconfirmedMessage)
-                        return .unconfirmedWithPendingTOTP
+                        return .reconciledOtherDraft
                     case .uncertain, .historyUnavailable:
                         if trimmedTOTP.isEmpty {
                             return .completed

@@ -471,7 +471,16 @@ public actor VaultSession {
     }
 
     public func localVaultURL() -> URL? {
-        localVaultPath ?? storage.resolveLocalVaultBookmark()
+        if let path = localVaultPath ?? storage.resolveLocalVaultBookmark() {
+            return path
+        }
+        if let server = stored?.snapshot.account.server, server.hasPrefix("local://") {
+            let rawPath = String(server.dropFirst("local://".count))
+            if !rawPath.isEmpty {
+                return URL(fileURLWithPath: rawPath)
+            }
+        }
+        return nil
     }
 
     private func candidateLocalVaultURLs(snapshot: Snapshot? = nil) -> [URL] {
@@ -2195,7 +2204,16 @@ public actor VaultSession {
             additionalFields: additionalDraftFields,
             key: journalKey
         )
-        guard !retired.contains(tag) else { throw PilotError.duplicateCreate }
+        let legacyTag: String? = additionalDraftFields.isEmpty ? nil : try CreateJournal.draftTag(
+            name: title,
+            notes: notes,
+            details: details,
+            additionalFields: [],
+            key: journalKey
+        )
+        guard !retired.contains(tag), legacyTag.map({ !retired.contains($0) }) != false else {
+            throw PilotError.duplicateCreate
+        }
         try journal.write(.init(fingerprint: encrypted.fingerprint, draftTag: tag, saved: nil), key: journalKey)
         var rejected = false
         do {
@@ -2647,6 +2665,12 @@ public actor VaultSession {
             switch status {
             case 200, 204: break
             case 401: throw PilotError.reauthenticate
+            case 409, 412:
+                if revision == operation {
+                    finish(operation)
+                    _ = try? await sync()
+                }
+                throw PilotError.editConflict
             case 404, 405, 501: throw PilotError.editUnsupported
             default: throw PilotError.network
             }
@@ -3514,7 +3538,13 @@ public actor VaultSession {
         let transport = try makeTransport(for: snapshot)
         let supportsConditionalAttachments = await supportsAttachmentWrites(using: transport)
         try checked(running)
-        if !supportsConditionalAttachments {
+        let hasStandardRecovery: Bool = {
+            if case .upload(let url) = change {
+                return standardUploadRecovery["\(id.uuidString):\(url.standardizedFileURL.path)"]?.itemID == id
+            }
+            return false
+        }()
+        if !supportsConditionalAttachments || hasStandardRecovery {
             let result = try await performStandardAttachmentChange(
                 item: id,
                 change: change,
@@ -5049,6 +5079,7 @@ public actor VaultSession {
     }
     #endif
 
+    #if DEBUG
     var currentAccountForTesting: Account? { stored?.snapshot.account }
     var currentKeyForTesting: LocalVaultKey? { opened?.key }
     func recordPendingAttachmentItemForTesting(_ itemID: UUID) {
@@ -5063,6 +5094,7 @@ public actor VaultSession {
     func hasStandardUploadRecoveryForTesting(_ key: String) -> Bool {
         standardUploadRecovery[key] != nil
     }
+    #endif
 
     private func begin() throws -> UInt64 {
         guard !busy, !syncing else { throw PilotError.unavailable }

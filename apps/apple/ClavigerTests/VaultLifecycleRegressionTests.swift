@@ -1319,19 +1319,29 @@ private final class MockMobileCreateClient: MobileVaultCreateClient, @unchecked 
     #expect(c6.saveEditCalls == 0)
     #expect(c6.cancelCalls == 1)
 
-    // 7. Reconciling another draft's saved ID must NEVER target that unrelated item with this draft's pending TOTP!
+    // 7. Reconciling another draft's saved ID must NEVER target that unrelated item with this draft's pending TOTP,
+    // and when TOTP is empty it must return .reconciledOtherDraft (preserving the unsubmitted draft instead of dismissing!).
     let c7 = MockMobileCreateClient()
     c7.nextCreateOutcome = .saved(c7.createdID)
     c7.reconciledOtherDraft = true
-    let wrongDraftOutcome = await MobileCreateExecutor.execute(
+    let wrongDraftWithTOTP = await MobileCreateExecutor.execute(
         client: c7, name: "Login B", notes: "", details: nil, totp: "JBSWY3DPEHPK3PXP",
         existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
         isStillValid: { true }, onPresentation: { _ in },
         onLock: {}, onError: { _ in },
         unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
     )
-    #expect(wrongDraftOutcome == .unconfirmedWithPendingTOTP)
+    #expect(wrongDraftWithTOTP == .reconciledOtherDraft)
     #expect(c7.saveEditCalls == 0)
+
+    let wrongDraftPlain = await MobileCreateExecutor.execute(
+        client: c7, name: "Note B", notes: "", details: nil, totp: nil,
+        existingCreatedID: nil, needsSyncRefresh: false, existingItemIDs: [],
+        isStillValid: { true }, onPresentation: { _ in },
+        onLock: {}, onError: { _ in },
+        unconfirmedMessage: "unconfirmed", saveFailedMessage: "failed"
+    )
+    #expect(wrongDraftPlain == .reconciledOtherDraft)
 }
 
 @Test func attachmentWriteStateReturnsDiscardOnlyForCorruptedAndOrphanedJournals() async throws {
@@ -1675,10 +1685,31 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
         primaryWebsite: "https://app.example.com/login"
     )
     #expect(exact.urisToSave == nil)
-    // MountedVaultStore detects alias URLs cleanly.
+    // MountedVaultStore detects alias URLs cleanly, rejects concurrent stale archive after external trash,
+    // and unmountAllAndAwaitCleanup waits for full directory cleanup.
     let store = MountedVaultStore()
-    _ = try await store.mount(url: vaultURL, password: "correct-horse-battery-staple", keyfileURL: nil, primaryVaultURL: dir.appendingPathComponent("other.clvg"), isStillValid: { true })
+    let mounted = try await store.mount(
+        url: vaultURL,
+        password: "correct-horse-battery-staple",
+        keyfileURL: nil,
+        primaryVaultURL: dir.appendingPathComponent("other.clvg"),
+        isStillValid: { true }
+    )
     #expect(store.containsURL(vaultURL))
+    let mountedStorageDir = try #require(store.entry(for: mounted.descriptor.id)?.storageDir)
+    let mountedSession = try #require(store.entry(for: mounted.descriptor.id)?.session)
+
+    // Session trashes targetID on disk while mounted session still caches it active -> archive MUST fail closed with editConflict!
+    _ = try await session.changeItemLifecycle(targetID, action: .trash, password: "correct-horse-battery-staple")
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await mountedSession.changeItemLifecycle(targetID, action: .archive, password: "correct-horse-battery-staple")
+    }
+    _ = try await session.sync()
+    let afterRejectedArchive = try await session.presentation()
+    #expect(afterRejectedArchive.inactive.contains(where: { $0.id == targetID && $0.state == .trash }))
+
+    await store.unmountAllAndAwaitCleanup()
+    #expect(!FileManager.default.fileExists(atPath: mountedStorageDir.path))
     try? await session.logOut()
 }
 

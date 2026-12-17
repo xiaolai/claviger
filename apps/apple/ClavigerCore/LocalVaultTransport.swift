@@ -232,26 +232,45 @@ actor LocalVaultTransport: VaultTransport {
             let targetID = id.uuidString.lowercased()
             let now = Self.timestamp()
             var found = false
-            try mutatePayload { root in
-                var ciphers = root["ciphers"] as? [[String: Any]] ?? []
-                guard let idx = ciphers.firstIndex(where: { ($0["id"] as? String)?.lowercased() == targetID }) else {
-                    return
+            struct LocalLifecycleConflict: Error {}
+            do {
+                try mutatePayload { root in
+                    var ciphers = root["ciphers"] as? [[String: Any]] ?? []
+                    guard let idx = ciphers.firstIndex(where: { ($0["id"] as? String)?.lowercased() == targetID }) else {
+                        return
+                    }
+                    found = true
+                    var item = ciphers[idx]
+                    let currentDeleted = (item["deletedDate"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let currentArchived = (item["archivedDate"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let liveState: ItemLifecycleState = if !currentDeleted.isEmpty {
+                        .trash
+                    } else if !currentArchived.isEmpty {
+                        .archived
+                    } else {
+                        .active
+                    }
+                    guard action.applies(to: liveState) else {
+                        throw LocalLifecycleConflict()
+                    }
+                    switch action {
+                    case .trash:
+                        item["deletedDate"] = now
+                    case .restore:
+                        item["deletedDate"] = NSNull()
+                    case .archive:
+                        item["archivedDate"] = now
+                    case .unarchive:
+                        item["archivedDate"] = NSNull()
+                    }
+                    item["revisionDate"] = now
+                    ciphers[idx] = item
+                    root["ciphers"] = ciphers
                 }
-                found = true
-                var item = ciphers[idx]
-                switch action {
-                case .trash:
-                    item["deletedDate"] = now
-                case .restore:
-                    item["deletedDate"] = NSNull()
-                case .archive:
-                    item["archivedDate"] = now
-                case .unarchive:
-                    item["archivedDate"] = NSNull()
-                }
-                item["revisionDate"] = now
-                ciphers[idx] = item
-                root["ciphers"] = ciphers
+            } catch is LocalLifecycleConflict {
+                return (Data(), 409)
             }
             return (Data(), found ? 200 : 404)
 

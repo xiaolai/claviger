@@ -5481,6 +5481,7 @@ private struct MobileCreateSheet: View {
     @State private var createdItemID: UUID?
     @State private var needsSyncRefresh = false
     @State private var unconfirmedCreationBlocked = false
+    @State private var reconciledOtherDraftBlocked = false
     @State private var submittedDraftSnapshot: (name: String, notes: String, details: NewItemDetails?, totp: String?)?
 
     init(model: MobileSession, initialOTPAuth: OTPAuthPayload? = nil) {
@@ -5608,16 +5609,48 @@ private struct MobileCreateSheet: View {
                         .accessibilityIdentifier("CreateNotes")
                 }
 
-                if unconfirmedCreationBlocked {
+                if unconfirmedCreationBlocked || reconciledOtherDraftBlocked {
                     Section {
-                        Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Button(L10n("vault.toolbar.sync_now")) {
-                            syncAndRetryPendingTOTP()
+                        if reconciledOtherDraftBlocked {
+                            if case .saved = model.vault?.itemCreation {
+                                Text(L10n("vault.save_check.saved"))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("common.done")) {
+                                    Task {
+                                        await model.acknowledgeCreate()
+                                        if model.vault?.itemCreation == .available {
+                                            reconciledOtherDraftBlocked = false
+                                        }
+                                    }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("AcknowledgeReconciledCreate")
+                            } else {
+                                Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Button(L10n("vault.toolbar.sync_now")) {
+                                    Task {
+                                        await model.sync()
+                                        if model.vault?.itemCreation == .available {
+                                            reconciledOtherDraftBlocked = false
+                                        }
+                                    }
+                                }
+                                .disabled(model.pending)
+                                .accessibilityIdentifier("SyncReconciledCreate")
+                            }
+                        } else {
+                            Label(L10n("vault.save_check.unconfirmed_sync"), systemImage: "arrow.triangle.2.circlepath")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Button(L10n("vault.toolbar.sync_now")) {
+                                syncAndRetryPendingTOTP()
+                            }
+                            .disabled(model.pending)
+                            .accessibilityIdentifier("SyncAndRetryPendingTOTP")
                         }
-                        .disabled(model.pending)
-                        .accessibilityIdentifier("SyncAndRetryPendingTOTP")
                     }
                 }
 
@@ -5663,6 +5696,9 @@ private struct MobileCreateSheet: View {
                                 needsSyncRefresh = syncNeeded
                             case .unconfirmedWithPendingTOTP:
                                 unconfirmedCreationBlocked = true
+                            case .reconciledOtherDraft:
+                                submittedDraftSnapshot = nil
+                                reconciledOtherDraftBlocked = true
                             case .failed:
                                 break
                             }
@@ -5753,6 +5789,9 @@ private struct MobileCreateSheet: View {
                         needsSyncRefresh = syncNeeded
                     case .unconfirmedWithPendingTOTP:
                         unconfirmedCreationBlocked = true
+                    case .reconciledOtherDraft:
+                        submittedDraftSnapshot = nil
+                        reconciledOtherDraftBlocked = true
                     case .failed:
                         break
                     }
@@ -5769,7 +5808,7 @@ private struct MobileCreateSheet: View {
     }
 
     private var canSave: Bool {
-        guard !unconfirmedCreationBlocked else { return false }
+        guard !unconfirmedCreationBlocked, !reconciledOtherDraftBlocked else { return false }
         if createdItemID != nil {
             return !model.pending && (needsSyncRefresh || !totp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }

@@ -10,6 +10,8 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
     private weak var vaultModel: VaultModel?
     private var openWindowHandler: (() -> Void)?
     private var pendingIncomingURLs: [URL] = []
+    private var terminationCleanupStarted = false
+    private var terminationCleanupFinished = false
 
     static func isMainVaultWindow(_ window: NSWindow) -> Bool {
         guard window.canBecomeMain, window.canBecomeKey, !(window is NSPanel) else { return false }
@@ -175,7 +177,19 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
             NSApp.setActivationPolicy(.accessory)
             return .terminateCancel
         }
-        return .terminateNow
+        guard !terminationCleanupFinished, let vaultModel else {
+            return .terminateNow
+        }
+        guard !terminationCleanupStarted else {
+            return .terminateLater
+        }
+        terminationCleanupStarted = true
+        Task { @MainActor [weak self] in
+            await vaultModel.shutdownForTermination()
+            self?.terminationCleanupFinished = true
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

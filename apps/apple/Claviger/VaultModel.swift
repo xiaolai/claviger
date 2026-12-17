@@ -257,6 +257,7 @@ final class VaultModel {
             await autoEnrollTouchIDIfAppropriate(password: password)
             await refreshTouchID()
             guard current == revision, phase == .locked else { return false }
+            if isLocalVault { localVaultURL = await session.localVaultURL() }
             present(result)
             pending = false
             if result.stale {
@@ -332,6 +333,7 @@ final class VaultModel {
             lastTouchIDCancelledAt = nil
             isTouchIDPromptActive = false
             touchIDTask = nil
+            if isLocalVault { localVaultURL = await session.localVaultURL() }
             present(result)
             pending = false
             if result.stale {
@@ -385,6 +387,7 @@ final class VaultModel {
             guard current == revision, phase == .locked else { return false }
             await refreshTouchID()
             guard current == revision, phase == .locked else { return false }
+            if isLocalVault { localVaultURL = await session.localVaultURL() }
             present(result)
             pending = false
             if result.stale {
@@ -656,6 +659,7 @@ final class VaultModel {
             do {
                 let fresh = try await session.sync()
                 guard current == revision else { return }
+                if isLocalVault { localVaultURL = await session.localVaultURL() }
                 lastSyncError = nil
                 present(fresh, userActivity: userInitiated)
                 await selectionCoordinator.awaitCurrentTask()
@@ -2846,6 +2850,12 @@ final class VaultModel {
         revealed.removeAll()
         codeLease = nil
         code = nil
+    }
+
+    func shutdownForTermination() async {
+        BiometricCLIBridge.shared.revokeAllGrants()
+        await mountedVaultStore.unmountAllAndAwaitCleanup()
+        lock()
     }
 
     private func resetPresentation(next: Phase) {
