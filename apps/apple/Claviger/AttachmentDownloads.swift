@@ -32,6 +32,7 @@ struct AttachmentDownloads: View {
     private struct WriteRequest {
         let id = UUID()
         let item: UUID
+        let vaultID: UUID?
         let selectedAt: UInt64
         let change: AttachmentChange
         let label: String
@@ -47,6 +48,7 @@ struct AttachmentDownloads: View {
         let id = UUID()
         let attachment: VaultAttachment
         let item: UUID
+        let vaultID: UUID?
         let selectedAt: UInt64
         let destination: URL
     }
@@ -125,8 +127,13 @@ struct AttachmentDownloads: View {
                 case .download(let request): save(request, password: password)
                 case .write(let request):
                     Task {
-                        let ok = await model.changeAttachment(item: request.item, selectedAt: request.selectedAt,
-                                                              change: request.change, proof: password)
+                        let ok = await model.changeAttachment(
+                            item: request.item,
+                            vaultID: request.vaultID,
+                            selectedAt: request.selectedAt,
+                            change: request.change,
+                            proof: password
+                        )
                         await updateWriteState()
                         if ok { await onAttachmentChanged?() }
                     }
@@ -136,7 +143,7 @@ struct AttachmentDownloads: View {
         .confirmationDialog(L10n("attachments.discard_dialog_title"), isPresented: $confirmDiscard) {
             Button(L10n("attachments.discard_recovery"), role: .destructive) {
                 Task {
-                    await model.discardAttachmentRecovery(item: detail.summary.id)
+                    await model.discardAttachmentRecovery(item: detail.summary.id, vaultID: detail.summary.vaultID)
                     await updateWriteState()
                 }
             }
@@ -146,7 +153,7 @@ struct AttachmentDownloads: View {
     }
 
     private func updateWriteState() async {
-        let state = await model.attachmentWriteState(item: detail.summary.id)
+        let state = await model.attachmentWriteState(item: detail.summary.id, vaultID: detail.summary.vaultID)
         if !Task.isCancelled { writeState = state }
     }
 
@@ -182,12 +189,13 @@ struct AttachmentDownloads: View {
 
     private func verifyChange(_ change: AttachmentChange, label: String) {
         let item = detail.summary.id
+        let vaultID = detail.summary.vaultID
         let selectedAt = model.attachmentSelectionRevision
         if detail.summary.reprompt {
-            proof = .write(.init(item: item, selectedAt: selectedAt, change: change, label: label))
+            proof = .write(.init(item: item, vaultID: vaultID, selectedAt: selectedAt, change: change, label: label))
         } else {
             Task {
-                let ok = await model.changeAttachment(item: item, selectedAt: selectedAt, change: change, proof: "")
+                let ok = await model.changeAttachment(item: item, vaultID: vaultID, selectedAt: selectedAt, change: change, proof: "")
                 await updateWriteState()
                 if ok { await onAttachmentChanged?() }
             }
@@ -204,7 +212,13 @@ struct AttachmentDownloads: View {
         panel.begin { result in
             guard result == .OK, let url = panel.url, model.phase == .open, model.workspaceSelection == itemRef,
                   model.attachmentSelectionRevision == selectedAt else { return }
-            let request = SaveRequest(attachment: attachment, item: itemRef.itemID, selectedAt: selectedAt, destination: url)
+            let request = SaveRequest(
+                attachment: attachment,
+                item: itemRef.itemID,
+                vaultID: itemRef.vaultID,
+                selectedAt: selectedAt,
+                destination: url
+            )
             if needsProof { proof = .download(request) }
             else { save(request, password: nil) }
         }
@@ -212,8 +226,14 @@ struct AttachmentDownloads: View {
 
     private func save(_ request: SaveRequest, password: String?) {
         Task {
-            await model.saveAttachment(request.attachment, item: request.item, selectedAt: request.selectedAt,
-                                       to: request.destination, proof: password)
+            await model.saveAttachment(
+                request.attachment,
+                item: request.item,
+                vaultID: request.vaultID,
+                selectedAt: request.selectedAt,
+                to: request.destination,
+                proof: password
+            )
         }
     }
 }

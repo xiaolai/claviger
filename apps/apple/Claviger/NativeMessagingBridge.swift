@@ -118,7 +118,7 @@ final class NativeMessagingBridge {
             origin: origin,
             tabTitle: tabTitle,
             limit: limit,
-            omniSearch: model.omniSearch
+            omniSearch: model.primaryOmniSearch
         )
     }
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import ClavigerCore
@@ -683,10 +684,10 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     await #expect(throws: PilotError.unavailable) {
         _ = try await store.permanentDelete(itemID: sharedID, vaultID: mountedID, primary: primary)
     }
-    // Atomic LocalVaultTransport guard refuses deleting a non-trashed item inside emptyTrash(..., requireTrashed: true).
+    // Atomic LocalVaultTransport guard refuses deleting a non-trashed item inside emptyTrash.
     if let mountedSession = store.entry(for: mountedID)?.session {
         await #expect(throws: PilotError.editConflict) {
-            _ = try await mountedSession.emptyTrash([sharedID], requireTrashed: true)
+            _ = try await mountedSession.emptyTrash([sharedID])
         }
         #expect(try await mountedSession.presentation().items.contains(where: { $0.id == sharedID }))
     }
@@ -750,5 +751,79 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     await primary.cancelItemEdit(postClearDraft.id)
 
     try? await primary.logOut()
+}
+
+@Test func draftTagCoversAdditionalSecondaryFields() throws {
+    let key = SymmetricKey(size: .bits256)
+    let details = NewItemDetails.login(NewLogin(username: "alice", password: "pw", website: "https://a.test", hasTOTP: false))
+    let base = try CreateJournal.draftTag(name: "Login", notes: "", details: details, key: key)
+    let explicitEmpty = try CreateJournal.draftTag(name: "Login", notes: "", details: details, additionalFields: [], key: key)
+    let withTOTP = try CreateJournal.draftTag(name: "Login", notes: "", details: details, additionalFields: ["totp", "JBSWY3DPEHPK3PXP"], key: key)
+    let withAttachment = try CreateJournal.draftTag(name: "Login", notes: "", details: details, additionalFields: ["attachment", "/tmp/a.txt"], key: key)
+    #expect(base == explicitEmpty)
+    #expect(base != withTOTP)
+    #expect(withTOTP != withAttachment)
+}
+
+@Test func permanentDeleteRejectsActiveItemAndFirstItemConflictSyncsRestoredState() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("delete-conflict-sync.clvg")
+    let primary = VaultSession(stateDirectory: dir.appendingPathComponent("primary-state"))
+    _ = try await primary.createLocalVault(at: vaultURL, password: password)
+    let created = try await primary.createItem(
+        name: "Protected Note",
+        notes: "keep me",
+        details: nil
+    )
+    let itemID = try #require(created.items.first?.id)
+
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await primary.permanentDelete(itemID)
+    }
+
+    _ = try await primary.changeItemLifecycle(itemID, action: .trash, password: password)
+    let external = VaultSession(stateDirectory: dir.appendingPathComponent("external-state"))
+    _ = try await external.openLocalVault(at: vaultURL, password: password)
+    _ = try await external.changeItemLifecycle(itemID, action: .restore, password: password)
+    try? await external.logOut()
+
+    await #expect(throws: PilotError.editConflict) {
+        _ = try await primary.emptyTrash([itemID])
+    }
+    let postConflict = try await primary.presentation()
+    #expect(postConflict.items.contains(where: { $0.id == itemID }))
+    #expect(!postConflict.inactive.contains(where: { $0.id == itemID }))
+
+    try? await primary.logOut()
+}
+
+@Test func attachmentPlaintextDigestEnforcesSymlinkAndSizeLimits() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let regular = dir.appendingPathComponent("regular.bin")
+    try Data("claviger-digest".utf8).write(to: regular)
+    let regularDigest = try AttachmentWriteEncoding.plaintextDigest(regular)
+    #expect(regularDigest.count == 64)
+
+    let symlink = dir.appendingPathComponent("link.bin")
+    try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: regular)
+    #expect(throws: PilotError.unavailable) {
+        _ = try AttachmentWriteEncoding.plaintextDigest(symlink)
+    }
+
+    let oversized = dir.appendingPathComponent("oversized.bin")
+    FileManager.default.createFile(atPath: oversized.path, contents: nil)
+    let handle = try FileHandle(forWritingTo: oversized)
+    try handle.truncate(atOffset: UInt64(VaultAttachment.maximumSize))
+    try handle.close()
+    #expect(throws: PilotError.unavailable) {
+        _ = try AttachmentWriteEncoding.plaintextDigest(oversized)
+    }
 }
 #endif

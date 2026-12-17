@@ -3150,8 +3150,11 @@ private struct NewItemSheet: View {
     @State private var saving = false
     @State private var confirmDiscard = false
 
+    private let initialOTPAuth: OTPAuthPayload?
+
     init(model: VaultModel, initialOTPAuth: OTPAuthPayload? = nil) {
         self.model = model
+        self.initialOTPAuth = initialOTPAuth
         _kind = State(initialValue: .login)
         _name = State(initialValue: initialOTPAuth?.suggestedName ?? "")
         _username = State(initialValue: initialOTPAuth?.account ?? "")
@@ -3312,7 +3315,7 @@ private struct NewItemSheet: View {
                                     pendingAttachments.removeAll { $0 == url }
                                     if let existingID = createdItemID, journaledAttachmentURL == url {
                                         journaledAttachmentURL = nil
-                                        Task { await model.discardAttachmentRecovery(item: existingID) }
+                                        Task { await model.discardAttachmentRecovery(item: existingID, vaultID: nil) }
                                     }
                                 }
                             }
@@ -3365,15 +3368,19 @@ private struct NewItemSheet: View {
         .onChange(of: needsPasswordProof) { _, needed in
             if !needed { passwordProof = "" }
         }
-        .onChange(of: model.pendingOTPAuthPayload) { _, payload in
-            guard let payload, !saving, createdItemID == nil else { return }
-            kind = .login
-            totp = payload.rawValue
-            if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                name = payload.suggestedName
+        .onAppear {
+            if let initialOTPAuth, model.pendingOTPAuthPayload?.rawValue == initialOTPAuth.rawValue {
+                model.pendingOTPAuthPayload = nil
+            } else {
+                applyPendingOTPAuthPayloadIfEligible()
             }
-            if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let account = payload.account {
-                username = account
+        }
+        .onChange(of: model.pendingOTPAuthPayload) { _, _ in
+            applyPendingOTPAuthPayloadIfEligible()
+        }
+        .onChange(of: saving) { _, isSaving in
+            if !isSaving {
+                applyPendingOTPAuthPayloadIfEligible()
             }
         }
         .frame(
@@ -3382,6 +3389,19 @@ private struct NewItemSheet: View {
             minHeight: ClavigerMetrics.Sheet.editorMinHeight,
             idealHeight: ClavigerMetrics.Sheet.editorIdealHeight
         )
+    }
+
+    private func applyPendingOTPAuthPayloadIfEligible() {
+        guard let payload = model.pendingOTPAuthPayload, !saving, createdItemID == nil else { return }
+        kind = .login
+        totp = payload.rawValue
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            name = payload.suggestedName
+        }
+        if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let account = payload.account {
+            username = account
+        }
+        model.pendingOTPAuthPayload = nil
     }
 
     private func save() {

@@ -272,10 +272,23 @@ enum AttachmentWriteEncoding {
         }
         return bytes
     }
+
+    static func plaintextDigest(_ source: URL) throws -> String {
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        var plain = try read(source, maximum: VaultAttachment.maximumSize - 64)
+        defer { plain.resetBytes(in: plain.indices) }
+        return digest(plain)
+    }
 }
 
 extension LocalVaultKey {
     func sealAttachment(_ source: URL, cipher: Data) throws -> (AttachmentUploadMetadata, Data) {
+        let (metadata, sealed, _) = try sealAttachmentWithDigest(source, cipher: cipher)
+        return (metadata, sealed)
+    }
+
+    func sealAttachmentWithDigest(_ source: URL, cipher: Data) throws -> (AttachmentUploadMetadata, Data, String) {
         let access = source.startAccessingSecurityScopedResource()
         defer { if access { source.stopAccessingSecurityScopedResource() } }
         let input = try JSONSerialization.data(withJSONObject: [
@@ -284,6 +297,7 @@ extension LocalVaultKey {
         ])
         var plain = try AttachmentWriteEncoding.read(source, maximum: VaultAttachment.maximumSize - 64)
         defer { plain.resetBytes(in: plain.indices) }
+        let plainDigest = AttachmentWriteEncoding.digest(plain)
         var length = 0
         let result = plain.withUnsafeBytes { contents in
             input.withUnsafeBytes { metadata in
@@ -300,6 +314,6 @@ extension LocalVaultKey {
         struct Header: Decodable { let fileName: String; let key: String }
         let header = try JSONDecoder().decode(Header.self, from: data[4..<(size + 4)])
         let sealed = Data(data[(size + 4)...])
-        return (.init(fileName: header.fileName, key: header.key, sha256: AttachmentWriteEncoding.digest(sealed)), sealed)
+        return (.init(fileName: header.fileName, key: header.key, sha256: AttachmentWriteEncoding.digest(sealed)), sealed, plainDigest)
     }
 }

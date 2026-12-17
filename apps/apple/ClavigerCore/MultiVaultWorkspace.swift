@@ -233,7 +233,7 @@ public final class MountedVaultStore {
         guard fresh.inactive.contains(where: { $0.id == itemID && $0.state == .trash }) else {
             throw PilotError.unavailable
         }
-        let updated = try await targetSession.emptyTrash([itemID], requireTrashed: true)
+        let updated = try await targetSession.emptyTrash([itemID])
         if let vaultID {
             updatePresentation(updated, for: vaultID)
             return (updated, true)
@@ -270,7 +270,7 @@ public final class MountedVaultStore {
                 let freshTrash = Set(fresh.inactive.filter { $0.state == .trash }.map(\.id))
                 let verified = primaryIDs.filter { freshTrash.contains($0) }
                 if !verified.isEmpty {
-                    primaryResult = try await primary.emptyTrash(verified, requireTrashed: true)
+                    primaryResult = try await primary.emptyTrash(verified)
                 }
             } catch {
                 if let latest = try? await primary.presentation() {
@@ -294,7 +294,7 @@ public final class MountedVaultStore {
                 let freshTrash = Set(fresh.inactive.filter { $0.state == .trash }.map(\.id))
                 let verified = requested.filter { freshTrash.contains($0) }
                 if !verified.isEmpty {
-                    let updated = try await entry.session.emptyTrash(verified, requireTrashed: true)
+                    let updated = try await entry.session.emptyTrash(verified)
                     updatePresentation(updated, for: vaultID)
                     updatedMountedVaults[vaultID] = updated
                 }

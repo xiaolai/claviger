@@ -501,7 +501,7 @@ struct CreateJournal {
         return current.keyIdentifier != nil || !current.retired.isEmpty
     }
 
-    static func draftTag(name: String, notes: String, details: NewItemDetails?, key: SymmetricKey) throws -> String {
+    static func draftTag(name: String, notes: String, details: NewItemDetails?, additionalFields: [String] = [], key: SymmetricKey) throws -> String {
         var fields = [name, notes]
         switch details {
         case .login(let login): fields += [login.username, login.password, login.website]
@@ -509,6 +509,9 @@ struct CreateJournal {
             fields += ["personal-v2", personal.kind.rawValue]
             fields += personal.fields.sorted(by: { $0.key < $1.key }).flatMap { [$0.key, $0.value] }
         case nil: break
+        }
+        if !additionalFields.isEmpty {
+            fields += ["extra-scope"] + additionalFields
         }
         var bytes = try JSONEncoder().encode(fields)
         defer { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }

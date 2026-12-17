@@ -2001,10 +2001,20 @@ public actor VaultSession {
         public let reconciledOtherDraft: Bool
     }
 
-    public func submitNewItem(name: String, notes: String, details: NewItemDetails?) async throws -> NewItemSubmissionOutcome {
+    public func submitNewItem(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalDraftFields: [String] = []
+    ) async throws -> NewItemSubmissionOutcome {
         #if CLAVIGER_WRITE_BUILD
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let preflight = try await createItem(name: title, notes: notes, details: details)
+        let preflight = try await createItem(
+            name: title,
+            notes: notes,
+            details: details,
+            additionalDraftFields: additionalDraftFields
+        )
         guard let stored, opened != nil else {
             return NewItemSubmissionOutcome(presentation: preflight, confirmedDraftID: nil, reconciledOtherDraft: false)
         }
@@ -2018,7 +2028,13 @@ public actor VaultSession {
         if let entry = try journal.entry() {
             let journalKey = try storage.createJournalKey(account: stored.snapshot.account,
                                                            existingRequired: journal.needsKeyValidation())
-            let currentTag = try CreateJournal.draftTag(name: title, notes: notes, details: details, key: journalKey)
+            let currentTag = try CreateJournal.draftTag(
+                name: title,
+                notes: notes,
+                details: details,
+                additionalFields: additionalDraftFields,
+                key: journalKey
+            )
             if entry.draftTag == currentTag {
                 return NewItemSubmissionOutcome(presentation: preflight, confirmedDraftID: savedID, reconciledOtherDraft: false)
             }
@@ -2034,7 +2050,12 @@ public actor VaultSession {
         try await createItem(name: name, notes: notes, details: login.map(NewItemDetails.login))
     }
 
-    public func createItem(name: String, notes: String, details: NewItemDetails?) async throws -> VaultPresentation {
+    public func createItem(
+        name: String,
+        notes: String,
+        details: NewItemDetails?,
+        additionalDraftFields: [String] = []
+    ) async throws -> VaultPresentation {
         #if CLAVIGER_WRITE_BUILD
         let _t = Self.logEnter("createItem")
         var _ok = false
@@ -2075,7 +2096,13 @@ public actor VaultSession {
         let journalKey = try storage.createJournalKey(account: stored.snapshot.account,
                                                        existingRequired: journal.needsKeyValidation())
         try journal.validateKey(journalKey)
-        let tag = try CreateJournal.draftTag(name: title, notes: notes, details: details, key: journalKey)
+        let tag = try CreateJournal.draftTag(
+            name: title,
+            notes: notes,
+            details: details,
+            additionalFields: additionalDraftFields,
+            key: journalKey
+        )
         guard !retired.contains(tag) else { throw PilotError.duplicateCreate }
         try journal.write(.init(fingerprint: encrypted.fingerprint, draftTag: tag, saved: nil), key: journalKey)
         var rejected = false
@@ -2594,10 +2621,10 @@ public actor VaultSession {
     }
 
     public func permanentDelete(_ id: UUID) async throws -> VaultPresentation {
-        try await emptyTrash([id], requireTrashed: true)
+        try await emptyTrash([id])
     }
 
-    public func emptyTrash(_ ids: [UUID], requireTrashed: Bool = true) async throws -> VaultPresentation {
+    public func emptyTrash(_ ids: [UUID]) async throws -> VaultPresentation {
         #if CLAVIGER_WRITE_BUILD
         guard !ids.isEmpty else { return try presentation() }
         guard let opened, !opened.stale, opened.access != nil else { throw PilotError.editUnsupported }
@@ -2612,7 +2639,10 @@ public actor VaultSession {
         guard let active = self.opened, let stored, let token = active.access else { throw PilotError.locked }
         let transport = try makeTransport(for: stored.snapshot)
         for id in ids {
-            if requireTrashed && !stored.snapshot.account.isLocal {
+            // LocalVaultTransport enforces deletedDate atomically inside mutatePayload; remote Bitwarden/Vaultwarden
+            // REST DELETE /api/ciphers/<id> has no conditional-trash header, so recheck live cipher state per item
+            // immediately before each DELETE and sync unconditionally on conflict.
+            if !stored.snapshot.account.isLocal {
                 let cipherData: Data
                 let getStatus: Int
                 do {
@@ -2631,7 +2661,7 @@ public actor VaultSession {
                     let deleted = (raw?["deletedDate"] as? String)?
                         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     guard !deleted.isEmpty else {
-                        if deletedAny {
+                        if revision == operation {
                             finish(operation)
                             _ = try? await sync()
                         }
@@ -2643,7 +2673,7 @@ public actor VaultSession {
                 case 401:
                     throw PilotError.reauthenticate
                 default:
-                    if deletedAny {
+                    if deletedAny && revision == operation {
                         finish(operation)
                         _ = try? await sync()
                     }
@@ -2652,7 +2682,7 @@ public actor VaultSession {
             }
             let status: Int
             do {
-                (_, status) = try await transport.send(.deleteStandardCipher(id, requireTrashed: requireTrashed), token: token, allowItemEdit: true)
+                (_, status) = try await transport.send(.deleteStandardCipher(id), token: token, allowItemEdit: true)
             } catch {
                 if deletedAny && revision == operation {
                     finish(operation)
@@ -2667,13 +2697,13 @@ public actor VaultSession {
             case 401:
                 throw PilotError.reauthenticate
             case 409, 412:
-                if deletedAny {
+                if revision == operation {
                     finish(operation)
                     _ = try? await sync()
                 }
                 throw PilotError.editConflict
             default:
-                if deletedAny {
+                if deletedAny && revision == operation {
                     finish(operation)
                     _ = try? await sync()
                 }
@@ -3379,19 +3409,21 @@ public actor VaultSession {
             switch change {
             case .upload(let url):
                 let recoveryKey = "\(id.uuidString):\(url.standardizedFileURL.path)"
-                let rawDigest = (try? Data(contentsOf: url)).map { AttachmentWriteEncoding.digest($0) }
-                if let rawDigest, let pending = standardUploadRecovery[recoveryKey],
-                   pending.itemID == id, pending.contentDigest == rawDigest, pending.committedOnServer {
-                    finish(running)
-                    let refreshed = try await sync()
-                    standardUploadRecovery.removeValue(forKey: recoveryKey)
-                    _ok = true
-                    return (refreshed, pending.attachmentID, false)
-                }
-                let base = try await readStandardCipher(id, using: transport, token: token, keyID: keyID)
-                try checked(running)
-                if let rawDigest, let pending = standardUploadRecovery[recoveryKey], pending.itemID == id {
-                    if pending.contentDigest == rawDigest {
+                if let pending = standardUploadRecovery[recoveryKey], pending.itemID == id {
+                    let currentDigest = try await Task.detached(priority: .userInitiated) {
+                        try AttachmentWriteEncoding.plaintextDigest(url)
+                    }.value
+                    try checked(running)
+                    if pending.contentDigest == currentDigest {
+                        if pending.committedOnServer {
+                            finish(running)
+                            let refreshed = try await sync()
+                            standardUploadRecovery.removeValue(forKey: recoveryKey)
+                            _ok = true
+                            return (refreshed, pending.attachmentID, false)
+                        }
+                        let base = try await readStandardCipher(id, using: transport, token: token, keyID: keyID)
+                        try checked(running)
                         let attachments = (try? base.record()["attachments"] as? [[String: Any]]) ?? []
                         let alreadyPresent = attachments.contains { ($0["id"] as? String) == pending.attachmentID }
                         if alreadyPresent {
@@ -3404,10 +3436,11 @@ public actor VaultSession {
                     }
                     standardUploadRecovery.removeValue(forKey: recoveryKey)
                 }
-                let (metadata, bytes) = try await Task.detached(priority: .userInitiated) {
-                    try key.sealAttachment(url, cipher: base.cipher)
+                let base = try await readStandardCipher(id, using: transport, token: token, keyID: keyID)
+                try checked(running)
+                let (metadata, bytes, uploadDigest) = try await Task.detached(priority: .userInitiated) {
+                    try key.sealAttachmentWithDigest(url, cipher: base.cipher)
                 }.value
-                let uploadDigest = rawDigest ?? AttachmentWriteEncoding.digest(bytes)
                 try checked(running)
                 let initPayload = StandardAttachmentInit(key: metadata.key, fileName: metadata.fileName, fileSize: bytes.count)
                 let (initData, initStatus) = try await transport.send(.initStandardAttachment(id, initPayload), token: token, allowAttachmentWrite: true)
