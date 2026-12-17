@@ -1586,6 +1586,7 @@ final class VaultModel {
             present(view, clearAlert: false)
             if submission.reconciledOtherDraft {
                 if let prev = previousAttempt,
+                   prev.baseline.kind == baseline.kind,
                    case .saved(let savedID) = view.itemCreation,
                    (try? await session.confirmSavedDraft(
                        name: prev.name,
@@ -1834,6 +1835,7 @@ final class VaultModel {
     }
 
     func signOut() {
+        _ = mountedVaultStore.unmountAll(clearPreservedRecovery: true)
         resetPresentation(next: .locked)
         clearAutoFillIdentities()
         touchIDCanEnroll = false

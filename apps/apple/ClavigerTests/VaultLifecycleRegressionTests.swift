@@ -631,7 +631,9 @@ private struct InvalidConditionalEditFallbackTransport: VaultTransport {
     // Clone exact vault file on disk so both primary and backup share the exact same item UUID.
     try FileManager.default.copyItem(at: primaryURL, to: backupURL)
 
-    let store = MountedVaultStore()
+    let mountRoot = dir.appendingPathComponent("mounts")
+    try FileManager.default.createDirectory(at: mountRoot, withIntermediateDirectories: true)
+    let store = MountedVaultStore(mountDirectoryRoot: mountRoot)
     // Duplicate mount of primary URL is rejected.
     await #expect(throws: PilotError.invalidInput) {
         _ = try await store.mount(
@@ -1692,7 +1694,9 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     #expect(exact.urisToSave == nil)
     // MountedVaultStore detects alias URLs cleanly, rejects concurrent stale archive after external trash,
     // and unmountAllAndAwaitCleanup waits for full directory cleanup.
-    let store = MountedVaultStore()
+    let mountRoot = dir.appendingPathComponent("mounts")
+    try FileManager.default.createDirectory(at: mountRoot, withIntermediateDirectories: true)
+    let store = MountedVaultStore(mountDirectoryRoot: mountRoot)
     let mounted = try await store.mount(
         url: vaultURL,
         password: "correct-horse-battery-staple",
@@ -1904,7 +1908,9 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     let primary = VaultSession(stateDirectory: dir.appendingPathComponent("primary"))
     _ = try await primary.createLocalVault(at: dir.appendingPathComponent("primary.clvg"), password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
 
-    let store = MountedVaultStore()
+    let mountRoot = dir.appendingPathComponent("mounts")
+    try FileManager.default.createDirectory(at: mountRoot, withIntermediateDirectories: true)
+    let store = MountedVaultStore(mountDirectoryRoot: mountRoot)
     let mounted = try await store.mount(
         url: vaultURL,
         password: password,
@@ -1935,11 +1941,6 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     _ = try await secondCreator.createLocalVault(at: secondURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
     try? await secondCreator.logOut()
 
-    let tempRoot = FileManager.default.temporaryDirectory
-    let mountsBefore = Set(
-        ((try? FileManager.default.contentsOfDirectory(atPath: tempRoot.path)) ?? [])
-            .filter { $0.hasPrefix("claviger-mount-") }
-    )
     let inFlightMountTask = Task {
         try await store.mount(
             url: secondURL,
@@ -1955,11 +1956,9 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     if case .success = mountResult {
         Issue.record("In-flight mount must fail/cancel when unmountAllAndAwaitCleanup runs")
     }
-    let mountsAfter = Set(
-        ((try? FileManager.default.contentsOfDirectory(atPath: tempRoot.path)) ?? [])
-            .filter { $0.hasPrefix("claviger-mount-") }
-    )
-    #expect(mountsAfter.subtracting(mountsBefore).isEmpty)
+    let remainingMounts = ((try? FileManager.default.contentsOfDirectory(atPath: mountRoot.path)) ?? [])
+        .filter { $0.hasPrefix("claviger-mount-") }
+    #expect(remainingMounts.isEmpty)
     #expect(store.descriptors.isEmpty)
     #expect(!store.containsURL(secondURL))
 
@@ -2341,6 +2340,279 @@ private final class MockCommittedStandardUploadTransport: VaultTransport, @unche
     #expect(transport.uploadCalls == 1)
     #expect(!(await session.hasStandardUploadRecoveryForTesting(recoveryKey)))
     try? await session.logOut()
+}
+
+private final class ProxyFailSecondAttachmentTransport: VaultTransport, @unchecked Sendable {
+    let upstream: any VaultTransport
+    var createItemCalls = 0
+    var uploadAttachmentDataCalls = 0
+    var failUploadCallNumber = 2
+
+    init(upstream: any VaultTransport) {
+        self.upstream = upstream
+    }
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        switch operation {
+        case .createItem:
+            createItemCalls += 1
+        case .uploadStandardAttachmentData:
+            uploadAttachmentDataCalls += 1
+            if uploadAttachmentDataCalls == failUploadCallNumber {
+                return (Data(), 500)
+            }
+        default:
+            break
+        }
+        return try await upstream.performSend(
+            operation,
+            token: token,
+            allowAttachmentWrite: allowAttachmentWrite,
+            allowItemCreate: allowItemCreate,
+            allowItemEdit: allowItemEdit,
+            allowWebsitePasskey: allowWebsitePasskey
+        )
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        try await upstream.attachmentLocation(item: item, expected: expected, token: token)
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        try await upstream.attachmentBytes(location, size: size)
+    }
+}
+
+@MainActor
+@Test func desktopPartialCreateEndToEndAgainstRealVaultSessionAndKindMismatchFailClosed() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("e2e-partial.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+
+    let att1 = dir.appendingPathComponent("first.txt")
+    let att2 = dir.appendingPathComponent("second.txt")
+    let att3 = dir.appendingPathComponent("third.txt")
+    try Data("attachment-one".utf8).write(to: att1)
+    try Data("attachment-two".utf8).write(to: att2)
+    try Data("attachment-three".utf8).write(to: att3)
+
+    let upstream = try #require(await session.currentLocalTransportForTesting)
+    let proxy = ProxyFailSecondAttachmentTransport(upstream: upstream)
+    await session.setTestTransportOverride(proxy)
+
+    // Attempt 1: Create Login once + run DesktopCreateCompletionExecutor with [att1, att2, att3].
+    // att1 commits to disk; att2 fails ambiguously on upload #2, returning .partialFailure([att2, att3]).
+    let initialLogin = NewLogin(username: "alice", password: "caf\u{00E9}", website: "https://example.com")
+    let sub1 = try await session.submitNewItem(
+        name: "E2E Partial Item",
+        notes: "initial notes",
+        details: .login(initialLogin),
+        additionalDraftFields: ["attachment", att1.path, "attachment", att2.path, "attachment", att3.path]
+    )
+    let itemID = try #require(sub1.confirmedDraftID)
+    #expect(proxy.createItemCalls == 1)
+
+    let initialForm = CreatedItemFormState(
+        kind: .login,
+        name: "E2E Partial Item",
+        notes: "initial notes",
+        username: "alice",
+        password: "caf\u{00E9}",
+        uris: [EditableURI(uri: "https://example.com", match: nil)],
+        favorite: false
+    )
+    var sawAttempt1AttachmentError = false
+    let firstCompletion = await DesktopCreateCompletionExecutor.execute(
+        id: itemID,
+        currentForm: initialForm,
+        baseline: initialForm,
+        needsSecondaryEdits: false,
+        needsSyncRefresh: false,
+        pendingAttachments: [att1, att2, att3],
+        journaledAttachmentURL: nil,
+        passwordProof: "",
+        client: session,
+        isStillValid: { true },
+        onPresentation: { _ in },
+        onPendingAttachmentConflict: { Issue.record("Unexpected pending conflict on attempt 1") },
+        onSecondaryError: { err in
+            Issue.record("Unexpected secondary error: \(err)")
+            return false
+        },
+        onAttachmentError: { url, _ in
+            #expect(url == att2)
+            sawAttempt1AttachmentError = true
+            return false
+        }
+    )
+    #expect(sawAttempt1AttachmentError)
+    #expect(proxy.uploadAttachmentDataCalls == 2)
+    guard case .partialFailure(
+        let partialID,
+        let remainingAfterAttempt1,
+        let journalAfterAttempt1,
+        _,
+        let needsSecondaryAfterAttempt1,
+        let needsSyncAfterAttempt1,
+        let returnedBaseline
+    ) = firstCompletion else {
+        Issue.record("Expected .partialFailure after att2 upload error, got \(firstCompletion)")
+        return
+    }
+    #expect(partialID == itemID)
+    #expect(remainingAfterAttempt1 == [att2, att3])
+
+    // Verify P0 guard: mismatched item kind fails closed without wiping/no-oping edits or uploading.
+    let mismatchedForm = CreatedItemFormState(kind: .note, name: "Switched Note", notes: "new note")
+    let mismatchResult = await DesktopCreateCompletionExecutor.execute(
+        id: partialID,
+        currentForm: mismatchedForm,
+        baseline: returnedBaseline,
+        needsSecondaryEdits: needsSecondaryAfterAttempt1,
+        needsSyncRefresh: needsSyncAfterAttempt1,
+        pendingAttachments: remainingAfterAttempt1,
+        journaledAttachmentURL: journalAfterAttempt1,
+        passwordProof: "",
+        client: session,
+        isStillValid: { true },
+        onPresentation: { _ in },
+        onPendingAttachmentConflict: {},
+        onSecondaryError: { _ in false },
+        onAttachmentError: { _, _ in false }
+    )
+    #expect(mismatchResult == .failed)
+
+    // Attempt 2: User modifies password (NFC->NFD same scalar text), adds TOTP, toggles favorite, and retries.
+    let editedForm = CreatedItemFormState(
+        kind: .login,
+        name: "E2E Partial Item",
+        notes: "initial notes",
+        username: "alice",
+        password: "cafe\u{0301}",
+        totp: "JBSWY3DPEHPK3PXP",
+        uris: [EditableURI(uri: "https://example.com", match: nil)],
+        favorite: true
+    )
+    let secondCompletion = await DesktopCreateCompletionExecutor.execute(
+        id: partialID,
+        currentForm: editedForm,
+        baseline: returnedBaseline,
+        needsSecondaryEdits: needsSecondaryAfterAttempt1,
+        needsSyncRefresh: needsSyncAfterAttempt1,
+        pendingAttachments: remainingAfterAttempt1,
+        journaledAttachmentURL: journalAfterAttempt1,
+        passwordProof: "",
+        client: session,
+        isStillValid: { true },
+        onPresentation: { _ in },
+        onPendingAttachmentConflict: { Issue.record("Unexpected pending conflict on retry") },
+        onSecondaryError: { err in
+            Issue.record("Unexpected secondary error on retry: \(err)")
+            return false
+        },
+        onAttachmentError: { url, err in
+            Issue.record("Unexpected attachment error on retry \(url.lastPathComponent): \(err)")
+            return false
+        }
+    )
+    #expect(secondCompletion == .completed(itemID))
+    #expect(proxy.createItemCalls == 1) // Never duplicated item creation!
+    #expect(proxy.uploadAttachmentDataCalls == 4) // 1 (att1) + 1 (failed att2) + 1 (retried att2) + 1 (att3)
+
+    let pres = try await session.presentation()
+    #expect(pres.items.filter { $0.id == itemID }.count == 1)
+    #expect(pres.items.count == 1)
+    let detail = try await session.detail(for: itemID)
+    #expect(detail.attachments.count == 3)
+    let updatedDraft = try await session.prepareItemEdit(item: itemID, passwordProof: nil)
+    #expect(updatedDraft.metadata?.favorite == true)
+    #expect(updatedDraft.totp == "JBSWY3DPEHPK3PXP")
+    let updatedPassword = try #require(updatedDraft.password)
+    #expect(!CreatedItemEditPlanner.bytesDiffer(updatedPassword, "cafe\u{0301}"))
+    await session.cancelItemEdit(updatedDraft.id)
+    try? await session.logOut()
+}
+
+@MainActor
+@Test func mountedVaultStorePreservesStandardUploadRecoveryAcrossAutoLockAndRemount() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let primaryURL = dir.appendingPathComponent("primary.clvg")
+    let mountedURL = dir.appendingPathComponent("mounted.clvg")
+
+    let initMounted = VaultSession(stateDirectory: dir.appendingPathComponent("init-m"))
+    _ = try await initMounted.createLocalVault(at: mountedURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await initMounted.createItem(name: "Mounted Att Item", notes: "", details: nil)
+    let itemID = try #require(created.items.first?.id)
+    let mountedAccountID = try #require(await initMounted.currentAccountForTesting?.id)
+    try? await initMounted.logOut()
+
+    let mountRoot = dir.appendingPathComponent("mounts")
+    try FileManager.default.createDirectory(at: mountRoot, withIntermediateDirectories: true)
+    let store = MountedVaultStore(mountDirectoryRoot: mountRoot)
+    let mounted = try await store.mount(
+        url: mountedURL,
+        password: password,
+        keyfileURL: nil,
+        primaryVaultURL: primaryURL,
+        isStillValid: { true }
+    )
+    let entrySession = try #require(store.entry(for: mounted.descriptor.id)?.session)
+    let docURL = dir.appendingPathComponent("mounted-doc.txt")
+    try Data("mounted-bytes".utf8).write(to: docURL)
+    let recoveryKey = "\(itemID.uuidString):\(docURL.standardizedFileURL.path)"
+    await entrySession.setStandardUploadRecoveryForTesting(recoveryKey, pending: .init(
+        accountID: mountedAccountID,
+        itemID: itemID,
+        attachmentID: "0123456789abcdef0123",
+        contentDigest: String(repeating: "a", count: 64),
+        expectedEncryptedSize: 128,
+        expectedEncryptedDigest: String(repeating: "b", count: 64),
+        committedOnServer: true
+    ))
+    #expect(await entrySession.hasStandardUploadRecoveryForTesting(recoveryKey))
+
+    // Simulate desktop auto-lock unmounting all secondary sessions without clearing lock recovery.
+    _ = store.unmountAll()
+
+    // Remounting the same vault restores standardUploadRecovery onto the fresh secondary VaultSession.
+    let remounted = try await store.mount(
+        url: mountedURL,
+        password: password,
+        keyfileURL: nil,
+        primaryVaultURL: primaryURL,
+        isStillValid: { true }
+    )
+    let remountedSession = try #require(store.entry(for: remounted.descriptor.id)?.session)
+    #expect(await remountedSession.hasStandardUploadRecoveryForTesting(recoveryKey))
+
+    // Termination/sign-out cleanup wipes preserved recovery cleanly.
+    await store.unmountAllAndAwaitCleanup()
+    let afterQuit = try await store.mount(
+        url: mountedURL,
+        password: password,
+        keyfileURL: nil,
+        primaryVaultURL: primaryURL,
+        isStillValid: { true }
+    )
+    let freshSession = try #require(store.entry(for: afterQuit.descriptor.id)?.session)
+    #expect(!(await freshSession.hasStandardUploadRecoveryForTesting(recoveryKey)))
+    await store.unmountAllAndAwaitCleanup()
 }
 #endif
 #endif

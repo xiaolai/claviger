@@ -179,6 +179,7 @@ public actor VaultSession {
         var pendingAttachmentOwnerEligible = false
         var cachedAttachmentWriteSupport: (generation: UInt64, accountID: UUID, supported: Bool)?
         var inFlightAttachmentProbe: (generation: UInt64, accountID: UUID, task: Task<Bool, Never>)?
+        var standardUploadRecovery: [String: StandardUploadPending] = [:]
         #if CLAVIGER_FIXTURE_BUILD
         var attachmentConfigProbeOverride: (@Sendable () async -> Bool)?
         var attachmentConfigProbeCount = 0
@@ -220,7 +221,12 @@ public actor VaultSession {
     private let syncReadLock = OSAllocatedUnfairLock(initialState: SyncReadState())
     private nonisolated let omniSearchEngine = OmniSearchEngine()
     private var frecencyLoadedForCurrentUnlock = false
-    private var standardUploadRecovery = [String: StandardUploadPending]()
+    private var standardUploadRecovery = [String: StandardUploadPending]() {
+        didSet {
+            let snapshotRecovery = standardUploadRecovery
+            syncReadLock.withLock { $0.standardUploadRecovery = snapshotRecovery }
+        }
+    }
     private var pendingLocalCreatedItem: (accountID: UUID, itemID: UUID, draftTag: String)?
     #if DEBUG || CLAVIGER_FIXTURE_BUILD
     private var failNextLocalCreatePostSync = false
@@ -555,6 +561,19 @@ public actor VaultSession {
 
     func currentSnapshotPayloadForTest() -> Data? {
         stored?.snapshot.payload
+    }
+
+    nonisolated func snapshotStandardUploadRecovery() -> [String: StandardUploadPending] {
+        syncReadLock.withLock { $0.standardUploadRecovery }
+    }
+
+    func restoreStandardUploadRecovery(_ recovered: [String: StandardUploadPending]) {
+        guard let currentAccountID = stored?.snapshot.account.id else { return }
+        for (key, pending) in recovered where pending.accountID == nil || pending.accountID == currentAccountID {
+            if standardUploadRecovery[key] == nil {
+                standardUploadRecovery[key] = pending
+            }
+        }
     }
 
     private func makeTransport(for snapshot: Snapshot) throws -> any VaultTransport {
@@ -5261,6 +5280,7 @@ public actor VaultSession {
     #if DEBUG || CLAVIGER_FIXTURE_BUILD
     var currentAccountForTesting: Account? { stored?.snapshot.account }
     var currentKeyForTesting: LocalVaultKey? { opened?.key }
+    var currentLocalTransportForTesting: (any VaultTransport)? { localTransport }
     func recordPendingAttachmentItemForTesting(_ itemID: UUID) {
         syncReadLock.withLock { state in
             state.pendingAttachmentItemID = itemID

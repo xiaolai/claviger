@@ -758,7 +758,7 @@ struct VaultWindow: View {
             .labelStyle(.iconOnly)
             .help(L10n("item.action.new_shortcut"))
             .accessibilityLabel(L10n("item.action.new"))
-            .disabled(model.pending || model.vault?.itemCreation != .available)
+            .disabled(model.pending || model.vault == nil || model.vault?.itemCreation == .unavailable)
 
             Button(L10n("vault.toolbar.sync"), systemImage: "arrow.clockwise", action: model.sync)
                 .labelStyle(.iconOnly)
@@ -1271,7 +1271,7 @@ struct VaultWindow: View {
                                             .frame(maxWidth: .infinity)
                                     }
                                     .buttonStyle(.bordered)
-                                    .disabled(model.pending || model.vault?.itemCreation != .available)
+                                    .disabled(model.pending || model.vault == nil || model.vault?.itemCreation == .unavailable)
                                     .accessibilityIdentifier("EmptyVaultNewItemButton")
                                 }
                                 .frame(maxWidth: ClavigerMetrics.Sheet.emptyVaultActionMaxWidth)
@@ -3290,18 +3290,18 @@ private struct NewItemSheet: View {
                         Text(L10n("item.kind.ssh_key")).tag(ItemKind.sshKey)
                     }
                     .pickerStyle(.segmented)
-                    .disabled(saving || createdItemID != nil)
+                    .disabled(saving || createdItemID != nil || initialSubmissionAttempt != nil)
                     Menu(L10n("editor.quick_template"), systemImage: "square.grid.2x2") {
                         ForEach(QuickTemplate.allCases) { template in
                             Button(template.localizedTitle) {
-                                guard !saving, createdItemID == nil else { return }
+                                guard !saving, createdItemID == nil, initialSubmissionAttempt == nil else { return }
                                 kind = .note
                                 if name.isEmpty { name = template.localizedTitle }
                                 customFields = template.fields
                             }
                         }
                     }
-                    .disabled(saving || createdItemID != nil)
+                    .disabled(saving || createdItemID != nil || initialSubmissionAttempt != nil)
                     TextField(L10n("common.name"), text: $name)
                     if let folders = model.vault?.folders, !folders.isEmpty {
                         Picker(L10n("editor.folder"), selection: $folderID) {
@@ -3514,7 +3514,9 @@ private struct NewItemSheet: View {
               !saving,
               !discardingAttachment,
               !unconfirmedAttachmentDrop,
-              createdItemID == nil else { return }
+              createdItemID == nil,
+              initialSubmissionAttempt == nil,
+              model.vault?.itemCreation == .available else { return }
         kind = .login
         totp = payload.rawValue
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -3563,8 +3565,9 @@ private struct NewItemSheet: View {
             reprompt: reprompt
         )
         let previousAttempt = createdItemID == nil ? initialSubmissionAttempt : nil
-        if createdItemID == nil && kind != .sshKey && initialSubmissionAttempt == nil {
-            initialSubmissionAttempt = VaultModel.draftSnapshot(
+        let candidateAttempt: CreatedItemDraftSnapshot?
+        if createdItemID == nil && kind != .sshKey && initialSubmissionAttempt == nil && model.vault?.itemCreation == .available {
+            candidateAttempt = VaultModel.draftSnapshot(
                 name: name,
                 notes: notes,
                 details: details,
@@ -3576,6 +3579,8 @@ private struct NewItemSheet: View {
                 reprompt: reprompt,
                 pendingAttachments: pendingAttachments
             )
+        } else {
+            candidateAttempt = nil
         }
         Task {
             defer { saving = false }
@@ -3637,8 +3642,12 @@ private struct NewItemSheet: View {
                 initialSubmissionAttempt = nil
                 unconfirmedAttachmentDrop = true
             case .failed:
-                if kind != .sshKey && model.vault?.itemCreation == .available {
-                    initialSubmissionAttempt = nil
+                if kind != .sshKey {
+                    if model.vault?.itemCreation == .uncertain {
+                        initialSubmissionAttempt = previousAttempt ?? candidateAttempt
+                    } else {
+                        initialSubmissionAttempt = nil
+                    }
                 }
             }
         }
@@ -3677,6 +3686,7 @@ private struct EditItemSheet: View {
     @State private var savedSuccessfully = false
     @State private var confirmDiscard = false
     @State private var loadTask: Task<Void, Never>?
+    @State private var loadingDraft = false
     @State private var isDismissed = false
 
     private var pendingChanges: [ItemEdit] {
@@ -3876,11 +3886,15 @@ private struct EditItemSheet: View {
                 } else if needsUnlockProof {
                     Section(L10n("editor.verify_master_password")) {
                         SecureField(L10n("auth.master_password_title"), text: $unlockProof)
-                            .onSubmit { startLoadDraft(proof: unlockProof) }
+                            .disabled(loadingDraft)
+                            .onSubmit {
+                                guard !unlockProof.isEmpty else { return }
+                                startLoadDraft(proof: unlockProof)
+                            }
                         Button(L10n("editor.unlock_for_editing")) {
                             startLoadDraft(proof: unlockProof)
                         }
-                        .disabled(unlockProof.isEmpty)
+                        .disabled(unlockProof.isEmpty || loadingDraft)
                     }
                 } else if errorMessage == nil {
                     Section {
@@ -3938,11 +3952,13 @@ private struct EditItemSheet: View {
     }
 
     private func startLoadDraft(proof: String?) {
-        loadTask?.cancel()
+        guard !loadingDraft else { return }
+        loadingDraft = true
         loadTask = Task { await loadDraft(proof: proof) }
     }
 
     private func loadDraft(proof: String?) async {
+        defer { loadingDraft = false }
         errorMessage = nil
         do {
             let loaded = try await model.prepareItemEdit(itemID, vaultID: vaultID, useExplicitVaultID: true, password: proof)

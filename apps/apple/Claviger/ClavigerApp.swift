@@ -465,7 +465,7 @@ struct ClavigerApp: App {
                     model.newItemOpen = true
                 }
                 .keyboardShortcut("n")
-                .disabled(model.phase != .open || model.pending || model.vault?.itemCreation != .available)
+                .disabled(model.phase != .open || model.pending || model.vault == nil || model.vault?.itemCreation == .unavailable)
                 Button(L10n("app.menu.find_in_vault"), action: model.focusSearch)
                     .keyboardShortcut("f")
                     .disabled(model.phase != .open)

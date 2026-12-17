@@ -935,6 +935,7 @@ public enum DesktopCreateCompletionExecutor {
         onAttachmentError: @MainActor (URL, Error) async -> Bool
     ) async -> ItemCreationOutcome {
         let trimmedName = currentForm.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard baseline.kind == currentForm.kind else { return .failed }
         let normalizedForm = CreatedItemFormState(
             kind: currentForm.kind,
             name: trimmedName,

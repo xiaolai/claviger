@@ -5928,6 +5928,15 @@ private struct MobileLifecycleSheet: View {
         }
         .interactiveDismissDisabled(model.pending)
         .onChange(of: model.vault == nil) { if model.vault == nil { dismiss() } }
+        .onChange(of: model.vault?.inactive) { _, _ in
+            if let pending = pendingAction, !isActionStillValid(pending) {
+                pendingAction = nil
+                password = ""
+            }
+            if let target = permanentDeleteTarget, !trashedItems.contains(where: { $0.id == target.id }) {
+                permanentDeleteTarget = nil
+            }
+        }
         .onDisappear { password = "" }
         .confirmationDialog(
             L10n("item.delete_perm.title_fmt", permanentDeleteTarget?.name ?? ""),
@@ -6018,6 +6027,17 @@ private struct MobileLifecycleSheet: View {
         .disabled(model.pending || model.vault?.stale != false)
     }
 
+    private func isActionStillValid(_ pending: PendingAction) -> Bool {
+        switch pending.action {
+        case .restore:
+            model.vault?.inactive.contains(where: { $0.id == pending.id && $0.state == .trash }) == true
+        case .unarchive, .trash:
+            model.vault?.inactive.contains(where: { $0.id == pending.id && $0.state == .archived }) == true
+        case .archive:
+            model.vault?.items.contains(where: { $0.id == pending.id }) == true
+        }
+    }
+
     private func submit(_ action: PendingAction) async {
         let proof = password
         password = ""
@@ -6027,6 +6047,10 @@ private struct MobileLifecycleSheet: View {
             message = L10n("editor.item_updated")
         } catch {
             message = error.localizedDescription
+            if !isActionStillValid(action) {
+                pendingAction = nil
+                password = ""
+            }
         }
     }
 }

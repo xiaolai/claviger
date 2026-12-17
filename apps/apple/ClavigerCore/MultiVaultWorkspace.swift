@@ -75,13 +75,17 @@ public final class MountedVaultStore {
     }
 
     public private(set) var descriptors: [MountedVaultDescriptor] = []
+    private let mountDirectoryRoot: URL
     private var entries = [UUID: Entry]()
     private var pendingCleanupTasks = [UUID: Task<Void, Never>]()
     private var inFlightMounts = [UUID: InFlightMount]()
+    private var preservedStandardUploadRecovery = [URL: [String: VaultSession.StandardUploadPending]]()
     private var mountGeneration: UInt64 = 0
     private var terminating = false
 
-    public init() {}
+    public init(mountDirectoryRoot: URL = FileManager.default.temporaryDirectory) {
+        self.mountDirectoryRoot = mountDirectoryRoot
+    }
 
     public var isEmpty: Bool { entries.isEmpty }
 
@@ -125,7 +129,7 @@ public final class MountedVaultStore {
 
         let startGeneration = mountGeneration
         let mountToken = UUID()
-        let storageDir = FileManager.default.temporaryDirectory
+        let storageDir = mountDirectoryRoot
             .appendingPathComponent("claviger-mount-\(UUID().uuidString)", isDirectory: true)
         let secondarySession = VaultSession(stateDirectory: storageDir)
         let workTask = Task<(descriptor: MountedVaultDescriptor, itemCount: Int), Error> { @MainActor in
@@ -144,6 +148,10 @@ public final class MountedVaultStore {
                 }
                 if self.descriptors.contains(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath() == canonicalTarget }) {
                     throw PilotError.invalidInput
+                }
+                if let preserved = self.preservedStandardUploadRecovery.removeValue(forKey: canonicalTarget),
+                   !preserved.isEmpty {
+                    await secondarySession.restoreStandardUploadRecovery(preserved)
                 }
                 let displayName = url.deletingPathExtension().lastPathComponent
                 let descriptor = MountedVaultDescriptor(name: displayName, url: url, itemCount: presented.items.count)
@@ -186,15 +194,24 @@ public final class MountedVaultStore {
         return task
     }
 
+    private func preserveRecoverySnapshot(for entry: Entry) {
+        let canonical = entry.descriptor.url.standardizedFileURL.resolvingSymlinksInPath()
+        let snapshot = entry.session.snapshotStandardUploadRecovery()
+        if !snapshot.isEmpty {
+            preservedStandardUploadRecovery[canonical] = snapshot
+        }
+    }
+
     public func unmount(_ id: UUID) -> Entry? {
         guard let removed = entries.removeValue(forKey: id) else { return nil }
         descriptors.removeAll { $0.id == id }
+        preserveRecoverySnapshot(for: removed)
         _ = scheduleCleanup(for: removed)
         return removed
     }
 
     @discardableResult
-    public func unmountAll() -> [VaultSession] {
+    public func unmountAll(clearPreservedRecovery: Bool = false) -> [VaultSession] {
         mountGeneration &+= 1
         for activeMount in inFlightMounts.values {
             activeMount.cancel()
@@ -202,6 +219,13 @@ public final class MountedVaultStore {
         let removed = Array(entries.values)
         entries.removeAll()
         descriptors.removeAll()
+        if clearPreservedRecovery {
+            preservedStandardUploadRecovery.removeAll()
+        } else {
+            for entry in removed {
+                preserveRecoverySnapshot(for: entry)
+            }
+        }
         for entry in removed {
             _ = scheduleCleanup(for: entry)
         }
@@ -212,18 +236,19 @@ public final class MountedVaultStore {
         terminating = true
         defer { terminating = false }
         while !entries.isEmpty || !inFlightMounts.isEmpty || !pendingCleanupTasks.isEmpty {
-            _ = unmountAll()
+            _ = unmountAll(clearPreservedRecovery: true)
             let activeMounts = Array(inFlightMounts.values)
             for activeMount in activeMounts {
                 activeMount.cancel()
                 await activeMount.wait()
             }
-            _ = unmountAll()
+            _ = unmountAll(clearPreservedRecovery: true)
             let tasks = Array(pendingCleanupTasks.values)
             for task in tasks {
                 await task.value
             }
         }
+        preservedStandardUploadRecovery.removeAll()
     }
 
     public func updatePresentation(_ result: VaultPresentation, for vaultID: UUID) {
