@@ -1983,7 +1983,7 @@ private final class MockStandardUploadTransport: VaultTransport, @unchecked Send
     let cleanupTask = Task {
         await store.unmountAllAndAwaitCleanup()
     }
-    barrier.release()
+    await barrier.release()
     await cleanupTask.value
     let mountResult = await Result { try await inFlightMountTask.value }
     if case .success = mountResult {
@@ -2226,7 +2226,7 @@ private final class MockDesktopCompletionClient: DesktopVaultCompletionClient, @
 
 private final class MockCommittedStandardUploadTransport: VaultTransport, @unchecked Sendable {
     let itemID: UUID
-    let attachmentID = "0123456789abcdef0123"
+    let attachmentID: String
     let baseSyncPayload: Data
     var initCalls = 0
     var uploadCalls = 0
@@ -2242,9 +2242,10 @@ private final class MockCommittedStandardUploadTransport: VaultTransport, @unche
         case snapshotWithAttachment
     }
 
-    init(itemID: UUID, baseSyncPayload: Data) {
+    init(itemID: UUID, baseSyncPayload: Data, attachmentID: String = "0123456789abcdef0123") {
         self.itemID = itemID
         self.baseSyncPayload = baseSyncPayload
+        self.attachmentID = attachmentID
     }
 
     private func cipherDict(includeAttachment: Bool) throws -> [String: Any] {
@@ -2939,6 +2940,220 @@ private final class LockingStandardInitTransport: VaultTransport, @unchecked Sen
     #expect(await session.hasStandardUploadRecoveryForTesting(recoveryKey))
     try? await session.logOut()
 }
+
+private final class DelayedAttachmentInitTransport: VaultTransport, @unchecked Sendable {
+    let baseSyncPayload: Data
+    let attachmentID: String
+    let initBarrier: MountBarrier
+
+    init(baseSyncPayload: Data, attachmentID: String, initBarrier: MountBarrier) {
+        self.baseSyncPayload = baseSyncPayload
+        self.attachmentID = attachmentID
+        self.initBarrier = initBarrier
+    }
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        switch operation {
+        case .attachmentWriteConfig:
+            return (Data(), 404)
+        case .getStandardCipher:
+            let dict = (try? JSONSerialization.jsonObject(with: baseSyncPayload) as? [String: Any])?["ciphers"] as? [[String: Any]] ?? []
+            return (try JSONSerialization.data(withJSONObject: dict.first ?? [:]), 200)
+        case .initStandardAttachment:
+            await initBarrier.signalEnteredAndWait()
+            return (Data("{\"attachmentId\":\"\(attachmentID)\"}".utf8), 200)
+        case .sync:
+            return (baseSyncPayload, 200)
+        default:
+            return (Data(), 404)
+        }
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        throw PilotError.unavailable
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        throw PilotError.unavailable
+    }
+}
+
+private final class LockDuringRejectedUploadTransport: VaultTransport, @unchecked Sendable {
+    let upstream: MockCommittedStandardUploadTransport
+    let session: VaultSession
+    var removeCalls = 0
+    var uploadLocked = false
+
+    init(upstream: MockCommittedStandardUploadTransport, session: VaultSession) {
+        self.upstream = upstream
+        self.session = session
+    }
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        switch operation {
+        case .uploadStandardAttachmentData:
+            if !uploadLocked {
+                uploadLocked = true
+                await session.lock()
+            }
+            return (Data(), 422)
+        case .removeStandardAttachment:
+            removeCalls += 1
+            return (Data(), 204)
+        default:
+            return try await upstream.performSend(
+                operation,
+                token: token,
+                allowAttachmentWrite: allowAttachmentWrite,
+                allowItemCreate: allowItemCreate,
+                allowItemEdit: allowItemEdit,
+                allowWebsitePasskey: allowWebsitePasskey
+            )
+        }
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        try await upstream.attachmentLocation(item: item, expected: expected, token: token)
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        try await upstream.attachmentBytes(location, size: size)
+    }
+}
+
+private final class RetryFailUploadTransport: VaultTransport, @unchecked Sendable {
+    let upstream: MockCommittedStandardUploadTransport
+
+    init(upstream: MockCommittedStandardUploadTransport) {
+        self.upstream = upstream
+    }
+
+    func performSend(
+        _ operation: VaultEndpoint.Operation,
+        token: String?,
+        allowAttachmentWrite: Bool,
+        allowItemCreate: Bool,
+        allowItemEdit: Bool,
+        allowWebsitePasskey: Bool
+    ) async throws -> (Data, Int) {
+        if case .uploadStandardAttachmentData = operation {
+            return (Data(), 500)
+        }
+        return try await upstream.performSend(
+            operation,
+            token: token,
+            allowAttachmentWrite: allowAttachmentWrite,
+            allowItemCreate: allowItemCreate,
+            allowItemEdit: allowItemEdit,
+            allowWebsitePasskey: allowWebsitePasskey
+        )
+    }
+
+    func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+        try await upstream.attachmentLocation(item: item, expected: expected, token: token)
+    }
+
+    func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+        try await upstream.attachmentBytes(location, size: size)
+    }
+}
+
+@Test func lateStandardAttachmentInitCannotOverwriteNewerRetryRecovery() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("late-init-overwrite.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await session.createItem(name: "Late Init Item", notes: "", details: nil)
+    let itemID = try #require(created.items.first?.id)
+    let uploadURL = dir.appendingPathComponent("late-init.txt")
+    try Data("late-init-bytes".utf8).write(to: uploadURL)
+
+    let basePayload = try #require(await session.currentSnapshotPayloadForTest())
+    let barrier = MountBarrier()
+    let transportA = DelayedAttachmentInitTransport(
+        baseSyncPayload: basePayload,
+        attachmentID: "11111111111111111111",
+        initBarrier: barrier
+    )
+    await session.setTestTransportOverride(transportA)
+
+    let firstTask = Task {
+        try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    }
+    await barrier.waitUntilEntered()
+    await session.lock()
+
+    _ = try await session.openLocalVault(at: vaultURL, password: password)
+    let mockB = MockCommittedStandardUploadTransport(
+        itemID: itemID,
+        baseSyncPayload: basePayload,
+        attachmentID: "22222222222222222222"
+    )
+    await session.setTestTransportOverride(RetryFailUploadTransport(upstream: mockB))
+    await #expect(throws: PilotError.network) {
+        _ = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    }
+    let recoveryKey = "\(itemID.uuidString):\(uploadURL.standardizedFileURL.path)"
+    #expect(await session.standardUploadRecoveryAttachmentIDForTesting(recoveryKey) == "22222222222222222222")
+
+    await barrier.release()
+    await #expect(throws: PilotError.locked) {
+        _ = try await firstTask.value
+    }
+    #expect(await session.standardUploadRecoveryAttachmentIDForTesting(recoveryKey) == "22222222222222222222")
+    try? await session.logOut()
+}
+
+@Test func rejectedStandardAttachmentUploadDoesNotSendDeleteAfterSessionLock() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let password = "correct-horse-battery-staple"
+    let vaultURL = dir.appendingPathComponent("reject-upload-lock.clvg")
+    let session = VaultSession(stateDirectory: dir.appendingPathComponent("state"))
+    _ = try await session.createLocalVault(at: vaultURL, password: password, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+    let created = try await session.createItem(name: "Reject Lock Item", notes: "", details: nil)
+    let itemID = try #require(created.items.first?.id)
+    let uploadURL = dir.appendingPathComponent("reject-lock.txt")
+    try Data("reject-lock-bytes".utf8).write(to: uploadURL)
+
+    let basePayload = try #require(await session.currentSnapshotPayloadForTest())
+    let baseMock = MockCommittedStandardUploadTransport(
+        itemID: itemID,
+        baseSyncPayload: basePayload,
+        attachmentID: "33333333333333333333"
+    )
+    let transport = LockDuringRejectedUploadTransport(upstream: baseMock, session: session)
+    await session.setTestTransportOverride(transport)
+
+    await #expect(throws: PilotError.locked) {
+        _ = try await session.changeAttachment(item: itemID, change: .upload(uploadURL), passwordProof: "")
+    }
+    #expect(transport.uploadLocked)
+    #expect(transport.removeCalls == 0)
+    let recoveryKey = "\(itemID.uuidString):\(uploadURL.standardizedFileURL.path)"
+    #expect(await session.standardUploadRecoveryAttachmentIDForTesting(recoveryKey) == "33333333333333333333")
+    try? await session.logOut()
+}
 #endif
 #endif
 
@@ -3098,4 +3313,20 @@ private final class ConfigurableDesktopCompletionClient: DesktopVaultCompletionC
     #expect(missingOutcome == .failed)
     #expect(missingClient.saveCallCount == 1)
     #expect(sawConflict)
+}
+
+@Test func explicitLifecycleQueryHelperPreventsEmptyAllItemsRecovery() {
+    #expect(ItemSummary.explicitLifecycleTargetsInactive(in: "is:trash aws"))
+    #expect(ItemSummary.explicitLifecycleTargetsInactive(in: "aws is:trashed"))
+    #expect(ItemSummary.explicitLifecycleTargetsInactive(in: "is:deleted aws"))
+    #expect(ItemSummary.explicitLifecycleTargetsInactive(in: "is:archived aws"))
+    #expect(ItemSummary.explicitLifecycleTargetsInactive(in: "IS:ARCHIVE aws"))
+    #expect(!ItemSummary.explicitLifecycleTargetsInactive(in: "aws"))
+    #expect(!ItemSummary.explicitLifecycleTargetsInactive(in: "-is:trash aws"))
+    #expect(!ItemSummary.explicitLifecycleTargetsInactive(in: "\"is:trash\" aws"))
+    #expect(!ItemSummary.explicitLifecycleTargetsInactive(in: "is:trash aws is:all"))
+
+    #expect(ItemSummary.strippingLifecycleOperators(from: "is:trash aws") == "aws")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "aws is:archived type:login") == "aws type:login")
+    #expect(ItemSummary.strippingLifecycleOperators(from: "\"is:trash\" aws") == "\"is:trash\" aws")
 }

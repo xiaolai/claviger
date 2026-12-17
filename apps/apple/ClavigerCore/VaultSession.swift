@@ -225,6 +225,8 @@ public actor VaultSession {
         get { syncReadLock.withLock { $0.standardUploadRecovery } }
         set { syncReadLock.withLock { $0.standardUploadRecovery = newValue } }
     }
+    private var standardUploadAttemptToken: [String: UInt64] = [:]
+    private var nextStandardUploadAttemptToken: UInt64 = 0
     private var pendingLocalCreatedItem: (accountID: UUID, itemID: UUID, draftTag: String)?
     #if DEBUG || CLAVIGER_FIXTURE_BUILD
     private var failNextLocalCreatePostSync = false
@@ -4023,6 +4025,9 @@ public actor VaultSession {
         switch change {
         case .upload(let url):
             let recoveryKey = "\(id.uuidString):\(url.standardizedFileURL.path)"
+            nextStandardUploadAttemptToken &+= 1
+            let attemptToken = nextStandardUploadAttemptToken
+            standardUploadAttemptToken[recoveryKey] = attemptToken
             if let pending = standardUploadRecovery[recoveryKey],
                pending.itemID == id,
                pending.accountID == nil || pending.accountID == snapshot.account.id {
@@ -4067,6 +4072,7 @@ public actor VaultSession {
                                 item: id,
                                 url: url,
                                 recoveryKey: recoveryKey,
+                                attemptToken: attemptToken,
                                 baseCipher: base.cipher,
                                 key: freshKey,
                                 token: freshToken,
@@ -4151,6 +4157,7 @@ public actor VaultSession {
                 item: id,
                 url: url,
                 recoveryKey: recoveryKey,
+                attemptToken: attemptToken,
                 baseCipher: base.cipher,
                 key: key,
                 token: token,
@@ -4188,6 +4195,7 @@ public actor VaultSession {
         item id: UUID,
         url: URL,
         recoveryKey: String,
+        attemptToken: UInt64,
         baseCipher: Data,
         key: LocalVaultKey,
         token: String,
@@ -4214,8 +4222,11 @@ public actor VaultSession {
             try checked(running)
             throw PilotError.invalidSnapshot
         }
-        // Record recovery before checked(running) so auto-lock after init doesn't strand the server attachment row.
-        if let activeAccount = stored?.snapshot.account.id, activeAccount == initAccountID {
+        // Record recovery before checked(running) only if this attempt still owns the key, so late responses never overwrite a newer retry.
+        if let activeAccount = stored?.snapshot.account.id,
+           activeAccount == initAccountID,
+           standardUploadAttemptToken[recoveryKey] == attemptToken,
+           standardUploadRecovery[recoveryKey] == nil {
             standardUploadRecovery[recoveryKey] = StandardUploadPending(
                 accountID: initAccountID,
                 itemID: id,
@@ -4231,7 +4242,10 @@ public actor VaultSession {
         let (_, uploadStatus) = try await transport.send(.uploadStandardAttachmentData(id, attachmentID, dataPayload), token: token, allowAttachmentWrite: true)
         switch uploadStatus {
         case 200, 201, 204:
-            if let activeAccount = stored?.snapshot.account.id, activeAccount == initAccountID {
+            if let activeAccount = stored?.snapshot.account.id,
+               activeAccount == initAccountID,
+               standardUploadAttemptToken[recoveryKey] == attemptToken,
+               standardUploadRecovery[recoveryKey]?.attachmentID == attachmentID {
                 standardUploadRecovery[recoveryKey] = StandardUploadPending(
                     accountID: initAccountID,
                     itemID: id,
@@ -4247,8 +4261,11 @@ public actor VaultSession {
             try checked(running)
             throw PilotError.reauthenticate
         case 400, 403, 404, 413, 422:
+            try checked(running)
             if let (_, cleanupStatus) = try? await transport.send(.removeStandardAttachment(id, attachmentID), token: token, allowAttachmentWrite: true),
-               [200, 204, 404].contains(cleanupStatus) {
+               [200, 204, 404].contains(cleanupStatus),
+               standardUploadRecovery[recoveryKey]?.attachmentID == attachmentID,
+               standardUploadAttemptToken[recoveryKey] == attemptToken {
                 standardUploadRecovery.removeValue(forKey: recoveryKey)
             }
             try checked(running)
@@ -5001,6 +5018,7 @@ public actor VaultSession {
         pendingRotatedTokens.removeAll()
         stored = nil
         standardUploadRecovery.removeAll()
+        standardUploadAttemptToken.removeAll()
         pendingLocalCreatedItem = nil
         enrolled = false
         if let pinKey {
@@ -5334,6 +5352,9 @@ public actor VaultSession {
     }
     func hasStandardUploadRecoveryForTesting(_ key: String) -> Bool {
         standardUploadRecovery[key] != nil
+    }
+    func standardUploadRecoveryAttachmentIDForTesting(_ key: String) -> String? {
+        standardUploadRecovery[key]?.attachmentID
     }
     func setLocalCreatePostSyncFailureOnceForTesting() {
         failNextLocalCreatePostSync = true

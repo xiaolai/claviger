@@ -179,6 +179,92 @@ public struct ItemSummary: Identifiable, Hashable, Sendable {
             .map(String.init)
     }
 
+    private enum ParsedLifecycleToken {
+        case none
+        case archivedOnly
+        case trashOnly
+        case all
+    }
+
+    private static func splitLexemes(from query: String) -> [(text: String, quoted: Bool, negated: Bool)] {
+        let chars = Array(query)
+        var out = [(text: String, quoted: Bool, negated: Bool)]()
+        var i = 0
+        while i < chars.count {
+            while i < chars.count && (chars[i].isWhitespace || chars[i] == "|") { i += 1 }
+            if i >= chars.count { break }
+            var negated = false
+            if chars[i] == "-", i + 1 < chars.count, !chars[i + 1].isWhitespace, chars[i + 1] != "|" {
+                negated = true
+                i += 1
+            }
+            if chars[i] == "\"" {
+                i += 1
+                var buf = ""
+                while i < chars.count && chars[i] != "\"" {
+                    buf.append(chars[i])
+                    i += 1
+                }
+                if i < chars.count && chars[i] == "\"" { i += 1 }
+                if !buf.isEmpty { out.append((buf, true, negated)) }
+                continue
+            }
+            var buf = ""
+            while i < chars.count && !chars[i].isWhitespace && chars[i] != "|" {
+                if chars[i] == "\"" {
+                    i += 1
+                    while i < chars.count && chars[i] != "\"" {
+                        buf.append(chars[i])
+                        i += 1
+                    }
+                    if i < chars.count && chars[i] == "\"" { i += 1 }
+                } else {
+                    buf.append(chars[i])
+                    i += 1
+                }
+            }
+            if !buf.isEmpty { out.append((buf, false, negated)) }
+        }
+        return out
+    }
+
+    private static func lifecycleTokenKind(of token: String, quoted: Bool) -> ParsedLifecycleToken {
+        guard !quoted, let colon = token.firstIndex(of: ":") else { return .none }
+        let key = token[..<colon].lowercased()
+        let value = token[token.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard key == "is" else { return .none }
+        switch value {
+        case "archived", "archive": return .archivedOnly
+        case "trash", "trashed", "deleted": return .trashOnly
+        case "all": return .all
+        default: return .none
+        }
+    }
+
+    /// True when the query's final unquoted positive `is:` lifecycle qualifier restricts hits to archived or trashed items.
+    public static func explicitLifecycleTargetsInactive(in query: String) -> Bool {
+        var resolved: ParsedLifecycleToken = .none
+        for lex in splitLexemes(from: query) where !lex.negated {
+            let kind = lifecycleTokenKind(of: lex.text, quoted: lex.quoted)
+            if kind != .none {
+                resolved = kind
+            }
+        }
+        return resolved == .archivedOnly || resolved == .trashOnly
+    }
+
+    /// Strips unquoted `is:archived|archive|trash|trashed|deleted|all` lifecycle operators for non-DSL filters.
+    public static func strippingLifecycleOperators(from query: String) -> String {
+        let kept = splitLexemes(from: query).compactMap { lex -> String? in
+            if lifecycleTokenKind(of: lex.text, quoted: lex.quoted) != .none {
+                return nil
+            }
+            let prefix = lex.negated ? "-" : ""
+            return lex.quoted ? "\(prefix)\"\(lex.text)\"" : "\(prefix)\(lex.text)"
+        }
+        return kept.joined(separator: " ")
+    }
+
     public static func searchScore(for item: ItemSummary, query: String) -> Int {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return 0 }

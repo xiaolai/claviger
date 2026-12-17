@@ -74,6 +74,7 @@ private final class MobileSession {
     private var autoFillRefreshGeneration: UInt64 = 0
     private let credentialIndexer = CredentialIdentityIndexer()
     private var generation = 0
+    private var sessionAuthRevision: UInt64 = 0
     private var started = false
     private var deletingVaultFileInProgress = false
     private var deletingCurrentVaultInProgress = false
@@ -181,6 +182,7 @@ private final class MobileSession {
             pending = true
         }
         started = true
+        sessionAuthRevision &+= 1
         let version = generation
         defer { if version == generation { pending = false } }
         do {
@@ -204,6 +206,7 @@ private final class MobileSession {
         guard !pending, vault == nil, !password.isEmpty else { return }
         pending = true
         alert = nil
+        sessionAuthRevision &+= 1
         let version = generation
         defer { if version == generation { pending = false } }
         do {
@@ -244,6 +247,7 @@ private final class MobileSession {
         guard !pending, vault == nil, !password.isEmpty else { return }
         pending = true
         alert = nil
+        sessionAuthRevision &+= 1
         let version = generation
         defer { if version == generation { pending = false } }
         let accessed = url.startAccessingSecurityScopedResource()
@@ -277,6 +281,7 @@ private final class MobileSession {
         guard !pending, vault == nil, !password.isEmpty else { return }
         pending = true
         alert = nil
+        sessionAuthRevision &+= 1
         let version = generation
         defer { if version == generation { pending = false } }
         let keyfileAccessed = keyfileURL?.startAccessingSecurityScopedResource() ?? false
@@ -311,6 +316,7 @@ private final class MobileSession {
         pending = true
         alert = nil
         let version = generation
+        let authEpoch = sessionAuthRevision
         defer { if version == generation { pending = false } }
         do {
             let view = try await core.sync()
@@ -318,22 +324,44 @@ private final class MobileSession {
             vault = view
             scheduleCredentialIndexing(for: view)
         } catch {
-            let cached = try? await core.presentation()
-            guard version == generation else { return }
-            if let cached {
-                vault = cached
-                scheduleCredentialIndexing(for: cached)
-            } else if let pilot = error as? PilotError,
-                      pilot == .reauthenticate || pilot == .unsupportedPolicy {
-                await cleanupAfterForcedSignOut(expectedGeneration: version, performLogOut: true)
-            } else if await core.offlineAccount() == nil {
-                await cleanupAfterForcedSignOut(expectedGeneration: version, performLogOut: false)
-            } else {
-                guard version == generation else { return }
-                lock()
-            }
+            let pilot = error as? PilotError
+            let isTerminalAuth = pilot == .reauthenticate || pilot == .unsupportedPolicy
             if version == generation {
-                alert = error.localizedDescription
+                if isTerminalAuth {
+                    await cleanupAfterForcedSignOut(
+                        expectedGeneration: version,
+                        authEpoch: authEpoch,
+                        performLogOut: true,
+                        failureAlert: error.localizedDescription
+                    )
+                } else if let cached = try? await core.presentation() {
+                    guard version == generation else { return }
+                    vault = cached
+                    scheduleCredentialIndexing(for: cached)
+                    alert = error.localizedDescription
+                } else if await core.offlineAccount() == nil {
+                    await cleanupAfterForcedSignOut(
+                        expectedGeneration: version,
+                        authEpoch: authEpoch,
+                        performLogOut: false,
+                        failureAlert: error.localizedDescription
+                    )
+                } else {
+                    guard version == generation else { return }
+                    lock()
+                    alert = error.localizedDescription
+                }
+            } else if authEpoch == sessionAuthRevision {
+                let hasNoAccount = await core.offlineAccount() == nil
+                let livePresentation = try? await core.presentation()
+                if isTerminalAuth || (hasNoAccount && livePresentation == nil) {
+                    await cleanupAfterForcedSignOut(
+                        expectedGeneration: version,
+                        authEpoch: authEpoch,
+                        performLogOut: isTerminalAuth,
+                        failureAlert: nil
+                    )
+                }
             }
         }
     }
@@ -648,35 +676,11 @@ private final class MobileSession {
         await core.cancelItemEdit(draft.id)
     }
 
-    private func cleanupAfterForcedSignOut(expectedGeneration version: Int, performLogOut: Bool) async {
-        MobileClipboardLease.shared.clearIfOwned()
-        MobileGeneratorHistory.shared.clear()
-        toastTask?.cancel()
-        toastMessage = nil
-        let pendingIndex = credentialIndexTask
-        credentialIndexTask = nil
-        pendingIndex?.cancel()
-        if performLogOut {
-            try? await core.logOut()
-        }
-        await pendingIndex?.value
-        await credentialIndexer.clearAll()
-        guard version == generation else { return }
-        vault = nil
-        account = nil
-        isLocalVault = false
-        biometricCanEnroll = false
-        biometricEnrolled = false
-        pinEnrolled = false
-        requiresTwoFactor = false
-        pendingActiveRestoreLockGeneration = nil
-        backgroundLockTracker = BackgroundAutoLockTracker()
-    }
-
     private func runPresentationRefreshMutation(_ mutation: () async throws -> VaultPresentation) async throws {
         guard !pending, vault?.stale == false else { throw PilotError.unavailable }
         pending = true
         let version = generation
+        let authEpoch = sessionAuthRevision
         defer { if version == generation { pending = false } }
         do {
             let updated = try await mutation()
@@ -684,19 +688,41 @@ private final class MobileSession {
             vault = updated
             scheduleCredentialIndexing(for: updated)
         } catch {
+            let pilot = error as? PilotError
+            let isTerminalAuth = pilot == .reauthenticate || pilot == .unsupportedPolicy
             if version == generation, !Task.isCancelled {
-                let pilot = error as? PilotError
-                if pilot == .reauthenticate || pilot == .unsupportedPolicy {
-                    await cleanupAfterForcedSignOut(expectedGeneration: version, performLogOut: true)
+                if isTerminalAuth {
+                    await cleanupAfterForcedSignOut(
+                        expectedGeneration: version,
+                        authEpoch: authEpoch,
+                        performLogOut: true,
+                        failureAlert: nil
+                    )
                 } else if let latest = try? await core.presentation() {
                     guard version == generation, !Task.isCancelled else { throw error }
                     vault = latest
                     scheduleCredentialIndexing(for: latest)
                 } else if await core.offlineAccount() == nil {
-                    await cleanupAfterForcedSignOut(expectedGeneration: version, performLogOut: false)
+                    await cleanupAfterForcedSignOut(
+                        expectedGeneration: version,
+                        authEpoch: authEpoch,
+                        performLogOut: false,
+                        failureAlert: nil
+                    )
                 } else {
                     guard version == generation, !Task.isCancelled else { throw error }
                     lock()
+                }
+            } else if authEpoch == sessionAuthRevision {
+                let hasNoAccount = await core.offlineAccount() == nil
+                let livePresentation = try? await core.presentation()
+                if isTerminalAuth || (hasNoAccount && livePresentation == nil) {
+                    await cleanupAfterForcedSignOut(
+                        expectedGeneration: version,
+                        authEpoch: authEpoch,
+                        performLogOut: isTerminalAuth,
+                        failureAlert: nil
+                    )
                 }
             }
             throw error
@@ -827,6 +853,7 @@ private final class MobileSession {
         let currentCandidate = await currentLocalVaultCandidateURL(for: account)
         let deletingCurrentVault = currentCandidate?.standardizedFileURL.resolvingSymlinksInPath().path == targetCanonicalPath
         if deletingCurrentVault {
+            sessionAuthRevision &+= 1
             deletingCurrentVaultInProgress = true
         }
         defer {
@@ -921,6 +948,7 @@ private final class MobileSession {
     func removeOfflineVault() async {
         guard !pending, vault == nil, account != nil else { return }
         pending = true
+        sessionAuthRevision &+= 1
         let version = generation
         defer { if version == generation { pending = false } }
         do {
@@ -981,6 +1009,7 @@ private final class MobileSession {
         guard !pending, vault == nil else { return }
         pending = true
         alert = nil
+        sessionAuthRevision &+= 1
         let version = generation
         defer { if version == generation { pending = false } }
         do {
@@ -1029,6 +1058,7 @@ private final class MobileSession {
         guard !pending, vault == nil else { return }
         pending = true
         alert = nil
+        sessionAuthRevision &+= 1
         let version = generation
         defer { if version == generation { pending = false } }
         do {
@@ -1060,8 +1090,9 @@ private final class MobileSession {
         MobileGeneratorHistory.shared.clear()
         toastTask?.cancel()
         toastMessage = nil
-        credentialIndexTask?.cancel()
+        let pendingIndex = credentialIndexTask
         credentialIndexTask = nil
+        pendingIndex?.cancel()
         vault = nil
         alert = nil
         requiresTwoFactor = false
@@ -1100,16 +1131,102 @@ private final class MobileSession {
             await core.lock()
             let cached = await core.offlineAccount()
             let local = await core.isLocalVault()
+            if cached == nil {
+                let livePresentation = try? await core.presentation()
+                if livePresentation == nil {
+                    await pendingIndex?.value
+                    await credentialIndexer.clearAll()
+                }
+            }
             guard !Task.isCancelled, version == generation, !deletingCurrentVaultInProgress else { return }
             account = cached
             isLocalVault = local || (cached?.server.hasPrefix("local://") == true)
-            await refreshBiometrics()
+            if cached == nil {
+                biometricCanEnroll = false
+                biometricEnrolled = false
+                pinEnrolled = false
+            } else {
+                await refreshBiometrics()
+            }
             guard !Task.isCancelled, version == generation else { return }
             pending = deletingVaultFileInProgress
             if !deletingVaultFileInProgress && pendingActiveRestoreLockGeneration == currentLockGeneration {
                 pendingActiveRestoreLockGeneration = nil
                 await restore(force: true)
             }
+        }
+    }
+
+    private func clearInMemoryCredentialsSynchronouslyForForcedSignOut() -> Task<Void, Never>? {
+        backgroundLockTracker.reset()
+        MobileClipboardLease.shared.clearIfOwned()
+        MobileGeneratorHistory.shared.clear()
+        toastTask?.cancel()
+        toastMessage = nil
+        let pendingIndex = credentialIndexTask
+        credentialIndexTask = nil
+        pendingIndex?.cancel()
+        vault = nil
+        requiresTwoFactor = false
+        pendingActiveRestoreLockGeneration = nil
+        return pendingIndex
+    }
+
+    private func cleanupAfterForcedSignOut(
+        expectedGeneration version: Int,
+        authEpoch: UInt64,
+        performLogOut: Bool,
+        failureAlert: String?
+    ) async {
+        // Clear decrypted vault presentation synchronously before awaiting logout or AutoFill indexing teardown.
+        let pendingIndex = version == generation
+            ? clearInMemoryCredentialsSynchronouslyForForcedSignOut()
+            : {
+                let task = credentialIndexTask
+                credentialIndexTask = nil
+                task?.cancel()
+                return task
+            }()
+        var logOutError: Error?
+        if performLogOut {
+            do {
+                try await core.logOut()
+            } catch {
+                logOutError = error
+            }
+        }
+        await pendingIndex?.value
+        let remaining = await core.offlineAccount()
+        let livePresentation = try? await core.presentation()
+        if remaining == nil && livePresentation == nil {
+            await credentialIndexer.clearAll()
+        }
+        guard authEpoch == sessionAuthRevision, livePresentation == nil, !deletingCurrentVaultInProgress else { return }
+        if let remaining {
+            let pin = await core.pinState()
+            let bio = await core.touchIDState()
+            let local = await core.isLocalVault()
+            guard authEpoch == sessionAuthRevision, !deletingCurrentVaultInProgress else { return }
+            vault = nil
+            account = remaining
+            isLocalVault = local || remaining.server.hasPrefix("local://")
+            biometricCanEnroll = bio.canEnroll
+            biometricEnrolled = bio.enrolled
+            pinEnrolled = pin.enrolled
+            if let length = pin.length { pinLength = length }
+            await core.lock()
+        } else {
+            vault = nil
+            account = nil
+            isLocalVault = false
+            biometricCanEnroll = false
+            biometricEnrolled = false
+            pinEnrolled = false
+        }
+        if let failureAlert, !failureAlert.isEmpty {
+            alert = failureAlert
+        } else if let logOutError {
+            alert = logOutError.localizedDescription
         }
     }
 
@@ -3187,7 +3304,173 @@ private struct MobileSettingsSheet: View {
     @State private var deletingFolder: VaultFolder?
     @State private var folderStatus: String?
 
+    @ViewBuilder
+    private var pinUnlockSection: some View {
+        Section(L10n("settings.pin.section")) {
+            Picker(L10n("settings.pin.length"), selection: $pinLengthChoice) {
+                ForEach(PINLength.allCases) { option in
+                    Text(option.label).tag(option)
+                }
+            }
+            .disabled(model.pending)
+            .onChange(of: pinLengthChoice) {
+                if model.pinEnrolled && pinLengthChoice != model.pinLength {
+                    pinDraft = ""
+                    pinConfirmDraft = ""
+                    promptingPIN = true
+                }
+            }
+            Toggle(L10n("auth.unlock_with_pin"), isOn: Binding(
+                get: { model.pinEnrolled },
+                set: { enabled in
+                    pinError = nil
+                    if enabled {
+                        pinDraft = ""
+                        pinConfirmDraft = ""
+                        promptingPIN = true
+                    } else {
+                        Task { await model.disablePIN() }
+                    }
+                }
+            ))
+            .accessibilityIdentifier("PINUnlockToggle")
+            .disabled(model.pending)
+            if model.pinEnrolled {
+                Button(L10n("settings.pin.change")) {
+                    pinDraft = ""
+                    pinConfirmDraft = ""
+                    promptingPIN = true
+                }
+                .disabled(model.pending)
+            }
+            if let pinError {
+                Text(pinError)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var securityAndClipboardSection: some View {
+        Section(L10n("settings.security_clipboard.section")) {
+            Picker(L10n("settings.autolock.section"), selection: Binding(
+                get: { model.autoLockSeconds },
+                set: { model.autoLockSeconds = $0 }
+            )) {
+                ForEach(AutoLockTimeout.allCases) { option in
+                    Text(option.label).tag(option.rawValue)
+                }
+            }
+            .accessibilityIdentifier("AutoLockTimeoutPicker")
+            Picker(L10n("settings.clipboard.clear"), selection: Binding(
+                get: { model.clipboardClearSeconds },
+                set: { model.clipboardClearSeconds = $0 }
+            )) {
+                Text(L10n("settings.clipboard.15s")).tag(15)
+                Text(L10n("settings.clipboard.30s")).tag(30)
+                Text(L10n("settings.clipboard.60s")).tag(60)
+                Text(L10n("settings.autolock.never")).tag(0)
+            }
+            Toggle(L10n("settings.autolock.fold"), isOn: $lockOnFold)
+                .accessibilityIdentifier("LockOnFoldToggle")
+        }
+    }
+
+    #if CLAVIGER_WRITE_BUILD
+    @ViewBuilder
+    private var foldersManagementSection: some View {
+        if model.vault != nil {
+            Section(L10n("nav.folders")) {
+                HStack(spacing: MobileMetrics.Spacing.sm) {
+                    TextField(L10n("settings.folders.new_placeholder"), text: $newFolderName)
+                        .accessibilityIdentifier("MobileNewFolderField")
+                        .onSubmit {
+                            let trimmed = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty, !model.pending else { return }
+                            newFolderName = ""
+                            folderStatus = nil
+                            Task {
+                                do {
+                                    try await model.createFolder(name: trimmed)
+                                    folderStatus = L10n("vault.toast.folder_created")
+                                } catch {
+                                    folderStatus = error.localizedDescription
+                                }
+                            }
+                        }
+                    Button(L10n("common.create")) {
+                        let trimmed = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        newFolderName = ""
+                        folderStatus = nil
+                        Task {
+                            do {
+                                try await model.createFolder(name: trimmed)
+                                folderStatus = L10n("vault.toast.folder_created")
+                            } catch {
+                                folderStatus = error.localizedDescription
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.pending || model.vault?.stale != false)
+                    .accessibilityIdentifier("MobileCreateFolderButton")
+                }
+                let folders = model.vault?.folders ?? []
+                let items = model.vault?.items ?? []
+                if folders.isEmpty {
+                    Text(L10n("settings.folders.empty"))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(folders) { folder in
+                        let count = items.filter { $0.folderID == folder.id }.count
+                        HStack {
+                            Label(folder.name, systemImage: "folder")
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(count)")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                            Button {
+                                renameFolderText = folder.name
+                                renamingFolder = folder
+                            } label: {
+                                Image(systemName: "pencil")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(model.pending || model.vault?.stale != false)
+                            .accessibilityLabel(L10n("settings.folders.rename_title"))
+                            .accessibilityIdentifier("MobileRenameFolderButton")
+                            Button(role: .destructive) {
+                                deletingFolder = folder
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(model.pending || model.vault?.stale != false)
+                            .accessibilityLabel(L10n("settings.folders.delete_title"))
+                            .accessibilityIdentifier("MobileDeleteFolderButton")
+                        }
+                    }
+                }
+                if let folderStatus {
+                    Text(folderStatus)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("MobileFolderStatus")
+                }
+            }
+        }
+    }
+    #endif
+
     var body: some View {
+        applyFolderAndPINAlerts(to: applyExportAlerts(to: settingsFormStack))
+    }
+
+    @ViewBuilder
+    private var settingsFormStack: some View {
         NavigationStack {
             Form {
                 if let account = model.account {
@@ -3266,153 +3549,11 @@ private struct MobileSettingsSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Section(L10n("settings.pin.section")) {
-                    Picker(L10n("settings.pin.length"), selection: $pinLengthChoice) {
-                        ForEach(PINLength.allCases) { option in
-                            Text(option.label).tag(option)
-                        }
-                    }
-                    .disabled(model.pending)
-                    .onChange(of: pinLengthChoice) {
-                        if model.pinEnrolled && pinLengthChoice != model.pinLength {
-                            pinDraft = ""
-                            pinConfirmDraft = ""
-                            promptingPIN = true
-                        }
-                    }
-                    Toggle(L10n("auth.unlock_with_pin"), isOn: Binding(
-                        get: { model.pinEnrolled },
-                        set: { enabled in
-                            pinError = nil
-                            if enabled {
-                                pinDraft = ""
-                                pinConfirmDraft = ""
-                                promptingPIN = true
-                            } else {
-                                Task { await model.disablePIN() }
-                            }
-                        }
-                    ))
-                    .accessibilityIdentifier("PINUnlockToggle")
-                    .disabled(model.pending)
-                    if model.pinEnrolled {
-                        Button(L10n("settings.pin.change")) {
-                            pinDraft = ""
-                            pinConfirmDraft = ""
-                            promptingPIN = true
-                        }
-                        .disabled(model.pending)
-                    }
-                    if let pinError {
-                        Text(pinError)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Section(L10n("settings.security_clipboard.section")) {
-                    Picker(L10n("settings.autolock.section"), selection: Binding(
-                        get: { model.autoLockSeconds },
-                        set: { model.autoLockSeconds = $0 }
-                    )) {
-                        ForEach(AutoLockTimeout.allCases) { option in
-                            Text(option.label).tag(option.rawValue)
-                        }
-                    }
-                    .accessibilityIdentifier("AutoLockTimeoutPicker")
-                    Picker(L10n("settings.clipboard.clear"), selection: Binding(
-                        get: { model.clipboardClearSeconds },
-                        set: { model.clipboardClearSeconds = $0 }
-                    )) {
-                        Text(L10n("settings.clipboard.15s")).tag(15)
-                        Text(L10n("settings.clipboard.30s")).tag(30)
-                        Text(L10n("settings.clipboard.60s")).tag(60)
-                        Text(L10n("settings.autolock.never")).tag(0)
-                    }
-                    Toggle(L10n("settings.autolock.fold"), isOn: $lockOnFold)
-                        .accessibilityIdentifier("LockOnFoldToggle")
-                }
-                if model.vault != nil {
-                    Section(L10n("nav.folders")) {
-                        HStack(spacing: MobileMetrics.Spacing.sm) {
-                            TextField(L10n("settings.folders.new_placeholder"), text: $newFolderName)
-                                .accessibilityIdentifier("MobileNewFolderField")
-                                .onSubmit {
-                                    let trimmed = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    guard !trimmed.isEmpty, !model.pending else { return }
-                                    newFolderName = ""
-                                    folderStatus = nil
-                                    Task {
-                                        do {
-                                            try await model.createFolder(name: trimmed)
-                                            folderStatus = L10n("vault.toast.folder_created")
-                                        } catch {
-                                            folderStatus = error.localizedDescription
-                                        }
-                                    }
-                                }
-                            Button(L10n("common.create")) {
-                                let trimmed = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !trimmed.isEmpty else { return }
-                                newFolderName = ""
-                                folderStatus = nil
-                                Task {
-                                    do {
-                                        try await model.createFolder(name: trimmed)
-                                        folderStatus = L10n("vault.toast.folder_created")
-                                    } catch {
-                                        folderStatus = error.localizedDescription
-                                    }
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.pending || model.vault?.stale != false)
-                            .accessibilityIdentifier("MobileCreateFolderButton")
-                        }
-                        let folders = model.vault?.folders ?? []
-                        let items = model.vault?.items ?? []
-                        if folders.isEmpty {
-                            Text(L10n("settings.folders.empty"))
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(folders) { folder in
-                                let count = items.filter { $0.folderID == folder.id }.count
-                                HStack {
-                                    Label(folder.name, systemImage: "folder")
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text("\(count)")
-                                        .foregroundStyle(.secondary)
-                                        .monospacedDigit()
-                                    Button {
-                                        renameFolderText = folder.name
-                                        renamingFolder = folder
-                                    } label: {
-                                        Image(systemName: "pencil")
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .disabled(model.pending || model.vault?.stale != false)
-                                    .accessibilityLabel(L10n("settings.folders.rename_title"))
-                                    .accessibilityIdentifier("MobileRenameFolderButton")
-                                    Button(role: .destructive) {
-                                        deletingFolder = folder
-                                    } label: {
-                                        Image(systemName: "trash")
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .disabled(model.pending || model.vault?.stale != false)
-                                    .accessibilityLabel(L10n("settings.folders.delete_title"))
-                                    .accessibilityIdentifier("MobileDeleteFolderButton")
-                                }
-                            }
-                        }
-                        if let folderStatus {
-                            Text(folderStatus)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .accessibilityIdentifier("MobileFolderStatus")
-                        }
-                    }
-                }
+                pinUnlockSection
+                securityAndClipboardSection
+                #if CLAVIGER_WRITE_BUILD
+                foldersManagementSection
+                #endif
                 Section(L10n("settings.import_export.section")) {
                     Button(L10n("settings.import.button_ios"), systemImage: "square.and.arrow.down.on.square") {
                         importExportStatus = nil
@@ -3582,6 +3723,41 @@ private struct MobileSettingsSheet: View {
                     )
                 }
             }
+            .task {
+                await model.refreshAutoFillStatus()
+                await refreshSettingsLocalVaults()
+            }
+            .onChange(of: model.account?.server) {
+                Task { await refreshSettingsLocalVaults() }
+            }
+            .onChange(of: importCommitInProgress) {
+                if !importCommitInProgress {
+                    Task { await refreshSettingsLocalVaults() }
+                }
+            }
+            .modifier(DeleteLocalVaultAlert(entry: $pendingDeleteLocalVault) { target in
+                Task {
+                    let deletingCurrent = managedLocalVaultEntry?.id == target.id
+                    do {
+                        try await model.deleteLocalVaultFile(target)
+                        await refreshSettingsLocalVaults()
+                        if deletingCurrent && isModal {
+                            dismiss()
+                        }
+                    } catch {
+                        localVaultDeleteError = error.localizedDescription
+                        await refreshSettingsLocalVaults()
+                    }
+                }
+            })
+            .modifier(DeleteLocalVaultErrorAlert(error: $localVaultDeleteError))
+            .modifier(AutoFillGuidanceAlert(message: $autoFillGuidanceMessage))
+        }
+    }
+
+    @ViewBuilder
+    private func applyExportAlerts<V: View>(to view: V) -> some View {
+        view
             .alert(L10n("settings.export.encrypted_title"), isPresented: $promptingEncryptedExport) {
                 SecureField(L10n("auth.master_password"), text: $exportPasswordProof)
                 Button(L10n("common.cancel"), role: .cancel) { exportPasswordProof = "" }
@@ -3628,6 +3804,35 @@ private struct MobileSettingsSheet: View {
             } message: {
                 Text(L10n("settings.export.decrypted_alert_ios"))
             }
+            .fileExporter(
+                isPresented: $presentingFileExporter,
+                document: pendingExportDocument,
+                contentType: pendingExportContentType,
+                defaultFilename: pendingExportFilename
+            ) { result in
+                pendingExportDocument = nil
+                switch result {
+                case .success(let url):
+                    importExportStatus = L10n("settings.export.exported_to_fmt", url.lastPathComponent)
+                case .failure(let error):
+                    importExportStatus = L10n("settings.export.canceled_failed_fmt", error.localizedDescription)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func applyFolderAndPINAlerts<V: View>(to view: V) -> some View {
+        #if CLAVIGER_WRITE_BUILD
+        applyPINAlert(to: applyFolderAlerts(to: view))
+        #else
+        applyPINAlert(to: view)
+        #endif
+    }
+
+    #if CLAVIGER_WRITE_BUILD
+    @ViewBuilder
+    private func applyFolderAlerts<V: View>(to view: V) -> some View {
+        view
             .alert(L10n("settings.folders.rename_title"), isPresented: Binding(
                 get: { renamingFolder != nil },
                 set: { if !$0 { renamingFolder = nil } }
@@ -3675,49 +3880,12 @@ private struct MobileSettingsSheet: View {
             } message: {
                 Text(L10n("settings.folders.delete_message"))
             }
-            .fileExporter(
-                isPresented: $presentingFileExporter,
-                document: pendingExportDocument,
-                contentType: pendingExportContentType,
-                defaultFilename: pendingExportFilename
-            ) { result in
-                pendingExportDocument = nil
-                switch result {
-                case .success(let url):
-                    importExportStatus = L10n("settings.export.exported_to_fmt", url.lastPathComponent)
-                case .failure(let error):
-                    importExportStatus = L10n("settings.export.canceled_failed_fmt", error.localizedDescription)
-                }
-            }
-            .task {
-                await model.refreshAutoFillStatus()
-                await refreshSettingsLocalVaults()
-            }
-            .onChange(of: model.account?.server) {
-                Task { await refreshSettingsLocalVaults() }
-            }
-            .onChange(of: importCommitInProgress) {
-                if !importCommitInProgress {
-                    Task { await refreshSettingsLocalVaults() }
-                }
-            }
-            .modifier(DeleteLocalVaultAlert(entry: $pendingDeleteLocalVault) { target in
-                Task {
-                    let deletingCurrent = managedLocalVaultEntry?.id == target.id
-                    do {
-                        try await model.deleteLocalVaultFile(target)
-                        await refreshSettingsLocalVaults()
-                        if deletingCurrent && isModal {
-                            dismiss()
-                        }
-                    } catch {
-                        localVaultDeleteError = error.localizedDescription
-                        await refreshSettingsLocalVaults()
-                    }
-                }
-            })
-            .modifier(DeleteLocalVaultErrorAlert(error: $localVaultDeleteError))
-            .modifier(AutoFillGuidanceAlert(message: $autoFillGuidanceMessage))
+    }
+    #endif
+
+    @ViewBuilder
+    private func applyPINAlert<V: View>(to view: V) -> some View {
+        view
             .alert(L10n("auth.set_pin_title_fmt", pinLengthChoice.rawValue), isPresented: $promptingPIN) {
                 SecureField(L10n("auth.pin_field_fmt", pinLengthChoice.rawValue), text: $pinDraft)
                     .keyboardType(.numberPad)
@@ -3746,7 +3914,6 @@ private struct MobileSettingsSheet: View {
             } message: {
                 Text(L10n("auth.pin_setup_message_fmt", pinLengthChoice.rawValue))
             }
-        }
     }
 
     @ViewBuilder
@@ -6558,6 +6725,7 @@ private struct MobileEditSheet: View {
         }
     }
 }
+#endif
 
 private struct MobileVaultExportDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.data, .json] }
@@ -6708,4 +6876,3 @@ private struct MobileMarkdownNoteText: View {
         return attributed
     }
 }
-#endif

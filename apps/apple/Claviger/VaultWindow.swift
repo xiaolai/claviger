@@ -682,7 +682,7 @@ struct VaultWindow: View {
         default: return []
         }
         let items = model.allWorkspaceInactiveItems.filter { $0.item.state == state }
-        let tokens = ItemSummary.searchTokens(from: search)
+        let tokens = ItemSummary.searchTokens(from: ItemSummary.strippingLifecycleOperators(from: search))
         guard !tokens.isEmpty else { return items }
         return items.filter { entry in
             tokens.allSatisfy { token in
@@ -1373,7 +1373,8 @@ struct VaultWindow: View {
     @ViewBuilder
     private var crossScopeRecoveryFooter: some View {
         let buckets = omniResponse.buckets
-        let extraAll = (sidebar != .all || model.workspaceScope != .allVaults)
+        let allowAllItemsRecovery = !ItemSummary.explicitLifecycleTargetsInactive(in: search)
+        let extraAll = allowAllItemsRecovery && (sidebar != .all || model.workspaceScope != .allVaults)
             ? max(0, buckets.allVaultCount - displayedItems.count)
             : 0
         if extraAll > 0 || buckets.archiveCount > 0 || buckets.trashCount > 0 {
@@ -1404,6 +1405,10 @@ struct VaultWindow: View {
     }
 
     private func recoverToCrossScope(_ target: SidebarDestination) {
+        let strippedSearch = ItemSummary.strippingLifecycleOperators(from: search)
+        if strippedSearch != search {
+            search = strippedSearch
+        }
         if model.workspaceScope != .allVaults {
             model.setWorkspaceScope(.allVaults)
         }
