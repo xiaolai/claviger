@@ -527,7 +527,11 @@ private final class MobileSession {
             details: details,
             additionalDraftFields: draftFields
         ) {
-            return matched
+            if vault?.items.contains(where: { $0.id == matched }) == true {
+                return matched
+            }
+            alert = L10n("vault.error.item_save_failed")
+            return nil
         }
         alert = L10n("vault.error.create_unconfirmed")
         return nil
@@ -651,12 +655,14 @@ private final class MobileSession {
                 let pilot = error as? PilotError
                 if pilot == .reauthenticate || pilot == .unsupportedPolicy {
                     try? await core.logOut()
+                    guard version == generation, !Task.isCancelled else { throw error }
                     lock()
                 } else if let latest = try? await core.presentation() {
                     guard version == generation, !Task.isCancelled else { throw error }
                     vault = latest
                     scheduleCredentialIndexing(for: latest)
                 } else {
+                    guard version == generation, !Task.isCancelled else { throw error }
                     lock()
                 }
             }
@@ -5894,7 +5900,7 @@ private struct MobileCreateSheet: View {
                     notes: verifyDraft.notes,
                     details: verifyDraft.details,
                     totp: verifyDraft.totp
-                ) {
+                ), (model.vault ?? vault).items.contains(where: { $0.id == savedID }) {
                     submittedDraftSnapshot = nil
                     createdItemID = savedID
                     unconfirmedCreationBlocked = false
@@ -5921,7 +5927,9 @@ private struct MobileCreateSheet: View {
                         break
                     }
                 } else {
-                    unconfirmedCreationBlocked = true
+                    submittedDraftSnapshot = nil
+                    unconfirmedCreationBlocked = false
+                    reconciledOtherDraftBlocked = true
                 }
             case .available:
                 submittedDraftSnapshot = nil
