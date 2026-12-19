@@ -1,14 +1,20 @@
 #include <gtk/gtk.h>
 #include <gdk/gdkkeysyms.h>
+#include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include "ClavigerAutoLock.h"
+#include "ClavigerBrandIcons.h"
 #include "ClavigerDesktop.h"
 #include "ClavigerDesktopCache.h"
 #include "ClavigerI18n.h"
 #include "ClavigerMetadata.h"
 #include "ClavigerQuickAccess.h"
+#include "pin_cache.h"
 
 #define CLAVIGER_APPLICATION_ID "org.claviger.Claviger"
+static const double CLAVIGER_PI = 3.14159265358979323846;
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
 #include "ClavigerDesktopFixture.h"
 #endif
@@ -19,6 +25,7 @@ typedef struct {
     GtkWidget *health, *health_window;
     GtkWidget *import_btn, *import_dialog, *empty_import_box;
     GtkWidget *generator_btn, *export_btn, *generator_window, *export_dialog, *folder_bar;
+    GtkWidget *autolock_selector, *pin_setup_btn, *pin_unlock_btn, *pin_dialog, *passkey_dialog;
     GtkFileChooserNative *import_picker, *export_picker;
     int pending_export_format;
     GtkWidget *qa_window, *qa_search, *qa_rows, *qa_hint;
@@ -44,7 +51,9 @@ typedef struct {
     size_t picker_item, picker_attachment;
     gboolean downloading;
     ClavigerDesktopVault *vault;
-    guint generation, hidden_fields, idle, clipboard_clear;
+    ClavigerAutoLockState autolock;
+    guint generation, hidden_fields, autolock_tick, clipboard_clear;
+    unsigned pin_failed_attempts;
     char *clipboard_secret;
     gboolean pending, smoke, offline, local_vault, keep_cache, locked;
     int smoke_result;
@@ -68,11 +77,15 @@ typedef struct {
 #endif
 } Login;
 
+static void shred_bytes(void *memory, size_t length) {
+    if (!memory || !length) return;
+    volatile unsigned char *bytes = (volatile unsigned char *)memory;
+    while (length--) *bytes++ = 0;
+}
+
 static void shred(char *value) {
     if (!value) return;
-    volatile unsigned char *bytes = (volatile unsigned char *)value;
-    size_t length = strlen(value);
-    while (length--) *bytes++ = 0;
+    shred_bytes(value, strlen(value));
     g_free(value);
 }
 
@@ -101,6 +114,13 @@ static const char *failure(int status) {
 }
 
 static void activity(App *app);
+static void reset_autolock_timer(App *app);
+static void set_autolock_timeout(App *app, uint64_t timeout_secs);
+static void append_passkey_section(App *app, size_t index);
+static void begin_passkey_create(GtkWidget *button, gpointer data);
+static void begin_passkey_assert(GtkWidget *button, gpointer data);
+static void begin_pin_setup(GtkWidget *button, gpointer data);
+static void begin_pin_unlock(GtkWidget *button, gpointer data);
 static gboolean detail_field_is_secret(const char *key);
 
 typedef struct {
@@ -392,6 +412,8 @@ static void visibility(App *app) {
     gtk_widget_set_visible(app->content, active);
     gtk_widget_set_visible(app->lock, active);
     gtk_widget_set_visible(app->health, active);
+    if (app->autolock_selector) gtk_widget_set_visible(app->autolock_selector, active);
+    if (app->pin_setup_btn) gtk_widget_set_visible(app->pin_setup_btn, active && !app->local_vault);
     if (app->generator_btn) gtk_widget_set_visible(app->generator_btn, active);
     if (app->export_btn) {
         gtk_widget_set_visible(app->export_btn, active);
@@ -438,6 +460,10 @@ static void lock(App *app) {
     if (gen_win) gtk_window_destroy(GTK_WINDOW(gen_win));
     GtkWidget *exp_dlg = g_steal_pointer(&app->export_dialog);
     if (exp_dlg) gtk_window_destroy(GTK_WINDOW(exp_dlg));
+    GtkWidget *pin_dlg = g_steal_pointer(&app->pin_dialog);
+    if (pin_dlg) gtk_window_destroy(GTK_WINDOW(pin_dlg));
+    GtkWidget *pk_dlg = g_steal_pointer(&app->passkey_dialog);
+    if (pk_dlg) gtk_window_destroy(GTK_WINDOW(pk_dlg));
     app->local_vault = FALSE;
     GtkWidget *import_dialog = g_steal_pointer(&app->import_dialog);
     if (import_dialog) gtk_window_destroy(GTK_WINDOW(import_dialog));
@@ -473,9 +499,10 @@ static void lock(App *app) {
     gtk_drop_down_set_selected(GTK_DROP_DOWN(app->states), 0);
 #endif
     if (app->hidden_fields) g_source_remove(app->hidden_fields);
-    if (app->idle) g_source_remove(app->idle);
+    if (app->autolock_tick) g_source_remove(app->autolock_tick);
     app->hidden_fields = 0;
-    app->idle = 0;
+    app->autolock_tick = 0;
+    app->autolock.locked = true;
     gtk_editable_set_text(GTK_EDITABLE(app->password), "");
     gtk_editable_set_text(GTK_EDITABLE(app->otp), "");
     gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
@@ -490,17 +517,62 @@ static void lock(App *app) {
     visibility(app);
 }
 
-static gboolean expire_idle(gpointer data) {
+static uint64_t autolock_now_secs(void) {
+    return (uint64_t)(g_get_monotonic_time() / G_USEC_PER_SEC);
+}
+
+static gboolean autolock_tick_cb(gpointer data) {
     App *app = data;
-    app->idle = 0;
-    lock(app);
-    return G_SOURCE_REMOVE;
+    if (!app->vault) {
+        app->autolock_tick = 0;
+        return G_SOURCE_REMOVE;
+    }
+    if (claviger_autolock_is_expired(&app->autolock, autolock_now_secs())) {
+        app->autolock_tick = 0;
+        lock(app);
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void reset_autolock_timer(App *app) {
+    if (!app || !app->vault) return;
+    app->autolock.locked = false;
+    claviger_autolock_touch(&app->autolock, autolock_now_secs());
+    if (app->autolock_tick) {
+        g_source_remove(app->autolock_tick);
+        app->autolock_tick = 0;
+    }
+    if (app->autolock.timeout_secs != (uint64_t)CLAVIGER_AUTOLOCK_NEVER) {
+        app->autolock_tick = g_timeout_add_seconds(5, autolock_tick_cb, app);
+    }
+}
+
+static void set_autolock_timeout(App *app, uint64_t timeout_secs) {
+    if (!app) return;
+    claviger_autolock_set_timeout(&app->autolock, timeout_secs);
+    reset_autolock_timer(app);
+}
+
+static void on_autolock_selected(GObject *source, GParamSpec *property, gpointer data) {
+    (void)property;
+    App *app = data;
+    static const uint64_t presets[] = {
+        CLAVIGER_AUTOLOCK_1_MIN,
+        CLAVIGER_AUTOLOCK_5_MIN,
+        CLAVIGER_AUTOLOCK_15_MIN,
+        CLAVIGER_AUTOLOCK_30_MIN,
+        CLAVIGER_AUTOLOCK_1_HOUR,
+        CLAVIGER_AUTOLOCK_NEVER
+    };
+    guint sel = gtk_drop_down_get_selected(GTK_DROP_DOWN(source));
+    if (sel < G_N_ELEMENTS(presets)) {
+        set_autolock_timeout(app, presets[sel]);
+    }
 }
 
 static void activity(App *app) {
-    if (!app->vault) return;
-    if (app->idle) g_source_remove(app->idle);
-    app->idle = g_timeout_add_seconds(300, expire_idle, app);
+    reset_autolock_timer(app);
 }
 
 static size_t selection(App *app) {
@@ -546,6 +618,7 @@ static void describe(App *app) {
     char *value = index == SIZE_MAX ? NULL : claviger_desktop_detail_layout(app->vault, index, NULL);
     output(app, value ? value : "Select a vault item.");
     claviger_desktop_free(value);
+    append_passkey_section(app, index);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     int state = claviger_desktop_lifecycle_state(app->vault, index);
     int view_state = (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(app->states)) + VAULT_ACTIVE;
@@ -575,14 +648,300 @@ static void describe(App *app) {
 #endif
 }
 
+typedef struct {
+    uint32_t hex_rgb;
+    char initial;
+    const char *svg_path;
+} BrandBadgeData;
+
+static const char *svg_skip_ws(const char *p) {
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ',') ++p;
+    return p;
+}
+
+static gboolean svg_read_num(const char **pp, double *out) {
+    const char *p = svg_skip_ws(*pp);
+    if (!*p) return FALSE;
+    char *end = NULL;
+    double val = g_ascii_strtod(p, &end);
+    if (end == p) return FALSE;
+    *pp = end;
+    *out = val;
+    return TRUE;
+}
+
+static gboolean svg_read_flag(const char **pp, int *out) {
+    const char *p = svg_skip_ws(*pp);
+    if (*p != '0' && *p != '1') return FALSE;
+    *out = (*p == '1') ? 1 : 0;
+    *pp = p + 1;
+    return TRUE;
+}
+
+static gboolean draw_svg_path_cairo(cairo_t *cr, const char *d) {
+    if (!d || !*d) return FALSE;
+    const char *p = d;
+    char cmd = 0;
+    double cx = 0.0, cy = 0.0, sx = 0.0, sy = 0.0;
+    double cpx = 0.0, cpy = 0.0;
+    char prev_cmd = 0;
+    gboolean drew = FALSE;
+
+    while (*(p = svg_skip_ws(p))) {
+        if (g_ascii_isalpha(*p)) {
+            cmd = *p++;
+        } else if (!cmd) {
+            break;
+        }
+        gboolean rel = g_ascii_islower(cmd) != 0;
+        char upper = (char)g_ascii_toupper(cmd);
+        if (upper == 'Z') {
+            cairo_close_path(cr);
+            cx = sx;
+            cy = sy;
+            prev_cmd = upper;
+            cmd = 0;
+            continue;
+        }
+        if (upper == 'M') {
+            double x, y;
+            if (!svg_read_num(&p, &x) || !svg_read_num(&p, &y)) break;
+            if (rel) { x += cx; y += cy; }
+            cairo_move_to(cr, x, y);
+            cx = sx = x;
+            cy = sy = y;
+            drew = TRUE;
+            prev_cmd = 'M';
+            cmd = rel ? 'l' : 'L';
+        } else if (upper == 'L') {
+            double x, y;
+            if (!svg_read_num(&p, &x) || !svg_read_num(&p, &y)) break;
+            if (rel) { x += cx; y += cy; }
+            cairo_line_to(cr, x, y);
+            cx = x; cy = y;
+            drew = TRUE;
+            prev_cmd = 'L';
+        } else if (upper == 'H') {
+            double x;
+            if (!svg_read_num(&p, &x)) break;
+            if (rel) x += cx;
+            cairo_line_to(cr, x, cy);
+            cx = x;
+            drew = TRUE;
+            prev_cmd = 'H';
+        } else if (upper == 'V') {
+            double y;
+            if (!svg_read_num(&p, &y)) break;
+            if (rel) y += cy;
+            cairo_line_to(cr, cx, y);
+            cy = y;
+            drew = TRUE;
+            prev_cmd = 'V';
+        } else if (upper == 'C') {
+            double x1, y1, x2, y2, x, y;
+            if (!svg_read_num(&p, &x1) || !svg_read_num(&p, &y1) ||
+                !svg_read_num(&p, &x2) || !svg_read_num(&p, &y2) ||
+                !svg_read_num(&p, &x)  || !svg_read_num(&p, &y)) break;
+            if (rel) { x1 += cx; y1 += cy; x2 += cx; y2 += cy; x += cx; y += cy; }
+            cairo_curve_to(cr, x1, y1, x2, y2, x, y);
+            cpx = x2; cpy = y2;
+            cx = x; cy = y;
+            drew = TRUE;
+            prev_cmd = 'C';
+        } else if (upper == 'S') {
+            double x2, y2, x, y;
+            if (!svg_read_num(&p, &x2) || !svg_read_num(&p, &y2) ||
+                !svg_read_num(&p, &x)  || !svg_read_num(&p, &y)) break;
+            double x1 = (prev_cmd == 'C' || prev_cmd == 'S') ? (2.0 * cx - cpx) : cx;
+            double y1 = (prev_cmd == 'C' || prev_cmd == 'S') ? (2.0 * cy - cpy) : cy;
+            if (rel) { x2 += cx; y2 += cy; x += cx; y += cy; }
+            cairo_curve_to(cr, x1, y1, x2, y2, x, y);
+            cpx = x2; cpy = y2;
+            cx = x; cy = y;
+            drew = TRUE;
+            prev_cmd = 'S';
+        } else if (upper == 'Q') {
+            double qx, qy, x, y;
+            if (!svg_read_num(&p, &qx) || !svg_read_num(&p, &qy) ||
+                !svg_read_num(&p, &x)  || !svg_read_num(&p, &y)) break;
+            if (rel) { qx += cx; qy += cy; x += cx; y += cy; }
+            double x1 = cx + (2.0 / 3.0) * (qx - cx);
+            double y1 = cy + (2.0 / 3.0) * (qy - cy);
+            double x2 = x  + (2.0 / 3.0) * (qx - x);
+            double y2 = y  + (2.0 / 3.0) * (qy - y);
+            cairo_curve_to(cr, x1, y1, x2, y2, x, y);
+            cpx = qx; cpy = qy;
+            cx = x; cy = y;
+            drew = TRUE;
+            prev_cmd = 'Q';
+        } else if (upper == 'T') {
+            double x, y;
+            if (!svg_read_num(&p, &x) || !svg_read_num(&p, &y)) break;
+            double qx = (prev_cmd == 'Q' || prev_cmd == 'T') ? (2.0 * cx - cpx) : cx;
+            double qy = (prev_cmd == 'Q' || prev_cmd == 'T') ? (2.0 * cy - cpy) : cy;
+            if (rel) { x += cx; y += cy; }
+            double x1 = cx + (2.0 / 3.0) * (qx - cx);
+            double y1 = cy + (2.0 / 3.0) * (qy - cy);
+            double x2 = x  + (2.0 / 3.0) * (qx - x);
+            double y2 = y  + (2.0 / 3.0) * (qy - y);
+            cairo_curve_to(cr, x1, y1, x2, y2, x, y);
+            cpx = qx; cpy = qy;
+            cx = x; cy = y;
+            drew = TRUE;
+            prev_cmd = 'T';
+        } else if (upper == 'A') {
+            double rx, ry, rot, x, y;
+            int large_arc, sweep;
+            if (!svg_read_num(&p, &rx) || !svg_read_num(&p, &ry) ||
+                !svg_read_num(&p, &rot) || !svg_read_flag(&p, &large_arc) ||
+                !svg_read_flag(&p, &sweep) || !svg_read_num(&p, &x) ||
+                !svg_read_num(&p, &y)) break;
+            if (rel) { x += cx; y += cy; }
+            rx = fabs(rx);
+            ry = fabs(ry);
+            if (rx < 1e-6 || ry < 1e-6 || (fabs(x - cx) < 1e-6 && fabs(y - cy) < 1e-6)) {
+                cairo_line_to(cr, x, y);
+            } else {
+                double rad = rot * (CLAVIGER_PI / 180.0);
+                double cos_r = cos(rad), sin_r = sin(rad);
+                double dx2 = (cx - x) * 0.5, dy2 = (cy - y) * 0.5;
+                double x1p = cos_r * dx2 + sin_r * dy2;
+                double y1p = -sin_r * dx2 + cos_r * dy2;
+                double lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+                if (lam > 1.0) {
+                    double s = sqrt(lam);
+                    rx *= s;
+                    ry *= s;
+                }
+                double num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+                double den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+                double coef = den > 1e-12 ? sqrt(fmax(0.0, num / den)) : 0.0;
+                if (large_arc == sweep) coef = -coef;
+                double cxp = coef * (rx * y1p / ry);
+                double cyp = coef * (-ry * x1p / rx);
+                double mcx = cos_r * cxp - sin_r * cyp + (cx + x) * 0.5;
+                double mcy = sin_r * cxp + cos_r * cyp + (cy + y) * 0.5;
+                double ux = (x1p - cxp) / rx, uy = (y1p - cyp) / ry;
+                double vx = (-x1p - cxp) / rx, vy = (-y1p - cyp) / ry;
+                double theta1 = atan2(uy, ux);
+                double dtheta = atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+                if (!sweep && dtheta > 0.0) dtheta -= 2.0 * CLAVIGER_PI;
+                if (sweep && dtheta < 0.0) dtheta += 2.0 * CLAVIGER_PI;
+                int segs = (int)ceil(fabs(dtheta) / (CLAVIGER_PI * 0.5));
+                if (segs < 1) segs = 1;
+                double delta = dtheta / (double)segs;
+                double alpha = (4.0 / 3.0) * tan(delta * 0.25);
+                for (int s = 0; s < segs; ++s) {
+                    double t1 = theta1 + (double)s * delta;
+                    double t2 = t1 + delta;
+                    double ct1 = cos(t1), st1 = sin(t1);
+                    double ct2 = cos(t2), st2 = sin(t2);
+                    double p1x = ct1 - alpha * st1, p1y = st1 + alpha * ct1;
+                    double p2x = ct2 + alpha * st2, p2y = st2 - alpha * ct2;
+                    double ex1 = mcx + cos_r * (rx * p1x) - sin_r * (ry * p1y);
+                    double ey1 = mcy + sin_r * (rx * p1x) + cos_r * (ry * p1y);
+                    double ex2 = mcx + cos_r * (rx * p2x) - sin_r * (ry * p2y);
+                    double ey2 = mcy + sin_r * (rx * p2x) + cos_r * (ry * p2y);
+                    double ex  = mcx + cos_r * (rx * ct2) - sin_r * (ry * st2);
+                    double ey  = mcy + sin_r * (rx * ct2) + cos_r * (ry * st2);
+                    cairo_curve_to(cr, ex1, ey1, ex2, ey2, ex, ey);
+                }
+            }
+            cx = x; cy = y;
+            drew = TRUE;
+            prev_cmd = 'A';
+        } else {
+            break;
+        }
+    }
+    return drew;
+}
+
+static void draw_brand_badge(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer user_data) {
+    (void)area;
+    const BrandBadgeData *bd = user_data;
+    if (!bd || width <= 0 || height <= 0) return;
+
+    double w = (double)width;
+    double h = (double)height;
+    double r = 6.0;
+    if (r > w * 0.5) r = w * 0.5;
+    if (r > h * 0.5) r = h * 0.5;
+
+    double red   = (double)((bd->hex_rgb >> 16) & 0xFFu) / 255.0;
+    double green = (double)((bd->hex_rgb >> 8)  & 0xFFu) / 255.0;
+    double blue  = (double)(bd->hex_rgb         & 0xFFu) / 255.0;
+
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, w - r, r, r, -CLAVIGER_PI * 0.5, 0.0);
+    cairo_arc(cr, w - r, h - r, r, 0.0, CLAVIGER_PI * 0.5);
+    cairo_arc(cr, r, h - r, r, CLAVIGER_PI * 0.5, CLAVIGER_PI);
+    cairo_arc(cr, r, r, r, CLAVIGER_PI, CLAVIGER_PI * 1.5);
+    cairo_close_path(cr);
+    cairo_set_source_rgb(cr, red, green, blue);
+    cairo_fill(cr);
+
+    /* Pick high-contrast foreground for SVG glyph or monogram. */
+    double lum = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    double fg = lum > 0.62 ? 0.12 : 1.0;
+    cairo_set_source_rgb(cr, fg, fg, fg);
+
+    if (bd->svg_path && bd->svg_path[0] != '\0') {
+        cairo_save(cr);
+        double pad = w * 0.20;
+        double scale = (w - 2.0 * pad) / 24.0;
+        cairo_translate(cr, pad, (h - 24.0 * scale) * 0.5);
+        cairo_scale(cr, scale, scale);
+        cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+        if (draw_svg_path_cairo(cr, bd->svg_path)) {
+            cairo_fill(cr);
+            cairo_restore(cr);
+            return;
+        }
+        cairo_restore(cr);
+    }
+
+    char mono[2] = { bd->initial ? bd->initial : '?', '\0' };
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    cairo_set_font_size(cr, h * 0.52);
+    cairo_text_extents_t ext;
+    cairo_text_extents(cr, mono, &ext);
+    double tx = (w - ext.width) * 0.5 - ext.x_bearing;
+    double ty = (h - ext.height) * 0.5 - ext.y_bearing;
+    cairo_move_to(cr, tx, ty);
+    cairo_show_text(cr, mono);
+}
+
 static void append_vault_row(App *app, size_t index, const char *title) {
+    char *uri = claviger_desktop_primary_uri(app->vault, index);
+    ClavigerBrandIcon icon = claviger_brand_icon_resolve(uri, title);
+    claviger_desktop_free(uri);
+
     GtkWidget *row = gtk_list_box_row_new();
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_margin_top(box, 5);
+    gtk_widget_set_margin_bottom(box, 5);
+    gtk_widget_set_margin_start(box, 4);
+    gtk_widget_set_margin_end(box, 4);
+
+    GtkWidget *badge = gtk_drawing_area_new();
+    gtk_widget_set_size_request(badge, 24, 24);
+    gtk_widget_set_valign(badge, GTK_ALIGN_CENTER);
+    BrandBadgeData *bd = g_new0(BrandBadgeData, 1);
+    bd->hex_rgb = icon.hex_rgb;
+    bd->initial = icon.initial;
+    bd->svg_path = icon.svg_path;
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(badge), draw_brand_badge, bd, g_free);
+    gtk_box_append(GTK_BOX(box), badge);
+
     GtkWidget *label = gtk_label_new(title);
     gtk_label_set_xalign(GTK_LABEL(label), 0);
     gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-    gtk_widget_set_margin_top(label, 7);
-    gtk_widget_set_margin_bottom(label, 7);
-    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+    gtk_widget_set_hexpand(label, TRUE);
+    gtk_box_append(GTK_BOX(box), label);
+
+    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
+    g_object_set_data(G_OBJECT(row), "claviger-title-label", label);
     g_object_set_data(G_OBJECT(row), "vault-index", GSIZE_TO_POINTER(index + 1));
     gtk_list_box_append(GTK_LIST_BOX(app->rows), row);
 }
@@ -1068,7 +1427,9 @@ static void begin_edit(GtkWidget *button, gpointer data) {
 static void list_scope_changed(GObject *source, GParamSpec *property, gpointer data) {
     (void)source;
     (void)property;
-    populate(data);
+    App *app = data;
+    populate(app);
+    reset_autolock_timer(app);
 }
 
 static void begin_sign_in(GtkWidget *button, gpointer data) {
@@ -1671,9 +2032,11 @@ static void forget_offline(GtkWidget *button, gpointer data) {
 static gboolean hide_values(gpointer data) {
     App *app = data;
     app->hidden_fields = 0;
-    char *value = claviger_desktop_detail_layout(app->vault, selection(app), NULL);
+    size_t index = selection(app);
+    char *value = claviger_desktop_detail_layout(app->vault, index, NULL);
     output(app, value ? value : "Select a vault item.");
     claviger_desktop_free(value);
+    append_passkey_section(app, index);
     return G_SOURCE_REMOVE;
 }
 
@@ -1690,6 +2053,7 @@ static void disclose(GtkWidget *button, gpointer data) {
     if (value) {
         output(app, value);
         claviger_desktop_free(value);
+        append_passkey_section(app, index);
         if (app->hidden_fields) g_source_remove(app->hidden_fields);
         app->hidden_fields = g_timeout_add_seconds(15, hide_values, app);
     } else {
@@ -2460,7 +2824,7 @@ static int fixture_matches(App *app, const char *needle) {
 
 static gboolean fixture_select(App *app, const char *name) {
     for (GtkWidget *row = gtk_widget_get_first_child(app->rows); row; row = gtk_widget_get_next_sibling(row)) {
-        GtkWidget *label = gtk_list_box_row_get_child(GTK_LIST_BOX_ROW(row));
+        GtkWidget *label = g_object_get_data(G_OBJECT(row), "claviger-title-label");
         if (GTK_IS_LABEL(label) && !strcmp(gtk_label_get_text(GTK_LABEL(label)), name)) {
             gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
             return TRUE;
@@ -3497,6 +3861,7 @@ static gboolean on_main_key_pressed(GtkEventControllerKey *controller, guint key
     (void)controller;
     (void)keycode;
     App *app = data;
+    reset_autolock_timer(app);
     if ((state & GDK_CONTROL_MASK) && keyval == GDK_KEY_backslash) {
         show_quick_access(app);
         return TRUE;
@@ -3553,6 +3918,791 @@ static void show_quick_access_clicked(GtkWidget *widget, gpointer data) {
     show_quick_access((App *)data);
 }
 
+static void on_window_pointer_pressed(GtkGestureClick *gesture, int n_press, double x, double y, gpointer data) {
+    (void)gesture;
+    (void)n_press;
+    (void)x;
+    (void)y;
+    reset_autolock_timer((App *)data);
+}
+
+/* Secret-free JSON string extractor for passkey summary objects.
+ * Never extracts or displays keyValue or userHandle. */
+static char *json_extract_string_field(const char *obj_start, const char *obj_end, const char *field) {
+    if (!obj_start || !obj_end || obj_end <= obj_start || !field || !*field) return NULL;
+    char pattern[64];
+    int n = g_snprintf(pattern, sizeof(pattern), "\"%s\"", field);
+    if (n <= 0 || (size_t)n >= sizeof(pattern)) return NULL;
+    const char *p = obj_start;
+    while (p < obj_end) {
+        const char *hit = strstr(p, pattern);
+        if (!hit || hit >= obj_end) return NULL;
+        const char *q = hit + (size_t)n;
+        while (q < obj_end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) ++q;
+        if (q < obj_end && *q == ':') {
+            ++q;
+            while (q < obj_end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) ++q;
+            if (q < obj_end && *q == '"') {
+                ++q;
+                GString *out = g_string_new("");
+                while (q < obj_end && *q != '"') {
+                    if (*q == '\\' && q + 1 < obj_end) {
+                        ++q;
+                        switch (*q) {
+                            case '"':  g_string_append_c(out, '"'); break;
+                            case '\\': g_string_append_c(out, '\\'); break;
+                            case '/':  g_string_append_c(out, '/'); break;
+                            case 'n':  g_string_append_c(out, '\n'); break;
+                            case 'r':  g_string_append_c(out, '\r'); break;
+                            case 't':  g_string_append_c(out, '\t'); break;
+                            default:   g_string_append_c(out, *q); break;
+                        }
+                    } else {
+                        g_string_append_c(out, *q);
+                    }
+                    ++q;
+                }
+                return g_string_free(out, FALSE);
+            }
+            return NULL;
+        }
+        p = hit + (size_t)n;
+    }
+    return NULL;
+}
+
+static gboolean detail_requires_reprompt(const char *detail_text) {
+    if (!detail_text || !*detail_text) return FALSE;
+    return strstr(detail_text, "Master password reprompt") != NULL ||
+           strstr(detail_text, "Password: Hidden") != NULL;
+}
+
+static char *extract_host_from_uri(const char *uri) {
+    if (!uri || !*uri) return NULL;
+    const char *p = strstr(uri, "://");
+    p = p ? p + 3 : uri;
+    const char *end = p;
+    while (*end && *end != '/' && *end != ':' && *end != '?' && *end != '#') ++end;
+    if (end <= p) return NULL;
+    return g_strndup(p, (gsize)(end - p));
+}
+
+typedef struct {
+    App *app;
+    size_t item;
+    gboolean is_assert;
+    GtkWidget *dialog;
+    GtkWidget *cred_id;
+    GtkWidget *origin;
+    GtkWidget *rp_id;
+    GtkWidget *rp_name;
+    GtkWidget *user_name;
+    GtkWidget *user_display;
+    GtkWidget *challenge;
+    GtkWidget *password;
+    GtkWidget *error_label;
+} PasskeyDialogCtx;
+
+static void free_passkey_dialog(gpointer data) {
+    PasskeyDialogCtx *ctx = data;
+    if (ctx->app && ctx->app->passkey_dialog == ctx->dialog) {
+        ctx->app->passkey_dialog = NULL;
+    }
+    g_free(ctx);
+}
+
+static gboolean passkey_dialog_close_requested(GtkWindow *window, gpointer data) {
+    (void)window;
+    PasskeyDialogCtx *ctx = data;
+    if (ctx->password) gtk_editable_set_text(GTK_EDITABLE(ctx->password), "");
+    return FALSE;
+}
+
+static void passkey_dialog_cancel(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    PasskeyDialogCtx *ctx = data;
+    if (ctx->password) gtk_editable_set_text(GTK_EDITABLE(ctx->password), "");
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+}
+
+static void passkey_create_submit(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    PasskeyDialogCtx *ctx = data;
+    App *app = ctx->app;
+    if (!app->vault || app->pending) return;
+
+    const char *origin = gtk_editable_get_text(GTK_EDITABLE(ctx->origin));
+    const char *rp_id = gtk_editable_get_text(GTK_EDITABLE(ctx->rp_id));
+    const char *rp_name = gtk_editable_get_text(GTK_EDITABLE(ctx->rp_name));
+    const char *user_name = gtk_editable_get_text(GTK_EDITABLE(ctx->user_name));
+    const char *user_display = gtk_editable_get_text(GTK_EDITABLE(ctx->user_display));
+    const char *challenge = gtk_editable_get_text(GTK_EDITABLE(ctx->challenge));
+    char *password = g_strdup(gtk_editable_get_text(GTK_EDITABLE(ctx->password)));
+    gtk_editable_set_text(GTK_EDITABLE(ctx->password), "");
+    if (!*password) {
+        shred(password);
+        password = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
+        gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
+    }
+
+    if (detail_requires_reprompt(app->detail_text) && (!password || !*password)) {
+        shred(password);
+        gtk_label_set_text(GTK_LABEL(ctx->error_label),
+            "Enter the master password to confirm passkey creation for this protected item.");
+        gtk_widget_grab_focus(ctx->password);
+        return;
+    }
+
+    char *attestation_json = NULL;
+    int status = 0;
+    ClavigerDesktopVault *next = claviger_desktop_passkey_create(
+        app->vault, ctx->item, origin, rp_id, rp_name, user_name, user_display,
+        challenge, (password && *password) ? password : NULL, &attestation_json, &status);
+    shred(password);
+
+    if (!next) {
+        if (status == 5) {
+            gtk_label_set_text(GTK_LABEL(ctx->error_label),
+                "Enter the master password to confirm passkey creation for this protected item.");
+            gtk_widget_grab_focus(ctx->password);
+        } else {
+            gtk_label_set_text(GTK_LABEL(ctx->error_label),
+                "Could not create passkey. Verify origin, RP ID, username, and challenge.");
+        }
+        claviger_desktop_free(attestation_json);
+        return;
+    }
+
+    claviger_desktop_close(app->vault);
+    app->vault = next;
+    if (app->keep_cache && !app->local_vault) {
+        desktop_cache_save(
+            gtk_editable_get_text(GTK_EDITABLE(app->server)),
+            gtk_editable_get_text(GTK_EDITABLE(app->email)), app->vault);
+    }
+    if (attestation_json) {
+        copy_qa_secret_to_clipboard(app, attestation_json, "Passkey attestation");
+        shred_bytes(attestation_json, strlen(attestation_json));
+        claviger_desktop_free(attestation_json);
+    }
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+    populate(app);
+    describe(app);
+    gtk_label_set_text(GTK_LABEL(app->status), "Passkey created and attestation copied to clipboard (clears in 30s).");
+    activity(app);
+}
+
+static void passkey_assert_submit(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    PasskeyDialogCtx *ctx = data;
+    App *app = ctx->app;
+    if (!app->vault || app->pending) return;
+
+    const char *cred_id = gtk_editable_get_text(GTK_EDITABLE(ctx->cred_id));
+    const char *origin = gtk_editable_get_text(GTK_EDITABLE(ctx->origin));
+    const char *rp_id = gtk_editable_get_text(GTK_EDITABLE(ctx->rp_id));
+    const char *challenge = gtk_editable_get_text(GTK_EDITABLE(ctx->challenge));
+    char *password = g_strdup(gtk_editable_get_text(GTK_EDITABLE(ctx->password)));
+    gtk_editable_set_text(GTK_EDITABLE(ctx->password), "");
+    if (!*password) {
+        shred(password);
+        password = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
+        gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
+    }
+
+    if (detail_requires_reprompt(app->detail_text) && (!password || !*password)) {
+        shred(password);
+        gtk_label_set_text(GTK_LABEL(ctx->error_label),
+            "Enter the master password to confirm passkey assertion for this protected item.");
+        gtk_widget_grab_focus(ctx->password);
+        return;
+    }
+
+    int status = 0;
+    char *assertion_json = claviger_desktop_passkey_assert(
+        app->vault, ctx->item, (cred_id && *cred_id) ? cred_id : NULL,
+        origin, rp_id, challenge, (password && *password) ? password : NULL, &status);
+    shred(password);
+
+    if (!assertion_json) {
+        if (status == 5) {
+            gtk_label_set_text(GTK_LABEL(ctx->error_label),
+                "Enter the master password to confirm passkey assertion for this protected item.");
+            gtk_widget_grab_focus(ctx->password);
+        } else {
+            gtk_label_set_text(GTK_LABEL(ctx->error_label),
+                "Could not sign passkey assertion. Verify credential ID, origin, RP ID, and challenge.");
+        }
+        return;
+    }
+
+    copy_qa_secret_to_clipboard(app, assertion_json, "Passkey assertion");
+    shred_bytes(assertion_json, strlen(assertion_json));
+    claviger_desktop_free(assertion_json);
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+    gtk_label_set_text(GTK_LABEL(app->status), "Passkey assertion copied to clipboard (clears in 30s).");
+    activity(app);
+}
+
+static void begin_passkey_create(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    size_t item = selection(app);
+    if (!app->vault || app->pending || item == SIZE_MAX) return;
+    if (app->passkey_dialog) {
+        gtk_window_destroy(GTK_WINDOW(app->passkey_dialog));
+        app->passkey_dialog = NULL;
+    }
+
+    GtkWidget *win = gtk_window_new();
+    app->passkey_dialog = win;
+    gtk_window_set_title(GTK_WINDOW(win), "Create Passkey");
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(win), 420, -1);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+
+    PasskeyDialogCtx *ctx = g_new0(PasskeyDialogCtx, 1);
+    ctx->app = app;
+    ctx->item = item;
+    ctx->is_assert = FALSE;
+    ctx->dialog = win;
+    ctx->origin = entry("Origin (e.g. https://example.com)", FALSE);
+    ctx->rp_id = entry("Relying Party ID (e.g. example.com)", FALSE);
+    ctx->rp_name = entry("Relying Party Name (optional)", FALSE);
+    ctx->user_name = entry("Username", FALSE);
+    ctx->user_display = entry("Display Name (optional)", FALSE);
+    ctx->challenge = entry("Challenge (base64url)", FALSE);
+    ctx->password = entry("Master password (required if reprompt is enabled)", TRUE);
+    ctx->error_label = gtk_label_new("");
+    gtk_label_set_wrap(GTK_LABEL(ctx->error_label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(ctx->error_label), 0);
+
+    char *uri = claviger_desktop_primary_uri(app->vault, item);
+    if (uri && *uri) {
+        gtk_editable_set_text(GTK_EDITABLE(ctx->origin), uri);
+        char *host = extract_host_from_uri(uri);
+        if (host) {
+            gtk_editable_set_text(GTK_EDITABLE(ctx->rp_id), host);
+            g_free(host);
+        }
+    }
+    claviger_desktop_free(uri);
+
+    gtk_box_append(GTK_BOX(box), ctx->origin);
+    gtk_box_append(GTK_BOX(box), ctx->rp_id);
+    gtk_box_append(GTK_BOX(box), ctx->rp_name);
+    gtk_box_append(GTK_BOX(box), ctx->user_name);
+    gtk_box_append(GTK_BOX(box), ctx->user_display);
+    gtk_box_append(GTK_BOX(box), ctx->challenge);
+    gtk_box_append(GTK_BOX(box), ctx->password);
+    gtk_box_append(GTK_BOX(box), ctx->error_label);
+
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(bar, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(box), bar);
+    button(bar, "Cancel", G_CALLBACK(passkey_dialog_cancel), ctx);
+    GtkWidget *ok = button(bar, "Create Passkey", G_CALLBACK(passkey_create_submit), ctx);
+    gtk_widget_add_css_class(ok, "suggested-action");
+    gtk_window_set_default_widget(GTK_WINDOW(win), ok);
+
+    g_object_set_data_full(G_OBJECT(win), "passkey-ctx", ctx, free_passkey_dialog);
+    g_signal_connect(win, "close-request", G_CALLBACK(passkey_dialog_close_requested), ctx);
+    gtk_window_present(GTK_WINDOW(win));
+    gtk_widget_grab_focus(ctx->user_name);
+    activity(app);
+}
+
+static void begin_passkey_assert(GtkWidget *btn, gpointer data) {
+    App *app = data;
+    size_t item = selection(app);
+    if (!app->vault || app->pending || item == SIZE_MAX) return;
+    if (claviger_desktop_passkey_count(app->vault, item) == 0) return;
+    if (app->passkey_dialog) {
+        gtk_window_destroy(GTK_WINDOW(app->passkey_dialog));
+        app->passkey_dialog = NULL;
+    }
+
+    GtkWidget *win = gtk_window_new();
+    app->passkey_dialog = win;
+    gtk_window_set_title(GTK_WINDOW(win), "Assert Passkey");
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(win), 420, -1);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+
+    PasskeyDialogCtx *ctx = g_new0(PasskeyDialogCtx, 1);
+    ctx->app = app;
+    ctx->item = item;
+    ctx->is_assert = TRUE;
+    ctx->dialog = win;
+    ctx->cred_id = entry("Credential ID (optional if unique for RP ID)", FALSE);
+    ctx->origin = entry("Origin (e.g. https://example.com)", FALSE);
+    ctx->rp_id = entry("Relying Party ID (e.g. example.com)", FALSE);
+    ctx->challenge = entry("Challenge (base64url)", FALSE);
+    ctx->password = entry("Master password (required if reprompt is enabled)", TRUE);
+    ctx->error_label = gtk_label_new("");
+    gtk_label_set_wrap(GTK_LABEL(ctx->error_label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(ctx->error_label), 0);
+
+    const char *preset_cid = btn ? g_object_get_data(G_OBJECT(btn), "pk-cred-id") : NULL;
+    const char *preset_rp = btn ? g_object_get_data(G_OBJECT(btn), "pk-rp-id") : NULL;
+    if (preset_cid && *preset_cid) gtk_editable_set_text(GTK_EDITABLE(ctx->cred_id), preset_cid);
+    if (preset_rp && *preset_rp) {
+        gtk_editable_set_text(GTK_EDITABLE(ctx->rp_id), preset_rp);
+        char *origin_guess = g_strdup_printf("https://%s", preset_rp);
+        gtk_editable_set_text(GTK_EDITABLE(ctx->origin), origin_guess);
+        g_free(origin_guess);
+    } else {
+        char *uri = claviger_desktop_primary_uri(app->vault, item);
+        if (uri && *uri) {
+            gtk_editable_set_text(GTK_EDITABLE(ctx->origin), uri);
+            char *host = extract_host_from_uri(uri);
+            if (host) {
+                gtk_editable_set_text(GTK_EDITABLE(ctx->rp_id), host);
+                g_free(host);
+            }
+        }
+        claviger_desktop_free(uri);
+    }
+
+    gtk_box_append(GTK_BOX(box), ctx->cred_id);
+    gtk_box_append(GTK_BOX(box), ctx->origin);
+    gtk_box_append(GTK_BOX(box), ctx->rp_id);
+    gtk_box_append(GTK_BOX(box), ctx->challenge);
+    gtk_box_append(GTK_BOX(box), ctx->password);
+    gtk_box_append(GTK_BOX(box), ctx->error_label);
+
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(bar, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(box), bar);
+    button(bar, "Cancel", G_CALLBACK(passkey_dialog_cancel), ctx);
+    GtkWidget *ok = button(bar, "Sign Assertion", G_CALLBACK(passkey_assert_submit), ctx);
+    gtk_widget_add_css_class(ok, "suggested-action");
+    gtk_window_set_default_widget(GTK_WINDOW(win), ok);
+
+    g_object_set_data_full(G_OBJECT(win), "passkey-ctx", ctx, free_passkey_dialog);
+    g_signal_connect(win, "close-request", G_CALLBACK(passkey_dialog_close_requested), ctx);
+    gtk_window_present(GTK_WINDOW(win));
+    gtk_widget_grab_focus(ctx->challenge);
+    activity(app);
+}
+
+static void append_passkey_section(App *app, size_t index) {
+    if (!app || !app->vault || index == SIZE_MAX) return;
+    size_t pk_count = claviger_desktop_passkey_count(app->vault, index);
+    gboolean is_login = claviger_desktop_matches_type(app->vault, index, VAULT_TYPE_LOGIN) != 0;
+    if (pk_count == 0 && !is_login) return;
+
+    gtk_box_append(GTK_BOX(app->detail), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_add_css_class(header, "claviger-detail-row");
+    char *heading_text = pk_count > 0
+        ? g_strdup_printf("Passkeys (%zu)", pk_count)
+        : g_strdup("Passkeys");
+    GtkWidget *heading = gtk_label_new(heading_text);
+    g_free(heading_text);
+    gtk_label_set_xalign(GTK_LABEL(heading), 0);
+    gtk_widget_set_hexpand(heading, TRUE);
+    gtk_widget_add_css_class(heading, "heading");
+    gtk_box_append(GTK_BOX(header), heading);
+
+    if (is_login) {
+        button(header, "Create passkey", G_CALLBACK(begin_passkey_create), app);
+    }
+    if (pk_count > 0) {
+        button(header, "Assert passkey", G_CALLBACK(begin_passkey_assert), app);
+    }
+    gtk_box_append(GTK_BOX(app->detail), header);
+
+    if (pk_count == 0) {
+        GtkWidget *none = gtk_label_new("No passkeys stored on this login.");
+        gtk_label_set_xalign(GTK_LABEL(none), 0);
+        gtk_widget_add_css_class(none, "dim-label");
+        gtk_widget_add_css_class(none, "claviger-detail-row");
+        gtk_box_append(GTK_BOX(app->detail), none);
+        return;
+    }
+
+    /* Render secret-free summaries from claviger_desktop_passkey_summary (never keyValue/userHandle). */
+    char *summary_json = claviger_desktop_passkey_summary(app->vault, index);
+    if (!summary_json) return;
+
+    const char *cursor = summary_json;
+    while ((cursor = strchr(cursor, '{')) != NULL) {
+        const char *end = strchr(cursor, '}');
+        if (!end) break;
+        char *rp_name = json_extract_string_field(cursor, end, "rpName");
+        char *rp_id = json_extract_string_field(cursor, end, "rpId");
+        char *user_name = json_extract_string_field(cursor, end, "userName");
+        char *user_display = json_extract_string_field(cursor, end, "userDisplayName");
+        char *cred_id = json_extract_string_field(cursor, end, "credentialId");
+        char *created = json_extract_string_field(cursor, end, "creationDate");
+
+        GtkWidget *pk_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_widget_add_css_class(pk_row, "claviger-detail-row");
+        GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_widget_set_hexpand(col, TRUE);
+        gtk_box_append(GTK_BOX(pk_row), col);
+
+        const char *title_rp = (rp_name && *rp_name) ? rp_name : (rp_id && *rp_id ? rp_id : "Passkey");
+        const char *title_user = (user_name && *user_name) ? user_name : (user_display ? user_display : "");
+        char *primary = *title_user
+            ? g_strdup_printf("%s — %s", title_rp, title_user)
+            : g_strdup(title_rp);
+        GtkWidget *p_lbl = gtk_label_new(primary);
+        g_free(primary);
+        gtk_label_set_xalign(GTK_LABEL(p_lbl), 0);
+        gtk_label_set_wrap(GTK_LABEL(p_lbl), TRUE);
+        gtk_box_append(GTK_BOX(col), p_lbl);
+
+        char *meta = g_strdup_printf("RP: %s · ID: %.12s%s%s",
+            rp_id ? rp_id : "—",
+            cred_id ? cred_id : "—",
+            created && *created ? " · Created: " : "",
+            created && *created ? created : "");
+        GtkWidget *m_lbl = gtk_label_new(meta);
+        g_free(meta);
+        gtk_label_set_xalign(GTK_LABEL(m_lbl), 0);
+        gtk_label_set_wrap(GTK_LABEL(m_lbl), TRUE);
+        gtk_widget_add_css_class(m_lbl, "dim-label");
+        gtk_box_append(GTK_BOX(col), m_lbl);
+
+        GtkWidget *assert_btn = button(pk_row, "Assert", G_CALLBACK(begin_passkey_assert), app);
+        gtk_widget_set_valign(assert_btn, GTK_ALIGN_CENTER);
+        if (cred_id) g_object_set_data_full(G_OBJECT(assert_btn), "pk-cred-id", g_strdup(cred_id), g_free);
+        if (rp_id) g_object_set_data_full(G_OBJECT(assert_btn), "pk-rp-id", g_strdup(rp_id), g_free);
+        gtk_box_append(GTK_BOX(app->detail), pk_row);
+
+        g_free(rp_name);
+        g_free(rp_id);
+        g_free(user_name);
+        g_free(user_display);
+        g_free(cred_id);
+        g_free(created);
+        cursor = end + 1;
+    }
+    claviger_desktop_free(summary_json);
+}
+
+typedef struct {
+    App *app;
+    GtkWidget *dialog;
+    GtkWidget *pin_entry;
+    GtkWidget *confirm_entry;
+    GtkWidget *password_entry;
+    GtkWidget *error_label;
+} PinDialogCtx;
+
+static void free_pin_dialog(gpointer data) {
+    PinDialogCtx *ctx = data;
+    if (ctx->app && ctx->app->pin_dialog == ctx->dialog) {
+        ctx->app->pin_dialog = NULL;
+    }
+    g_free(ctx);
+}
+
+static gboolean pin_dialog_close_requested(GtkWindow *window, gpointer data) {
+    (void)window;
+    PinDialogCtx *ctx = data;
+    if (ctx->pin_entry) gtk_editable_set_text(GTK_EDITABLE(ctx->pin_entry), "");
+    if (ctx->confirm_entry) gtk_editable_set_text(GTK_EDITABLE(ctx->confirm_entry), "");
+    if (ctx->password_entry) gtk_editable_set_text(GTK_EDITABLE(ctx->password_entry), "");
+    return FALSE;
+}
+
+static void pin_dialog_cancel(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    PinDialogCtx *ctx = data;
+    if (ctx->pin_entry) gtk_editable_set_text(GTK_EDITABLE(ctx->pin_entry), "");
+    if (ctx->confirm_entry) gtk_editable_set_text(GTK_EDITABLE(ctx->confirm_entry), "");
+    if (ctx->password_entry) gtk_editable_set_text(GTK_EDITABLE(ctx->password_entry), "");
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+}
+
+static void pin_setup_clear_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    PinDialogCtx *ctx = data;
+    App *app = ctx->app;
+    const char *server = gtk_editable_get_text(GTK_EDITABLE(app->server));
+    const char *email = gtk_editable_get_text(GTK_EDITABLE(app->email));
+    desktop_pin_clear(server, email);
+    app->pin_failed_attempts = 0;
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+    gtk_label_set_text(GTK_LABEL(app->status), "Unlock PIN cleared.");
+    activity(app);
+}
+
+static void pin_setup_save_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    PinDialogCtx *ctx = data;
+    App *app = ctx->app;
+    if (!app->vault || app->local_vault) return;
+
+    char *pin = g_strdup(gtk_editable_get_text(GTK_EDITABLE(ctx->pin_entry)));
+    char *confirm = g_strdup(gtk_editable_get_text(GTK_EDITABLE(ctx->confirm_entry)));
+    gtk_editable_set_text(GTK_EDITABLE(ctx->pin_entry), "");
+    gtk_editable_set_text(GTK_EDITABLE(ctx->confirm_entry), "");
+
+    size_t len = strlen(pin);
+    if (len < CLAVIGER_PIN_MIN_LEN || len > CLAVIGER_PIN_MAX_LEN) {
+        shred(pin);
+        shred(confirm);
+        gtk_label_set_text(GTK_LABEL(ctx->error_label), "PIN must be between 4 and 32 characters.");
+        gtk_widget_grab_focus(ctx->pin_entry);
+        return;
+    }
+    if (strcmp(pin, confirm) != 0) {
+        shred(pin);
+        shred(confirm);
+        gtk_label_set_text(GTK_LABEL(ctx->error_label), "PIN entries do not match.");
+        gtk_widget_grab_focus(ctx->pin_entry);
+        return;
+    }
+
+    const char *server = gtk_editable_get_text(GTK_EDITABLE(app->server));
+    const char *email = gtk_editable_get_text(GTK_EDITABLE(app->email));
+    int ok = desktop_pin_setup(server, email, pin);
+    shred(pin);
+    shred(confirm);
+
+    if (!ok) {
+        gtk_label_set_text(GTK_LABEL(ctx->error_label),
+            "Could not save PIN to libsecret. Ensure offline cache is enabled.");
+        return;
+    }
+    app->pin_failed_attempts = 0;
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+    gtk_label_set_text(GTK_LABEL(app->status), "Unlock PIN saved (5-attempt lockout enabled).");
+    activity(app);
+}
+
+static void begin_pin_setup(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    if (!app->vault || app->local_vault || app->pending) return;
+    if (app->pin_dialog) {
+        gtk_window_destroy(GTK_WINDOW(app->pin_dialog));
+        app->pin_dialog = NULL;
+    }
+
+    GtkWidget *win = gtk_window_new();
+    app->pin_dialog = win;
+    gtk_window_set_title(GTK_WINDOW(win), "Set Unlock PIN");
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(win), 360, -1);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+
+    PinDialogCtx *ctx = g_new0(PinDialogCtx, 1);
+    ctx->app = app;
+    ctx->dialog = win;
+    ctx->pin_entry = entry("Enter PIN (4-32 characters)", TRUE);
+    ctx->confirm_entry = entry("Confirm PIN", TRUE);
+    ctx->error_label = gtk_label_new("");
+    gtk_label_set_wrap(GTK_LABEL(ctx->error_label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(ctx->error_label), 0);
+
+    gtk_box_append(GTK_BOX(box), ctx->pin_entry);
+    gtk_box_append(GTK_BOX(box), ctx->confirm_entry);
+    gtk_box_append(GTK_BOX(box), ctx->error_label);
+
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(bar, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(box), bar);
+    const char *server = gtk_editable_get_text(GTK_EDITABLE(app->server));
+    const char *email = gtk_editable_get_text(GTK_EDITABLE(app->email));
+    if (desktop_pin_available(server, email)) {
+        GtkWidget *clear_btn = button(bar, "Clear PIN", G_CALLBACK(pin_setup_clear_clicked), ctx);
+        gtk_widget_add_css_class(clear_btn, "destructive-action");
+    }
+    button(bar, "Cancel", G_CALLBACK(pin_dialog_cancel), ctx);
+    GtkWidget *save = button(bar, "Save PIN", G_CALLBACK(pin_setup_save_clicked), ctx);
+    gtk_widget_add_css_class(save, "suggested-action");
+    gtk_window_set_default_widget(GTK_WINDOW(win), save);
+
+    g_object_set_data_full(G_OBJECT(win), "pin-ctx", ctx, free_pin_dialog);
+    g_signal_connect(win, "close-request", G_CALLBACK(pin_dialog_close_requested), ctx);
+    gtk_window_present(GTK_WINDOW(win));
+    gtk_widget_grab_focus(ctx->pin_entry);
+    activity(app);
+}
+
+static void pin_fprintd_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    PinDialogCtx *ctx = data;
+    if (desktop_fprintd_available()) {
+        gtk_label_set_text(GTK_LABEL(ctx->error_label),
+            "Fingerprint reader detected via fprintd. Enter your PIN and master password to unwrap the offline vault key.");
+    } else {
+        gtk_label_set_text(GTK_LABEL(ctx->error_label),
+            "No fprintd fingerprint device detected. Use your PIN to unlock.");
+    }
+    gtk_widget_grab_focus(ctx->pin_entry);
+}
+
+static void pin_unlock_submit_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    PinDialogCtx *ctx = data;
+    App *app = ctx->app;
+    if (app->vault || app->pending) return;
+
+    const char *server = gtk_editable_get_text(GTK_EDITABLE(app->server));
+    const char *email = gtk_editable_get_text(GTK_EDITABLE(app->email));
+    char *pin = g_strdup(gtk_editable_get_text(GTK_EDITABLE(ctx->pin_entry)));
+    char *password = g_strdup(gtk_editable_get_text(GTK_EDITABLE(ctx->password_entry)));
+    gtk_editable_set_text(GTK_EDITABLE(ctx->pin_entry), "");
+    gtk_editable_set_text(GTK_EDITABLE(ctx->password_entry), "");
+
+    if (!*pin) {
+        shred(pin);
+        shred(password);
+        gtk_label_set_text(GTK_LABEL(ctx->error_label), "Enter your PIN.");
+        gtk_widget_grab_focus(ctx->pin_entry);
+        return;
+    }
+
+    unsigned char key[32] = {0};
+    int attempts_left = 0;
+    int pin_rc = desktop_pin_unlock_key(server, email, pin, key, &attempts_left);
+    shred(pin);
+
+    if (pin_rc == 0) {
+        shred_bytes(key, sizeof(key));
+        shred(password);
+        gtk_label_set_text(GTK_LABEL(ctx->error_label),
+            "No unlock PIN is configured for this server and email.");
+        return;
+    }
+    if (pin_rc == -1) {
+        shred_bytes(key, sizeof(key));
+        shred(password);
+        app->pin_failed_attempts = CLAVIGER_PIN_MAX_ATTEMPTS;
+        gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+        gtk_label_set_text(GTK_LABEL(app->status),
+            "Too many failed PIN attempts. Wrapped PIN wiped; sign in with your master password.");
+        return;
+    }
+    if (pin_rc < 0) {
+        shred_bytes(key, sizeof(key));
+        shred(password);
+        app->pin_failed_attempts = (unsigned)(CLAVIGER_PIN_MAX_ATTEMPTS - attempts_left);
+        char *msg = g_strdup_printf("Incorrect PIN (%d %s remaining).",
+            attempts_left, attempts_left == 1 ? "attempt" : "attempts");
+        gtk_label_set_text(GTK_LABEL(ctx->error_label), msg);
+        g_free(msg);
+        gtk_widget_grab_focus(ctx->pin_entry);
+        return;
+    }
+
+    app->pin_failed_attempts = 0;
+    if (!*password) {
+        shred_bytes(key, sizeof(key));
+        shred(password);
+        gtk_label_set_text(GTK_LABEL(ctx->error_label),
+            "PIN verified. Enter your master password to decrypt the offline vault.");
+        gtk_widget_grab_focus(ctx->password_entry);
+        return;
+    }
+
+    int status = CLAVIGER_CACHE_UNAVAILABLE;
+    ClavigerDesktopVault *vault = desktop_cache_unlock_with_key(server, email, password, key, &status);
+    shred_bytes(key, sizeof(key));
+    shred(password);
+
+    if (!vault) {
+        gtk_label_set_text(GTK_LABEL(ctx->error_label),
+            status == CLAVIGER_CACHE_UNAVAILABLE
+                ? "No offline vault is available for this server and email."
+                : failure(status));
+        gtk_widget_grab_focus(ctx->password_entry);
+        return;
+    }
+
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+    refresh_filters(app, vault);
+    app->vault = vault;
+    app->offline = TRUE;
+    app->local_vault = FALSE;
+    app->keep_cache = TRUE;
+    gtk_label_set_text(GTK_LABEL(app->status), "Unlocked offline snapshot via PIN.");
+    visibility(app);
+    populate(app);
+    activity(app);
+    gtk_widget_grab_focus(app->search);
+}
+
+static void begin_pin_unlock(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    if (app->vault || app->pending) return;
+    if (app->pin_dialog) {
+        gtk_window_destroy(GTK_WINDOW(app->pin_dialog));
+        app->pin_dialog = NULL;
+    }
+
+    GtkWidget *win = gtk_window_new();
+    app->pin_dialog = win;
+    gtk_window_set_title(GTK_WINDOW(win), "Unlock with PIN / Biometric");
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(win), 380, -1);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+
+    PinDialogCtx *ctx = g_new0(PinDialogCtx, 1);
+    ctx->app = app;
+    ctx->dialog = win;
+    ctx->pin_entry = entry("Enter unlock PIN", TRUE);
+    ctx->password_entry = entry("Master password", TRUE);
+    ctx->error_label = gtk_label_new("");
+    gtk_label_set_wrap(GTK_LABEL(ctx->error_label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(ctx->error_label), 0);
+
+    gtk_box_append(GTK_BOX(box), ctx->pin_entry);
+    gtk_box_append(GTK_BOX(box), ctx->password_entry);
+    if (desktop_fprintd_available()) {
+        button(box, "Check Fingerprint (fprintd)", G_CALLBACK(pin_fprintd_clicked), ctx);
+    }
+    gtk_box_append(GTK_BOX(box), ctx->error_label);
+
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(bar, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(box), bar);
+    button(bar, "Cancel", G_CALLBACK(pin_dialog_cancel), ctx);
+    GtkWidget *ok = button(bar, "Unlock", G_CALLBACK(pin_unlock_submit_clicked), ctx);
+    gtk_widget_add_css_class(ok, "suggested-action");
+    gtk_window_set_default_widget(GTK_WINDOW(win), ok);
+
+    g_object_set_data_full(G_OBJECT(win), "pin-ctx", ctx, free_pin_dialog);
+    g_signal_connect(win, "close-request", G_CALLBACK(pin_dialog_close_requested), ctx);
+    gtk_window_present(GTK_WINDOW(win));
+    gtk_widget_grab_focus(ctx->pin_entry);
+}
+
 static void show_about(GtkWidget *widget, gpointer data) {
     (void)widget;
     App *app = data;
@@ -3579,6 +4729,7 @@ static void activate(GtkApplication *application, gpointer data) {
         gtk_widget_set_default_direction(GTK_TEXT_DIR_RTL);
     }
     install_css();
+    claviger_autolock_init(&app->autolock, CLAVIGER_AUTOLOCK_5_MIN, autolock_now_secs());
     app->window = gtk_application_window_new(application);
     gtk_window_set_title(GTK_WINDOW(app->window), claviger_tr(CLAVIGER_STR_APP_TITLE));
     gtk_window_set_icon_name(GTK_WINDOW(app->window), CLAVIGER_APPLICATION_ID);
@@ -3588,6 +4739,10 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_event_controller_set_propagation_phase(main_keys, GTK_PHASE_CAPTURE);
     g_signal_connect(main_keys, "key-pressed", G_CALLBACK(on_main_key_pressed), app);
     gtk_widget_add_controller(app->window, main_keys);
+    GtkGesture *click_activity = gtk_gesture_click_new();
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click_activity), GTK_PHASE_CAPTURE);
+    g_signal_connect(click_activity, "pressed", G_CALLBACK(on_window_pointer_pressed), app);
+    gtk_widget_add_controller(app->window, GTK_EVENT_CONTROLLER(click_activity));
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
     gtk_widget_set_margin_start(root, 22);
     gtk_widget_set_margin_end(root, 22);
@@ -3610,6 +4765,22 @@ static void activate(GtkApplication *application, gpointer data) {
     app->health = button(top, claviger_tr(CLAVIGER_STR_VAULT_HEALTH), G_CALLBACK(show_health), app);
     app->import_btn = button(top, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
     button(top, claviger_tr(CLAVIGER_STR_QUICK_ACCESS_TITLE), G_CALLBACK(show_quick_access_clicked), app);
+    const char *autolock_labels[] = {
+        "Auto-lock: 1 min",
+        "Auto-lock: 5 min",
+        "Auto-lock: 15 min",
+        "Auto-lock: 30 min",
+        "Auto-lock: 1 hour",
+        "Auto-lock: Never",
+        NULL
+    };
+    app->autolock_selector = gtk_drop_down_new_from_strings(autolock_labels);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(app->autolock_selector), 1);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(app->autolock_selector),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, "Auto-lock timeout", -1);
+    g_signal_connect(app->autolock_selector, "notify::selected", G_CALLBACK(on_autolock_selected), app);
+    gtk_box_append(GTK_BOX(top), app->autolock_selector);
+    app->pin_setup_btn = button(top, "Set PIN", G_CALLBACK(begin_pin_setup), app);
     app->lock = button(top, claviger_tr(CLAVIGER_STR_LOCK), G_CALLBACK(lock_clicked), app);
     button(top, claviger_tr(CLAVIGER_STR_ABOUT), G_CALLBACK(show_about), app);
     app->login = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -3624,6 +4795,7 @@ static void activate(GtkApplication *application, gpointer data) {
     app->submit = button(app->login, claviger_tr(CLAVIGER_STR_SIGN_IN), G_CALLBACK(begin_sign_in), app);
     gtk_widget_add_css_class(app->submit, "suggested-action");
     app->unlock = button(app->login, claviger_tr(CLAVIGER_STR_UNLOCK_OFFLINE), G_CALLBACK(begin_sign_in), app);
+    app->pin_unlock_btn = button(app->login, "Unlock with PIN", G_CALLBACK(begin_pin_unlock), app);
     app->remember = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_REMEMBER_OFFLINE));
     gtk_box_append(GTK_BOX(app->login), app->remember);
     app->forget = button(app->login, claviger_tr(CLAVIGER_STR_FORGET_CACHE), G_CALLBACK(forget_offline), app);
