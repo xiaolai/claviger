@@ -1,0 +1,267 @@
+{
+  "app": "Claviger",
+  "deepLinkScheme": "claviger",
+  "flows": [
+    {
+      "id": "unlock-to-vault",
+      "steps": [
+        {
+          "action": {
+            "kind": "tap",
+            "target": "unlock-submit-button"
+          },
+          "assertions": [
+            "route == vault"
+          ],
+          "fromRoute": "locked",
+          "toRoute": "vault"
+        }
+      ],
+      "title": "Unlock Vault to Primary List"
+    },
+    {
+      "id": "vault-to-item-detail",
+      "steps": [
+        {
+          "action": {
+            "kind": "tap",
+            "target": "vault-first-item"
+          },
+          "assertions": [
+            "route == item-detail"
+          ],
+          "fromRoute": "vault",
+          "toRoute": "item-detail"
+        }
+      ],
+      "title": "Select Vault Item to Inspect Detail"
+    },
+    {
+      "id": "vault-to-generator",
+      "steps": [
+        {
+          "action": {
+            "kind": "tap",
+            "target": "generator-button"
+          },
+          "assertions": [
+            "route == generator"
+          ],
+          "fromRoute": "vault",
+          "toRoute": "generator"
+        }
+      ],
+      "title": "Open Password & Passphrase Generator"
+    },
+    {
+      "id": "vault-to-settings",
+      "steps": [
+        {
+          "action": {
+            "kind": "tap",
+            "target": "settings-button"
+          },
+          "assertions": [
+            "route == settings"
+          ],
+          "fromRoute": "vault",
+          "toRoute": "settings"
+        }
+      ],
+      "title": "Open Settings from Vault"
+    },
+    {
+      "id": "sync-conflict-resolve",
+      "steps": [
+        {
+          "action": {
+            "kind": "tap",
+            "target": "conflict-keep-local-button"
+          },
+          "assertions": [
+            "route == vault"
+          ],
+          "fromRoute": "sync-conflict",
+          "toRoute": "vault"
+        }
+      ],
+      "title": "Resolve Sync Conflict and Return to Vault"
+    },
+    {
+      "id": "foldable-posture-check",
+      "steps": [
+        {
+          "action": {
+            "kind": "posture",
+            "posture": "unfolded"
+          },
+          "assertions": [
+            "layout == two-pane"
+          ],
+          "fromRoute": "vault",
+          "toRoute": "vault"
+        }
+      ],
+      "title": "Verify Foldable Posture Transition"
+    }
+  ],
+  "routes": [
+    {
+      "deepLink": "claviger://route/locked",
+      "description": "Locked vault sign-in, master password, PIN, and biometric unlock surface.",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Locked",
+        "Narrow"
+      ],
+      "group": "Security",
+      "id": "locked",
+      "platforms": [
+        "macos",
+        "ios",
+        "android",
+        "windows",
+        "linux",
+        "harmony",
+        "web"
+      ],
+      "title": "Locked Vault"
+    },
+    {
+      "deepLink": "claviger://route/vault",
+      "description": "Primary vault list, omni-search, categories, tags, and multi-vault navigation.",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "group": "Primary",
+      "id": "vault",
+      "platforms": [
+        "macos",
+        "ios",
+        "android",
+        "windows",
+        "linux",
+        "harmony",
+        "web"
+      ],
+      "title": "Vault List"
+    },
+    {
+      "deepLink": "claviger://route/item-detail/{id}",
+      "description": "Focused vault item detail view (credentials, TOTP, passkeys, SSH keys, attachments).",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Narrow"
+      ],
+      "group": "Primary",
+      "id": "item-detail",
+      "platforms": [
+        "macos",
+        "ios",
+        "android",
+        "windows",
+        "linux",
+        "harmony",
+        "web"
+      ],
+      "title": "Item Detail"
+    },
+    {
+      "deepLink": "claviger://route/generator",
+      "description": "Password, passphrase, and username generator with strength meter.",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Narrow"
+      ],
+      "group": "Tools",
+      "id": "generator",
+      "platforms": [
+        "macos",
+        "ios",
+        "android",
+        "windows",
+        "linux",
+        "harmony",
+        "web"
+      ],
+      "title": "Password & Passphrase Generator"
+    },
+    {
+      "deepLink": "claviger://route/settings",
+      "description": "Vault security, AutoFill, sync, SSH agent, and diagnostics preferences.",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Narrow"
+      ],
+      "group": "System",
+      "id": "settings",
+      "platforms": [
+        "macos",
+        "ios",
+        "android",
+        "windows",
+        "linux",
+        "harmony",
+        "web"
+      ],
+      "title": "Settings"
+    },
+    {
+      "deepLink": "claviger://route/autofill",
+      "description": "Native AutoFill, Credential Provider extension, Quick Access, and passkey picker.",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Locked",
+        "Populated",
+        "Empty"
+      ],
+      "group": "Security",
+      "id": "autofill",
+      "platforms": [
+        "macos",
+        "ios",
+        "android",
+        "windows",
+        "linux",
+        "harmony",
+        "web"
+      ],
+      "title": "AutoFill & Credential Provider"
+    },
+    {
+      "deepLink": "claviger://route/sync-conflict",
+      "description": "Local vs remote vault revision conflict inspection and resolution surface.",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Conflict",
+        "Narrow"
+      ],
+      "group": "Security",
+      "id": "sync-conflict",
+      "platforms": [
+        "macos",
+        "ios",
+        "android",
+        "windows",
+        "linux",
+        "harmony",
+        "web"
+      ],
+      "title": "Sync Conflict Resolution"
+    }
+  ],
+  "version": "1.0"
+}

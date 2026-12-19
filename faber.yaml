@@ -1,0 +1,649 @@
+version: 1
+project:
+  id: "claviger"
+  name: "Claviger"
+
+# Claviger is 100% pure-native UI per OS (zero Electron, zero Flutter,
+# zero React Native, zero WebView wrapper), sharing only Rust core/ crypto,
+# policy, search, and import crates.
+platforms:
+  macos: {minOS: "14.0", targetOS: "26.0"}
+  ios: {minOS: "17.0", targetOS: "26.0"}
+  android: {minSdk: 28, targetSdk: 36, compileSdk: 36, material: "1.4"}
+  # Note: Claviger Windows is pure Win32 C17 (no WinUI/WebView2); winAppSDK is set for Faber era schema compliance.
+  windows: {minOS: "10.0.19041", targetOS: "10.0.26100", winAppSDK: "1.8"}
+  linux: {gtk: "4.16", libadwaita: "1.6"}
+  harmony: {compatible: "5.0.0(12)", target: "5.0.0(12)", compile: "5.0.0(12)"}
+  web: {baseline: "2026", wcag: "2.2"}
+
+token_prefixes:
+  - "--claviger-"
+  - "--accent"
+  - "--canvas"
+  - "--surface"
+  - "--text"
+  - "--muted"
+  - "--line"
+  - "--selected"
+  - "--hover"
+  - "--danger"
+  - "--warning"
+  - "--success"
+  - "--char-"
+  - "--tile-"
+  - "--tb-"
+  - "--swatch-"
+  - "--site-"
+  - "--pencil-"
+  - "--gv-"
+  - "--warn-"
+  - "--ok-"
+  - "--print-"
+  - "ClavigerMetrics."
+  - "MobileMetrics."
+  - "ClavigerTokens."
+
+targets:
+  macos:
+    platform: macos
+    posture: desktop
+    app: "pro.claviger.app"
+    sourcePaths: ["apps/apple/Claviger", "apps/apple/ClavigerCore", "apps/apple/CredentialProvider"]
+    viewport: [1280, 840]
+    build:
+      on: target
+      argv: [bash, scripts/build-native-app.sh]
+      timeoutMs: 300000
+  ios:
+    platform: ios
+    posture: phone
+    app: "pro.claviger.app"
+    sourcePaths: ["apps/apple/Mobile", "apps/apple/ClavigerCore"]
+    build:
+      on: target
+      argv: [bash, scripts/build-mobile-app.sh]
+      timeoutMs: 300000
+  android:
+    platform: android
+    posture: phone
+    app: "pro.claviger.android"
+    sourcePaths: ["apps/android"]
+    build:
+      on: target
+      argv: [bash, scripts/build-android-app.sh]
+      timeoutMs: 300000
+  windows:
+    platform: windows
+    posture: desktop
+    app: "dist/Claviger.exe"
+    sourcePaths: ["apps/desktop/windows", "apps/desktop/include", "apps/desktop/locales"]
+    viewport: [1280, 840]
+    build:
+      on: target
+      argv: [bash, scripts/build-windows-app.sh, --fixture, dist/Claviger.exe]
+      timeoutMs: 300000
+  linux:
+    platform: linux
+    desktop: gnome
+    toolkit: gtk4
+    posture: desktop
+    app: "dist/claviger-linux"
+    sourcePaths: ["apps/desktop/linux", "apps/desktop/include", "apps/desktop/locales"]
+    viewport: [1280, 840]
+    build:
+      on: target
+      argv: [bash, scripts/build-linux-app.sh, --fixture, .native-build/rust/release/libclaviger_desktop_core.a, dist/claviger-linux]
+      timeoutMs: 300000
+  harmony:
+    platform: harmony
+    posture: phone
+    app: "pro.claviger.harmony"
+    sourcePaths: ["apps/harmonyos"]
+  web:
+    platform: web
+    posture: desktop
+    app: "http://127.0.0.1:8080"
+    sourcePaths: ["apps/web", "extensions/mv3"]
+    viewport: [1440, 900]
+    build:
+      on: target
+      argv: [bash, scripts/build-web-vault.sh, dist/web-vault]
+      timeoutMs: 300000
+
+fixtures:
+  Light:
+    macos: {}
+    ios: {}
+    android: {}
+    windows: {}
+    linux: {}
+    harmony: {}
+    web: {}
+  Dark:
+    macos: {}
+    ios: {}
+    android: {}
+    windows: {}
+    linux: {}
+    harmony: {}
+    web: {}
+  Locked:
+    macos: {}
+    ios: {}
+    android: {}
+    windows: {}
+    linux: {}
+    harmony: {}
+    web: {}
+  Populated:
+    macos: {}
+    ios: {}
+    android: {}
+    windows: {}
+    linux: {}
+    harmony: {}
+    web: {}
+  Empty:
+    macos: {}
+    ios: {}
+    android: {}
+    windows: {}
+    linux: {}
+    harmony: {}
+    web: {}
+  Conflict:
+    macos: {}
+    ios: {}
+    android: {}
+    windows: {}
+    linux: {}
+    harmony: {}
+    web: {}
+  Narrow:
+    macos: {}
+    ios: {}
+    android: {}
+    windows: {}
+    linux: {}
+    harmony: {}
+    web: {}
+
+routes:
+  locked:
+    title: "Locked Vault"
+    macos:
+      open: "claviger://route/locked?fixture=locked"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/locked?fixture=locked"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Narrow: {}
+    android:
+      open: "claviger://route/locked?fixture=locked"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Narrow: {}
+    windows:
+      open: "claviger://route/locked?fixture=locked"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Narrow: {}
+    linux:
+      open: "claviger://route/locked?fixture=locked"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Narrow: {}
+    harmony:
+      open: "claviger://route/locked?fixture=locked"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Narrow: {}
+    web:
+      open: "/route/locked?fixture=locked"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Narrow: {}
+
+  vault:
+    title: "Vault List"
+    macos:
+      open: "claviger://route/vault?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/vault?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    android:
+      open: "claviger://route/vault?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    windows:
+      open: "claviger://route/vault?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    linux:
+      open: "claviger://route/vault?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    harmony:
+      open: "claviger://route/vault?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    web:
+      open: "/route/vault?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  item-detail:
+    title: "Item Detail"
+    macos:
+      open: "claviger://route/item-detail?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/item-detail?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    android:
+      open: "claviger://route/item-detail?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    windows:
+      open: "claviger://route/item-detail?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    linux:
+      open: "claviger://route/item-detail?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    harmony:
+      open: "claviger://route/item-detail?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    web:
+      open: "/route/item-detail?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+
+  generator:
+    title: "Password & Passphrase Generator"
+    macos:
+      open: "claviger://route/generator?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/generator?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    android:
+      open: "claviger://route/generator?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    windows:
+      open: "claviger://route/generator?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    linux:
+      open: "claviger://route/generator?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    harmony:
+      open: "claviger://route/generator?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    web:
+      open: "/route/generator?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+
+  settings:
+    title: "Settings"
+    macos:
+      open: "claviger://route/settings?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/settings?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    android:
+      open: "claviger://route/settings?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    windows:
+      open: "claviger://route/settings?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    linux:
+      open: "claviger://route/settings?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    harmony:
+      open: "claviger://route/settings?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+    web:
+      open: "/route/settings?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Narrow: {}
+
+  autofill:
+    title: "AutoFill & Credential Provider"
+    macos:
+      open: "claviger://route/autofill?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Populated: {}
+        Empty: {}
+    ios:
+      open: "claviger://route/autofill?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Populated: {}
+        Empty: {}
+    android:
+      open: "claviger://route/autofill?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Populated: {}
+        Empty: {}
+    windows:
+      open: "claviger://route/autofill?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Populated: {}
+    linux:
+      open: "claviger://route/autofill?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Populated: {}
+    harmony:
+      open: "claviger://route/autofill?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Populated: {}
+    web:
+      open: "/route/autofill?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Locked: {}
+        Populated: {}
+
+  sync-conflict:
+    title: "Sync Conflict Resolution"
+    macos:
+      open: "claviger://route/sync-conflict?fixture=conflict"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Conflict: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/sync-conflict?fixture=conflict"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Conflict: {}
+        Narrow: {}
+    android:
+      open: "claviger://route/sync-conflict?fixture=conflict"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Conflict: {}
+        Narrow: {}
+    windows:
+      open: "claviger://route/sync-conflict?fixture=conflict"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Conflict: {}
+        Narrow: {}
+    linux:
+      open: "claviger://route/sync-conflict?fixture=conflict"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Conflict: {}
+        Narrow: {}
+    harmony:
+      open: "claviger://route/sync-conflict?fixture=conflict"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Conflict: {}
+        Narrow: {}
+    web:
+      open: "/route/sync-conflict?fixture=conflict"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Conflict: {}
+        Narrow: {}
+
+flows:
+  unlock-to-vault:
+    - from: "locked"
+      action:
+        op: tap
+        target: "unlock-submit-button"
+      to: "vault"
+      expect:
+        route: "vault"
+        assertions: ["route == vault"]
+  vault-to-item-detail:
+    - from: "vault"
+      action:
+        op: tap
+        target: "vault-first-item"
+      to: "item-detail"
+      expect:
+        route: "item-detail"
+        assertions: ["route == item-detail"]
+  vault-to-generator:
+    - from: "vault"
+      action:
+        op: tap
+        target: "generator-button"
+      to: "generator"
+      expect:
+        route: "generator"
+        assertions: ["route == generator"]
+  vault-to-settings:
+    - from: "vault"
+      action:
+        op: tap
+        target: "settings-button"
+      to: "settings"
+      expect:
+        route: "settings"
+        assertions: ["route == settings"]
+  sync-conflict-resolve:
+    - from: "sync-conflict"
+      action:
+        op: tap
+        target: "conflict-keep-local-button"
+      to: "vault"
+      expect:
+        route: "vault"
+        assertions: ["route == vault"]
+
+matrix:
+  default:
+    target: "macos"
+    route: "vault"
+    theme: light
+  macos-vault-light:
+    target: macos
+    route: vault
+    theme: light
+  macos-vault-dark:
+    target: macos
+    route: vault
+    theme: dark
+  macos-locked:
+    target: macos
+    route: locked
+    theme: light
+  macos-conflict:
+    target: macos
+    route: sync-conflict
+    theme: light
+  ios-vault-light:
+    target: ios
+    route: vault
+    theme: light
+  ios-vault-dark:
+    target: ios
+    route: vault
+    theme: dark
+  android-vault-light:
+    target: android
+    route: vault
+    theme: light
+  android-vault-dark:
+    target: android
+    route: vault
+    theme: dark
+  windows-vault-light:
+    target: windows
+    route: vault
+    theme: light
+  linux-vault-light:
+    target: linux
+    route: vault
+    theme: light
+  harmony-vault-light:
+    target: harmony
+    route: vault
+    theme: light
+  web-vault-light:
+    target: web
+    route: vault
+    theme: light
+  web-vault-dark:
+    target: web
+    route: vault
+    theme: dark
