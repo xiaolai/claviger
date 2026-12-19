@@ -32,7 +32,7 @@ import {
   TotpResult
 } from '../model/VaultTypes';
 import { STORAGE_KEY_MASK_SECRETS_SEQ } from '../services/FoldPostureService';
-import { extractHttpsOrigin, passkeyService } from '../services/PasskeyService';
+import { extractHttpsOrigin, isValidPasskeyOrigin, passkeyService } from '../services/PasskeyService';
 import {
   ClavigerFoldable,
   ClavigerIconSize,
@@ -205,7 +205,10 @@ export struct CipherDetailPage {
   private handleAssertPasskey(pk: CipherPasskeySummary): void {
     this.runWithRepromptGuard(`assert passkey for ${pk.rpId}`, () => {
       const originPair = this.primaryHttpsOriginAndRpId();
-      const origin = originPair ? originPair[0] : `https://${pk.rpId}`;
+      const origin =
+        originPair && isValidPasskeyOrigin(originPair[0], pk.rpId)
+          ? originPair[0]
+          : `https://${pk.rpId}`;
       try {
         const resp = passkeyService.assertPasskey(
           {

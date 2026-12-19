@@ -65,7 +65,7 @@
       "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "05db34422d4fff367fe6364bf550b47d8fd9197389e872226b61433d0f8e847f",
+      "evidence_sha256": "326176105c4e0ade72261b0c7efd482a94ebfabc385d2672a8a227d4729ac898",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#generate_totp,core/portable-cli/src/desktop.rs#claviger_desktop_code",
       "obligation": "required",
       "result": "pass",
@@ -73,7 +73,7 @@
       "test_sha256": "c93466cbdf397c461d24582c9f442ed5bf666422e4e1c8397765177864dd1b75"
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "71be0e856b8177bce991e683cd304b49e1c5993a8f6f8492b3b7fc10dbe7b966",
+      "evidence_sha256": "98ed10342b010f206257e50cb6b0439f2433d77732eb2429a1d5f0b2d21b695e",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#empty_trash,core/portable-cli/src/desktop.rs#claviger_desktop_change_lifecycle",
       "obligation": "required",
       "result": "pass",

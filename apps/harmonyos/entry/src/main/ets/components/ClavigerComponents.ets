@@ -5,7 +5,7 @@
 import pasteboard from '@ohos.pasteboard';
 import promptAction from '@ohos.promptAction';
 import vibrator from '@ohos.vibrator';
-import { verifyMasterPassword } from '../bridge/ClavigerCoreBridge';
+import { clavigerCore, verifyMasterPassword } from '../bridge/ClavigerCoreBridge';
 import { BrandIconEntry } from '../model/BrandIconCatalogData';
 import { resolveBrandIcon } from '../model/BrandIconCatalog';
 import { CipherType } from '../model/VaultTypes';
@@ -72,6 +72,14 @@ export function copySecretWithFeedback(
     clipboardLeaseService.cancelLease();
     const copiedSecret = value;
     systemPasteboard.setData(data).then(() => {
+      if (!clavigerCore.getSession().unlocked) {
+        clipboardLeaseService.cancelLease();
+        const clearPromise = systemPasteboard.clearData();
+        if (clearPromise && typeof clearPromise.catch === 'function') {
+          clearPromise.catch(() => {});
+        }
+        return;
+      }
       if (effectiveSec > 0 && supportsChangeCount) {
         const expectedChangeCount = systemPasteboard.getChangeCount();
         clipboardLeaseService.scheduleLease(

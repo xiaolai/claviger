@@ -610,6 +610,11 @@ static void set_detail_with_passkeys(App *app, size_t row, char *base_text) {
         SetWindowTextW(app->detail, L"Select a vault item.");
         return;
     }
+    /* claviger_desktop_detail_layout already appends "Passkey: ..." lines when present. */
+    if (strstr(base_text, "Passkey: ") != NULL || strstr(base_text, "Passkeys (") != NULL) {
+        set_utf8(app->detail, base_text);
+        return;
+    }
     size_t pk_count = app->vault ? claviger_desktop_passkey_count(app->vault, row) : 0;
     if (pk_count == 0) {
         set_utf8(app->detail, base_text);
@@ -3824,8 +3829,8 @@ static void begin_passkey_create(App *app) {
     int status = 0;
     ClavigerDesktopVault *updated = claviger_desktop_passkey_create(
         app->vault, row, origin, rp_id, rp_name, user_name, user_name, challenge, pw_arg, &attestation, &status);
-    /* Master-password reprompt guard when item has reprompt set (status == 2). */
-    if (!updated && status == 2) {
+    /* Master-password reprompt guard when item has reprompt set (status == 5 / Failure::Protected). */
+    if (!updated && status == 5) {
         shred(password);
         password = prompt_master_password(app->window, L"Master password required",
             L"This item requires master password verification to create a passkey:");
@@ -3845,7 +3850,7 @@ static void begin_passkey_create(App *app) {
             SetWindowTextW(app->status, L"Passkey created.");
         }
     } else {
-        SetWindowTextW(app->status, status == 2
+        SetWindowTextW(app->status, status == 5
             ? L"Master password verification failed for passkey creation."
             : L"Could not create passkey. Check origin, RP ID, user name, and challenge.");
     }
@@ -3983,8 +3988,8 @@ static void begin_passkey_assert(App *app) {
     int status = 0;
     char *assertion = claviger_desktop_passkey_assert(
         app->vault, row, cred_id, origin, rp_id, challenge, pw_arg, &status);
-    /* Master-password reprompt guard when item has reprompt set (status == 2). */
-    if (!assertion && status == 2) {
+    /* Master-password reprompt guard when item has reprompt set (status == 5 / Failure::Protected). */
+    if (!assertion && status == 5) {
         shred(password);
         password = prompt_master_password(app->window, L"Master password required",
             L"This item requires master password verification to assert a passkey:");
@@ -3999,7 +4004,7 @@ static void begin_passkey_assert(App *app) {
         }
         claviger_desktop_free(assertion);
     } else {
-        SetWindowTextW(app->status, status == 2
+        SetWindowTextW(app->status, status == 5
             ? L"Master password verification failed for passkey assertion."
             : L"Could not assert passkey. Check credential ID, origin, RP ID, and challenge.");
     }

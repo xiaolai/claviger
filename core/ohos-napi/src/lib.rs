@@ -4652,9 +4652,18 @@ pub fn upload_attachment(
     if trimmed_name.is_empty() || trimmed_name.len() > 255 {
         return Err("attachment fileName must be 1..=255 characters");
     }
-    let plain_bytes = base64::engine::general_purpose::STANDARD
-        .decode(data_base64.trim())
-        .map_err(|_| "invalid base64 attachment data")?;
+    if trimmed_name.contains('/')
+        || trimmed_name.contains('\\')
+        || trimmed_name.contains("..")
+        || trimmed_name.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return Err("attachment fileName contains invalid path or control characters");
+    }
+    let plain_bytes = Zeroizing::new(
+        base64::engine::general_purpose::STANDARD
+            .decode(data_base64.trim())
+            .map_err(|_| "invalid base64 attachment data")?,
+    );
     if plain_bytes.is_empty() || plain_bytes.len() > MAX_ATTACHMENT_BYTES {
         return Err("attachment size out of bounds");
     }
@@ -4682,6 +4691,8 @@ pub fn upload_attachment(
         enc: att_enc,
         mac: att_mac,
     };
+    att_enc.zeroize();
+    att_mac.zeroize();
     let wrapped_att_key = encrypt_bitwarden_enc_bytes(&raw_att_key, &active_key)?;
     raw_att_key.zeroize();
 
@@ -4694,20 +4705,12 @@ pub fn upload_attachment(
         trimmed_name.to_string()
     };
 
-    let att_id = format_uuid_bytes(&generate_random_uuid_bytes()?);
+    let mut att_id = format_uuid_bytes(&generate_random_uuid_bytes()?);
     let size = plain_bytes.len() as u64;
     let size_name = format_attachment_size(size);
 
-    let att_record = json!({
-        "id": att_id,
-        "fileName": encrypted_file_name,
-        "size": size.to_string(),
-        "sizeName": size_name,
-        "key": wrapped_att_key,
-        "encryptedData": encrypted_data,
-    });
-
-    // If remote transport, push encrypted attachment metadata & payload to server.
+    // If remote transport, execute the 2-step Bitwarden v2 attachment upload
+    // (1: create metadata record -> server attachmentId + upload URL; 2: upload encrypted blob).
     if let SessionTransport::Remote {
         ref server_url,
         ref access_token,
@@ -4717,18 +4720,132 @@ pub fn upload_attachment(
         let base = server_url.trim_end_matches('/');
         let create_url = format!("{base}/api/ciphers/{}/attachment/v2", cipher_id.trim());
         let create_body = json!({
-            "fileName": att_record["fileName"],
-            "fileSize": size,
-            "key": att_record["key"],
+            "fileName": encrypted_file_name,
+            "fileSize": encrypted_data.len(),
+            "key": wrapped_att_key,
         });
-        let resp = ureq::post(&create_url)
+        let mut resp = ureq::post(&create_url)
             .header("Authorization", &format!("Bearer {access_token}"))
             .send_json(&create_body)
             .map_err(|_| "remote attachment upload failed")?;
         if resp.status().as_u16() >= 400 {
             return Err("remote attachment upload rejected");
         }
+        let init_body: Value = resp
+            .body_mut()
+            .read_json()
+            .map_err(|_| "invalid remote attachment init response")?;
+        let server_att_id = init_body
+            .get("attachmentId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| {
+                !id.is_empty()
+                    && !id.contains('/')
+                    && !id.contains('\\')
+                    && !id.contains("..")
+                    && id.bytes().all(|b| b >= 0x20 && b != 0x7f)
+            })
+            .ok_or("remote attachmentId missing")?
+            .to_string();
+        let file_upload_type = init_body
+            .get("fileUploadType")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let upload_url_opt = init_body
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| !u.is_empty());
+
+        let cleanup_dangling = || {
+            let del_url = format!(
+                "{base}/api/ciphers/{}/attachment/{server_att_id}",
+                cipher_id.trim()
+            );
+            let _ = ureq::delete(&del_url)
+                .header("Authorization", &format!("Bearer {access_token}"))
+                .call();
+        };
+
+        match file_upload_type {
+            // 0 = Direct (Bitwarden / Vaultwarden multipart/form-data POST)
+            0 => {
+                let target_url = match upload_url_opt {
+                    Some(u) if u.starts_with("https://") => u.to_string(),
+                    Some(u) if u.starts_with('/') => format!("{base}{u}"),
+                    Some(_) => {
+                        cleanup_dangling();
+                        return Err("remote attachment upload url must use https");
+                    }
+                    None => format!(
+                        "{base}/api/ciphers/{}/attachment/{server_att_id}",
+                        cipher_id.trim()
+                    ),
+                };
+                let boundary = format!(
+                    "----ClavigerBoundary{}",
+                    format_uuid_bytes(&generate_random_uuid_bytes()?).replace('-', "")
+                );
+                let mut multipart_body = Vec::with_capacity(encrypted_data.len() + 256);
+                multipart_body.extend_from_slice(
+                    format!(
+                        "--{boundary}\r\nContent-Disposition: form-data; name=\"data\"; filename=\"data\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+                    )
+                    .as_bytes(),
+                );
+                multipart_body.extend_from_slice(encrypted_data.as_bytes());
+                multipart_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+                let upload_resp = ureq::post(&target_url)
+                    .header("Authorization", &format!("Bearer {access_token}"))
+                    .header(
+                        "Content-Type",
+                        &format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .send(multipart_body.as_slice());
+                match upload_resp {
+                    Ok(r) if r.status().as_u16() < 400 => {}
+                    _ => {
+                        cleanup_dangling();
+                        return Err("remote attachment blob upload failed");
+                    }
+                }
+            }
+            // 1 = Azure Blob Storage SAS PUT
+            1 => {
+                let Some(sas_url) = upload_url_opt.filter(|u| u.starts_with("https://")) else {
+                    cleanup_dangling();
+                    return Err("remote attachment upload url must use https");
+                };
+                let upload_resp = ureq::put(sas_url)
+                    .header("x-ms-blob-type", "BlockBlob")
+                    .header("Content-Type", "application/octet-stream")
+                    .send(encrypted_data.as_bytes());
+                match upload_resp {
+                    Ok(r) if r.status().as_u16() < 400 => {}
+                    _ => {
+                        cleanup_dangling();
+                        return Err("remote attachment blob upload failed");
+                    }
+                }
+            }
+            _ => {
+                cleanup_dangling();
+                return Err("unsupported remote attachment fileUploadType");
+            }
+        }
+        att_id = server_att_id;
     }
+
+    let att_record = json!({
+        "id": att_id,
+        "fileName": encrypted_file_name,
+        "size": size.to_string(),
+        "sizeName": size_name,
+        "key": wrapped_att_key,
+        "encryptedData": encrypted_data,
+    });
 
     let raw_obj = raw_val
         .as_object_mut()
@@ -4825,6 +4942,9 @@ pub fn download_attachment(cipher_id: &str, attachment_id: &str) -> Result<Strin
             .get("url")
             .and_then(Value::as_str)
             .ok_or("remote attachment url missing")?;
+        if !dl_url.starts_with("https://") {
+            return Err("remote attachment url must use https");
+        }
         let mut dl_resp = ureq::get(dl_url)
             .call()
             .map_err(|_| "remote attachment blob fetch failed")?;
@@ -6478,6 +6598,20 @@ mod tests {
         // Upload binary attachment
         let original_bytes = b"Claviger encrypted recovery kit \x00\x01\x02\xff";
         let orig_b64 = base64::engine::general_purpose::STANDARD.encode(original_bytes);
+        // Reject path-traversal and control-character filenames
+        for bad_name in [
+            "../etc/passwd",
+            "dir/secret.bin",
+            "dir\\secret.bin",
+            "bad\x00name.bin",
+            "bad\x7fname.bin",
+        ] {
+            let err = upload_attachment(&cid, bad_name, &orig_b64).unwrap_err();
+            assert!(
+                err.contains("invalid path or control"),
+                "expected filename validation error for {bad_name:?}, got: {err}"
+            );
+        }
         let uploaded_raw = upload_attachment(&cid, "recovery-kit.bin", &orig_b64).unwrap();
         assert!(!uploaded_raw.contains("encryptedData"));
         let uploaded: Value = serde_json::from_str(&uploaded_raw).unwrap();

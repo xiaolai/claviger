@@ -3973,8 +3973,7 @@ static char *json_extract_string_field(const char *obj_start, const char *obj_en
 
 static gboolean detail_requires_reprompt(const char *detail_text) {
     if (!detail_text || !*detail_text) return FALSE;
-    return strstr(detail_text, "Master password reprompt") != NULL ||
-           strstr(detail_text, "Password: Hidden") != NULL;
+    return strstr(detail_text, "Master password reprompt") != NULL;
 }
 
 static char *extract_host_from_uri(const char *uri) {
