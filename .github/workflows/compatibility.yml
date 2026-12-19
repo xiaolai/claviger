@@ -30,6 +30,7 @@ jobs:
         run: |
           node scripts/verify-i18n.mjs --surface all
           node --test apps/site/verify-site-i18n.test.mjs
+          node --test scripts/verify-parity.test.mjs
           node scripts/verify-parity.mjs --wave all
           node apps/harmonyos/scripts/verify-harmonyos.mjs
       - name: Rust core workspace and ohos-napi tests

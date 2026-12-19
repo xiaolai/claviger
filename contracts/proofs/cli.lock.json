@@ -1,0 +1,230 @@
+{
+  "capabilities": {
+    "I18N-22": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "IMPORT-1PIF": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "IMPORT-1PUX": {
+      "evidence_sha256": "fe362a856c2fde2f3f7ca8a00782739d124d162b8cba3d830b6cab8263b686d3",
+      "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "81150f4e7d7eefb15e9fba07a7a9ac4c941a5f489092a4f1f971ff8cf4983717"
+    },
+    "IMPORT-BITWARDEN": {
+      "evidence_sha256": "fe362a856c2fde2f3f7ca8a00782739d124d162b8cba3d830b6cab8263b686d3",
+      "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "b557782e104b195f56b643798bce143f71f07bde239ca825cb84ab5d931e9a77"
+    },
+    "IMPORT-CSV": {
+      "evidence_sha256": "fe362a856c2fde2f3f7ca8a00782739d124d162b8cba3d830b6cab8263b686d3",
+      "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "fb00eb2bfecc53d455f411f018c64fb221b9b719e318982d4fc857f7e0015670"
+    },
+    "ITEMS-ATTACH": {
+      "evidence_sha256": "b8e02d5088a259b908ce5beb601234f773fd9fba2481653c20fda96b1b982fe5",
+      "evidence_signature": "required|implemented|apps/cli/Sources/ClavigerCLI.swift#checkDestination,core/portable-cli/src/main.rs#read_attachment_plan",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-CRUD": {
+      "evidence_sha256": "e3ac4f5505257083371b18e4a8f9b33718cae57f34fa6a0a758d78df26114410",
+      "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-DETAIL-ORDER": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "ITEMS-TOTP": {
+      "evidence_sha256": "e7abe03500a28143444c92bd39ffe17c7728b41c11c7991f257ef2d7cee6e742",
+      "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#cli_totp",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c93466cbdf397c461d24582c9f442ed5bf666422e4e1c8397765177864dd1b75"
+    },
+    "ITEMS-TRASH": {
+      "evidence_sha256": "e3ac4f5505257083371b18e4a8f9b33718cae57f34fa6a0a758d78df26114410",
+      "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "PASSKEY-ASSERT": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PASSKEY-CREATE": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PASSKEY-VIEW": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "PLAT-APP-METADATA": {
+      "evidence_sha256": "79615bc64325441a400cbb8853a38f6baec941d9e0085cdca6cdf3a605fe067c",
+      "evidence_signature": "required|implemented|core/portable-cli/Cargo.toml#version",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "PLAT-AUTOFILL": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PLAT-BRAND-ICONS": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEARCH-OMNI": {
+      "evidence_sha256": "e3ac4f5505257083371b18e4a8f9b33718cae57f34fa6a0a758d78df26114410",
+      "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEARCH-ORIGIN": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEARCH-QUICK-ACCESS": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-AUTOLOCK": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-CLIPBOARD-LEASE": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-GENERATOR": {
+      "evidence_sha256": "e3ac4f5505257083371b18e4a8f9b33718cae57f34fa6a0a758d78df26114410",
+      "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-HEALTH": {
+      "evidence_sha256": "e3ac4f5505257083371b18e4a8f9b33718cae57f34fa6a0a758d78df26114410",
+      "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-SSH-AGENT": {
+      "evidence_sha256": "405dca706a7db131bd8ea6a9eb831d2550381a84348257d86cb9e276678a36c9",
+      "evidence_signature": "required|verified|core/claviger-ssh-agent/src/agent.rs#serve_unix_socket",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "fcc1f9c1ebc70e8627172486543a52ae87646a479f835b194fdd13bbdb528656"
+    },
+    "VAULT-BIOMETRIC-PIN": {
+      "evidence_sha256": "eb90df2cfe75f734b5d6022b0ec761ba8eaf46718b4c0749bc91d2e51a6c70ee",
+      "evidence_signature": "conditional|verified|core/portable-cli/src/local_vault.rs#candidate_socket_paths",
+      "obligation": "conditional",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ecdb6a7953411004eadeb00cf790386ab202b619089dfd830ba31ee1a9ad53ce"
+    },
+    "VAULT-LOCAL": {
+      "evidence_sha256": "62b37155d18d342fcb6d06be0d5aa46b2605bd25ff820846d96f9e90336feb3e",
+      "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#LocalVaultContext",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ecdb6a7953411004eadeb00cf790386ab202b619089dfd830ba31ee1a9ad53ce"
+    },
+    "VAULT-OFFLINE-CACHE": {
+      "evidence_sha256": "da9216a7d63854fa3f65084e47326e6f88846a53b529336de480076b5475de59",
+      "evidence_signature": "required|verified|core/portable-cli/src/snapshot.rs#seal",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ae2a62c53f124da331cfd9e59a3eef1cabe59b91f14e6d714e7987ce66c80f91"
+    },
+    "VAULT-ONLINE": {
+      "evidence_sha256": "a0fc3567838ff10c50c44d6cc93a2aeb1af70c7e9991350e87c4c88fc9aa43fc",
+      "evidence_signature": "required|verified|apps/cli/Sources/ClavigerCLI.swift#ClavigerCLI,core/portable-cli/src/main.rs#VaultTarget",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "416eeea8edb3fd78dbbb2b43ad167f5f7f8cd7d5d1c8a1462e523b8e5ac15ff5"
+    }
+  },
+  "schema_version": 1,
+  "surface": "cli"
+}

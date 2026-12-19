@@ -1,0 +1,230 @@
+{
+  "capabilities": {
+    "I18N-22": {
+      "evidence_sha256": "e39a33e81e1bb145cb6297153daeac1ef3744cc8f7ef178b73ec32b93dc125ac",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_i18n_get_locale",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "IMPORT-1PIF": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "IMPORT-1PUX": {
+      "evidence_sha256": "a12075ad9b94804f8816cbae1e09954a74ebbf9aa81d33c03db41c473c5fef1b",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_desktop_import_preview",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "IMPORT-BITWARDEN": {
+      "evidence_sha256": "153c903407869364d20e7653efac627ac0cf4078742486bd40591d9474bfac5a",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_desktop_import_commit",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "IMPORT-CSV": {
+      "evidence_sha256": "1ebab31c2f4074d002e4ddc5426e2bb0b2ea4e39c6836b6e8b0360acc27a610f",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_import_vault",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-ATTACH": {
+      "evidence_sha256": "a1b59514b6948187b4566201e7a993c371a9af48d9fcf2e4219fae1c30cb55fc",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_attachment_change",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-CRUD": {
+      "evidence_sha256": "264271eb3db7e38146157cbeca41b208817b835701d0732f3e4cf95d5e537ecc",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_create",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-DETAIL-ORDER": {
+      "evidence_sha256": "12984ab793ced9cff2a16c5f2bd4c3d1342e37e2ff5e927f2104135852bad429",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_desktop_detail_layout",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-TOTP": {
+      "evidence_sha256": "0369465ffa86d97c0d71c8ba0d58eaae4bd895c8282d14c7ef2156dfbf4eab92",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_desktop_code",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-TRASH": {
+      "evidence_sha256": "4241a2151437dd2f68655734d6335b3b7fe19a9553048999ac218ff1b6caa273",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_empty_trash",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "PASSKEY-ASSERT": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "PASSKEY-CREATE": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "PASSKEY-VIEW": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "PLAT-APP-METADATA": {
+      "evidence_sha256": "24b39b950f6494fe81e69a78a55af1c4d69efe656a56974ad845bd781dc19682",
+      "evidence_signature": "required|implemented|apps/desktop/windows/Claviger.rc#CLAVIGER_AUTHOR_HANDLE",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "PLAT-AUTOFILL": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PLAT-BRAND-ICONS": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "SEARCH-OMNI": {
+      "evidence_sha256": "3090e7a77de6041d2e1d34b3bc55b3d2bf7663530055a7a00de5195ce8cba315",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_desktop_search",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEARCH-ORIGIN": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEARCH-QUICK-ACCESS": {
+      "evidence_sha256": "8135e897257de02897c720d65d1c7ba1264ca21904daa37e2d4eafc59c114fff",
+      "evidence_signature": "required|implemented|apps/desktop/include/ClavigerQuickAccess.h#claviger_qa_reset",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-AUTOLOCK": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "SEC-CLIPBOARD-LEASE": {
+      "evidence_sha256": "aca433640b2bd4a0d0afe5ab314f2015d19bfb2947d3a275b61df8f8e509bad2",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#ExcludeClipboardContentFromMonitorProcessing",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-GENERATOR": {
+      "evidence_sha256": "c0fa7b2152f80249b6d9df907cf4449716a2af17dcc61e0b3cc410e568a5c88c",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#GeneratorDialogState",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-HEALTH": {
+      "evidence_sha256": "0745c6ed88d8b2a648f261c6e3092d71f501ae8bc7aaaf1446137ceb28b627d3",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#ClavigerDesktopHealth",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-SSH-AGENT": {
+      "evidence_sha256": "d5485198a5f8ec13ca42e5d8d0b61bc7900ffe2d0a2d70bf3f133332f1c86257",
+      "evidence_signature": "conditional|implemented|apps/desktop/windows/main.c#EDIT_SSH_PRIVATE_KEY",
+      "obligation": "conditional",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "VAULT-BIOMETRIC-PIN": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "VAULT-LOCAL": {
+      "evidence_sha256": "269955f2084c6a551ccf5eec01f28f43919ea188a035699e316c32edbcee4657",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_local_vault_dialog",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "VAULT-OFFLINE-CACHE": {
+      "evidence_sha256": "61217e6b3b857764b9526e55e934bb0c47775a00934181660ddfb226a974c8b1",
+      "evidence_signature": "required|implemented|apps/desktop/windows/cache.c#desktop_cache_save",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "VAULT-ONLINE": {
+      "evidence_sha256": "d46bf59f345f5990dc085186bbd8faa0b437c40d44cde346b93a0f2c97a933bf",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_sign_in",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    }
+  },
+  "schema_version": 1,
+  "surface": "windows"
+}

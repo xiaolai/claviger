@@ -1,0 +1,230 @@
+{
+  "capabilities": {
+    "I18N-22": {
+      "evidence_sha256": "d325511710a507ed2024b52723a31e9cd2b9b01741a9d884ce50d912113ff5d9",
+      "evidence_signature": "required|verified|apps/web/i18n.js#initI18n",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c39f839088f240fdd553f58a1c68860e197ec27044aaeb2f805ab782df9d08e9"
+    },
+    "IMPORT-1PIF": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "IMPORT-1PUX": {
+      "evidence_sha256": "d4f9339f66d3aadf167264f5ddddf19a090f889f6eea02c2e56798840cc2e331",
+      "evidence_signature": "required|implemented|apps/web/app.js#runImportPreviewOnBuffer,core/web-crypto/src/lib.rs#import_preview",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "IMPORT-BITWARDEN": {
+      "evidence_sha256": "c476dec4e806b50c9dc8f2549fee2ab41abc179c1ba7e1833a00d4e06147b665",
+      "evidence_signature": "required|implemented|apps/web/app.js#commitWebImport,core/web-crypto/src/lib.rs#prepare_import",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "IMPORT-CSV": {
+      "evidence_sha256": "fb9b112c4e5eebbbb607f15a107de57a726e8207f9993de38ee676e3e2f1aaa4",
+      "evidence_signature": "required|implemented|apps/web/app.js#openImportDialog",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-ATTACH": {
+      "evidence_sha256": "2244d86c2e9389cdc8848306f44aa9d1bcd2c3de5df77df9e20185b277585b38",
+      "evidence_signature": "required|implemented|apps/web/app.js#changeAttachment,apps/web/attachment-recovery.js#retainAttachmentRecovery",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-CRUD": {
+      "evidence_sha256": "6e29fe8cecd4d74cbb7d28c8df3d69b430bffb47080329cf1b16ec4d15f5aec2",
+      "evidence_signature": "required|verified|apps/web/app.js#toStandardCipherCreatePayload,core/web-crypto/src/lib.rs#encrypt_create",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "f9422fdeee9d5375ae456367f3175e6d3618422d2ed6ca00056e4a49409b7a76"
+    },
+    "ITEMS-DETAIL-ORDER": {
+      "evidence_sha256": "4cdb4279488b008cb0d66cead0dc0bcc45c4932d1eee8e3c89e297f1d00714c0",
+      "evidence_signature": "required|verified|apps/web/app.js#partitionDetailFields",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c39f839088f240fdd553f58a1c68860e197ec27044aaeb2f805ab782df9d08e9"
+    },
+    "ITEMS-TOTP": {
+      "evidence_sha256": "87452a47d00efcca315e9f5edb41dedd15289c6e4944f8ecec7401f7fdd64494",
+      "evidence_signature": "required|implemented|apps/web/app.js#formatTotpCode",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "ITEMS-TRASH": {
+      "evidence_sha256": "6e652be6b1f84927ac0ee8f348ee816b40694c6e0c1ca92c03fa52c95b64a9b8",
+      "evidence_signature": "required|implemented|apps/web/app.js#changeLifecycle,core/web-crypto/src/lib.rs#apply_lifecycle",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "PASSKEY-ASSERT": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PASSKEY-CREATE": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PASSKEY-VIEW": {
+      "evidence_sha256": "6af85e63b01eabcb64d3eae92beed987ee930dd5629478fe494952ee5da153ed",
+      "evidence_signature": "required|implemented|apps/web/app.js#renderDetail",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "PLAT-APP-METADATA": {
+      "evidence_sha256": "c91cb631fa48dda5bc67fafb7978db2c3aba3a46b37303a552e7f2b4b9a468bb",
+      "evidence_signature": "required|verified|apps/web/index.html#lixiaolai",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c39f839088f240fdd553f58a1c68860e197ec27044aaeb2f805ab782df9d08e9"
+    },
+    "PLAT-AUTOFILL": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PLAT-BRAND-ICONS": {
+      "evidence_sha256": "07152f0c5161f5808aa7b7ea4ab28f0f67cad6a20376e503ab42a28d34a7d50f",
+      "evidence_signature": "required|verified|apps/web/brand-icons.js#renderBrandBadge",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "a18097bc45b360150039e9c88c3bb14568323f54124de0eb9e928151c958ee2c"
+    },
+    "SEARCH-OMNI": {
+      "evidence_sha256": "1d2fbf5f47884e5b7d98ee8311a72fd42460fc80f4e4ca7e35fd98c6c598b3ab",
+      "evidence_signature": "required|implemented|apps/web/app.js#appendWebHighlighted",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEARCH-ORIGIN": {
+      "evidence_sha256": "b05d2925d6474bf36f01ec4c74902e776bb88860ba8ec309d434a1fb2032b39c",
+      "evidence_signature": "required|implemented|core/web-crypto/src/lib.rs#policy_origin_match",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEARCH-QUICK-ACCESS": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-AUTOLOCK": {
+      "evidence_sha256": "f5cbc922948dc45963d1de13953b6301a3bc75c43860e4f9ae6dcfe5eb522f79",
+      "evidence_signature": "required|implemented|apps/web/app.js#lock",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-CLIPBOARD-LEASE": {
+      "evidence_sha256": "d7dcbb144cc7f04546878e1c09f8c878ccf43884c0a16ea6a93cf9eda4bc2bf3",
+      "evidence_signature": "required|implemented|apps/web/app.js#scheduleClipboardClear",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-GENERATOR": {
+      "evidence_sha256": "ee50ad4c1df57590da5aa032242d6e365c1c4016b26d7ee891eea726cfe31298",
+      "evidence_signature": "required|implemented|apps/web/app.js#generateCandidate",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-HEALTH": {
+      "evidence_sha256": "e4bc7e1ded495d8a577e20bd9d62db5258c9e49369cd74bd197f088cb7944cb6",
+      "evidence_signature": "required|verified|apps/web/app.js#analyzeWatchtowerLite",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "0e803d9031dc888fbd931accbb165ffc30d58a438ccacf4c2a96f4359cb5e196"
+    },
+    "SEC-SSH-AGENT": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-BIOMETRIC-PIN": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-LOCAL": {
+      "evidence_sha256": "a3feaafd7af62e22fda0265bd6b329ecdec6233b119c7fedbc594eafc3af7295",
+      "evidence_signature": "required|verified|apps/web/local-vault.js#createLocalVaultBundle,core/web-crypto/src/lib.rs#create_local_vault_keys",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "3e463c2e1db205004a2a3fc3e4163c4c2f8720ee9dcc4abe4180cc6521bd699a"
+    },
+    "VAULT-OFFLINE-CACHE": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-ONLINE": {
+      "evidence_sha256": "c7a57726859766651458c5e4840f2d6fd4d0f17f47d1ea608c09d2cc08ef5b45",
+      "evidence_signature": "required|verified|apps/web/app.js#applyStandardCipherEdit",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c39f839088f240fdd553f58a1c68860e197ec27044aaeb2f805ab782df9d08e9"
+    }
+  },
+  "schema_version": 1,
+  "surface": "web"
+}

@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "surfaces": [
+    {
+      "id": "core",
+      "label": "Rust Core",
+      "kind": "library",
+      "directory": "core",
+      "proof_lockfile": "contracts/proofs/core.lock.json",
+      "evidence_mode": "anchor-and-test",
+      "stack": "Rust workspace (claviger-import, claviger-policy, claviger-search, claviger-ssh-agent, native-sdk, web-crypto, ohos-napi, portable-cli)"
+    },
+    {
+      "id": "macos",
+      "label": "macOS",
+      "kind": "desktop",
+      "directory": "apps/apple/Claviger",
+      "proof_lockfile": "contracts/proofs/macos.lock.json",
+      "evidence_mode": "anchor-and-test",
+      "stack": "SwiftUI / AppKit + ClavigerCore + ClavigerPasswordProvider.appex + Rust C FFI"
+    },
+    {
+      "id": "ios",
+      "label": "iOS & iPadOS",
+      "kind": "mobile",
+      "directory": "apps/apple/Mobile",
+      "proof_lockfile": "contracts/proofs/ios.lock.json",
+      "evidence_mode": "anchor-and-test",
+      "stack": "SwiftUI + ClavigerCore + AuthenticationServices AutoFill & QuickType Passkeys"
+    },
+    {
+      "id": "android",
+      "label": "Android",
+      "kind": "mobile",
+      "directory": "apps/android",
+      "proof_lockfile": "contracts/proofs/android.lock.json",
+      "evidence_mode": "anchor-and-test",
+      "stack": "Kotlin Jetpack Compose (Material 3 Adaptive) + Credential Manager + Rust JNI"
+    },
+    {
+      "id": "harmonyos",
+      "label": "HarmonyOS NEXT",
+      "kind": "mobile",
+      "directory": "apps/harmonyos",
+      "proof_lockfile": "contracts/proofs/harmonyos.lock.json",
+      "evidence_mode": "anchor-and-test",
+      "stack": "ArkTS / ArkUI + Rust N-API (core/ohos-napi)"
+    },
+    {
+      "id": "web",
+      "label": "Web Vault",
+      "kind": "web",
+      "directory": "apps/web",
+      "proof_lockfile": "contracts/proofs/web.lock.json",
+      "evidence_mode": "anchor-and-test",
+      "stack": "Zero-knowledge SPA (Vanilla JS + Rust WASM core/web-crypto)"
+    },
+    {
+      "id": "windows",
+      "label": "Windows (Win32)",
+      "kind": "desktop",
+      "directory": "apps/desktop/windows",
+      "proof_lockfile": "contracts/proofs/windows.lock.json",
+      "evidence_mode": "anchor-and-contract",
+      "stack": "Native Win32 C17 + shared Rust desktop FFI (core/portable-cli)"
+    },
+    {
+      "id": "linux",
+      "label": "Linux (GTK4)",
+      "kind": "desktop",
+      "directory": "apps/desktop/linux",
+      "proof_lockfile": "contracts/proofs/linux.lock.json",
+      "evidence_mode": "anchor-and-contract",
+      "stack": "Native GTK4 / libsecret C17 + shared Rust desktop FFI (core/portable-cli)"
+    },
+    {
+      "id": "browser-mv3",
+      "label": "Browser MV3",
+      "kind": "extension",
+      "directory": "extensions/mv3",
+      "proof_lockfile": "contracts/proofs/browser-mv3.lock.json",
+      "evidence_mode": "anchor-and-test",
+      "stack": "Chromium Manifest V3 extension + WebAuthn MAIN-world bridge + Rust Native Messaging host"
+    },
+    {
+      "id": "cli",
+      "label": "CLI",
+      "kind": "cli",
+      "directory": "apps/cli",
+      "proof_lockfile": "contracts/proofs/cli.lock.json",
+      "evidence_mode": "anchor-and-test",
+      "stack": "Portable Rust CLI (core/portable-cli) + macOS Swift CLI wrapper (apps/cli)"
+    }
+  ]
+}

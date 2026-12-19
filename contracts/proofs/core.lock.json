@@ -1,0 +1,230 @@
+{
+  "capabilities": {
+    "I18N-22": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "IMPORT-1PIF": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "IMPORT-1PUX": {
+      "evidence_sha256": "fb1a4e9920377f23c5fe1034c397490c24aa97b3dc2a13fb639a06382408c03f",
+      "evidence_signature": "required|verified|core/claviger-import/src/onepux.rs#parse_1pux",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "81150f4e7d7eefb15e9fba07a7a9ac4c941a5f489092a4f1f971ff8cf4983717"
+    },
+    "IMPORT-BITWARDEN": {
+      "evidence_sha256": "e9e80c601dd7329f410de2c5cc67eec101528ffe2a86ec618d20846a8ab3526e",
+      "evidence_signature": "required|verified|core/claviger-import/src/bitwarden.rs#parse_bitwarden_csv,core/claviger-import/src/bitwarden.rs#parse_bitwarden_json",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "b557782e104b195f56b643798bce143f71f07bde239ca825cb84ab5d931e9a77"
+    },
+    "IMPORT-CSV": {
+      "evidence_sha256": "5383847cee5530f295c972c7059e939a9f916b64a20ae3107a1eb3e2f5f20101",
+      "evidence_signature": "required|verified|core/claviger-import/src/browser_csv.rs#parse_browser_csv",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "fb00eb2bfecc53d455f411f018c64fb221b9b719e318982d4fc857f7e0015670"
+    },
+    "ITEMS-ATTACH": {
+      "evidence_sha256": "5fa01818dccda99e97ff332a479d258f96482a1bb9ac1cb27f039461e2d6ac89",
+      "evidence_signature": "required|verified|core/native-sdk/src/lib.rs#claviger_sdk_decrypt_attachment,core/native-sdk/src/lib.rs#claviger_sdk_seal_attachment",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c565c0c3e449b81d31a4582be227fabc44b52221919e9016fa71a651a28a4038"
+    },
+    "ITEMS-CRUD": {
+      "evidence_sha256": "7c4fca0af065393f335e583506d14d00099e1f2814ff616d1b66b76a4c3091b7",
+      "evidence_signature": "required|verified|core/claviger-policy/src/cipher_put.rs#build_standard_cipher_put_payload",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
+    },
+    "ITEMS-DETAIL-ORDER": {
+      "evidence_sha256": "08892afdd4458e7c4103d63b0dc489e90e12a3c7f87935f0015be33c949d060b",
+      "evidence_signature": "required|verified|core/claviger-policy/src/detail_layout.rs#detail_layout",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
+    },
+    "ITEMS-TOTP": {
+      "evidence_sha256": "a8f29ede09d9cde8b8431c3bdb4330372241ffa2602b8f23849e12cc2a921e85",
+      "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#generate_totp,core/portable-cli/src/desktop.rs#claviger_desktop_code",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c93466cbdf397c461d24582c9f442ed5bf666422e4e1c8397765177864dd1b75"
+    },
+    "ITEMS-TRASH": {
+      "evidence_sha256": "495e443994f16a8300692171cb0c01c6944e9c0ad7a5cbef2cf03b686e196d29",
+      "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#empty_trash,core/portable-cli/src/desktop.rs#claviger_desktop_change_lifecycle",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c565c0c3e449b81d31a4582be227fabc44b52221919e9016fa71a651a28a4038"
+    },
+    "PASSKEY-ASSERT": {
+      "evidence_sha256": "aeb45417f952d862eed8da7167a71e54696b32d892869479d5500c5ede14ecc3",
+      "evidence_signature": "required|verified|core/native-sdk/src/passkeys.rs#assertion",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "f382d6bd1615dd390eeeee21fb3e97de15d980e4a6e8bdc8fa81a5cfc3ed8880"
+    },
+    "PASSKEY-CREATE": {
+      "evidence_sha256": "03d5b96786ac022adc524712b687bf50ab87b5df508cf1949ddec2290fba0eef",
+      "evidence_signature": "required|verified|core/native-sdk/src/passkeys.rs#build_standard_cipher_update",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "f382d6bd1615dd390eeeee21fb3e97de15d980e4a6e8bdc8fa81a5cfc3ed8880"
+    },
+    "PASSKEY-VIEW": {
+      "evidence_sha256": "3e9f67f50a4733ebded69ee6d1fc51eaa70ea5187257f5b0719e2ec12739dbbb",
+      "evidence_signature": "required|verified|core/native-sdk/src/passkeys.rs#candidates",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "7127afb739693f246528d874440a9385bfa8dd5d11259d57377912d14ac39b7e"
+    },
+    "PLAT-APP-METADATA": {
+      "evidence_sha256": "2f7ebe35ca9330093935851cd6bd0e341ec1fdcf1221d33f715404e57a1a4541",
+      "evidence_signature": "required|verified|contracts/app-metadata.json#version",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
+    },
+    "PLAT-AUTOFILL": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PLAT-BRAND-ICONS": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEARCH-OMNI": {
+      "evidence_sha256": "1605563cec93aa4fc8dd0378d189c57a58ee662737fc38165e0f4be882a2bd05",
+      "evidence_signature": "required|verified|core/claviger-search/src/lib.rs#search,core/native-sdk/src/search_ffi.rs#ClavigerSearchIndex",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "135e77d1ee25862e728b7837b0a7529941eeeb8b3d8998797aa7f17e1b3929ac"
+    },
+    "SEARCH-ORIGIN": {
+      "evidence_sha256": "a36372b95ec1bf75e3582c78c3815e125ea0eb4cc09ca39a7634a1631b6a4135",
+      "evidence_signature": "required|verified|core/claviger-policy/src/origin.rs#origin_match",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
+    },
+    "SEARCH-QUICK-ACCESS": {
+      "evidence_sha256": "ea93a44957544605af4a33e7f66b1094eb3154a269b0434dbfad071020db703f",
+      "evidence_signature": "required|verified|core/claviger-policy/src/quick_actions.rs#quick_actions",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
+    },
+    "SEC-AUTOLOCK": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-CLIPBOARD-LEASE": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-GENERATOR": {
+      "evidence_sha256": "e3ac4f5505257083371b18e4a8f9b33718cae57f34fa6a0a758d78df26114410",
+      "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
+      "obligation": "required",
+      "result": "pass",
+      "status": "implemented",
+      "test_sha256": null
+    },
+    "SEC-HEALTH": {
+      "evidence_sha256": "0223bfdf4a9faa34294cdd11a959bda0a67db59d930f67caf8d79befc212ea10",
+      "evidence_signature": "required|verified|core/native-sdk/src/lib.rs#claviger_watchtower_audit_json",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c565c0c3e449b81d31a4582be227fabc44b52221919e9016fa71a651a28a4038"
+    },
+    "SEC-SSH-AGENT": {
+      "evidence_sha256": "f4ab050c688ca08ee69baf2b229885abd1adbabd2be5d4382f3a2ef3a1a63174",
+      "evidence_signature": "required|verified|core/claviger-ssh-agent/src/agent.rs#SshAgentState,core/native-sdk/src/lib.rs#claviger_ssh_keygen_json",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "fcc1f9c1ebc70e8627172486543a52ae87646a479f835b194fdd13bbdb528656"
+    },
+    "VAULT-BIOMETRIC-PIN": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-LOCAL": {
+      "evidence_sha256": "5793a9d428699af4216fee6d4d297bef74779a81566fa73055d9e8c92783cff3",
+      "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#create_local_vault",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "500a41aa13ad6de98ec2fc4a91491276efdd7aeaba0185f869da72aa9c18eb82"
+    },
+    "VAULT-OFFLINE-CACHE": {
+      "evidence_sha256": "029dc05c59b328f00b20944b52c0e7426fa2e7f4f0ebb157ea0f2d5f3199bd5d",
+      "evidence_signature": "required|verified|core/portable-cli/src/snapshot.rs#Snapshot",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ae2a62c53f124da331cfd9e59a3eef1cabe59b91f14e6d714e7987ce66c80f91"
+    },
+    "VAULT-ONLINE": {
+      "evidence_sha256": "1835e5325e3a5ac7e330b04f823295b6c8f2332a7d9056a315581165be267eed",
+      "evidence_signature": "required|verified|core/native-sdk/src/lib.rs#claviger_sdk_open,core/portable-cli/src/client.rs#Client",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c93466cbdf397c461d24582c9f442ed5bf666422e4e1c8397765177864dd1b75"
+    }
+  },
+  "schema_version": 1,
+  "surface": "core"
+}

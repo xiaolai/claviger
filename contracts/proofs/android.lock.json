@@ -1,0 +1,230 @@
+{
+  "capabilities": {
+    "I18N-22": {
+      "evidence_sha256": "bfafc3e3d216a18bcc91921cf1ea413d027905d5dd1cc84387437bc044df4e7c",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AppLocaleManager.kt#AppLocaleManager",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ea353e05d51ba7225dff7763156f6c5c3b819cd3841a2583b2f0a32dab1b52c4"
+    },
+    "IMPORT-1PIF": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "IMPORT-1PUX": {
+      "evidence_sha256": "6b26497c3a0d9405169a5b104ae1288c8caf798308c520e7153311dfae3fab39",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/LocalVaultImport.kt#LocalVaultImport",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "1834a84a5bbd94b391739d081d736431fff3cd182098a90e331d8e9acc718b0b"
+    },
+    "IMPORT-BITWARDEN": {
+      "evidence_sha256": "74a61d7b65e4a6b7c4c0cf38e4e71779d3e83a1c4c10ef7faf59d991d028836c",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultActivity.kt#importVaultDataLauncher",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "1834a84a5bbd94b391739d081d736431fff3cd182098a90e331d8e9acc718b0b"
+    },
+    "IMPORT-CSV": {
+      "evidence_sha256": "1e2d9e94d2cf1af8e1b6bb2128830b418a44cda2e50b0e18a3f26ffe49126cc3",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/NativeSdk.java#prepareEncryptedImportBatch",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "1834a84a5bbd94b391739d081d736431fff3cd182098a90e331d8e9acc718b0b"
+    },
+    "ITEMS-ATTACH": {
+      "evidence_sha256": "efa4f8be6db0f9eb77c879b219e4667b1ecfde8598f9725321cf276a92c60902",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/AttachmentWrite.java#AttachmentWrite,apps/android/src/dev/claviger/android/VaultAttachment.java#VaultAttachment",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "9c6fd8276450cbca07a09d95d46edc61faf9eac28f0f0408e842c7a19ef52db0"
+    },
+    "ITEMS-CRUD": {
+      "evidence_sha256": "7c57b1fb7ae26fe648599aeb3a79108d97f3089d56865a712a99051c6321d14e",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt#CreateItemRequest",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "6f892de55c7e9d3b36d5b12aa6af71925843dddd8295a3402bd5e39145622dc5"
+    },
+    "ITEMS-DETAIL-ORDER": {
+      "evidence_sha256": "1e2c31259305ce3e65fa28e87e5442e12865d657af5b75e00af9d3b413c0476d",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt#AdaptiveVaultScreen",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "227f40f0c2547ff95ab84d29a86e5f17a6f4a5187ac77fcc745bea3f04e3b3ba"
+    },
+    "ITEMS-TOTP": {
+      "evidence_sha256": "57c279743b91b6e52d7ddb5798d3d046a60f9dc9069205857193c6db8639b94e",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/TotpGenerator.kt#TotpGenerator",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "a7213cbd4693e00bd7a4e6e7d79846a5a0c3d242018f134820f622ae37961b0a"
+    },
+    "ITEMS-TRASH": {
+      "evidence_sha256": "fecf38743c60395e975d5396340d67d08d6a446115d72f27eb9392c0aa1c70df",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt#ItemLifecycleAction",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "6f892de55c7e9d3b36d5b12aa6af71925843dddd8295a3402bd5e39145622dc5"
+    },
+    "PASSKEY-ASSERT": {
+      "evidence_sha256": "2dfbaa8bc544116339012481994c7f6b93adad6a1a5fe5f7470643c6ec691870",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/CredentialService.java#onBeginGetCredential,apps/android/src/dev/claviger/android/WebsitePasskey.java#WebsitePasskey",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "8b97767e587c3ca07b6787cbf0e23039ea990fbf56b930fda6475d9901696acd"
+    },
+    "PASSKEY-CREATE": {
+      "evidence_sha256": "f3612965efdd5e048de7b78846ce22dc40a32b513877ccfa5e42c53de633d7e5",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/WebsitePasskeyRegistration.java#WebsitePasskeyRegistration",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "8b97767e587c3ca07b6787cbf0e23039ea990fbf56b930fda6475d9901696acd"
+    },
+    "PASSKEY-VIEW": {
+      "evidence_sha256": "58495d627076722d3ddca202f8e243264bcb594900eac141640fa0859f13cac8",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/WebsitePasskey.java#WebsitePasskey",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "8b97767e587c3ca07b6787cbf0e23039ea990fbf56b930fda6475d9901696acd"
+    },
+    "PLAT-APP-METADATA": {
+      "evidence_sha256": "0913f630eee4b6288dd7454b8d6809b4b5a306c5b5ca4a75f8e69da46445906c",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AppVersionInfo.kt#AppVersionInfo",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "1718da55e267e330f12917b14b2a1d6cac83975d6b87dc158f82d597116138aa"
+    },
+    "PLAT-AUTOFILL": {
+      "evidence_sha256": "4126297a6f222c8b356b9fca6a3d93bb9640fc863e80da556631769961f1f6e9",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/ClavigerAutofillService.kt#ClavigerAutofillService",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "a7213cbd4693e00bd7a4e6e7d79846a5a0c3d242018f134820f622ae37961b0a"
+    },
+    "PLAT-BRAND-ICONS": {
+      "evidence_sha256": "88236ae8235cd9bb511969fd67c24936ca25347a0de108790bda55fcc11516bd",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/BrandIconCatalog.kt#BrandIconResolver",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "4f941dfb21bfa8e92ea659618f707e31cfdb251f53a63168000245fad73ac2cd"
+    },
+    "SEARCH-OMNI": {
+      "evidence_sha256": "d67ff61b96b364bff8a027174f481bd4ee485bedd24d11c6be12cde2110eaa34",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt#OmniSearchHitMeta",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "758fed9a7a80c2bca61a7d80ebd9f2a8b5668bc3d502c2c5572bb1944d110b9b"
+    },
+    "SEARCH-ORIGIN": {
+      "evidence_sha256": "652a0f7baeb989b42ac92701cfece2ebfbdafecce56cf43e8049c66fd64cf046",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/CredentialMatch.java#CredentialMatch",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "227f40f0c2547ff95ab84d29a86e5f17a6f4a5187ac77fcc745bea3f04e3b3ba"
+    },
+    "SEARCH-QUICK-ACCESS": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-AUTOLOCK": {
+      "evidence_sha256": "ef93ca522c785b38b5e363b5a554af9c16cddc426f9f20cac0a67b7424d22cce",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt#AutoLockTimeout",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ce6bcd3c69c1ae4aa14125953a3a1ec60698106251448c5129cbf4ecfa08eaa0"
+    },
+    "SEC-CLIPBOARD-LEASE": {
+      "evidence_sha256": "cefd4bf8865164eee45ed62b475f9054c14e3ba9c94082ea414649ce24423a71",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/ClipboardAutoClearManager.kt#ClipboardAutoClearManager",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c092afd8c961d6f4479b09c83d05ca280d9e7f3f2aece8c6c6630ac7e33740eb"
+    },
+    "SEC-GENERATOR": {
+      "evidence_sha256": "be09246a48ef3675340b2960e7fac3a233337075e58159d1aec396d258aaf88c",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/VaultGenerator.java#VaultGenerator",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ce6bcd3c69c1ae4aa14125953a3a1ec60698106251448c5129cbf4ecfa08eaa0"
+    },
+    "SEC-HEALTH": {
+      "evidence_sha256": "6e010ee7c3fbe08bbe82fa87283b938295eda8928b4fbc79931d4426b96ca731",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultParitySupport.kt#computeVaultHealthScore",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ce6bcd3c69c1ae4aa14125953a3a1ec60698106251448c5129cbf4ecfa08eaa0"
+    },
+    "SEC-SSH-AGENT": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-BIOMETRIC-PIN": {
+      "evidence_sha256": "8a35fe57d543538e5befaf550730fcbb177cf9640176b7c7598db15419a8019a",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/BiometricVaultUnlock.kt#BiometricVaultUnlock,apps/android/app/src/main/kotlin/dev/claviger/android/PinVaultUnlock.kt#PinVaultUnlock",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c7ae07e50d48ba445d5d1b96037ca39cad7a6abe2d96a2043747145903f913db"
+    },
+    "VAULT-LOCAL": {
+      "evidence_sha256": "b5d984c47719c229064caee2612756ff362c6509ce97977a0da091bc7ad4ab42",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/LocalVaultCreate.kt#LocalVaultCreate",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "0bad7034a7d4aeffa4501ce50380d6fb7980a42cf09c20e3f95433e31d4ec160"
+    },
+    "VAULT-OFFLINE-CACHE": {
+      "evidence_sha256": "f3bcbeff4ab134bcd739fd94aa7567d6e7ed970eec141d714b334f8413e13d40",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/VaultStore.java#SnapshotState",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "9c6fd8276450cbca07a09d95d46edc61faf9eac28f0f0408e842c7a19ef52db0"
+    },
+    "VAULT-ONLINE": {
+      "evidence_sha256": "14925441d8cdc456ef948d75f0f4351fe3889a5a652cc1c42c8f0e0ab97237a6",
+      "evidence_signature": "required|verified|apps/android/src/dev/claviger/android/VaultClient.java#VaultClient",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "7968fdd92e2bd26e673b45bb5d8ef560839d255b35b0f1cefa49ca2a50a69428"
+    }
+  },
+  "schema_version": 1,
+  "surface": "android"
+}

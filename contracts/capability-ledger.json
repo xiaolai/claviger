@@ -1,0 +1,3684 @@
+{
+  "schema_version": 1,
+  "domains": [
+    {
+      "id": "VAULT",
+      "label": "Vault Storage & Unlock"
+    },
+    {
+      "id": "ITEMS",
+      "label": "Items, TOTP & Attachments"
+    },
+    {
+      "id": "SEARCH",
+      "label": "Search, Origin & Quick Access"
+    },
+    {
+      "id": "PASSKEY",
+      "label": "Passkeys (FIDO2 / WebAuthn)"
+    },
+    {
+      "id": "IMPORT",
+      "label": "Vault Import & Migration"
+    },
+    {
+      "id": "SECURITY",
+      "label": "Security, Generator & SSH"
+    },
+    {
+      "id": "PLATFORM",
+      "label": "Platform Integration, i18n & Metadata"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "VAULT-ONLINE",
+      "domain": "VAULT",
+      "title": "Vaultwarden / Bitwarden online sync and unlock",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/native-sdk/src/lib.rs",
+              "symbol": "claviger_sdk_open"
+            },
+            {
+              "file": "core/portable-cli/src/client.rs",
+              "symbol": "Client"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/tests.rs",
+              "symbol": "uses_the_sdk_totp_vector"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultSession.swift",
+              "symbol": "OpenVault"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultLifecycleRegressionTests.swift",
+              "symbol": "syncFailPreservesAndReloadsItemDetail"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileSession"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/Mobile/Tests/MobileEditorUITests.swift",
+              "symbol": "MobileEditorUITests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/VaultClient.java",
+              "symbol": "VaultClient"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/StockVaultwardenAndQrScannerTest.kt",
+              "symbol": "StockVaultwardenAndQrScannerTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/pages/SignInPage.ets",
+              "symbol": "SignInPage"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "applyStandardCipherEdit"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "CLAVIGER_WEB_PURE_HELPERS_START"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_sign_in"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "activate"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "conditional",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/background.js",
+              "symbol": "connectNativeHost"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/protocol.test.mjs",
+              "symbol": "describe"
+            }
+          ],
+          "rationale": "Connects to unlocked desktop vault via Native Messaging JSON-RPC rather than direct server auth."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "VaultTarget"
+            },
+            {
+              "file": "apps/cli/Sources/ClavigerCLI.swift",
+              "symbol": "ClavigerCLI"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "cli_list"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "VAULT-LOCAL",
+      "domain": "VAULT",
+      "title": "Standalone encrypted local .claviger vault open and save",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "create_local_vault"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/tests.rs",
+              "symbol": "rewrap_local_key_migrates_email_salted_user_key_to_random_envelope_salt"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/LocalVaultTransport.swift",
+              "symbol": "LocalVaultTransport"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/LocalVaultTests.swift",
+              "symbol": "localVaultEndToEndLifecycleAndZeroPlaintextOnDisk"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/LocalVaultFileNaming.swift",
+              "symbol": "LocalVaultFileNaming"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/Mobile/Tests/LocalVaultFileNamingTests.swift",
+              "symbol": "LocalVaultFileNamingTests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/LocalVaultCreate.kt",
+              "symbol": "LocalVaultCreate"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultCreateTest.kt",
+              "symbol": "LocalVaultCreateTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "createLocalVault"
+            },
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "create_local_vault"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/local-vault.js",
+              "symbol": "createLocalVaultBundle"
+            },
+            {
+              "file": "core/web-crypto/src/lib.rs",
+              "symbol": "create_local_vault_keys"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "createLocalVaultBundle"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_local_vault_dialog"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "CLAVIGER_STR_OPEN_LOCAL_VAULT"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Thin MV3 extension accesses local vaults indirectly through the native messaging desktop host."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "LocalVaultContext"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "biometric_agent_client_roundtrip_over_0600_unix_socket"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "VAULT-OFFLINE-CACHE",
+      "domain": "VAULT",
+      "title": "Encrypted offline snapshot and cached read-only unlock",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/snapshot.rs",
+              "symbol": "Snapshot"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/portable-cli/src/snapshot.rs",
+              "symbol": "authenticated_cache_refuses_other_accounts_keys_and_tampering"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultStorage.swift",
+              "symbol": "VaultStorage"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/SyncSnapshotTests.swift",
+              "symbol": "touchIDEnrollmentIsScopedAndOlderSnapshotsRemainReadable"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultStorage.swift",
+              "symbol": "VaultStorage"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/SyncSnapshotTests.swift",
+              "symbol": "touchIDEnrollmentIsScopedAndOlderSnapshotsRemainReadable"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/VaultStore.java",
+              "symbol": "SnapshotState"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultTransactionTest.kt",
+              "symbol": "LocalVaultTransactionTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "getCipher"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Self-hosted zero-knowledge Web Vault intentionally avoids persisting offline vault snapshots in browser storage."
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/cache.c",
+              "symbol": "desktop_cache_save"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/cache.c",
+              "symbol": "desktop_cache_save"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "MV3 extension holds no persistent vault cache; queries live host app over Native Messaging."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/snapshot.rs",
+              "symbol": "seal"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/portable-cli/src/snapshot.rs",
+              "symbol": "authenticated_cache_refuses_other_accounts_keys_and_tampering"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "VAULT-BIOMETRIC-PIN",
+      "domain": "VAULT",
+      "title": "Biometric (Touch ID / Face ID / BiometricPrompt / HUKS) or PIN unlock",
+      "surfaces": {
+        "core": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "OS biometric prompts and secure enclave keystores live in platform shells rather than portable Rust core."
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/PINUnlock.swift",
+              "symbol": "PINUnlockCrypto"
+            },
+            {
+              "file": "apps/apple/Claviger/BiometricCLIBridge.swift",
+              "symbol": "BiometricCLIBridge"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/PINUnlockTests.swift",
+              "symbol": "pinUnlockFourAndSixDigitRoundtrip"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobilePINKeypadView"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/PINUnlockTests.swift",
+              "symbol": "pinUnlockFourAndSixDigitRoundtrip"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/BiometricVaultUnlock.kt",
+              "symbol": "BiometricVaultUnlock"
+            },
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/PinVaultUnlock.kt",
+              "symbol": "PinVaultUnlock"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/BiometricVaultUnlockTest.kt",
+              "symbol": "BiometricVaultUnlockTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/BiometricAuthService.ets",
+              "symbol": "BiometricAuthService"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/PinUnlockService.ets",
+              "symbol": "PinUnlockService"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "PIN_MAX_ATTEMPTS"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Browser Web Vault unlocks via master password or local keyfile without OS biometric keystore."
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Windows Hello / PIN unlock is not yet wired into the Win32 client."
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Polkit / fprintd biometric or PIN unlock is not yet wired into the GTK4 client."
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Extension delegates vault unlock and biometric prompts to the host desktop app."
+        },
+        "cli": {
+          "obligation": "conditional",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "candidate_socket_paths"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "biometric_agent_client_roundtrip_over_0600_unix_socket"
+            }
+          ],
+          "rationale": "Supports biometric unlock via macOS BiometricCLIAgent Unix socket when desktop app is running."
+        }
+      }
+    },
+    {
+      "id": "ITEMS-CRUD",
+      "domain": "ITEMS",
+      "title": "Create, edit, and save vault items (Login, Note, Card, Identity)",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-policy/src/cipher_put.rs",
+              "symbol": "build_standard_cipher_put_payload"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-policy/tests/golden_vectors.rs",
+              "symbol": "load_golden"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/ItemCreation.swift",
+              "symbol": "ItemCreation"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultLifecycleRegressionTests.swift",
+              "symbol": "syncFailPreservesAndReloadsItemDetail"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileCreateSheet"
+            },
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileEditSheet"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/Mobile/Tests/MobileEditorUITests.swift",
+              "symbol": "MobileEditorUITests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt",
+              "symbol": "CreateItemRequest"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultMutationTest.kt",
+              "symbol": "LocalVaultMutationTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/pages/CipherEditPage.ets",
+              "symbol": "CipherEditPage"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "toStandardCipherCreatePayload"
+            },
+            {
+              "file": "core/web-crypto/src/lib.rs",
+              "symbol": "encrypt_create"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "applyStandardCipherEdit"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_create"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "begin_create"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "conditional",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/save-offer.js",
+              "symbol": "zeroizeRecord"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/save-offer.test.mjs",
+              "symbol": "describe"
+            }
+          ],
+          "rationale": "Supports login save/update offers on form submit; full Card/Identity editing lives in desktop app."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "Command"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ITEMS-TRASH",
+      "domain": "ITEMS",
+      "title": "Soft-delete to Trash, restore, and permanent purge",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/desktop.rs",
+              "symbol": "claviger_desktop_change_lifecycle"
+            },
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "empty_trash"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/tests.rs",
+              "symbol": "b02_b03_b04_b05_ssh_keys_passkeys_timestamps_inactive_payloads_and_migration_caps"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/LocalVaultTransport.swift",
+              "symbol": "LocalLifecycleConflict"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/LocalVaultTests.swift",
+              "symbol": "localVaultEndToEndLifecycleAndZeroPlaintextOnDisk"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileLifecycleSheet"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/Mobile/Tests/MobileEditorUITests.swift",
+              "symbol": "MobileEditorUITests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt",
+              "symbol": "ItemLifecycleAction"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultMutationTest.kt",
+              "symbol": "LocalVaultMutationTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "emptyTrash"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "changeLifecycle"
+            },
+            {
+              "file": "core/web-crypto/src/lib.rs",
+              "symbol": "apply_lifecycle"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_empty_trash"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "begin_empty_trash"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Trash management and permanent item purge are handled in the full vault app rather than browser popup."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "Command"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ITEMS-TOTP",
+      "domain": "ITEMS",
+      "title": "Live TOTP generation and otpauth URI / QR support",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "generate_totp"
+            },
+            {
+              "file": "core/portable-cli/src/desktop.rs",
+              "symbol": "claviger_desktop_code"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/tests.rs",
+              "symbol": "uses_the_sdk_totp_vector"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/OTPAuthParser.swift",
+              "symbol": "OTPAuthPayload"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/GeneratorAndTOTPTests.swift",
+              "symbol": "fixedTimeTOTPMatchesSDKVector"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileOTPQRScanner.swift",
+              "symbol": "MobileOTPFieldEditor"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/GeneratorAndTOTPTests.swift",
+              "symbol": "fixedTimeTOTPMatchesSDKVector"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/TotpGenerator.kt",
+              "symbol": "TotpGenerator"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/AutofillOtpTest.kt",
+              "symbol": "AutofillOtpTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/TotpService.ets",
+              "symbol": "computeTotp"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "formatTotpCode"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "claviger_desktop_code"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_desktop_code"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/dom-autofill.js",
+              "symbol": "fillOtpFields"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/dom-autofill.test.mjs",
+              "symbol": "FakeHTMLInputElement"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "cli_totp"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/tests.rs",
+              "symbol": "uses_the_sdk_totp_vector"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ITEMS-ATTACH",
+      "domain": "ITEMS",
+      "title": "Encrypted file attachments (download, upload, delete)",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/native-sdk/src/lib.rs",
+              "symbol": "claviger_sdk_seal_attachment"
+            },
+            {
+              "file": "core/native-sdk/src/lib.rs",
+              "symbol": "claviger_sdk_decrypt_attachment"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/tests.rs",
+              "symbol": "b02_b03_b04_b05_ssh_keys_passkeys_timestamps_inactive_payloads_and_migration_caps"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultAttachmentWrites.swift",
+              "symbol": "AttachmentRecoveryJournal"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/LocalVaultTests.swift",
+              "symbol": "localVaultEndToEndLifecycleAndZeroPlaintextOnDisk"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileAttachments"
+            },
+            {
+              "file": "apps/apple/Mobile/MobileAttachmentSave.swift",
+              "symbol": "write"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/Mobile/Tests/MobileEditorUITests.swift",
+              "symbol": "MobileEditorUITests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/VaultAttachment.java",
+              "symbol": "VaultAttachment"
+            },
+            {
+              "file": "apps/android/src/dev/claviger/android/AttachmentWrite.java",
+              "symbol": "AttachmentWrite"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultTransactionTest.kt",
+              "symbol": "LocalVaultTransactionTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "HarmonyOS N-API and ArkTS UI do not yet implement encrypted attachment download/upload."
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "changeAttachment"
+            },
+            {
+              "file": "apps/web/attachment-recovery.js",
+              "symbol": "retainAttachmentRecovery"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_attachment_change"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "begin_attachment_change"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "MV3 popup extension delegates file attachment management to desktop/web vault apps."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "read_attachment_plan"
+            },
+            {
+              "file": "apps/cli/Sources/ClavigerCLI.swift",
+              "symbol": "checkDestination"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ITEMS-DETAIL-ORDER",
+      "domain": "ITEMS",
+      "title": "Canonical top-3 detail order (Username -> Password -> OTP) via claviger-policy",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-policy/src/detail_layout.rs",
+              "symbol": "detail_layout"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-policy/tests/golden_vectors.rs",
+              "symbol": "load_golden"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/QuickAccessAndDetailLayout.swift",
+              "symbol": "InspectorDetailLayout"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/QuickAccessAndDetailLayoutTests.swift",
+              "symbol": "mainWindowDetailPinsUsernamePasswordAndOTPTogetherAtTop"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/QuickAccessAndDetailLayout.swift",
+              "symbol": "InspectorDetailLayout"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/QuickAccessAndDetailLayoutTests.swift",
+              "symbol": "mainWindowDetailPinsUsernamePasswordAndOTPTogetherAtTop"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt",
+              "symbol": "AdaptiveVaultScreen"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/ParityWave2AndroidTest.kt",
+              "symbol": "ParityWave2AndroidTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "policy_detail_layout"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "partitionDetailFields"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "CLAVIGER_WEB_PURE_HELPERS_START"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "claviger_desktop_detail_layout"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_desktop_detail_layout"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/popup.js",
+              "symbol": "buildQuickActionState"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/parity-golden.test.mjs",
+              "symbol": "test"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless CLI prints field-addressed output rather than a GUI detail card layout."
+        }
+      }
+    },
+    {
+      "id": "SEARCH-OMNI",
+      "domain": "SEARCH",
+      "title": "OmniSearch v2 fuzzy, pinyin, and URL-alias search",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-search/src/lib.rs",
+              "symbol": "search"
+            },
+            {
+              "file": "core/native-sdk/src/search_ffi.rs",
+              "symbol": "ClavigerSearchIndex"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-search/tests/golden_relevance.rs",
+              "symbol": "build_golden_vault"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/OmniSearchEngine.swift",
+              "symbol": "OmniSearchEngine"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/OmniSearchP0Tests.swift",
+              "symbol": "decodeDecryptedItem"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/OmniSearchEngine.swift",
+              "symbol": "OmniSearchEngine"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/OmniSearchP0Tests.swift",
+              "symbol": "decodeDecryptedItem"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt",
+              "symbol": "OmniSearchHitMeta"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/OmniSearchP0Test.kt",
+              "symbol": "OmniSearchP0Test"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "searchCiphers"
+            },
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "search_ciphers"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "appendWebHighlighted"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "claviger_desktop_search"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_desktop_search"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/popup.js",
+              "symbol": "buildQuickActionState"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/popup-ui.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "Command"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "SEARCH-ORIGIN",
+      "domain": "SEARCH",
+      "title": "Domain/origin matching and URL normalization via claviger-policy",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-policy/src/origin.rs",
+              "symbol": "origin_match"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-policy/tests/golden_vectors.rs",
+              "symbol": "load_golden"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/CredentialTarget.swift",
+              "symbol": "CredentialTarget"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/CredentialTargetTests.swift",
+              "symbol": "exactCredentialTargetPreservesOriginPathAndQuery"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/CredentialTarget.swift",
+              "symbol": "CredentialTarget"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/CredentialTargetTests.swift",
+              "symbol": "exactCredentialTargetPreservesOriginPathAndQuery"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/CredentialMatch.java",
+              "symbol": "CredentialMatch"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/ParityWave2AndroidTest.kt",
+              "symbol": "ParityWave2AndroidTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "policy_origin_match"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/web-crypto/src/lib.rs",
+              "symbol": "policy_origin_match"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Win32 desktop client does not perform browser tab origin matching; browser-mv3 handles origin checks."
+        },
+        "linux": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "GTK4 desktop client does not perform browser tab origin matching; browser-mv3 handles origin checks."
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/origin.js",
+              "symbol": "isOriginMatch"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/origin.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless CLI queries items by name/id rather than browser tab origin."
+        }
+      }
+    },
+    {
+      "id": "SEARCH-QUICK-ACCESS",
+      "domain": "SEARCH",
+      "title": "Quick Access HUD / inline Quick Action copy and launch bar",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-policy/src/quick_actions.rs",
+              "symbol": "quick_actions"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-policy/tests/golden_vectors.rs",
+              "symbol": "load_golden"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Claviger/QuickAccessHUD.swift",
+              "symbol": "QuickAccessHUDController"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/QuickAccessHotKeyTests.swift",
+              "symbol": "hotKeyDescriptorMatchesLocalKeyMonitorWithoutFalsePositives"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "iOS uses system AutoFill / QuickType bar instead of a floating desktop Quick Access HUD."
+        },
+        "android": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Android uses system Autofill / Credential Manager instead of a floating desktop Quick Access HUD."
+        },
+        "harmonyos": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "HarmonyOS uses system AutoFillExtensionAbility instead of a floating desktop Quick Access HUD."
+        },
+        "web": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Browser Web Vault runs inside a standard browser tab without a global OS hotkey HUD."
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/include/ClavigerQuickAccess.h",
+              "symbol": "claviger_qa_reset"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "CLAVIGER_STR_QUICK_ACCESS_TITLE"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/popup.js",
+              "symbol": "buildQuickActionState"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/popup-ui.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless CLI has no floating Quick Access UI overlay."
+        }
+      }
+    },
+    {
+      "id": "PASSKEY-CREATE",
+      "domain": "PASSKEY",
+      "title": "Create and store FIDO2/WebAuthn passkeys (login.fido2Credentials[])",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/native-sdk/src/passkeys.rs",
+              "symbol": "build_standard_cipher_update"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/passkeys.rs",
+              "symbol": "assertion_matches_the_rp_and_credential_and_signs_without_exporting_key_material"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/WebsitePasskey.swift",
+              "symbol": "PasskeyRegistrationJournal"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/PasskeysEverywhereWave2ATests.swift",
+              "symbol": "isStoreEnabled"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/WebsitePasskey.swift",
+              "symbol": "PasskeyRegistrationJournal"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/Mobile/Tests/CredentialIdentityIndexerTests.swift",
+              "symbol": "setEnabled"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/WebsitePasskeyRegistration.java",
+              "symbol": "WebsitePasskeyRegistration"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/PasskeyEverywhereWave1BTest.kt",
+              "symbol": "PasskeyEverywhereWave1BTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "HarmonyOS NEXT FIDO2/passkey registration provider integration is not yet implemented."
+        },
+        "web": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Browser WebAuthn sandbox cannot register a Web SPA as a platform authenticator for third-party RP IDs."
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Windows WebAuthn plugin/provider passkey creation is not yet wired in Win32 client."
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Linux desktop passkey provider registration is not yet wired in GTK4 client."
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/webauthn-inject.js",
+              "symbol": "clavigerCredentialsCreate"
+            },
+            {
+              "file": "extensions/mv3/src/background.js",
+              "symbol": "buildPasskeyRpcMessage"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/webauthn.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless CLI does not act as an OS WebAuthn platform authenticator."
+        }
+      }
+    },
+    {
+      "id": "PASSKEY-ASSERT",
+      "domain": "PASSKEY",
+      "title": "Assert / sign in with stored FIDO2/WebAuthn passkeys",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/native-sdk/src/passkeys.rs",
+              "symbol": "assertion"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/passkeys.rs",
+              "symbol": "assertion_matches_the_rp_and_credential_and_signs_without_exporting_key_material"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/CredentialProvider/ProviderViewController.swift",
+              "symbol": "ProviderViewController"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/PasskeysEverywhereWave2ATests.swift",
+              "symbol": "isStoreEnabled"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/PasswordProvider.swift",
+              "symbol": "PasswordProvider"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/Mobile/Tests/CredentialIdentityIndexerTests.swift",
+              "symbol": "setEnabled"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/CredentialService.java",
+              "symbol": "onBeginGetCredential"
+            },
+            {
+              "file": "apps/android/src/dev/claviger/android/WebsitePasskey.java",
+              "symbol": "WebsitePasskey"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/PasskeyEverywhereWave1BTest.kt",
+              "symbol": "PasskeyEverywhereWave1BTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "HarmonyOS NEXT FIDO2/passkey assertion provider integration is not yet implemented."
+        },
+        "web": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Browser WebAuthn sandbox cannot assert passkeys on behalf of third-party origins from a Web SPA."
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Windows WebAuthn plugin/provider passkey assertion is not yet wired in Win32 client."
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Linux desktop passkey assertion provider is not yet wired in GTK4 client."
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/webauthn-inject.js",
+              "symbol": "buildAssertionCredential"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/webauthn.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless CLI does not perform interactive WebAuthn browser assertions."
+        }
+      }
+    },
+    {
+      "id": "PASSKEY-VIEW",
+      "domain": "PASSKEY",
+      "title": "Secret-free passkey metadata display (RP ID, user, discoverable badge)",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/native-sdk/src/passkeys.rs",
+              "symbol": "candidates"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/passkeys.rs",
+              "symbol": "candidate_projection_refuses_inactive_shared_and_ambiguous_records"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/WebsitePasskey.swift",
+              "symbol": "PasskeyIdentityIndexEntry"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/PasskeySummaryTests.swift",
+              "symbol": "PasskeySummaryTests"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/WebsitePasskey.swift",
+              "symbol": "PasskeyIdentityIndexEntry"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/PasskeySummaryTests.swift",
+              "symbol": "PasskeySummaryTests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/WebsitePasskey.java",
+              "symbol": "WebsitePasskey"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/PasskeyEverywhereWave1BTest.kt",
+              "symbol": "PasskeyEverywhereWave1BTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "HarmonyOS item detail view does not yet render stored passkey metadata."
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "renderDetail"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Win32 detail pane does not yet render stored passkey metadata."
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "GTK4 detail pane does not yet render stored passkey metadata."
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/background.js",
+              "symbol": "buildPasskeyRpcMessage"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/webauthn.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "CLI item inspection output does not yet print passkey metadata summaries."
+        }
+      }
+    },
+    {
+      "id": "IMPORT-1PIF",
+      "domain": "IMPORT",
+      "title": "1Password .1pif vault import",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "1Password .1pif parser is pending merge in claviger-import (#2267)."
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Depends on claviger-import .1pif parser and Apple VaultImporter wiring (#2267)."
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Depends on claviger-import .1pif parser and Mobile import sheet wiring (#2267)."
+        },
+        "android": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Depends on claviger-import .1pif parser via native-sdk JNI (#2267)."
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Depends on claviger-import .1pif parser via ohos-napi (#2267)."
+        },
+        "web": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Depends on claviger-import .1pif parser via web-crypto WASM (#2267)."
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Depends on claviger-import .1pif parser via desktop FFI (#2267)."
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Depends on claviger-import .1pif parser via desktop FFI (#2267)."
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Thin browser extension delegates bulk vault imports to desktop/web vault apps."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Depends on claviger-import .1pif parser in portable-cli (#2267)."
+        }
+      }
+    },
+    {
+      "id": "IMPORT-1PUX",
+      "domain": "IMPORT",
+      "title": "1Password .1pux ZIP vault import",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-import/src/onepux.rs",
+              "symbol": "parse_1pux"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-import/src/lib.rs",
+              "symbol": "parses_1pux_all_five_types_folders_totp_tags_and_ssh_key"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultImporter.swift",
+              "symbol": "VaultImporter"
+            },
+            {
+              "file": "apps/apple/Claviger/VaultImportWizardSheet.swift",
+              "symbol": "VaultImportWizardSheet"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultImporterTests.swift",
+              "symbol": "makeTestZip"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileImportPreviewSheet"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultImporterTests.swift",
+              "symbol": "makeTestZip"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/LocalVaultImport.kt",
+              "symbol": "LocalVaultImport"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultImportTest.kt",
+              "symbol": "LocalVaultImportTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "importPreview"
+            },
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "import_preview"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "runImportPreviewOnBuffer"
+            },
+            {
+              "file": "core/web-crypto/src/lib.rs",
+              "symbol": "import_preview"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "claviger_desktop_import_preview"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_desktop_import_preview"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Thin browser extension delegates bulk vault imports to desktop/web vault apps."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "apply_import_to_payload"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-import/src/lib.rs",
+              "symbol": "parses_1pux_all_five_types_folders_totp_tags_and_ssh_key"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "IMPORT-BITWARDEN",
+      "domain": "IMPORT",
+      "title": "Bitwarden JSON and CSV vault import",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-import/src/bitwarden.rs",
+              "symbol": "parse_bitwarden_json"
+            },
+            {
+              "file": "core/claviger-import/src/bitwarden.rs",
+              "symbol": "parse_bitwarden_csv"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-import/src/lib.rs",
+              "symbol": "parses_bitwarden_json_and_rejects_encrypted_exports"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultImporter.swift",
+              "symbol": "VaultImportFormat"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultImporterTests.swift",
+              "symbol": "makeTestZip"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileImportPreviewSheet"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultImporterTests.swift",
+              "symbol": "makeTestZip"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/VaultActivity.kt",
+              "symbol": "importVaultDataLauncher"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultImportTest.kt",
+              "symbol": "LocalVaultImportTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "importCommit"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "commitWebImport"
+            },
+            {
+              "file": "core/web-crypto/src/lib.rs",
+              "symbol": "prepare_import"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "claviger_desktop_import_commit"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_desktop_import_commit"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Thin browser extension delegates bulk vault imports to desktop/web vault apps."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "apply_import_to_payload"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-import/src/lib.rs",
+              "symbol": "parses_bitwarden_json_and_rejects_encrypted_exports"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "IMPORT-CSV",
+      "domain": "IMPORT",
+      "title": "Browser CSV (Chrome / Firefox / Safari / Edge) vault import",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-import/src/browser_csv.rs",
+              "symbol": "parse_browser_csv"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-import/src/lib.rs",
+              "symbol": "parses_bitwarden_csv_chrome_csv_and_apple_csv_with_dedup_and_warnings"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultImporter.swift",
+              "symbol": "decodeCSVRows"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultImporterTests.swift",
+              "symbol": "makeTestZip"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileImportPreviewSheet"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultImporterTests.swift",
+              "symbol": "makeTestZip"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/NativeSdk.java",
+              "symbol": "prepareEncryptedImportBatch"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultImportTest.kt",
+              "symbol": "LocalVaultImportTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "import_commit"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "openImportDialog"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_import_vault"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_desktop_import_commit"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Thin browser extension delegates bulk CSV imports to desktop/web vault apps."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/local_vault.rs",
+              "symbol": "apply_import_to_payload"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-import/src/lib.rs",
+              "symbol": "parses_bitwarden_csv_chrome_csv_and_apple_csv_with_dedup_and_warnings"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "SEC-GENERATOR",
+      "domain": "SECURITY",
+      "title": "Cryptographic password and passphrase generator",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "Command"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/PasswordOptions.swift",
+              "symbol": "PasswordOptions"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/GeneratorAndTOTPTests.swift",
+              "symbol": "fixedTimeTOTPMatchesSDKVector"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileGeneratorView.swift",
+              "symbol": "MobileGeneratorView"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/GeneratorAndTOTPTests.swift",
+              "symbol": "fixedTimeTOTPMatchesSDKVector"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/src/dev/claviger/android/VaultGenerator.java",
+              "symbol": "VaultGenerator"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/AndroidParityBatchBTest.kt",
+              "symbol": "AndroidParityBatchBTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/PasswordGeneratorService.ets",
+              "symbol": "generatePassword"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "generateCandidate"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "GeneratorDialogState"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "GtkGeneratorState"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/popup.js",
+              "symbol": "buildQuickActionState"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/popup-ui.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "Command"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "SEC-HEALTH",
+      "domain": "SECURITY",
+      "title": "Vault security health audit (weak, reused, expiring items)",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/native-sdk/src/lib.rs",
+              "symbol": "claviger_watchtower_audit_json"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/native-sdk/src/tests.rs",
+              "symbol": "b02_b03_b04_b05_ssh_keys_passkeys_timestamps_inactive_payloads_and_migration_caps"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultHealth.swift",
+              "symbol": "VaultHealthReport"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultHealthTests.swift",
+              "symbol": "vaultHealthFindsReuseAndLengthWithoutInspectingRestrictedItems"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultHealth.swift",
+              "symbol": "VaultHealthReport"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultHealthTests.swift",
+              "symbol": "vaultHealthFindsReuseAndLengthWithoutInspectingRestrictedItems"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/VaultParitySupport.kt",
+              "symbol": "computeVaultHealthScore"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/AndroidParityBatchBTest.kt",
+              "symbol": "AndroidParityBatchBTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/SecurityHealthService.ets",
+              "symbol": "computeSecurityHealth"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "analyzeWatchtowerLite"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "analyzeWatchtowerLite"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "ClavigerDesktopHealth"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "ClavigerDesktopHealth"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Full-vault Watchtower health audit lives in desktop/mobile/web apps rather than browser popup."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "Command"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "SEC-CLIPBOARD-LEASE",
+      "domain": "SECURITY",
+      "title": "Auto-clearing clipboard lease for copied secrets",
+      "surfaces": {
+        "core": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Clipboard APIs are OS-specific and implemented in each platform shell."
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Claviger/ClipboardLease.swift",
+              "symbol": "ClipboardLease"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/AppleP1P2FeatureTests.swift",
+              "symbol": "AppleP1P2FeatureTests"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileSession"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/AppleP1P2FeatureTests.swift",
+              "symbol": "AppleP1P2FeatureTests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/ClipboardAutoClearManager.kt",
+              "symbol": "ClipboardAutoClearManager"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/ClipboardAutoClearManagerTest.kt",
+              "symbol": "ClipboardAutoClearManagerTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "HarmonyOS ArkTS client does not yet schedule automatic clipboard lease expiry."
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "scheduleClipboardClear"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "ExcludeClipboardContentFromMonitorProcessing"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "ClipboardClearCtx"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/background.js",
+              "symbol": "clearClipboardViaOffscreen"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/popup-ui.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless CLI outputs to stdout and does not manage a persistent OS clipboard lease."
+        }
+      }
+    },
+    {
+      "id": "SEC-AUTOLOCK",
+      "domain": "SECURITY",
+      "title": "Idle / background auto-lock policy",
+      "surfaces": {
+        "core": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Idle timer and app lifecycle hooks are managed by each platform shell."
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/AutoLockPolicy.swift",
+              "symbol": "AutoLockTimeout"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/AppleP1P2FeatureTests.swift",
+              "symbol": "AppleP1P2FeatureTests"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/AutoLockPolicy.swift",
+              "symbol": "AutoLockTimeout"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/AppleP1P2FeatureTests.swift",
+              "symbol": "AppleP1P2FeatureTests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt",
+              "symbol": "AutoLockTimeout"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/AndroidParityBatchBTest.kt",
+              "symbol": "AndroidParityBatchBTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/AutoLockService.ets",
+              "symbol": "AutoLockService"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "autoLockMod"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "lock"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Win32 client does not yet enforce a configurable idle auto-lock timer."
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "GTK4 client does not yet enforce a configurable idle auto-lock timer."
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "MV3 extension reflects the lock state of the host desktop app over Native Messaging."
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "CLI commands are short-lived invocations without a persistent unlocked GUI session."
+        }
+      }
+    },
+    {
+      "id": "SEC-SSH-AGENT",
+      "domain": "SECURITY",
+      "title": "Integrated SSH key storage and SSH agent signing (claviger-ssh-agent)",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-ssh-agent/src/agent.rs",
+              "symbol": "SshAgentState"
+            },
+            {
+              "file": "core/native-sdk/src/lib.rs",
+              "symbol": "claviger_ssh_keygen_json"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-ssh-agent/src/lib.rs",
+              "symbol": "unix_socket_ssh_agent_identities_sign_and_approval_denial"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/SSHKeySupport.swift",
+              "symbol": "SSHKeySupport"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/AppleP1P2FeatureTests.swift",
+              "symbol": "AppleP1P2FeatureTests"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "iOS sandbox does not allow exposing a local Unix SSH agent socket to terminal processes."
+        },
+        "android": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Android app sandbox does not expose a local SSH agent socket to external shells."
+        },
+        "harmonyos": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "HarmonyOS mobile sandbox does not expose a local SSH agent socket to external shells."
+        },
+        "web": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Browser Web Vault sandbox cannot bind a local Unix or named-pipe SSH agent socket."
+        },
+        "windows": {
+          "obligation": "conditional",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "EDIT_SSH_PRIVATE_KEY"
+            }
+          ],
+          "rationale": "Win32 client supports SSH key item storage/editing; named-pipe agent daemon is served via CLI."
+        },
+        "linux": {
+          "obligation": "conditional",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "VAULT_TYPE_SSH_KEY"
+            }
+          ],
+          "rationale": "GTK4 client supports SSH key item storage/editing; Unix-socket agent daemon is served via CLI."
+        },
+        "browser-mv3": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Browser extension sandbox cannot bind an OS SSH agent socket."
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-ssh-agent/src/agent.rs",
+              "symbol": "serve_unix_socket"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-ssh-agent/src/lib.rs",
+              "symbol": "unix_socket_ssh_agent_identities_sign_and_approval_denial"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "I18N-22",
+      "domain": "PLATFORM",
+      "title": "22-locale internationalization (20 LTR + RTL ar, he)",
+      "surfaces": {
+        "core": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Localization catalogs live in UI surfaces; Rust core returns language-neutral error codes."
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/ClavigerL10n.swift",
+              "symbol": "ClavigerL10n"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/ClavigerL10nTests.swift",
+              "symbol": "ClavigerL10nTests"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/ClavigerL10n.swift",
+              "symbol": "ClavigerL10n"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/ClavigerL10nTests.swift",
+              "symbol": "ClavigerL10nTests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/AppLocaleManager.kt",
+              "symbol": "AppLocaleManager"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/AndroidI18nTest.kt",
+              "symbol": "AndroidI18nTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "baseStrings"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "baseKeys"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/i18n.js",
+              "symbol": "initI18n"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "CLAVIGER_WEB_PURE_HELPERS_START"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "claviger_i18n_get_locale"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_i18n_get_locale"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/i18n.js",
+              "symbol": "initMv3I18n"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/i18n.test.mjs",
+              "symbol": "test"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "CLI outputs stable English/JSON messages for scripting compatibility."
+        }
+      }
+    },
+    {
+      "id": "PLAT-BRAND-ICONS",
+      "domain": "PLATFORM",
+      "title": "Offline brand icon catalog (BrandIconCatalog / brand-icons.js)",
+      "surfaces": {
+        "core": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless Rust core does not render brand icon badges."
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/BrandIconCatalog.swift",
+              "symbol": "BrandIconResolver"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/BrandIconCatalogTests.swift",
+              "symbol": "BrandIconCatalogTests"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/BrandIconCatalog.swift",
+              "symbol": "BrandIconResolver"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/BrandIconCatalogTests.swift",
+              "symbol": "BrandIconCatalogTests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/BrandIconCatalog.kt",
+              "symbol": "BrandIconResolver"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/BrandIconCatalogTest.kt",
+              "symbol": "BrandIconCatalogTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/model/BrandIconCatalog.ets",
+              "symbol": "resolveBrandIcon"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/brand-icons.js",
+              "symbol": "renderBrandBadge"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/brand-icons.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "Win32 list view does not yet render offline vector brand icons."
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "gap",
+          "rationale": "GTK4 list view does not yet render offline vector brand icons."
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/brand-icons.js",
+              "symbol": "renderBrandBadge"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/brand-icons.test.mjs",
+              "symbol": "describe"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless CLI prints plain text / JSON without graphical brand icons."
+        }
+      }
+    },
+    {
+      "id": "PLAT-AUTOFILL",
+      "domain": "PLATFORM",
+      "title": "OS or browser AutoFill / credential provider integration",
+      "surfaces": {
+        "core": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "AutoFill extensions are OS/browser platform integrations outside portable Rust core."
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/UniversalAutofillEngine.swift",
+              "symbol": "UniversalAutofillEngine"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/UniversalAutofillAndNativeMessagingTests.swift",
+              "symbol": "makeLoginItem"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/AutoFillSettingsCoordinator.swift",
+              "symbol": "AutoFillSettingsCoordinator"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/Mobile/Tests/AutoFillSettingsCoordinatorTests.swift",
+              "symbol": "openCredentialProviderAppSettings"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/ClavigerAutofillService.kt",
+              "symbol": "ClavigerAutofillService"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/AutofillOtpTest.kt",
+              "symbol": "AutofillOtpTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets",
+              "symbol": "ClavigerAutoFillExtensionAbility"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "autoFillAbility"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Self-hosted Web Vault runs inside a browser tab and cannot register as an OS AutoFill provider."
+        },
+        "windows": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Windows browser AutoFill is provided by browser-mv3 connected over Native Messaging."
+        },
+        "linux": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Linux browser AutoFill is provided by browser-mv3 connected over Native Messaging."
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/src/dom-autofill.js",
+              "symbol": "fillCredentialFields"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/dom-autofill.test.mjs",
+              "symbol": "FakeHTMLInputElement"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "Headless CLI does not register as an OS AutoFill provider."
+        }
+      }
+    },
+    {
+      "id": "PLAT-APP-METADATA",
+      "domain": "PLATFORM",
+      "title": "Contract-synced version, author (@xiaolai), repo URL, and license metadata",
+      "surfaces": {
+        "core": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "contracts/app-metadata.json",
+              "symbol": "version"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-policy/tests/golden_vectors.rs",
+              "symbol": "load_golden"
+            }
+          ]
+        },
+        "macos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/ClavigerBuildInfo.swift",
+              "symbol": "ClavigerBuildInfo"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/ClavigerBuildInfoTests.swift",
+              "symbol": "ClavigerBuildInfoTests"
+            }
+          ]
+        },
+        "ios": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/ClavigerBuildInfo.swift",
+              "symbol": "ClavigerBuildInfo"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/ClavigerBuildInfoTests.swift",
+              "symbol": "ClavigerBuildInfoTests"
+            }
+          ]
+        },
+        "android": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/AppVersionInfo.kt",
+              "symbol": "AppVersionInfo"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/AppVersionInfoTest.kt",
+              "symbol": "AppVersionInfoTest"
+            }
+          ]
+        },
+        "harmonyos": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/model/AppMetadata.ets",
+              "symbol": "APP_REPOSITORY_URL"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
+        },
+        "web": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/index.html",
+              "symbol": "lixiaolai"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "CLAVIGER_WEB_PURE_HELPERS_START"
+            }
+          ]
+        },
+        "windows": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/Claviger.rc",
+              "symbol": "CLAVIGER_AUTHOR_HANDLE"
+            }
+          ]
+        },
+        "linux": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "CLAVIGER_AUTHOR_HANDLE"
+            }
+          ]
+        },
+        "browser-mv3": {
+          "obligation": "required",
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "extensions/mv3/manifest.json",
+              "symbol": "version"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "extensions/mv3/tests/parity-golden.test.mjs",
+              "symbol": "test"
+            }
+          ]
+        },
+        "cli": {
+          "obligation": "required",
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "core/portable-cli/Cargo.toml",
+              "symbol": "version"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
