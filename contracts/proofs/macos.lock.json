@@ -9,36 +9,36 @@
       "test_sha256": "24762ae6f06f04369b05647fa95edaf38325d9c3b63f8fabff1fd83ebc56ab2f"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": null,
-      "evidence_signature": "required|gap|",
+      "evidence_sha256": "005d648ed8cf0a184e7ef28a9e69d34ff27d276cb53f9030bef73db6c8d3d7c7",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultImporter.swift#onePassword1PIF,apps/apple/ClavigerCore/VaultImporter.swift#parse1PIF",
       "obligation": "required",
-      "result": "gap",
-      "status": "gap",
-      "test_sha256": null
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "00a0a4b221970cb6f9e6130ef6c1de33249d64ee3abba36e69680defb2d67d4a"
     },
     "IMPORT-1PUX": {
-      "evidence_sha256": "978aef97f9332f430f451935cec0cca748b26f29ee264339170cb5cea9ea2f98",
+      "evidence_sha256": "655e13bceb0969d85aca93b856ac06484aab0d220abbe3d1dde3f799fad53a75",
       "evidence_signature": "required|verified|apps/apple/Claviger/VaultImportWizardSheet.swift#VaultImportWizardSheet,apps/apple/ClavigerCore/VaultImporter.swift#VaultImporter",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+      "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "IMPORT-BITWARDEN": {
-      "evidence_sha256": "41f6e7a8a03f565e7dc5346fa203b85925b4866f28f7b92f2d27b7f2a0a9c7be",
+      "evidence_sha256": "56813a85208cf7db4cff5519fd801f9e741b343e4692c7baf7ec318f54d88aac",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultImporter.swift#VaultImportFormat",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+      "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "IMPORT-CSV": {
-      "evidence_sha256": "c5095c3c0c2380d9b40888c7e4dfb1277b8713be89cd402b3462993515342fd6",
+      "evidence_sha256": "a8022b296da43426e474f082e4063e3c1ab3b532763015935ff3a303875a8539",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultImporter.swift#decodeCSVRows",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+      "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "ITEMS-ATTACH": {
       "evidence_sha256": "ba8c20ab13dba1f29a118ca59cafd329301fbb36fb71b7b61bbd465e196deb5e",

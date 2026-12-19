@@ -9,12 +9,12 @@
       "test_sha256": "8c736c07338ed73147fd3d510e4f6245f51736201bec4ce47ed8220a4fccaeeb"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": null,
-      "evidence_signature": "required|gap|",
+      "evidence_sha256": "08c64d55fad9815ace3dd1580f98bb8e3daebb05150d78317caa06405f34fdca",
+      "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#importPreview,core/claviger-import/src/onepif.rs#parse_1pif",
       "obligation": "required",
-      "result": "gap",
-      "status": "gap",
-      "test_sha256": null
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "504ba461b8028fad7a2d1c7e6d7f5d7f2404f9394f2f863c7e19a413beed3422"
     },
     "IMPORT-1PUX": {
       "evidence_sha256": "f6aab2a8ca967802b1fedff8cd43988a692979e7dd9b9846d8faff41b0859a90",

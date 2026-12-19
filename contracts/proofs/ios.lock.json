@@ -9,12 +9,12 @@
       "test_sha256": "24762ae6f06f04369b05647fa95edaf38325d9c3b63f8fabff1fd83ebc56ab2f"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": null,
-      "evidence_signature": "required|gap|",
+      "evidence_sha256": "50f9beb3b8ec7ab08c1c91b6b4a6a7302d9f4c177aba4b134c1f4ddc138d909f",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultImporter.swift#onePassword1PIF,apps/apple/Mobile/MobileVault.swift#MobileImportPreviewSheet",
       "obligation": "required",
-      "result": "gap",
-      "status": "gap",
-      "test_sha256": null
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "00a0a4b221970cb6f9e6130ef6c1de33249d64ee3abba36e69680defb2d67d4a"
     },
     "IMPORT-1PUX": {
       "evidence_sha256": "e28fef24ec7f1556a6904d3725c46503c68186cd49fcb1177a84a29552787c77",
@@ -22,7 +22,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+      "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "IMPORT-BITWARDEN": {
       "evidence_sha256": "e28fef24ec7f1556a6904d3725c46503c68186cd49fcb1177a84a29552787c77",
@@ -30,7 +30,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+      "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "IMPORT-CSV": {
       "evidence_sha256": "e28fef24ec7f1556a6904d3725c46503c68186cd49fcb1177a84a29552787c77",
@@ -38,7 +38,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+      "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "ITEMS-ATTACH": {
       "evidence_sha256": "646397e2806bbdb88031f96f9870261b7b2b4a555a2d2e0d14ad39265c73c2cb",

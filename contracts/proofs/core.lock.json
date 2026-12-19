@@ -9,12 +9,12 @@
       "test_sha256": null
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": null,
-      "evidence_signature": "required|gap|",
+      "evidence_sha256": "e8ebcc1359a51b5bc7d41125c1df9d1398aa7df6dec4ad96416e173be8177ccc",
+      "evidence_signature": "required|verified|core/claviger-import/src/onepif.rs#parse_1pif",
       "obligation": "required",
-      "result": "gap",
-      "status": "gap",
-      "test_sha256": null
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "58e05ea78892f02890aa09e990bc025e07c9f51a4313b84fa080912e193ea76d"
     },
     "IMPORT-1PUX": {
       "evidence_sha256": "fb1a4e9920377f23c5fe1034c397490c24aa97b3dc2a13fb639a06382408c03f",
@@ -22,7 +22,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "81150f4e7d7eefb15e9fba07a7a9ac4c941a5f489092a4f1f971ff8cf4983717"
+      "test_sha256": "74eb593475cbdf88a9d34548bded979f0108726c7d0ae5468d5c4ca116823c45"
     },
     "IMPORT-BITWARDEN": {
       "evidence_sha256": "e9e80c601dd7329f410de2c5cc67eec101528ffe2a86ec618d20846a8ab3526e",
@@ -30,7 +30,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "b557782e104b195f56b643798bce143f71f07bde239ca825cb84ab5d931e9a77"
+      "test_sha256": "ff0c236d663518ac147d9d84fc90c14728471e62d79f12dd831c192a8badea46"
     },
     "IMPORT-CSV": {
       "evidence_sha256": "5383847cee5530f295c972c7059e939a9f916b64a20ae3107a1eb3e2f5f20101",
@@ -38,7 +38,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "fb00eb2bfecc53d455f411f018c64fb221b9b719e318982d4fc857f7e0015670"
+      "test_sha256": "386d9e79fd6c1d38dbb950830a442af769d1af0142f2bea1045601c2b284fd54"
     },
     "ITEMS-ATTACH": {
       "evidence_sha256": "5fa01818dccda99e97ff332a479d258f96482a1bb9ac1cb27f039461e2d6ac89",
@@ -169,7 +169,7 @@
       "test_sha256": null
     },
     "SEC-GENERATOR": {
-      "evidence_sha256": "e3ac4f5505257083371b18e4a8f9b33718cae57f34fa6a0a758d78df26114410",
+      "evidence_sha256": "544e0b82caf20843fa074032eb69cb6d3bd094a17963983875a3404b65e4ac70",
       "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
       "obligation": "required",
       "result": "pass",

@@ -9,11 +9,11 @@
       "test_sha256": "c39f839088f240fdd553f58a1c68860e197ec27044aaeb2f805ab782df9d08e9"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": null,
-      "evidence_signature": "required|gap|",
+      "evidence_sha256": "3fff538fb4e2f6a6e6a9dfa3ea7435e7a123602e9251c5d92b4c9dd73d5b1cfb",
+      "evidence_signature": "required|implemented|apps/web/index.html#1pif,core/claviger-import/src/onepif.rs#parse_1pif",
       "obligation": "required",
-      "result": "gap",
-      "status": "gap",
+      "result": "pass",
+      "status": "implemented",
       "test_sha256": null
     },
     "IMPORT-1PUX": {
@@ -105,7 +105,7 @@
       "test_sha256": null
     },
     "PLAT-APP-METADATA": {
-      "evidence_sha256": "c91cb631fa48dda5bc67fafb7978db2c3aba3a46b37303a552e7f2b4b9a468bb",
+      "evidence_sha256": "5b983ff1b8e59d1dab198c9b7f879895c9a899b99a6034e184eede681bbaadd6",
       "evidence_signature": "required|verified|apps/web/index.html#lixiaolai",
       "obligation": "required",
       "result": "pass",

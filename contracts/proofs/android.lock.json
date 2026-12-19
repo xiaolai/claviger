@@ -9,12 +9,12 @@
       "test_sha256": "ea353e05d51ba7225dff7763156f6c5c3b819cd3841a2583b2f0a32dab1b52c4"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": null,
-      "evidence_signature": "required|gap|",
+      "evidence_sha256": "b8ce5a030479e284cfb3f14ddffea9e1717554982c4239b28c3d702b3d0aa9b3",
+      "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt#VaultImportPreviewDialog,core/claviger-import/src/onepif.rs#parse_1pif",
       "obligation": "required",
-      "result": "gap",
-      "status": "gap",
-      "test_sha256": null
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "1834a84a5bbd94b391739d081d736431fff3cd182098a90e331d8e9acc718b0b"
     },
     "IMPORT-1PUX": {
       "evidence_sha256": "6b26497c3a0d9405169a5b104ae1288c8caf798308c520e7153311dfae3fab39",
@@ -57,7 +57,7 @@
       "test_sha256": "6f892de55c7e9d3b36d5b12aa6af71925843dddd8295a3402bd5e39145622dc5"
     },
     "ITEMS-DETAIL-ORDER": {
-      "evidence_sha256": "1e2c31259305ce3e65fa28e87e5442e12865d657af5b75e00af9d3b413c0476d",
+      "evidence_sha256": "3985ce5b32d9fa9d4397252bd51de5de74df21eac8d21cfe134a0608510c1ff4",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt#AdaptiveVaultScreen",
       "obligation": "required",
       "result": "pass",

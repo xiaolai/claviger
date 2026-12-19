@@ -2076,43 +2076,141 @@
       "surfaces": {
         "core": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "1Password .1pif parser is pending merge in claviger-import (#2267)."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parse_1pif"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parses_1pif_all_types_folders_totp_tags_trashed_attachments_and_malformed"
+            }
+          ]
         },
         "macos": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Depends on claviger-import .1pif parser and Apple VaultImporter wiring (#2267)."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultImporter.swift",
+              "symbol": "onePassword1PIF"
+            },
+            {
+              "file": "apps/apple/ClavigerCore/VaultImporter.swift",
+              "symbol": "parse1PIF"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultImporterTests.swift",
+              "symbol": "parsesOnePassword1PIFAndDirectoryBundle"
+            }
+          ]
         },
         "ios": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Depends on claviger-import .1pif parser and Mobile import sheet wiring (#2267)."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileImportPreviewSheet"
+            },
+            {
+              "file": "apps/apple/ClavigerCore/VaultImporter.swift",
+              "symbol": "onePassword1PIF"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/VaultImporterTests.swift",
+              "symbol": "parsesOnePassword1PIFAndDirectoryBundle"
+            }
+          ]
         },
         "android": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Depends on claviger-import .1pif parser via native-sdk JNI (#2267)."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt",
+              "symbol": "VaultImportPreviewDialog"
+            },
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parse_1pif"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/LocalVaultImportTest.kt",
+              "symbol": "LocalVaultImportTest"
+            }
+          ]
         },
         "harmonyos": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Depends on claviger-import .1pif parser via ohos-napi (#2267)."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "importPreview"
+            },
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parse_1pif"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "appMetadataRaw"
+            }
+          ]
         },
         "web": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Depends on claviger-import .1pif parser via web-crypto WASM (#2267)."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/web/index.html",
+              "symbol": "1pif"
+            },
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parse_1pif"
+            }
+          ]
         },
         "windows": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Depends on claviger-import .1pif parser via desktop FFI (#2267)."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "claviger_desktop_import_preview"
+            },
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parse_1pif"
+            }
+          ]
         },
         "linux": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Depends on claviger-import .1pif parser via desktop FFI (#2267)."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_desktop_import_preview"
+            },
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parse_1pif"
+            }
+          ]
         },
         "browser-mv3": {
           "obligation": "not_applicable",
@@ -2121,8 +2219,23 @@
         },
         "cli": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Depends on claviger-import .1pif parser in portable-cli (#2267)."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/main.rs",
+              "symbol": "Command"
+            },
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parse_1pif"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parses_1pif_all_types_folders_totp_tags_trashed_attachments_and_malformed"
+            }
+          ]
         }
       }
     },
