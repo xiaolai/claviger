@@ -1,0 +1,230 @@
+{
+  "capabilities": {
+    "I18N-22": {
+      "evidence_sha256": "daad382968c8731b9cf6526b66a702cad8ff37aa9169614e97d2459b4ac8d45c",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/ClavigerL10n.swift#ClavigerL10n",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "24762ae6f06f04369b05647fa95edaf38325d9c3b63f8fabff1fd83ebc56ab2f"
+    },
+    "IMPORT-1PIF": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|gap|",
+      "obligation": "required",
+      "result": "gap",
+      "status": "gap",
+      "test_sha256": null
+    },
+    "IMPORT-1PUX": {
+      "evidence_sha256": "e28fef24ec7f1556a6904d3725c46503c68186cd49fcb1177a84a29552787c77",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileImportPreviewSheet",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+    },
+    "IMPORT-BITWARDEN": {
+      "evidence_sha256": "e28fef24ec7f1556a6904d3725c46503c68186cd49fcb1177a84a29552787c77",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileImportPreviewSheet",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+    },
+    "IMPORT-CSV": {
+      "evidence_sha256": "e28fef24ec7f1556a6904d3725c46503c68186cd49fcb1177a84a29552787c77",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileImportPreviewSheet",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "5b986e2257f1bd3dda4e5eeded9a89bcc7f387423e6f1562b35ee913c3ed5f6a"
+    },
+    "ITEMS-ATTACH": {
+      "evidence_sha256": "646397e2806bbdb88031f96f9870261b7b2b4a555a2d2e0d14ad39265c73c2cb",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileAttachmentSave.swift#write,apps/apple/Mobile/MobileVault.swift#MobileAttachments",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "28c3f61cde5ba1a85ce75b0bcc6989172eb7cfdfdf27ca68a9ba29817a50251f"
+    },
+    "ITEMS-CRUD": {
+      "evidence_sha256": "85692608259a36543369dc6c8c197e6fbdbcf4bb73f07b018f1f7f1588ade306",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileCreateSheet,apps/apple/Mobile/MobileVault.swift#MobileEditSheet",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "28c3f61cde5ba1a85ce75b0bcc6989172eb7cfdfdf27ca68a9ba29817a50251f"
+    },
+    "ITEMS-DETAIL-ORDER": {
+      "evidence_sha256": "1f4d76f4aaf51230c6f56fd1cfc8d093b6937e07085518a76f9f0b5b70959b0a",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/QuickAccessAndDetailLayout.swift#InspectorDetailLayout",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "7cba3d2be50db031d07f4b999198d14e7b62523961c65b6fde4a360477bf2523"
+    },
+    "ITEMS-TOTP": {
+      "evidence_sha256": "6867329327736c2c9ec28db36ad98fd8cc61bd79ef2dabdbadd161a95c9caf0a",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileOTPQRScanner.swift#MobileOTPFieldEditor",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "218b3956d3d55ecaccb2e8ea24a778adad9a18496fc39a0b572e4b436b1b81c6"
+    },
+    "ITEMS-TRASH": {
+      "evidence_sha256": "5fe642d83e2c9e26082ad1adae47b13be6de5688374814f71b81e9c89a3c5443",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileLifecycleSheet",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "28c3f61cde5ba1a85ce75b0bcc6989172eb7cfdfdf27ca68a9ba29817a50251f"
+    },
+    "PASSKEY-ASSERT": {
+      "evidence_sha256": "76b2992a6c5f381b22d08d5e28cefcd9ceb7f5e01454e85661d14ab2905e5732",
+      "evidence_signature": "required|verified|apps/apple/Mobile/PasswordProvider.swift#PasswordProvider",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "129470990ba30a2856aa79d6e3cb3070d64339a779189bf096e66b1eee7de846"
+    },
+    "PASSKEY-CREATE": {
+      "evidence_sha256": "33de9f8e1968b9ade6db65cddad2429a21584a8c9832b5f668ddd88a710c5b11",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/WebsitePasskey.swift#PasskeyRegistrationJournal",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "129470990ba30a2856aa79d6e3cb3070d64339a779189bf096e66b1eee7de846"
+    },
+    "PASSKEY-VIEW": {
+      "evidence_sha256": "a08bb7958b1face328cc69b82e8da0dd0a41c139a8786ba6568c288a52c931c1",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/WebsitePasskey.swift#PasskeyIdentityIndexEntry",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "f15825a9afc7d523c37132db4f879987918a04cbb5275ebd7d440223ebbdcea0"
+    },
+    "PLAT-APP-METADATA": {
+      "evidence_sha256": "14a32b034619fb50812b4e931201ee76b4e7f247d3b58b31d2f74e0b1c2d2dfd",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/ClavigerBuildInfo.swift#ClavigerBuildInfo",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "c01c1e60ac6de9088007e645d82b35393fbb98c69b7f44caaf220af3e7787fcc"
+    },
+    "PLAT-AUTOFILL": {
+      "evidence_sha256": "c0a0a2a84088b0678d488f609b965f893bbce89fe4d1556e41592e49b0c52b7e",
+      "evidence_signature": "required|verified|apps/apple/Mobile/AutoFillSettingsCoordinator.swift#AutoFillSettingsCoordinator",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "e6187619fc8bd2b04a39e22325621df0debbf79857571d67492575e0b34436b6"
+    },
+    "PLAT-BRAND-ICONS": {
+      "evidence_sha256": "5039041cedc8d4f3c3a5bd5ad2e40b574254c63994c018de818ed9134e058d68",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/BrandIconCatalog.swift#BrandIconResolver",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "86d2377f8faba0b61b1126ba415bc89e7486b0fd9975fd00b11899c076197b56"
+    },
+    "SEARCH-OMNI": {
+      "evidence_sha256": "5eabf9d37add704d5ad30d189681aba8ee547dd786d169766d4f8058db194cf1",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/OmniSearchEngine.swift#OmniSearchEngine",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "a0305d2dbc140e510b976cba01058f9bcfb9dc61ea07e6be0c23810fa2d6eacc"
+    },
+    "SEARCH-ORIGIN": {
+      "evidence_sha256": "95dd2ab72463a31944179c0a13e4c1119e0146ad9bcafc370586df8f7496139a",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/CredentialTarget.swift#CredentialTarget",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "e0f8a8e6ba44e4e87426db157ba1c90bb88c2312b36ea550f4014c4686bf0f08"
+    },
+    "SEARCH-QUICK-ACCESS": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-AUTOLOCK": {
+      "evidence_sha256": "1578ebfd7f3ee563c810ff316dbefb2fc8fdb65a1454320dc5e1d450bd6bb05c",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/AutoLockPolicy.swift#AutoLockTimeout",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "8b6cf209bab87aafac0d5cd9023d227cef76087bfda163dca38c40fdd34f774c"
+    },
+    "SEC-CLIPBOARD-LEASE": {
+      "evidence_sha256": "af6bf5501a5b217037cea6d52d0d223dca0328c0ae9bd8e3f317557f647be730",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileSession",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "8b6cf209bab87aafac0d5cd9023d227cef76087bfda163dca38c40fdd34f774c"
+    },
+    "SEC-GENERATOR": {
+      "evidence_sha256": "f7f170be2c82bc397db890cf9298e02a289c837991cd8e99783ba0bd301c62dc",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileGeneratorView.swift#MobileGeneratorView",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "218b3956d3d55ecaccb2e8ea24a778adad9a18496fc39a0b572e4b436b1b81c6"
+    },
+    "SEC-HEALTH": {
+      "evidence_sha256": "1a1d2472600541269f41417673e152cd1f791d82659886079336748350044569",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultHealth.swift#VaultHealthReport",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "748056ec6c7d8505326379f967e756f634ea51a954f3cfa0855dc1eb24c48ac0"
+    },
+    "SEC-SSH-AGENT": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-BIOMETRIC-PIN": {
+      "evidence_sha256": "599dddf28ed821d88b8762dfd7b67f81be0763488fa2198e4c30dabcf7c8e94a",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobilePINKeypadView",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "b5c88114f7a687bf02c2260295cc3f5b181ffb1e4936b937b8f93f2ee8add023"
+    },
+    "VAULT-LOCAL": {
+      "evidence_sha256": "7dc6d4e74165aa6fb07a0f8b7b651d5fc0fe93b942a4194827d998325e7bfec0",
+      "evidence_signature": "required|verified|apps/apple/Mobile/LocalVaultFileNaming.swift#LocalVaultFileNaming",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "bd27548aa3fa76be53370d3f4ecf4f44139449856cc06b373e9bcaace33140f0"
+    },
+    "VAULT-OFFLINE-CACHE": {
+      "evidence_sha256": "4f6fb941ae3668c174317c1529f32bc5843fee91fa55188fa5df888f78161e8d",
+      "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultStorage.swift#VaultStorage",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "e734e338192c2fce830e02d44e305515457d6df6235ce26dbf120d421a432537"
+    },
+    "VAULT-ONLINE": {
+      "evidence_sha256": "af6bf5501a5b217037cea6d52d0d223dca0328c0ae9bd8e3f317557f647be730",
+      "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileSession",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "28c3f61cde5ba1a85ce75b0bcc6989172eb7cfdfdf27ca68a9ba29817a50251f"
+    }
+  },
+  "schema_version": 1,
+  "surface": "ios"
+}

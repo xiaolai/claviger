@@ -1,0 +1,230 @@
+{
+  "capabilities": {
+    "I18N-22": {
+      "evidence_sha256": "df0dd7ffa6c05b11c9ca945f13575fc6d9a3ec43277ae92d2e53e64a975cfe39",
+      "evidence_signature": "required|verified|extensions/mv3/src/i18n.js#initMv3I18n",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "2dd8e053a9d9be646758f0571a9aec9ce49afcded76d8a2b5099bd91239e1a33"
+    },
+    "IMPORT-1PIF": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "IMPORT-1PUX": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "IMPORT-BITWARDEN": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "IMPORT-CSV": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "ITEMS-ATTACH": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "ITEMS-CRUD": {
+      "evidence_sha256": "9d4a0f790d7aa96c23836092450c351cee8c2d4d471cdea307da4d64bcfc2f05",
+      "evidence_signature": "conditional|verified|extensions/mv3/src/save-offer.js#zeroizeRecord",
+      "obligation": "conditional",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "a9b26e913dbbead6c3b75b4d53690910753d11e223697c160b24253e2dfe0c1c"
+    },
+    "ITEMS-DETAIL-ORDER": {
+      "evidence_sha256": "c2e7050d83c5552c209933f881d3449e3ae97043b0a0f147e63a8d8458e83305",
+      "evidence_signature": "required|verified|extensions/mv3/src/popup.js#buildQuickActionState",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "387175ef1a323118d38f8789f0d962cb6bc0da21a82abbb5861715722fc9d53a"
+    },
+    "ITEMS-TOTP": {
+      "evidence_sha256": "feabb2299a63359b4601e3de2145ede6516b7bfadc918e258529aaf29b2b41b4",
+      "evidence_signature": "required|verified|extensions/mv3/src/dom-autofill.js#fillOtpFields",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "7ad979ef079ee38869808d13b5b60a28407ab7f9ce968b495f6225e54b02acc4"
+    },
+    "ITEMS-TRASH": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "PASSKEY-ASSERT": {
+      "evidence_sha256": "6a3348a96a9772ed85004802a10401458927b0627be008e64b305136b8784ce6",
+      "evidence_signature": "required|verified|extensions/mv3/src/webauthn-inject.js#buildAssertionCredential",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "366455c2ac9da38b11069b6ab5e745616dd7e6579f0bb7eacc42cbe26c27e20a"
+    },
+    "PASSKEY-CREATE": {
+      "evidence_sha256": "ea22dd1349ad9c4a165e351a3b42cf50f68f2598f68c7dbd3fdbc39e96ade4ba",
+      "evidence_signature": "required|verified|extensions/mv3/src/background.js#buildPasskeyRpcMessage,extensions/mv3/src/webauthn-inject.js#clavigerCredentialsCreate",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "366455c2ac9da38b11069b6ab5e745616dd7e6579f0bb7eacc42cbe26c27e20a"
+    },
+    "PASSKEY-VIEW": {
+      "evidence_sha256": "f79fa464c3c8c8819a133f0a961f098005e3c5cc8a009f9a26d5ba8c5bbe107d",
+      "evidence_signature": "required|verified|extensions/mv3/src/background.js#buildPasskeyRpcMessage",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "366455c2ac9da38b11069b6ab5e745616dd7e6579f0bb7eacc42cbe26c27e20a"
+    },
+    "PLAT-APP-METADATA": {
+      "evidence_sha256": "5f0b298eb016ab77e87dd8b8f00b090c65cb239639f2469dd47a98986e8f1fe4",
+      "evidence_signature": "required|verified|extensions/mv3/manifest.json#version",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "387175ef1a323118d38f8789f0d962cb6bc0da21a82abbb5861715722fc9d53a"
+    },
+    "PLAT-AUTOFILL": {
+      "evidence_sha256": "b75678c1ba3902237c78e34d003344144f53f2216fb8934944c333e278da8606",
+      "evidence_signature": "required|verified|extensions/mv3/src/dom-autofill.js#fillCredentialFields",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "7ad979ef079ee38869808d13b5b60a28407ab7f9ce968b495f6225e54b02acc4"
+    },
+    "PLAT-BRAND-ICONS": {
+      "evidence_sha256": "a2a6046b72419ae824ff9cb295564ce94584022a73ac4a2c98909f1f1a369f1c",
+      "evidence_signature": "required|verified|extensions/mv3/src/brand-icons.js#renderBrandBadge",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "a18097bc45b360150039e9c88c3bb14568323f54124de0eb9e928151c958ee2c"
+    },
+    "SEARCH-OMNI": {
+      "evidence_sha256": "c2e7050d83c5552c209933f881d3449e3ae97043b0a0f147e63a8d8458e83305",
+      "evidence_signature": "required|verified|extensions/mv3/src/popup.js#buildQuickActionState",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "fb878185a78142381edced28d688dff3694a6ea01fe8c59940d4414ccfa2a174"
+    },
+    "SEARCH-ORIGIN": {
+      "evidence_sha256": "2f69daecb84916c20c3ebbf6a150c5f1aca446ceeb12e4e7fbda51557f31bc95",
+      "evidence_signature": "required|verified|extensions/mv3/src/origin.js#isOriginMatch",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "37e3a8464df9764c6ebaf9183419381773642b358db08a26f0738c84d93db0a2"
+    },
+    "SEARCH-QUICK-ACCESS": {
+      "evidence_sha256": "c2e7050d83c5552c209933f881d3449e3ae97043b0a0f147e63a8d8458e83305",
+      "evidence_signature": "required|verified|extensions/mv3/src/popup.js#buildQuickActionState",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "fb878185a78142381edced28d688dff3694a6ea01fe8c59940d4414ccfa2a174"
+    },
+    "SEC-AUTOLOCK": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-CLIPBOARD-LEASE": {
+      "evidence_sha256": "6545210c48b8635e753f38496dec745c06b8e84302252269108d254d880c0979",
+      "evidence_signature": "required|verified|extensions/mv3/src/background.js#clearClipboardViaOffscreen",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "fb878185a78142381edced28d688dff3694a6ea01fe8c59940d4414ccfa2a174"
+    },
+    "SEC-GENERATOR": {
+      "evidence_sha256": "c2e7050d83c5552c209933f881d3449e3ae97043b0a0f147e63a8d8458e83305",
+      "evidence_signature": "required|verified|extensions/mv3/src/popup.js#buildQuickActionState",
+      "obligation": "required",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "fb878185a78142381edced28d688dff3694a6ea01fe8c59940d4414ccfa2a174"
+    },
+    "SEC-HEALTH": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "SEC-SSH-AGENT": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-BIOMETRIC-PIN": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-LOCAL": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-OFFLINE-CACHE": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
+    "VAULT-ONLINE": {
+      "evidence_sha256": "478c90ed1fc346efddaa83681603c951f3e16323b9e50f0952bd897ad54aa9e2",
+      "evidence_signature": "conditional|verified|extensions/mv3/src/background.js#connectNativeHost",
+      "obligation": "conditional",
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "4def22429a72a0fb7cca95df7a8f00a8cb318a38afafc1dab16edd3107e38431"
+    }
+  },
+  "schema_version": 1,
+  "surface": "browser-mv3"
+}
