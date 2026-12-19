@@ -1028,6 +1028,55 @@ function runWaveChecks(mode, jsonMode) {
       iosMobileVault.includes("MobileImportPreviewSheet"),
   );
 
+  // Rattle/AnTT formal verification trace-digest pin & Legion Verification Gate hook
+  const rattlePin = readJson("contracts/rattle-traces.json");
+  const verificationYaml = readText(".legion/verification.yaml");
+  const requiredRattleModels = [
+    "vault_lock_fence",
+    "clipboard_lease",
+    "origin_frame_rp",
+    "cipher_put_sync",
+    "ipc_grant_gate",
+    "autofill_passkey_hitl",
+  ];
+  let rattleBundleValid = false;
+  if (rattlePin && rattlePin.models && typeof rattlePin.models === "object") {
+    const hasAllModels = requiredRattleModels.every((m) => {
+      const entry = rattlePin.models[m];
+      return (
+        entry &&
+        typeof entry.oracle_sha256 === "string" &&
+        entry.oracle_sha256.length === 64 &&
+        typeof entry.trace_sha256 === "string" &&
+        entry.trace_sha256.length === 64 &&
+        entry.bfs_min_depth >= 8 &&
+        entry.trace_count > 0
+      );
+    });
+    if (hasAllModels) {
+      const bundleHasher = createHash("sha256");
+      for (const name of Object.keys(rattlePin.models).sort()) {
+        const entry = rattlePin.models[name];
+        bundleHasher.update(`${name}:${entry.oracle_sha256}:${entry.trace_sha256}\n`);
+      }
+      rattleBundleValid =
+        rattlePin.rattle_sha === "3237c1496bb7566637d2bacf51c67d8c984d4e56" &&
+        rattlePin.proof_escapes === 0 &&
+        rattlePin.model_count === 6 &&
+        rattlePin.negative_controls_rejected === 6 &&
+        bundleHasher.digest("hex") === rattlePin.bundle_sha256;
+    }
+  }
+  check(
+    "rattle-trace-pin",
+    3,
+    "contracts/rattle-traces.json pins 6/6 Rattle/AnTT models (0 escapes, verified bundle SHA-256) and .legion/verification.yaml is wired",
+    rattleBundleValid &&
+      Boolean(verificationYaml) &&
+      verificationYaml.includes("contracts/rattle-traces.json"),
+    rattlePin?.bundle_sha256 ? rattlePin.bundle_sha256.slice(0, 16) : "missing",
+  );
+
   const enforced = results.filter((r) => r.wave <= maxWave);
   const failed = enforced.filter((r) => !r.ok);
   const upcoming = results.filter((r) => r.wave > maxWave);

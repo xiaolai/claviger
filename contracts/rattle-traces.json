@@ -1,0 +1,73 @@
+{
+  "bundle_sha256": "9d485420b7f767607acae179dff18f39734572727422fb18754e579819099716",
+  "compiler_sha256": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0",
+  "ensures_clauses": 22,
+  "model_count": 6,
+  "models": {
+    "autofill_passkey_hitl": {
+      "bfs_min_depth": 8,
+      "ensures_clauses": 4,
+      "oracle_bytes_len": 92,
+      "oracle_sha256": "b1b2815f8d96157cfa9db415e1d1ca17ff57af2066a8813c9c0d91f9a5560110",
+      "total_fns": 4,
+      "trace_count": 40,
+      "trace_file": "traces/autofill_passkey_hitl.json",
+      "trace_sha256": "f61e6eb33ea3b32f7851478a64d3b2ee655e3342fba1084d2821406018c5e980"
+    },
+    "cipher_put_sync": {
+      "bfs_min_depth": 8,
+      "ensures_clauses": 3,
+      "oracle_bytes_len": 644,
+      "oracle_sha256": "86eae76c33056b01d4cbce4aab4cf2570bbaa22f0ab533256018ff769fd8a837",
+      "total_fns": 3,
+      "trace_count": 16,
+      "trace_file": "traces/cipher_put_sync.json",
+      "trace_sha256": "5bd38e3d526fbb43bd2c6a31d91b64d8052e20d2206fda98b3bc4dc78064a34c"
+    },
+    "clipboard_lease": {
+      "bfs_min_depth": 8,
+      "ensures_clauses": 3,
+      "oracle_bytes_len": 52,
+      "oracle_sha256": "200fd154063f522505ae13e9d214748ba0eae417034acb98801ebe77bf2a4e88",
+      "total_fns": 3,
+      "trace_count": 48,
+      "trace_file": "traces/clipboard_lease.json",
+      "trace_sha256": "47bd44fe16c8f41f6aa80327d0715fc0d90fdec7a52f98e452f04983141c0f1f"
+    },
+    "ipc_grant_gate": {
+      "bfs_min_depth": 8,
+      "ensures_clauses": 4,
+      "oracle_bytes_len": 600,
+      "oracle_sha256": "51618d6ce40342148a45ce2f2539933acc729e4ee49887173863dc249c22c3d6",
+      "total_fns": 4,
+      "trace_count": 40,
+      "trace_file": "traces/ipc_grant_gate.json",
+      "trace_sha256": "709190cf648c49581a0a3457fa8eb531f7308e52b0ed3db91d63298c508137aa"
+    },
+    "origin_frame_rp": {
+      "bfs_min_depth": 8,
+      "ensures_clauses": 4,
+      "oracle_bytes_len": 688,
+      "oracle_sha256": "07b988a221b7a6ca01051e1562ec1de1113a5baedbf129fd94416b61c586f110",
+      "total_fns": 4,
+      "trace_count": 10,
+      "trace_file": "traces/origin_frame_rp.json",
+      "trace_sha256": "56a17f4f1a68b8e99e2e84401bb2429088dfe266ec5cfd760cb46075642052ae"
+    },
+    "vault_lock_fence": {
+      "bfs_min_depth": 8,
+      "ensures_clauses": 4,
+      "oracle_bytes_len": 272,
+      "oracle_sha256": "3ca7230ee37af9d38fc3beb1d8a5aeb2202e473a82cbf650b53ad0e6ebbe14ef",
+      "total_fns": 4,
+      "trace_count": 45,
+      "trace_file": "traces/vault_lock_fence.json",
+      "trace_sha256": "6c91dfab2a8b57fe860e15fed03d06b0919345171385e5b4cae861ab9611084d"
+    }
+  },
+  "negative_controls_rejected": 6,
+  "proof_escapes": 0,
+  "rattle_sha": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "schema_version": 1,
+  "total_fns": 22
+}
