@@ -1188,7 +1188,35 @@ pub unsafe extern "C" fn claviger_desktop_detail_layout(
         let _policy_layout = claviger_native_sdk::claviger_policy::detail_layout(&input);
         ordered_primary.sort_by_key(|(rank, _)| *rank);
 
-        let mut out = String::with_capacity(raw.len() + 32);
+        // Append secret-free passkey summary lines when present (never keyValue / userHandle).
+        if let Ok(item) = vault.desktop_item_at(index) {
+            let passkeys = crate::client::project_passkey_summaries(item);
+            for pk in &passkeys {
+                let rp = pk["rpId"]
+                    .as_str()
+                    .or_else(|| pk["rpName"].as_str())
+                    .unwrap_or("unknown");
+                let user = pk["userName"]
+                    .as_str()
+                    .or_else(|| pk["userDisplayName"].as_str())
+                    .unwrap_or("");
+                let mut line = if user.is_empty() {
+                    format!("Passkey: {rp}")
+                } else {
+                    format!("Passkey: {rp} ({user})")
+                };
+                if let Some(created) = pk["creationDate"].as_str()
+                    && !created.is_empty()
+                {
+                    line.push_str(" [");
+                    line.push_str(created);
+                    line.push(']');
+                }
+                ordered_secondary.push(line);
+            }
+        }
+
+        let mut out = String::with_capacity(raw.len() + 64);
         for line in &ordered_primary {
             out.push_str(&line.1);
             out.push_str("\r\n");
@@ -1436,6 +1464,559 @@ pub unsafe extern "C" fn claviger_desktop_free(value: *mut c_char) {
         if !value.is_null() {
             unsafe { CString::from_raw(value) }.into_bytes().zeroize();
         }
+    })
+}
+
+// ============================================================================
+// Desktop Brand Icon Helper, Passkeys (PASSKEY-VIEW / CREATE / ASSERT), & PIN
+// ============================================================================
+
+const MAX_PASSKEYS_PER_LOGIN: usize = 10;
+const PIN_MAGIC: &[u8; 4] = b"CPIN";
+const PIN_VERSION: u8 = 1;
+const PIN_ITERATIONS: u32 = 600_000;
+const PIN_MIN_LEN: usize = 4;
+const PIN_MAX_LEN: usize = 128;
+const PIN_ENVELOPE_LEN: usize = 4 + 1 + 4 + 16 + 12 + 32 + 16; // 85 bytes
+const PIN_AAD: &[u8] = b"claviger-pin-v1";
+
+fn valid_rp_id(rp_id: &str) -> bool {
+    !rp_id.is_empty()
+        && rp_id.len() <= 253
+        && rp_id.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+}
+
+fn validate_passkey_origin(raw_origin: &str, rp_id: &str) -> Result<String, Failure> {
+    if !valid_rp_id(rp_id) {
+        return Err(Failure::Input);
+    }
+    let parsed = url::Url::parse(raw_origin).map_err(|_| Failure::Input)?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.path() != "/"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(Failure::Input);
+    }
+    let after_scheme = raw_origin.strip_prefix("https://").ok_or(Failure::Input)?;
+    if let Some((_, rest)) = after_scheme.split_once('/')
+        && !rest.is_empty()
+    {
+        return Err(Failure::Input);
+    }
+    let host = parsed.domain().ok_or(Failure::Input)?;
+    let matches_rp = host == rp_id
+        || (rp_id.contains('.') && host.strip_suffix(rp_id).is_some_and(|p| p.ends_with('.')));
+    if !matches_rp {
+        return Err(Failure::Input);
+    }
+    Ok(if let Some(port) = parsed.port() {
+        format!("https://{host}:{port}")
+    } else {
+        format!("https://{host}")
+    })
+}
+
+fn build_p256_spki_der(uncompressed_sec1: &[u8]) -> Result<Vec<u8>, Failure> {
+    if uncompressed_sec1.len() != 65 || uncompressed_sec1[0] != 0x04 {
+        return Err(Failure::Schema);
+    }
+    const P256_SPKI_PREFIX: [u8; 26] = [
+        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08,
+        0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+    ];
+    let mut spki = Vec::with_capacity(26 + 65);
+    spki.extend_from_slice(&P256_SPKI_PREFIX);
+    spki.extend_from_slice(uncompressed_sec1);
+    Ok(spki)
+}
+
+fn build_p256_cose_key(uncompressed_sec1: &[u8]) -> Result<Vec<u8>, Failure> {
+    if uncompressed_sec1.len() != 65 || uncompressed_sec1[0] != 0x04 {
+        return Err(Failure::Schema);
+    }
+    let x = &uncompressed_sec1[1..33];
+    let y = &uncompressed_sec1[33..65];
+    // CBOR map(5): {1: 2 (EC2), 3: -7 (ES256), -1: 1 (P-256), -2: bstr(32) x, -3: bstr(32) y}
+    let mut cose = Vec::with_capacity(77);
+    cose.extend_from_slice(&[0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]);
+    cose.extend_from_slice(x);
+    cose.extend_from_slice(&[0x22, 0x58, 0x20]);
+    cose.extend_from_slice(y);
+    Ok(cose)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_primary_uri(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let Some(vault) = (unsafe { vault.as_ref() }) else {
+            return ptr::null_mut();
+        };
+        vault.desktop_primary_uri(index).map_or(ptr::null_mut(), text)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_passkey_count(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> usize {
+    ffi_guard(0, || {
+        let Some(vault) = (unsafe { vault.as_ref() }) else {
+            return 0;
+        };
+        let Ok(item) = vault.desktop_item_at(index) else {
+            return 0;
+        };
+        crate::client::project_passkey_summaries(item).len()
+    })
+}
+
+/// Returns a secret-free JSON array of passkey metadata for the item at `index`.
+/// Never emits `keyValue` or `userHandle`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_passkey_summary(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let Some(vault) = (unsafe { vault.as_ref() }) else {
+            return ptr::null_mut();
+        };
+        let Ok(item) = vault.desktop_item_at(index) else {
+            return ptr::null_mut();
+        };
+        let summaries = crate::client::project_passkey_summaries(item);
+        serde_json::to_string(&summaries)
+            .ok()
+            .map_or(ptr::null_mut(), text)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_passkey_create(
+    vault: *const ConnectedVault,
+    index: usize,
+    raw_origin: *const c_char,
+    rp_id: *const c_char,
+    rp_name: *const c_char,
+    user_name: *const c_char,
+    user_display_name: *const c_char,
+    challenge: *const c_char,
+    password: *const c_char,
+    attestation_json_out: *mut *mut c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ring::{
+        digest::{SHA256, digest},
+        rand::SystemRandom,
+        signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair},
+    };
+
+    if !attestation_json_out.is_null() {
+        unsafe { *attestation_json_out = ptr::null_mut() };
+    }
+    let mut attestation_out: Option<String> = None;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let raw_origin = unsafe { argument(raw_origin)? }.trim();
+        let rp_id = unsafe { argument(rp_id)? }.trim();
+        let challenge = unsafe { argument(challenge)? }.trim();
+        let user_name = unsafe { argument(user_name)? }.trim();
+        let rp_name = if rp_name.is_null() {
+            rp_id
+        } else {
+            let v = unsafe { argument(rp_name)? }.trim();
+            if v.is_empty() { rp_id } else { v }
+        };
+        let user_display_name = if user_display_name.is_null() {
+            user_name
+        } else {
+            let v = unsafe { argument(user_display_name)? }.trim();
+            if v.is_empty() { user_name } else { v }
+        };
+        let password = if password.is_null() {
+            None
+        } else {
+            Some(unsafe { argument(password)? })
+        };
+
+        if challenge.is_empty()
+            || challenge.len() > 1024
+            || user_name.is_empty()
+            || user_name.len() > 256
+            || rp_name.len() > 256
+            || user_display_name.len() > 256
+        {
+            return Err(Failure::Input);
+        }
+        let canonical_origin = validate_passkey_origin(raw_origin, rp_id)?;
+
+        let item = vault.desktop_item_at(index)?;
+        if item["kind"].as_str() != Some("login") {
+            return Err(Failure::Input);
+        }
+        vault.desktop_authorize_item(item, password)?;
+        let existing_count = item["fido2Credentials"]
+            .as_array()
+            .map_or(0, Vec::len);
+        if existing_count >= MAX_PASSKEYS_PER_LOGIN {
+            return Err(Failure::Input);
+        }
+        let item_id = item["id"].as_str().ok_or(Failure::Schema)?;
+
+        let rng = SystemRandom::new();
+        let pkcs8_doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
+            .map_err(|_| Failure::Schema)?;
+        let pkcs8_bytes = Zeroizing::new(pkcs8_doc.as_ref().to_vec());
+        let keypair = EcdsaKeyPair::from_pkcs8(
+            &ECDSA_P256_SHA256_ASN1_SIGNING,
+            &pkcs8_bytes,
+            &rng,
+        )
+        .map_err(|_| Failure::Schema)?;
+        let pub_uncompressed = keypair.public_key().as_ref();
+        let spki_der = build_p256_spki_der(pub_uncompressed)?;
+        let cose_key = build_p256_cose_key(pub_uncompressed)?;
+
+        let cred_uuid = Uuid::new_v4();
+        let cred_id_str = cred_uuid.to_string();
+        let cred_id_b64url = URL_SAFE_NO_PAD.encode(cred_uuid.as_bytes());
+        let user_handle_b64url = URL_SAFE_NO_PAD.encode(Uuid::new_v4().as_bytes());
+        let creation_date = crate::local_vault::now_iso8601();
+
+        let record = crate::local_vault::PasskeyRecordPlain {
+            credential_id: cred_id_str.clone(),
+            key_value_b64url: Zeroizing::new(URL_SAFE_NO_PAD.encode(&*pkcs8_bytes)),
+            rp_id: rp_id.to_owned(),
+            rp_name: rp_name.to_owned(),
+            user_handle_b64url,
+            user_name: user_name.to_owned(),
+            user_display_name: user_display_name.to_owned(),
+            creation_date: creation_date.clone(),
+        };
+
+        let next_vault = vault.desktop_add_local_passkey(item_id, &record)?;
+
+        let client_data_json = serde_json::json!({
+            "type": "webauthn.create",
+            "challenge": challenge,
+            "origin": canonical_origin,
+            "crossOrigin": false,
+        })
+        .to_string();
+        let rp_id_hash = digest(&SHA256, rp_id.as_bytes());
+        let mut auth_data = Vec::with_capacity(37 + 16 + 2 + 16 + cose_key.len());
+        auth_data.extend_from_slice(rp_id_hash.as_ref());
+        // Flags: UP(0x01) | UV(0x04) | BE(0x08) | BS(0x10) | AT(0x40) = 0x5d
+        auth_data.push(0x5d);
+        auth_data.extend_from_slice(&[0u8; 4]);
+        auth_data.extend_from_slice(&[0u8; 16]);
+        auth_data.extend_from_slice(&16u16.to_be_bytes());
+        auth_data.extend_from_slice(cred_uuid.as_bytes());
+        auth_data.extend_from_slice(&cose_key);
+
+        attestation_out = Some(
+            serde_json::json!({
+                "credentialId": cred_id_str,
+                "credentialIdBase64Url": cred_id_b64url,
+                "rpId": rp_id,
+                "origin": canonical_origin,
+                "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data_json.as_bytes()),
+                "authenticatorData": URL_SAFE_NO_PAD.encode(&auth_data),
+                "publicKey": URL_SAFE_NO_PAD.encode(&spki_der),
+                "creationDate": creation_date,
+            })
+            .to_string(),
+        );
+        Ok(next_vault)
+    }));
+    let out = publish(result, result_status);
+    if !out.is_null()
+        && !attestation_json_out.is_null()
+        && let Some(json_str) = attestation_out
+    {
+        unsafe { *attestation_json_out = text(json_str) };
+    }
+    out
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_passkey_assert(
+    vault: *const ConnectedVault,
+    index: usize,
+    credential_id: *const c_char,
+    raw_origin: *const c_char,
+    rp_id: *const c_char,
+    challenge: *const c_char,
+    password: *const c_char,
+    result_status: *mut c_int,
+) -> *mut c_char {
+    use base64::{
+        Engine as _,
+        engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    };
+    use ring::{
+        digest::{SHA256, digest},
+        rand::SystemRandom,
+        signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair},
+    };
+
+    text_result(result_status, || {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let raw_origin = unsafe { argument(raw_origin)? }.trim();
+        let rp_id = unsafe { argument(rp_id)? }.trim();
+        let challenge = unsafe { argument(challenge)? }.trim();
+        let requested_cred = if credential_id.is_null() {
+            None
+        } else {
+            let v = unsafe { argument(credential_id)? }.trim();
+            if v.is_empty() { None } else { Some(v) }
+        };
+        let password = if password.is_null() {
+            None
+        } else {
+            Some(unsafe { argument(password)? })
+        };
+
+        if challenge.is_empty() || challenge.len() > 1024 {
+            return Err(Failure::Input);
+        }
+        let canonical_origin = validate_passkey_origin(raw_origin, rp_id)?;
+
+        let item = vault.desktop_item_at(index)?;
+        if item["kind"].as_str() != Some("login") {
+            return Err(Failure::Input);
+        }
+        vault.desktop_authorize_item(item, password)?;
+
+        let creds = item["fido2Credentials"].as_array().ok_or(Failure::Input)?;
+        let mut matches = creds.iter().filter(|pk| {
+            if pk["rpId"].as_str() != Some(rp_id) {
+                return false;
+            }
+            let Some(cid) = pk["credentialId"].as_str() else {
+                return false;
+            };
+            match requested_cred {
+                None => true,
+                Some(want) => {
+                    if cid == want {
+                        return true;
+                    }
+                    Uuid::parse_str(cid)
+                        .ok()
+                        .is_some_and(|u| URL_SAFE_NO_PAD.encode(u.as_bytes()) == want)
+                }
+            }
+        });
+        let pk = matches.next().ok_or(Failure::Input)?;
+        if matches.next().is_some() {
+            return Err(Failure::Input);
+        }
+
+        let cred_id = pk["credentialId"].as_str().ok_or(Failure::Schema)?;
+        let user_handle = pk["userHandle"].as_str().unwrap_or("");
+        let encoded_key = pk["keyValue"].as_str().ok_or(Failure::Schema)?;
+        let pkcs8_bytes = Zeroizing::new(
+            URL_SAFE_NO_PAD
+                .decode(encoded_key)
+                .or_else(|_| STANDARD.decode(encoded_key))
+                .map_err(|_| Failure::Schema)?,
+        );
+
+        let rng = SystemRandom::new();
+        let keypair = EcdsaKeyPair::from_pkcs8(
+            &ECDSA_P256_SHA256_ASN1_SIGNING,
+            &pkcs8_bytes,
+            &rng,
+        )
+        .map_err(|_| Failure::Schema)?;
+
+        let client_data_json = serde_json::json!({
+            "type": "webauthn.get",
+            "challenge": challenge,
+            "origin": canonical_origin,
+            "crossOrigin": false,
+        })
+        .to_string();
+        let client_data_hash = digest(&SHA256, client_data_json.as_bytes());
+        let rp_id_hash = digest(&SHA256, rp_id.as_bytes());
+
+        let mut signed = [0u8; 69];
+        signed[..32].copy_from_slice(rp_id_hash.as_ref());
+        // Flags: UP(0x01) | UV(0x04) | BE(0x08) | BS(0x10) = 0x1d; counter = 0
+        signed[32] = 0x1d;
+        signed[37..].copy_from_slice(client_data_hash.as_ref());
+
+        let sig = keypair.sign(&rng, &signed).map_err(|_| Failure::Schema)?;
+
+        Ok(serde_json::json!({
+            "credentialId": cred_id,
+            "rpId": rp_id,
+            "userHandle": user_handle,
+            "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data_json.as_bytes()),
+            "authenticatorData": URL_SAFE_NO_PAD.encode(&signed[..37]),
+            "signature": URL_SAFE_NO_PAD.encode(sig.as_ref()),
+        })
+        .to_string())
+    })
+}
+
+/// Wraps a 32-byte vault/cache key with a user PIN using 600,000-iteration PBKDF2-HMAC-SHA256,
+/// a 16-byte random salt, and AES-256-GCM. Free the returned buffer with `claviger_desktop_free_cache`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_pin_seal(
+    pin: *const c_char,
+    key: *const [u8; 32],
+    length: *mut usize,
+) -> *mut u8 {
+    use ring::{
+        aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
+        pbkdf2,
+        rand::{SecureRandom, SystemRandom},
+    };
+    use std::num::NonZeroU32;
+
+    if length.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe { *length = 0 };
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<Vec<u8>, Failure> {
+        let pin_str = unsafe { limited_argument(pin, PIN_MAX_LEN)? };
+        if pin_str.len() < PIN_MIN_LEN || pin_str.len() > PIN_MAX_LEN {
+            return Err(Failure::Input);
+        }
+        let pin_buf = Zeroizing::new(pin_str.as_bytes().to_vec());
+        let plain_key = unsafe { key.as_ref() }.ok_or(Failure::Input)?;
+
+        let rng = SystemRandom::new();
+        let mut salt = [0u8; 16];
+        let mut nonce_bytes = [0u8; 12];
+        rng.fill(&mut salt).map_err(|_| Failure::Schema)?;
+        rng.fill(&mut nonce_bytes).map_err(|_| Failure::Schema)?;
+
+        let mut kek = Zeroizing::new([0u8; 32]);
+        pbkdf2::derive(
+            pbkdf2::PBKDF2_HMAC_SHA256,
+            NonZeroU32::new(PIN_ITERATIONS).ok_or(Failure::Schema)?,
+            &salt,
+            &pin_buf,
+            &mut *kek,
+        );
+
+        let unbound = UnboundKey::new(&AES_256_GCM, &*kek).map_err(|_| Failure::Schema)?;
+        let aead_key = LessSafeKey::new(unbound);
+        let mut in_out = Zeroizing::new(plain_key.to_vec());
+        aead_key
+            .seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce_bytes),
+                Aad::from(PIN_AAD),
+                &mut *in_out,
+            )
+            .map_err(|_| Failure::Schema)?;
+
+        let mut envelope = Vec::with_capacity(PIN_ENVELOPE_LEN);
+        envelope.extend_from_slice(PIN_MAGIC);
+        envelope.push(PIN_VERSION);
+        envelope.extend_from_slice(&PIN_ITERATIONS.to_be_bytes());
+        envelope.extend_from_slice(&salt);
+        envelope.extend_from_slice(&nonce_bytes);
+        envelope.extend_from_slice(&in_out);
+        Ok(envelope)
+    }));
+    if let Ok(Ok(envelope)) = result {
+        unsafe { *length = envelope.len() };
+        Box::into_raw(envelope.into_boxed_slice()).cast()
+    } else {
+        ptr::null_mut()
+    }
+}
+
+/// Unwraps a 32-byte vault/cache key sealed by `claviger_desktop_pin_seal`.
+/// Returns 1 on success, 0 on wrong PIN or invalid/tampered envelope (zeroizing `key_out`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_pin_open(
+    pin: *const c_char,
+    envelope: *const u8,
+    length: usize,
+    key_out: *mut [u8; 32],
+) -> c_int {
+    use ring::{
+        aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
+        pbkdf2,
+    };
+    use std::num::NonZeroU32;
+
+    ffi_guard(0, || {
+        let Some(key_out) = (unsafe { key_out.as_mut() }) else {
+            return 0;
+        };
+        key_out.zeroize();
+        if envelope.is_null() || length != PIN_ENVELOPE_LEN {
+            return 0;
+        }
+        let Ok(pin_str) = (unsafe { limited_argument(pin, PIN_MAX_LEN) }) else {
+            return 0;
+        };
+        if pin_str.len() < PIN_MIN_LEN || pin_str.len() > PIN_MAX_LEN {
+            return 0;
+        }
+        let pin_buf = Zeroizing::new(pin_str.as_bytes().to_vec());
+        let raw = unsafe { std::slice::from_raw_parts(envelope, length) };
+        if &raw[0..4] != PIN_MAGIC || raw[4] != PIN_VERSION {
+            return 0;
+        }
+        let iterations = u32::from_be_bytes([raw[5], raw[6], raw[7], raw[8]]);
+        if !(PIN_ITERATIONS..=2_000_000).contains(&iterations) {
+            return 0;
+        }
+        let salt = &raw[9..25];
+        let mut nonce_bytes = [0u8; 12];
+        nonce_bytes.copy_from_slice(&raw[25..37]);
+        let mut buf = Zeroizing::new(raw[37..].to_vec());
+
+        let mut kek = Zeroizing::new([0u8; 32]);
+        let Some(iters) = NonZeroU32::new(iterations) else {
+            return 0;
+        };
+        pbkdf2::derive(
+            pbkdf2::PBKDF2_HMAC_SHA256,
+            iters,
+            salt,
+            &pin_buf,
+            &mut *kek,
+        );
+        let Ok(unbound) = UnboundKey::new(&AES_256_GCM, &*kek) else {
+            return 0;
+        };
+        let aead_key = LessSafeKey::new(unbound);
+        let Ok(plain) = aead_key.open_in_place(
+            Nonce::assume_unique_for_key(nonce_bytes),
+            Aad::from(PIN_AAD),
+            &mut buf,
+        ) else {
+            return 0;
+        };
+        if plain.len() != 32 {
+            return 0;
+        }
+        key_out.copy_from_slice(plain);
+        1
     })
 }
 
@@ -1809,5 +2390,288 @@ mod tests {
         .err()
         .unwrap();
         assert!(matches!(imp_err, Failure::ImportInvalid));
+    }
+
+    #[test]
+    fn desktop_passkey_create_summary_assert_origin_checks_and_primary_uri() {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use ring::{
+            digest::{SHA256, digest},
+            signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey},
+        };
+
+        let dir = std::env::temp_dir().join(format!("claviger-desktop-pk-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("Passkeys.claviger");
+        let csv_path = dir.join("login.csv");
+        std::fs::write(
+            &csv_path,
+            b"name,url,username,password,note\nGitHub,https://github.com/login,octocat,SynthPass!123,dev\n",
+        )
+        .unwrap();
+
+        let v_c = CString::new(vault_path.to_str().unwrap()).unwrap();
+        let pw_c = CString::new("PasskeyMaster!2026").unwrap();
+        let csv_c = CString::new(csv_path.to_str().unwrap()).unwrap();
+        let auto_c = CString::new("auto").unwrap();
+        let origin_c = CString::new("https://github.com").unwrap();
+        let sub_origin_c = CString::new("https://auth.github.com").unwrap();
+        let rp_id_c = CString::new("github.com").unwrap();
+        let rp_name_c = CString::new("GitHub").unwrap();
+        let user_c = CString::new("octocat").unwrap();
+        let display_c = CString::new("The Octocat").unwrap();
+        let chal_c = CString::new("dGVzdC1jaGFsbGVuZ2UtMjAyNg").unwrap();
+
+        unsafe {
+            // Null safety checks for new FFI symbols
+            assert!(claviger_desktop_primary_uri(ptr::null(), 0).is_null());
+            assert_eq!(claviger_desktop_passkey_count(ptr::null(), 0), 0);
+            assert!(claviger_desktop_passkey_summary(ptr::null(), 0).is_null());
+            let mut st: c_int = -1;
+            let mut att_null: *mut c_char = ptr::null_mut();
+            assert!(
+                claviger_desktop_passkey_create(
+                    ptr::null(), 0, origin_c.as_ptr(), rp_id_c.as_ptr(), rp_name_c.as_ptr(),
+                    user_c.as_ptr(), display_c.as_ptr(), chal_c.as_ptr(), pw_c.as_ptr(),
+                    &mut att_null, &mut st
+                )
+                .is_null()
+            );
+            assert_ne!(st, 0);
+            assert!(
+                claviger_desktop_passkey_assert(
+                    ptr::null(), 0, ptr::null(), origin_c.as_ptr(), rp_id_c.as_ptr(),
+                    chal_c.as_ptr(), pw_c.as_ptr(), &mut st
+                )
+                .is_null()
+            );
+            assert_ne!(st, 0);
+
+            let v0 = claviger_desktop_create_local_vault(
+                v_c.as_ptr(),
+                pw_c.as_ptr(),
+                ptr::null(),
+                &mut st,
+            );
+            assert_eq!(st, 0);
+            let mut sum_ptr: *mut c_char = ptr::null_mut();
+            let v1 = claviger_desktop_import_commit(
+                v0,
+                csv_c.as_ptr(),
+                auto_c.as_ptr(),
+                1,
+                &mut sum_ptr,
+                &mut st,
+            );
+            assert_eq!(st, 0);
+            claviger_desktop_free(sum_ptr);
+            claviger_desktop_close(v0);
+
+            // Primary URI lookup
+            let uri_ptr = claviger_desktop_primary_uri(v1, 0);
+            assert!(!uri_ptr.is_null());
+            assert_eq!(
+                CStr::from_ptr(uri_ptr).to_str().unwrap(),
+                "https://github.com/login"
+            );
+            claviger_desktop_free(uri_ptr);
+            assert_eq!(claviger_desktop_passkey_count(v1, 0), 0);
+
+            // Reject bad origins and empty challenge
+            for bad_origin in [
+                "http://github.com",
+                "https://user@github.com",
+                "https://github.com/login",
+                "https://github.com?a=1",
+                "https://github.com#frag",
+                "https://evilgithub.com",
+                "https://example.com",
+            ] {
+                let bad_c = CString::new(bad_origin).unwrap();
+                let mut att: *mut c_char = ptr::null_mut();
+                let res = claviger_desktop_passkey_create(
+                    v1, 0, bad_c.as_ptr(), rp_id_c.as_ptr(), rp_name_c.as_ptr(),
+                    user_c.as_ptr(), display_c.as_ptr(), chal_c.as_ptr(), pw_c.as_ptr(),
+                    &mut att, &mut st,
+                );
+                assert!(res.is_null(), "bad origin should be rejected: {bad_origin}");
+                assert_eq!(st, 1);
+                assert!(att.is_null());
+            }
+            let empty_chal = CString::new("").unwrap();
+            let mut att: *mut c_char = ptr::null_mut();
+            assert!(
+                claviger_desktop_passkey_create(
+                    v1, 0, origin_c.as_ptr(), rp_id_c.as_ptr(), rp_name_c.as_ptr(),
+                    user_c.as_ptr(), display_c.as_ptr(), empty_chal.as_ptr(), pw_c.as_ptr(),
+                    &mut att, &mut st,
+                )
+                .is_null()
+            );
+            assert_eq!(st, 1);
+
+            // Create passkey on valid https:// origin matching rpId
+            let mut att_ptr: *mut c_char = ptr::null_mut();
+            let v2 = claviger_desktop_passkey_create(
+                v1,
+                0,
+                origin_c.as_ptr(),
+                rp_id_c.as_ptr(),
+                rp_name_c.as_ptr(),
+                user_c.as_ptr(),
+                display_c.as_ptr(),
+                chal_c.as_ptr(),
+                pw_c.as_ptr(),
+                &mut att_ptr,
+                &mut st,
+            );
+            assert_eq!(st, 0);
+            assert!(!v2.is_null());
+            assert!(!att_ptr.is_null());
+            let att_str = CStr::from_ptr(att_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(att_ptr);
+            assert!(!att_str.contains("keyValue"));
+            let att_json: serde_json::Value = serde_json::from_str(&att_str).unwrap();
+            let cred_id = att_json["credentialId"].as_str().unwrap().to_owned();
+            let spki_der = URL_SAFE_NO_PAD
+                .decode(att_json["publicKey"].as_str().unwrap())
+                .unwrap();
+            assert_eq!(spki_der.len(), 91);
+            let raw_pub = &spki_der[26..];
+
+            // Count + secret-free summary + detail_layout
+            assert_eq!(claviger_desktop_passkey_count(v2, 0), 1);
+            let summary_ptr = claviger_desktop_passkey_summary(v2, 0);
+            assert!(!summary_ptr.is_null());
+            let summary_str = CStr::from_ptr(summary_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(summary_ptr);
+            assert!(!summary_str.contains("keyValue"));
+            assert!(!summary_str.contains("userHandle"));
+            let summary_json: serde_json::Value = serde_json::from_str(&summary_str).unwrap();
+            assert_eq!(summary_json[0]["credentialId"], cred_id);
+            assert_eq!(summary_json[0]["rpId"], "github.com");
+            assert_eq!(summary_json[0]["userName"], "octocat");
+
+            let detail_ptr = claviger_desktop_detail_layout(v2, 0, pw_c.as_ptr());
+            assert!(!detail_ptr.is_null());
+            let detail_str = CStr::from_ptr(detail_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(detail_ptr);
+            assert!(detail_str.contains("Passkey: github.com (octocat)"));
+            assert!(!detail_str.contains("keyValue"));
+            assert!(!detail_str.contains("userHandle"));
+
+            // Assert on subdomain origin matching .rpId and cryptographically verify ES256 signature
+            let cred_c = CString::new(cred_id.as_str()).unwrap();
+            let assert_ptr = claviger_desktop_passkey_assert(
+                v2,
+                0,
+                cred_c.as_ptr(),
+                sub_origin_c.as_ptr(),
+                rp_id_c.as_ptr(),
+                chal_c.as_ptr(),
+                pw_c.as_ptr(),
+                &mut st,
+            );
+            assert_eq!(st, 0);
+            assert!(!assert_ptr.is_null());
+            let assert_str = CStr::from_ptr(assert_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(assert_ptr);
+            assert!(!assert_str.contains("keyValue"));
+            let assert_json: serde_json::Value = serde_json::from_str(&assert_str).unwrap();
+            let auth_data = URL_SAFE_NO_PAD
+                .decode(assert_json["authenticatorData"].as_str().unwrap())
+                .unwrap();
+            let client_data = URL_SAFE_NO_PAD
+                .decode(assert_json["clientDataJSON"].as_str().unwrap())
+                .unwrap();
+            let sig = URL_SAFE_NO_PAD
+                .decode(assert_json["signature"].as_str().unwrap())
+                .unwrap();
+            let cd_hash = digest(&SHA256, &client_data);
+            let mut signed_msg = Vec::with_capacity(auth_data.len() + 32);
+            signed_msg.extend_from_slice(&auth_data);
+            signed_msg.extend_from_slice(cd_hash.as_ref());
+            UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, raw_pub)
+                .verify(&signed_msg, &sig)
+                .expect("ES256 passkey assertion signature must verify");
+
+            // Bad origin rejected on assert
+            let bad_assert_origin = CString::new("https://evil.example").unwrap();
+            assert!(
+                claviger_desktop_passkey_assert(
+                    v2,
+                    0,
+                    cred_c.as_ptr(),
+                    bad_assert_origin.as_ptr(),
+                    rp_id_c.as_ptr(),
+                    chal_c.as_ptr(),
+                    pw_c.as_ptr(),
+                    &mut st,
+                )
+                .is_null()
+            );
+            assert_eq!(st, 1);
+
+            claviger_desktop_close(v1);
+            claviger_desktop_close(v2);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_pin_seal_open_and_wrong_pin_rejection() {
+        let mut key = [0u8; 32];
+        unsafe {
+            assert_eq!(claviger_desktop_cache_key(&mut key), 1);
+        }
+        let pin_ok = CString::new("847291").unwrap();
+        let pin_wrong = CString::new("847290").unwrap();
+        let pin_short = CString::new("123").unwrap();
+
+        unsafe {
+            // Short PIN rejected
+            let mut len: usize = 999;
+            assert!(claviger_desktop_pin_seal(pin_short.as_ptr(), &key, &mut len).is_null());
+            assert_eq!(len, 0);
+
+            // Seal with valid PIN
+            let env = claviger_desktop_pin_seal(pin_ok.as_ptr(), &key, &mut len);
+            assert!(!env.is_null());
+            assert_eq!(len, PIN_ENVELOPE_LEN);
+
+            // Open with correct PIN succeeds and recovers exact 32B key
+            let mut recovered = [0u8; 32];
+            assert_eq!(
+                claviger_desktop_pin_open(pin_ok.as_ptr(), env, len, &mut recovered),
+                1
+            );
+            assert_eq!(recovered, key);
+
+            // Open with wrong PIN fails and zeroizes output buffer
+            let mut wrong_out = [0xAAu8; 32];
+            assert_eq!(
+                claviger_desktop_pin_open(pin_wrong.as_ptr(), env, len, &mut wrong_out),
+                0
+            );
+            assert_eq!(wrong_out, [0u8; 32]);
+
+            // Tampered envelope fails
+            let mut tampered = std::slice::from_raw_parts(env, len).to_vec();
+            tampered[len - 1] ^= 0x01;
+            let mut tamper_out = [0xBBu8; 32];
+            assert_eq!(
+                claviger_desktop_pin_open(
+                    pin_ok.as_ptr(),
+                    tampered.as_ptr(),
+                    tampered.len(),
+                    &mut tamper_out
+                ),
+                0
+            );
+            assert_eq!(tamper_out, [0u8; 32]);
+
+            claviger_desktop_free_cache(env, len);
+        }
     }
 }

@@ -138,7 +138,7 @@ fn read_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, Failure> {
 }
 
 #[cfg(feature = "desktop")]
-fn now_iso8601() -> String {
+pub(crate) fn now_iso8601() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1379,6 +1379,73 @@ pub(crate) fn local_edit_item(
             }
         }
         obj.insert("revisionDate".to_owned(), json!(now));
+        Ok(())
+    })?;
+    Ok((proj, ver, next))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) struct PasskeyRecordPlain {
+    pub credential_id: String,
+    pub key_value_b64url: zeroize::Zeroizing<String>,
+    pub rp_id: String,
+    pub rp_name: String,
+    pub user_handle_b64url: String,
+    pub user_name: String,
+    pub user_display_name: String,
+    pub creation_date: String,
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn local_add_passkey(
+    ctx: &LocalVaultContext,
+    item_id: &str,
+    record: &PasskeyRecordPlain,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext), Failure> {
+    let (proj, ver, next, _) = mutate_local_vault(ctx, |payload, vk| {
+        let ciphers = payload
+            .get_mut("ciphers")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?;
+        let cipher = ciphers
+            .iter_mut()
+            .find(|c| c.get("id").and_then(Value::as_str) == Some(item_id))
+            .ok_or(Failure::Input)?;
+        let obj = cipher.as_object_mut().ok_or(Failure::Schema)?;
+        if obj.get("type").and_then(Value::as_u64) != Some(1) {
+            return Err(Failure::Input);
+        }
+        let login = obj
+            .entry("login")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or(Failure::Schema)?;
+        if !login.contains_key("fido2Credentials") || login["fido2Credentials"].is_null() {
+            login.insert("fido2Credentials".to_owned(), json!([]));
+        }
+        let creds = login
+            .get_mut("fido2Credentials")
+            .and_then(Value::as_array_mut)
+            .ok_or(Failure::Schema)?;
+        if creds.len() >= 10 {
+            return Err(Failure::Input);
+        }
+        creds.push(json!({
+            "credentialId": enc_req(vk, &record.credential_id)?,
+            "keyType": enc_req(vk, "public-key")?,
+            "keyAlgorithm": enc_req(vk, "ECDSA")?,
+            "keyCurve": enc_req(vk, "P-256")?,
+            "keyValue": enc_req(vk, record.key_value_b64url.as_str())?,
+            "rpId": enc_req(vk, &record.rp_id)?,
+            "rpName": enc_req(vk, &record.rp_name)?,
+            "userHandle": enc_req(vk, &record.user_handle_b64url)?,
+            "userName": enc_req(vk, &record.user_name)?,
+            "userDisplayName": enc_req(vk, &record.user_display_name)?,
+            "counter": enc_req(vk, "0")?,
+            "discoverable": enc_req(vk, "true")?,
+            "creationDate": record.creation_date,
+        }));
+        obj.insert("revisionDate".to_owned(), json!(now_iso8601()));
         Ok(())
     })?;
     Ok((proj, ver, next))
