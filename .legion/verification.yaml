@@ -1,28 +1,45 @@
-# Legion-13 Generic Verification Gate configuration for Claviger
-# Sibling verification repo keeps public OSS claviger/main 100% free of Bazel/Rattle/mutant harnesses.
-schema_version: 1
-project: claviger
-lab_path: ../verification
-rattle_pin: "3237c1496bb7566637d2bacf51c67d8c984d4e56"
-trace_pin_file: contracts/rattle-traces.json
-
-models:
-  - vault_lock_fence
-  - clipboard_lease
-  - origin_frame_rp
-  - cipher_put_sync
-  - ipc_grant_gate
-  - autofill_passkey_hitl
-
-gates:
+version: 1
+always_required:
+  - parity
+verifiers:
   parity:
-    cmd: "node scripts/verify-parity.mjs --wave all"
+    repo: "."
+    runner: "local"
+    command: "node scripts/verify-parity.mjs --wave all"
+    timeout_sec: 300
+    nightly: true
   differential_replay:
-    cwd: "../verification"
-    cmd: "./verify --repo ../main"
+    repo: "claviger-verification"
+    runner: "local"
+    command: "./verify --repo ../main"
+    timeout_sec: 600
+    nightly: true
   mutation_assurance:
-    cwd: "../verification"
-    cmd: "./assure --repo ../main"
+    repo: "claviger-verification"
+    runner: "local"
+    command: "./assure --repo ../main"
+    timeout_sec: 600
+    nightly: true
   ux_atlas:
-    cwd: "../verification"
-    cmd: "python3 ux_atlas.py --check"
+    repo: "claviger-verification"
+    runner: "local"
+    command: "python3 ux_atlas.py --check"
+    timeout_sec: 180
+    nightly: true
+rules:
+  - name: core-and-contracts
+    match:
+      - "core/**"
+      - "contracts/**"
+      - "Package.swift"
+    verifiers:
+      - parity
+      - differential_replay
+      - mutation_assurance
+  - name: apps-and-extensions
+    match:
+      - "apps/**"
+      - "extensions/**"
+    verifiers:
+      - parity
+      - ux_atlas
