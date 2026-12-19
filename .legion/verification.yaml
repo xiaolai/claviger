@@ -1,0 +1,28 @@
+# Legion-13 Generic Verification Gate configuration for Claviger
+# Sibling verification repo keeps public OSS claviger/main 100% free of Bazel/Rattle/mutant harnesses.
+schema_version: 1
+project: claviger
+lab_path: ../verification
+rattle_pin: "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+trace_pin_file: contracts/rattle-traces.json
+
+models:
+  - vault_lock_fence
+  - clipboard_lease
+  - origin_frame_rp
+  - cipher_put_sync
+  - ipc_grant_gate
+  - autofill_passkey_hitl
+
+gates:
+  parity:
+    cmd: "node scripts/verify-parity.mjs --wave all"
+  differential_replay:
+    cwd: "../verification"
+    cmd: "./verify --repo ../main"
+  mutation_assurance:
+    cwd: "../verification"
+    cmd: "./assure --repo ../main"
+  ux_atlas:
+    cwd: "../verification"
+    cmd: "python3 ux_atlas.py --check"
