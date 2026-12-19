@@ -17,7 +17,7 @@
       "test_sha256": "58e05ea78892f02890aa09e990bc025e07c9f51a4313b84fa080912e193ea76d"
     },
     "IMPORT-1PUX": {
-      "evidence_sha256": "fe362a856c2fde2f3f7ca8a00782739d124d162b8cba3d830b6cab8263b686d3",
+      "evidence_sha256": "c0903a40bc92092876f0b444c42566df0a5b500b26e7b3b82aad662ac44beaf3",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
       "obligation": "required",
       "result": "pass",
@@ -25,7 +25,7 @@
       "test_sha256": "74eb593475cbdf88a9d34548bded979f0108726c7d0ae5468d5c4ca116823c45"
     },
     "IMPORT-BITWARDEN": {
-      "evidence_sha256": "fe362a856c2fde2f3f7ca8a00782739d124d162b8cba3d830b6cab8263b686d3",
+      "evidence_sha256": "c0903a40bc92092876f0b444c42566df0a5b500b26e7b3b82aad662ac44beaf3",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
       "obligation": "required",
       "result": "pass",
@@ -33,7 +33,7 @@
       "test_sha256": "ff0c236d663518ac147d9d84fc90c14728471e62d79f12dd831c192a8badea46"
     },
     "IMPORT-CSV": {
-      "evidence_sha256": "fe362a856c2fde2f3f7ca8a00782739d124d162b8cba3d830b6cab8263b686d3",
+      "evidence_sha256": "c0903a40bc92092876f0b444c42566df0a5b500b26e7b3b82aad662ac44beaf3",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
       "obligation": "required",
       "result": "pass",
@@ -65,7 +65,7 @@
       "test_sha256": null
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "e7abe03500a28143444c92bd39ffe17c7728b41c11c7991f257ef2d7cee6e742",
+      "evidence_sha256": "f4197d000f00a330c87e91e8d5ca8099ea4360f77378e0071c01a24b3a9726ae",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#cli_totp",
       "obligation": "required",
       "result": "pass",
@@ -97,12 +97,12 @@
       "test_sha256": null
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": null,
-      "evidence_signature": "required|gap|",
+      "evidence_sha256": "f51fe2f2105aeb32519cf1a682467c8499169fddaa324964115e91948df327e3",
+      "evidence_signature": "required|verified|core/portable-cli/src/client.rs#project_item_json,core/portable-cli/src/client.rs#project_passkey_summaries",
       "obligation": "required",
-      "result": "gap",
-      "status": "gap",
-      "test_sha256": null
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "9effd77f2b2a4a1fdd8c52e79fd8268045007d4186dfc20fa1f48fd7260619ae"
     },
     "PLAT-APP-METADATA": {
       "evidence_sha256": "79615bc64325441a400cbb8853a38f6baec941d9e0085cdca6cdf3a605fe067c",
@@ -193,20 +193,20 @@
       "test_sha256": "fcc1f9c1ebc70e8627172486543a52ae87646a479f835b194fdd13bbdb528656"
     },
     "VAULT-BIOMETRIC-PIN": {
-      "evidence_sha256": "eb90df2cfe75f734b5d6022b0ec761ba8eaf46718b4c0749bc91d2e51a6c70ee",
+      "evidence_sha256": "53e455ebf3f876071b2620df54109a73d0cc78b152888c1aca036a3a9d878866",
       "evidence_signature": "conditional|verified|core/portable-cli/src/local_vault.rs#candidate_socket_paths",
       "obligation": "conditional",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "ecdb6a7953411004eadeb00cf790386ab202b619089dfd830ba31ee1a9ad53ce"
+      "test_sha256": "38cbdc8d6cfdfd6b2c75397d4317bb580f841b2eefafce0afe41fb2029ffa91f"
     },
     "VAULT-LOCAL": {
-      "evidence_sha256": "62b37155d18d342fcb6d06be0d5aa46b2605bd25ff820846d96f9e90336feb3e",
+      "evidence_sha256": "e0ef2ea58bc76484b6144ac9cc4d383ab74382bab8000f67c47314d852f1f4f1",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#LocalVaultContext",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "ecdb6a7953411004eadeb00cf790386ab202b619089dfd830ba31ee1a9ad53ce"
+      "test_sha256": "38cbdc8d6cfdfd6b2c75397d4317bb580f841b2eefafce0afe41fb2029ffa91f"
     },
     "VAULT-OFFLINE-CACHE": {
       "evidence_sha256": "da9216a7d63854fa3f65084e47326e6f88846a53b529336de480076b5475de59",
@@ -222,7 +222,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "416eeea8edb3fd78dbbb2b43ad167f5f7f8cd7d5d1c8a1462e523b8e5ac15ff5"
+      "test_sha256": "8c6a3c24ee0d1f80b7e8717a887a0bab0ebaaddb7956ef890276ce8c65190c0f"
     }
   },
   "schema_version": 1,

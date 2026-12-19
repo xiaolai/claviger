@@ -65,7 +65,7 @@
       "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "a8f29ede09d9cde8b8431c3bdb4330372241ffa2602b8f23849e12cc2a921e85",
+      "evidence_sha256": "05db34422d4fff367fe6364bf550b47d8fd9197389e872226b61433d0f8e847f",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#generate_totp,core/portable-cli/src/desktop.rs#claviger_desktop_code",
       "obligation": "required",
       "result": "pass",
@@ -73,7 +73,7 @@
       "test_sha256": "c93466cbdf397c461d24582c9f442ed5bf666422e4e1c8397765177864dd1b75"
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "495e443994f16a8300692171cb0c01c6944e9c0ad7a5cbef2cf03b686e196d29",
+      "evidence_sha256": "71be0e856b8177bce991e683cd304b49e1c5993a8f6f8492b3b7fc10dbe7b966",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#empty_trash,core/portable-cli/src/desktop.rs#claviger_desktop_change_lifecycle",
       "obligation": "required",
       "result": "pass",
@@ -201,7 +201,7 @@
       "test_sha256": null
     },
     "VAULT-LOCAL": {
-      "evidence_sha256": "5793a9d428699af4216fee6d4d297bef74779a81566fa73055d9e8c92783cff3",
+      "evidence_sha256": "2fffc4d00deb299bdf1725872dd20c72e192ca85bc34c847f9a3f3d7b039476c",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#create_local_vault",
       "obligation": "required",
       "result": "pass",
@@ -217,7 +217,7 @@
       "test_sha256": "ae2a62c53f124da331cfd9e59a3eef1cabe59b91f14e6d714e7987ce66c80f91"
     },
     "VAULT-ONLINE": {
-      "evidence_sha256": "1835e5325e3a5ac7e330b04f823295b6c8f2332a7d9056a315581165be267eed",
+      "evidence_sha256": "31931f9ea4d6daa9cd4a67c55a4e5bf592673a7447000ac0c598e6a0c3896900",
       "evidence_signature": "required|verified|core/native-sdk/src/lib.rs#claviger_sdk_open,core/portable-cli/src/client.rs#Client",
       "obligation": "required",
       "result": "pass",

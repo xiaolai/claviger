@@ -573,13 +573,47 @@
         },
         "windows": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Windows Hello / PIN unlock is not yet wired into the Win32 client."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/cache.c",
+              "symbol": "desktop_pin_save"
+            },
+            {
+              "file": "apps/desktop/windows/cache.c",
+              "symbol": "desktop_pin_open"
+            },
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_pin_setup"
+            },
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_pin_unlock"
+            }
+          ]
         },
         "linux": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Polkit / fprintd biometric or PIN unlock is not yet wired into the GTK4 client."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/cache.c",
+              "symbol": "desktop_pin_setup"
+            },
+            {
+              "file": "apps/desktop/linux/cache.c",
+              "symbol": "desktop_pin_unlock_key"
+            },
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "begin_pin_setup"
+            },
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "begin_pin_unlock"
+            }
+          ]
         },
         "browser-mv3": {
           "obligation": "not_applicable",
@@ -1139,8 +1173,39 @@
         },
         "harmonyos": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "HarmonyOS N-API and ArkTS UI do not yet implement encrypted attachment download/upload."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "list_attachments"
+            },
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "upload_attachment"
+            },
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "download_attachment"
+            },
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "delete_attachment"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "listAttachments"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/pages/CipherDetailPage.ets",
+              "symbol": "CipherAttachment"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "test_attachments_roundtrip_and_tamper_detection"
+            }
+          ]
         },
         "web": {
           "obligation": "required",
@@ -1791,8 +1856,23 @@
         },
         "harmonyos": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "HarmonyOS NEXT FIDO2/passkey registration provider integration is not yet implemented."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "create_passkey"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/PasskeyService.ets",
+              "symbol": "registerPasskey"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "test_passkeys_security_invariants_origin_limit_challenge_reprompt"
+            }
+          ]
         },
         "web": {
           "obligation": "not_applicable",
@@ -1801,13 +1881,35 @@
         },
         "windows": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Windows WebAuthn plugin/provider passkey creation is not yet wired in Win32 client."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_passkey_create"
+            },
+            {
+              "file": "core/portable-cli/src/desktop.rs",
+              "symbol": "claviger_desktop_passkey_create"
+            }
+          ]
         },
         "linux": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Linux desktop passkey provider registration is not yet wired in GTK4 client."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "begin_passkey_create"
+            },
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "passkey_create_submit"
+            },
+            {
+              "file": "core/portable-cli/src/desktop.rs",
+              "symbol": "claviger_desktop_passkey_create"
+            }
+          ]
         },
         "browser-mv3": {
           "obligation": "required",
@@ -1911,8 +2013,27 @@
         },
         "harmonyos": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "HarmonyOS NEXT FIDO2/passkey assertion provider integration is not yet implemented."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "assert_passkey"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/PasskeyService.ets",
+              "symbol": "assertPasskey"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets",
+              "symbol": "assertPasskeyForOrigin"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "test_passkeys_end_to_end_create_list_assert_and_verify"
+            }
+          ]
         },
         "web": {
           "obligation": "not_applicable",
@@ -1921,13 +2042,35 @@
         },
         "windows": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Windows WebAuthn plugin/provider passkey assertion is not yet wired in Win32 client."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "begin_passkey_assert"
+            },
+            {
+              "file": "core/portable-cli/src/desktop.rs",
+              "symbol": "claviger_desktop_passkey_assert"
+            }
+          ]
         },
         "linux": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Linux desktop passkey assertion provider is not yet wired in GTK4 client."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "begin_passkey_assert"
+            },
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "passkey_assert_submit"
+            },
+            {
+              "file": "core/portable-cli/src/desktop.rs",
+              "symbol": "claviger_desktop_passkey_assert"
+            }
+          ]
         },
         "browser-mv3": {
           "obligation": "required",
@@ -2023,8 +2166,27 @@
         },
         "harmonyos": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "HarmonyOS item detail view does not yet render stored passkey metadata."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "list_passkeys"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/PasskeyService.ets",
+              "symbol": "listPasskeys"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/model/VaultTypes.ets",
+              "symbol": "CipherPasskeySummary"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/ohos-napi/src/lib.rs",
+              "symbol": "test_passkeys_end_to_end_create_list_assert_and_verify"
+            }
+          ]
         },
         "web": {
           "obligation": "required",
@@ -2038,13 +2200,31 @@
         },
         "windows": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Win32 detail pane does not yet render stored passkey metadata."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "set_detail_with_passkeys"
+            },
+            {
+              "file": "core/portable-cli/src/desktop.rs",
+              "symbol": "claviger_desktop_passkey_summary"
+            }
+          ]
         },
         "linux": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "GTK4 detail pane does not yet render stored passkey metadata."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "append_passkey_section"
+            },
+            {
+              "file": "core/portable-cli/src/desktop.rs",
+              "symbol": "claviger_desktop_passkey_summary"
+            }
+          ]
         },
         "browser-mv3": {
           "obligation": "required",
@@ -2064,8 +2244,23 @@
         },
         "cli": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "CLI item inspection output does not yet print passkey metadata summaries."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "core/portable-cli/src/client.rs",
+              "symbol": "project_passkey_summaries"
+            },
+            {
+              "file": "core/portable-cli/src/client.rs",
+              "symbol": "project_item_json"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "core/portable-cli/src/client.rs",
+              "symbol": "passkey_summaries_are_secret_free_in_cli_projection_and_field_extract"
+            }
+          ]
         }
       }
     },
@@ -3008,8 +3203,23 @@
         },
         "harmonyos": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "HarmonyOS ArkTS client does not yet schedule automatic clipboard lease expiry."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/ClipboardLeaseService.ets",
+              "symbol": "ClipboardLeaseManager"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/services/ClipboardLeaseService.ets",
+              "symbol": "clearClipboardIfUnchanged"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "symbol": "ClipboardLeaseService"
+            }
+          ]
         },
         "web": {
           "obligation": "required",
@@ -3150,13 +3360,39 @@
         },
         "windows": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Win32 client does not yet enforce a configurable idle auto-lock timer."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "set_autolock_timeout"
+            },
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "reset_autolock_timer"
+            },
+            {
+              "file": "apps/desktop/include/ClavigerAutoLock.h",
+              "symbol": "claviger_autolock_is_expired"
+            }
+          ]
         },
         "linux": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "GTK4 client does not yet enforce a configurable idle auto-lock timer."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "set_autolock_timeout"
+            },
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "reset_autolock_timer"
+            },
+            {
+              "file": "apps/desktop/include/ClavigerAutoLock.h",
+              "symbol": "claviger_autolock_is_expired"
+            }
+          ]
         },
         "browser-mv3": {
           "obligation": "not_applicable",
@@ -3501,13 +3737,35 @@
         },
         "windows": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "Win32 list view does not yet render offline vector brand icons."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows/main.c",
+              "symbol": "draw_brand_badge"
+            },
+            {
+              "file": "apps/desktop/include/ClavigerBrandIcons.h",
+              "symbol": "claviger_brand_icon_resolve"
+            }
+          ]
         },
         "linux": {
           "obligation": "required",
-          "status": "gap",
-          "rationale": "GTK4 list view does not yet render offline vector brand icons."
+          "status": "implemented",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "draw_brand_badge"
+            },
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "append_vault_row"
+            },
+            {
+              "file": "apps/desktop/include/ClavigerBrandIcons.h",
+              "symbol": "claviger_brand_icon_resolve"
+            }
+          ]
         },
         "browser-mv3": {
           "obligation": "required",
