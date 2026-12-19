@@ -109,9 +109,25 @@ char *claviger_desktop_submit_attachment(const ClavigerDesktopVault *vault, size
     const char *plan, const char *password, int *status);
 #endif
 char *claviger_desktop_title(const ClavigerDesktopVault *vault, size_t index);
+char *claviger_desktop_primary_uri(const ClavigerDesktopVault *vault, size_t index);
 char *claviger_desktop_describe(const ClavigerDesktopVault *vault, size_t index, const char *password);
 char *claviger_desktop_detail_layout(const ClavigerDesktopVault *vault, size_t index, const char *password);
 char *claviger_desktop_code(const ClavigerDesktopVault *vault, size_t index, const char *password);
+/* Passkey (WebAuthn / FIDO2) metadata, creation, and assertion FFI. */
+size_t claviger_desktop_passkey_count(const ClavigerDesktopVault *vault, size_t index);
+/* Secret-free JSON array of passkey summaries (never emits keyValue or userHandle). */
+char *claviger_desktop_passkey_summary(const ClavigerDesktopVault *vault, size_t index);
+ClavigerDesktopVault *claviger_desktop_passkey_create(
+    const ClavigerDesktopVault *vault, size_t index, const char *origin, const char *rp_id,
+    const char *rp_name, const char *user_name, const char *user_display_name,
+    const char *challenge, const char *password, char **attestation_json_out, int *status);
+char *claviger_desktop_passkey_assert(
+    const ClavigerDesktopVault *vault, size_t index, const char *credential_id,
+    const char *origin, const char *rp_id, const char *challenge, const char *password, int *status);
+/* PIN-wrapped 32-byte vault/cache key (600k PBKDF2-HMAC-SHA256 + 16B salt + AES-256-GCM). */
+unsigned char *claviger_desktop_pin_seal(const char *pin, const unsigned char key[32], size_t *length);
+int claviger_desktop_pin_open(
+    const char *pin, const unsigned char *envelope, size_t length, unsigned char key_out[32]);
 /* RAM-only OmniSearch v2 query backed by claviger-search (ranked item indices). */
 ClavigerDesktopSearch *claviger_desktop_search(const ClavigerDesktopVault *vault, const char *query);
 size_t claviger_desktop_search_count(const ClavigerDesktopSearch *results);

@@ -1851,6 +1851,58 @@ impl ConnectedVault {
         self.download_attachment(item, id, proof).await
     }
 
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_item_at(&self, index: usize) -> Result<&Value, Failure> {
+        self.item_at(index)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_authorize_item(
+        &self,
+        item: &Value,
+        password: Option<&str>,
+    ) -> Result<(), Failure> {
+        self.authorize(item, password)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_primary_uri(&self, index: usize) -> Option<String> {
+        let item = self.item_at(index).ok()?;
+        if let Some(uris) = item["credentialURIs"].as_array() {
+            for entry in uris {
+                if let Some(u) = entry["uri"].as_str().map(str::trim)
+                    && !u.is_empty()
+                {
+                    return Some(u.to_owned());
+                }
+            }
+        }
+        if let Some(fields) = item["fields"].as_array() {
+            for entry in fields {
+                if entry["id"]
+                    .as_str()
+                    .is_some_and(|id| id == "uri-0" || id.starts_with("uri-"))
+                    && let Some(u) = entry["value"].as_str().map(str::trim)
+                    && !u.is_empty()
+                {
+                    return Some(u.to_owned());
+                }
+            }
+        }
+        None
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn desktop_add_local_passkey(
+        &self,
+        item_id: &str,
+        record: &crate::local_vault::PasskeyRecordPlain,
+    ) -> Result<Self, Failure> {
+        let ctx = self.local_context.as_ref().ok_or(Failure::Protected)?;
+        let (proj, ver, next) = crate::local_vault::local_add_passkey(ctx, item_id, record)?;
+        Ok(Self::from_local_parts(proj, ver, next))
+    }
+
     fn item_at(&self, index: usize) -> Result<&Value, Failure> {
         self.items()?.get(index).ok_or(Failure::Schema)
     }
@@ -1889,6 +1941,17 @@ impl Drop for ConnectedVault {
                             entry.as_object_mut().and_then(|e| e.remove("password"))
                         {
                             zeroize::Zeroize::zeroize(&mut pw);
+                        }
+                    }
+                }
+                if let Some(Value::Array(passkeys)) = object.remove("fido2Credentials") {
+                    for mut pk in passkeys {
+                        if let Some(pk_obj) = pk.as_object_mut() {
+                            for secret_key in ["keyValue", "userHandle"] {
+                                if let Some(Value::String(mut secret)) = pk_obj.remove(secret_key) {
+                                    zeroize::Zeroize::zeroize(&mut secret);
+                                }
+                            }
                         }
                     }
                 }
@@ -1969,6 +2032,39 @@ pub fn find_item<'a>(items: &'a [Value], query: &str) -> Result<&'a Value, Failu
     Ok(first)
 }
 
+pub fn project_passkey_summaries(item: &Value) -> Vec<Value> {
+    let Some(creds) = item["fido2Credentials"].as_array() else {
+        return Vec::new();
+    };
+    creds
+        .iter()
+        .filter_map(|pk| {
+            let obj = pk.as_object()?;
+            let mut summary = serde_json::Map::new();
+            for key in [
+                "credentialId",
+                "rpId",
+                "rpName",
+                "userName",
+                "userDisplayName",
+                "discoverable",
+                "creationDate",
+            ] {
+                if let Some(value) = obj.get(key)
+                    && !value.is_null()
+                {
+                    summary.insert(key.to_owned(), value.clone());
+                }
+            }
+            if summary.is_empty() {
+                None
+            } else {
+                Some(Value::Object(summary))
+            }
+        })
+        .collect()
+}
+
 pub fn extract_item_field(
     item: &Value,
     field_name: &str,
@@ -1977,6 +2073,11 @@ pub fn extract_item_field(
     let target = field_name.trim();
     if target.is_empty() {
         return Err(Failure::Input);
+    }
+    if target.eq_ignore_ascii_case("passkeys") {
+        let summaries = project_passkey_summaries(item);
+        let encoded = serde_json::to_string(&summaries).map_err(|_| Failure::Schema)?;
+        return Ok(Zeroizing::new(encoded));
     }
     if target.eq_ignore_ascii_case("totp") {
         let seed = item["totp"].as_str().ok_or(Failure::Schema)?;
@@ -2044,12 +2145,17 @@ pub fn project_item_json(item: &Value, timestamp: i64) -> Result<Value, Failure>
     {
         map.insert("totp".to_owned(), Value::String(value.to_owned()));
     }
-    Ok(json!({
+    let passkeys = project_passkey_summaries(item);
+    let mut root = json!({
         "id": item["id"],
         "name": item["name"],
         "type": item["kind"],
         "fields": Value::Object(map),
-    }))
+    });
+    if !passkeys.is_empty() {
+        root["passkeys"] = Value::Array(passkeys);
+    }
+    Ok(root)
 }
 
 pub fn parse_env_file(contents: &str) -> Result<Vec<(String, String)>, Failure> {
@@ -2228,5 +2334,69 @@ mod tests {
         assert_eq!(resolved[1].1.as_str(), "s3cr3t-gh");
         assert_eq!(resolved[2].0, "DB_USER");
         assert_eq!(resolved[2].1.as_str(), "postgres");
+    }
+
+    #[test]
+    fn passkey_summaries_are_secret_free_in_cli_projection_and_field_extract() {
+        let item_with_passkey = json!({
+            "id": "33333333-3333-4333-8333-333333333333",
+            "name": "GitHub Passkey",
+            "kind": "login",
+            "fields": [
+                {"id": "username", "label": "Username", "value": "octocat", "secret": false},
+                {"id": "uri-0", "label": "Website", "value": "https://github.com", "secret": false}
+            ],
+            "fido2Credentials": [
+                {
+                    "credentialId": "cred-abc-123",
+                    "keyType": "public-key",
+                    "keyAlgorithm": "ECDSA",
+                    "keyCurve": "P-256",
+                    "keyValue": "SUPER_SECRET_PKCS8_PRIVATE_KEY_DO_NOT_LEAK",
+                    "rpId": "github.com",
+                    "rpName": "GitHub",
+                    "userHandle": "SECRET_USER_HANDLE_BYTES",
+                    "userName": "octocat",
+                    "userDisplayName": "The Octocat",
+                    "counter": "0",
+                    "discoverable": "true",
+                    "creationDate": "2026-12-19T05:00:00.000Z"
+                }
+            ]
+        });
+
+        let summaries = project_passkey_summaries(&item_with_passkey);
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0]["credentialId"], "cred-abc-123");
+        assert_eq!(summaries[0]["rpId"], "github.com");
+        assert_eq!(summaries[0]["rpName"], "GitHub");
+        assert_eq!(summaries[0]["userName"], "octocat");
+        assert_eq!(summaries[0]["userDisplayName"], "The Octocat");
+        assert_eq!(summaries[0]["discoverable"], "true");
+        assert_eq!(summaries[0]["creationDate"], "2026-12-19T05:00:00.000Z");
+
+        let projected = project_item_json(&item_with_passkey, 0).unwrap();
+        let projected_str = projected.to_string();
+        assert!(!projected_str.contains("keyValue"));
+        assert!(!projected_str.contains("userHandle"));
+        assert!(!projected_str.contains("SUPER_SECRET_PKCS8_PRIVATE_KEY_DO_NOT_LEAK"));
+        assert!(!projected_str.contains("SECRET_USER_HANDLE_BYTES"));
+        assert_eq!(projected["passkeys"].as_array().unwrap().len(), 1);
+        assert_eq!(projected["passkeys"][0]["rpId"], "github.com");
+
+        let field_out = extract_item_field(&item_with_passkey, "passkeys", 0).unwrap();
+        assert!(!field_out.contains("keyValue"));
+        assert!(!field_out.contains("userHandle"));
+        assert!(!field_out.contains("SUPER_SECRET_PKCS8_PRIVATE_KEY_DO_NOT_LEAK"));
+        assert!(!field_out.contains("SECRET_USER_HANDLE_BYTES"));
+        let parsed: Value = serde_json::from_str(field_out.as_str()).unwrap();
+        assert_eq!(parsed.as_array().unwrap().len(), 1);
+        assert_eq!(parsed[0]["credentialId"], "cred-abc-123");
+
+        // Item without passkeys omits "passkeys" key from project_item_json.
+        let items = sample_items();
+        let gh = find_item(&items, "github").unwrap();
+        let projected_no_pk = project_item_json(gh, 0).unwrap();
+        assert!(projected_no_pk.get("passkeys").is_none());
     }
 }
