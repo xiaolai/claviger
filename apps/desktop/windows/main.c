@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include "ClavigerAutoLock.h"
+#include "ClavigerBrandIcons.h"
 #include "ClavigerDesktop.h"
 #include "ClavigerDesktopCache.h"
 #include "ClavigerI18n.h"
@@ -34,11 +36,17 @@ enum { SIGN_IN = 101, LOCK, SEARCH, ITEMS, REVEAL, CODE, COPY_PASSWORD, COPY_COD
        LOCAL_BROWSE_VAULT, LOCAL_BROWSE_KEYFILE, OPEN_IMPORT, IMPORT_SKIP_DUP,
        OPEN_GENERATOR, OPEN_EXPORT, OPEN_FOLDERS, FOLDER_CMD_NEW, FOLDER_CMD_RENAME, FOLDER_CMD_DELETE,
        QA_SEARCH, QA_LIST, QA_COPY_USER, QA_COPY_PASS, QA_COPY_TOTP, QA_PASTE,
+       PIN_SETUP, PIN_UNLOCK, PASSKEY_CREATE_BTN, PASSKEY_ASSERT_BTN, AUTOLOCK_SELECT,
        WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED,
        WM_IMPORT_PREVIEW_READY, WM_IMPORT_COMMIT_READY };
-enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3, TIMER_CLIPBOARD_RESTORE = 4 };
+enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3, TIMER_CLIPBOARD_RESTORE = 4, TIMER_AUTO_LOCK = 5 };
 enum { HOTKEY_QUICK_ACCESS = 1 };
 extern int desktop_cache_exists(const char *server, const char *email);
+extern int desktop_pin_exists(const char *server, const char *email);
+extern int desktop_pin_forget(const char *server, const char *email);
+extern int desktop_pin_save(const char *server, const char *email, const char *pin, const unsigned char key[32]);
+extern int desktop_pin_open(const char *server, const char *email, const char *pin,
+                            unsigned char key_out[32], int *remaining_out);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
 enum { EDIT_RENAME, EDIT_REPLACE_NOTES, EDIT_CLEAR_NOTES, EDIT_FAVORITE,
        EDIT_UNFAVORITE, EDIT_MOVE_FOLDER, EDIT_REMOVE_FOLDER,
@@ -59,6 +67,10 @@ typedef struct {
     HWND window;
     HWND heading, server_label, server, email_label, email, password_label, password, otp_label, otp, submit, status;
     HWND remember, unlock, forget, local_create, local_open;
+    HWND pin_setup_btn, pin_unlock_btn;
+    HWND passkey_create_btn, passkey_assert_btn;
+    HWND autolock_combo;
+    ClavigerAutoLockState autolock;
     HWND local_dialog;
     HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync, about;
     HWND health, health_dialog;
@@ -214,6 +226,7 @@ static void layout(App *app) {
     move(app->remember, left, 322, form_width, 26);
     move(app->submit, left, 360, 128, 34);
     move(app->unlock, left + 140, 360, 136, 34);
+    move(app->pin_unlock_btn, left + 286, 360, form_width > 300 ? form_width - 286 : 120, 34);
     move(app->forget, left, 404, 184, 30);
     int local_btn_w = (form_width - 12) / 2;
     move(app->local_create, left, 444, local_btn_w, 32);
@@ -240,19 +253,25 @@ static void layout(App *app) {
     move(app->folder_btn, 22 + sidebar - folder_w, filter_top, folder_w, 28);
     move(app->types, 22, filter_top + 40, sidebar, 180);
     move(app->health, 22, filter_top + 80, sidebar, 30);
+    int half_sb = (sidebar - 6) / 2;
+    move(app->autolock_combo, 22, filter_top + 116, half_sb, 180);
+    move(app->pin_setup_btn, 22 + half_sb + 6, filter_top + 116, sidebar - half_sb - 6, 28);
     BOOL can_import = app->vault != NULL && claviger_desktop_can_import(app->vault);
-    int list_top = filter_top + (can_import ? 156 : 118);
-    move(app->import_btn, 22, filter_top + 118, sidebar, 30);
+    int list_top = filter_top + (can_import ? 188 : 150);
+    move(app->import_btn, 22, filter_top + 150, sidebar, 30);
     move(app->list, 22, list_top, sidebar, height - list_top - 54);
     move(app->empty_import_cta, 34, list_top + 16, sidebar - 24, 34);
     BOOL attachments = (GetWindowLongPtrW(app->attachment_save, GWL_STYLE) & WS_VISIBLE) != 0;
-    int detail_height = height - (attachments ? 253 : 214) - action_space;
+    int detail_height = height - (attachments ? 291 : 252) - action_space;
+    int pk_top = height - (attachments ? 214 : 175) - action_space;
+    move(app->passkey_create_btn, detail_left, pk_top, 132, 30);
+    move(app->passkey_assert_btn, detail_left + 138, pk_top, 132, 30);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     BOOL attachment_writes = ((GetWindowLongPtrW(app->attachment_add, GWL_STYLE) |
                                GetWindowLongPtrW(app->attachment_retry, GWL_STYLE)) & WS_VISIBLE) != 0;
     if (attachment_writes) {
         detail_height -= 39;
-        int top = height - (attachments ? 214 : 175) - action_space;
+        int top = pk_top - 39;
         move(app->attachment_add, detail_left, top, 146, 30);
         move(app->attachment_remove, detail_left + 154, top, 156, 30);
         move(app->attachment_retry, detail_left, top, 178, 30);
@@ -365,23 +384,60 @@ static void refresh_filters(App *app, const ClavigerDesktopVault *next) {
     claviger_desktop_free(old_id);
 }
 
+static uint64_t autolock_now_secs(void) {
+    return (uint64_t)(GetTickCount64() / 1000ULL);
+}
+
+static void reset_autolock_timer(App *app) {
+    if (!app) return;
+    app->activity = GetTickCount64();
+    claviger_autolock_touch(&app->autolock, autolock_now_secs());
+    if (app->vault && app->autolock.timeout_secs != (uint64_t)CLAVIGER_AUTOLOCK_NEVER) {
+        SetTimer(app->window, TIMER_AUTO_LOCK, 5000, NULL);
+    } else if (app->window) {
+        KillTimer(app->window, TIMER_AUTO_LOCK);
+    }
+}
+
+static void set_autolock_timeout(App *app, uint64_t timeout_secs) {
+    if (!app) return;
+    claviger_autolock_set_timeout(&app->autolock, timeout_secs);
+    if (app->autolock_combo) {
+        int sel = 1;
+        switch (app->autolock.timeout_secs) {
+            case CLAVIGER_AUTOLOCK_1_MIN: sel = 0; break;
+            case CLAVIGER_AUTOLOCK_5_MIN: sel = 1; break;
+            case CLAVIGER_AUTOLOCK_15_MIN: sel = 2; break;
+            case CLAVIGER_AUTOLOCK_30_MIN: sel = 3; break;
+            case CLAVIGER_AUTOLOCK_1_HOUR: sel = 4; break;
+            case CLAVIGER_AUTOLOCK_NEVER: sel = 5; break;
+            default: sel = 1; break;
+        }
+        SendMessageW(app->autolock_combo, CB_SETCURSEL, (WPARAM)sel, 0);
+    }
+    reset_autolock_timer(app);
+}
+
 static void update_offline_controls(App *app) {
     char *server = utf8_from(app->server);
     char *email = utf8_from(app->email);
     BOOL has_cache = server && email && desktop_cache_exists(server, email);
+    BOOL has_pin = server && email && desktop_pin_exists(server, email);
     shred(server);
     shred(email);
     EnableWindow(app->forget, has_cache);
+    EnableWindow(app->pin_unlock_btn, has_pin);
 }
 
 static void visibility(App *app) {
     BOOL active = app->vault != NULL;
     HWND signed_out[] = {app->server_label, app->server, app->email_label, app->email,
                          app->password_label, app->password, app->otp_label, app->otp,
-                         app->submit, app->remember, app->unlock, app->forget,
+                         app->submit, app->remember, app->unlock, app->pin_unlock_btn, app->forget,
                          app->local_create, app->local_open};
     HWND signed_in[] = {app->search, app->filter, app->folder_btn, app->types, app->list, app->detail, app->proof, app->reveal, app->code,
-                        app->copy_password, app->copy_code, app->lock, app->health, app->generator_btn, app->export_btn};
+                        app->copy_password, app->copy_code, app->lock, app->health, app->generator_btn, app->export_btn,
+                        app->autolock_combo, app->pin_setup_btn, app->passkey_create_btn, app->passkey_assert_btn};
     for (size_t i = 0; i < sizeof(signed_out) / sizeof(signed_out[0]); ++i)
         ShowWindow(signed_out[i], active ? SW_HIDE : SW_SHOW);
     for (size_t i = 0; i < sizeof(signed_in) / sizeof(signed_in[0]); ++i)
@@ -391,6 +447,7 @@ static void visibility(App *app) {
     EnableWindow(app->sync, !app->pending);
     EnableWindow(app->folder_btn, active && !app->offline && !app->pending);
     EnableWindow(app->export_btn, active && !app->pending);
+    EnableWindow(app->pin_setup_btn, active && !app->pending);
     BOOL can_import = active && claviger_desktop_can_import(app->vault);
     ShowWindow(app->import_btn, can_import ? SW_SHOW : SW_HIDE);
     EnableWindow(app->import_btn, can_import && !app->pending);
@@ -418,6 +475,8 @@ static void hide_quick_access(App *app);
 
 static void lock(App *app) {
     ++app->generation;
+    app->autolock.locked = true;
+    if (app->window) KillTimer(app->window, TIMER_AUTO_LOCK);
     hide_quick_access(app);
     if (app->health_dialog) EndDialog(app->health_dialog, 0);
     if (app->local_dialog) EndDialog(app->local_dialog, IDCANCEL);
@@ -518,13 +577,103 @@ static void show_about(App *app) {
     MessageBoxW(app->window, body, L"About Claviger", MB_OK | MB_ICONINFORMATION);
 }
 
+static void pk_json_extract_str(const char *start, const char *end, const char *key, char *out, size_t out_cap) {
+    if (!out || !out_cap) return;
+    out[0] = '\0';
+    if (!start || !end || start >= end || !key) return;
+    char needle[64];
+    int nlen = snprintf(needle, sizeof(needle), "\"%s\"", key);
+    if (nlen <= 0 || (size_t)nlen >= sizeof(needle)) return;
+    const char *p = start;
+    while (p < end) {
+        const char *hit = strstr(p, needle);
+        if (!hit || hit >= end) return;
+        const char *q = hit + nlen;
+        while (q < end && (*q == ' ' || *q == '\t' || *q == ':')) ++q;
+        if (q < end && *q == '"') {
+            ++q;
+            size_t i = 0;
+            while (q < end && *q != '"' && i + 1 < out_cap) {
+                if (*q == '\\' && q + 1 < end) ++q;
+                out[i++] = *q++;
+            }
+            out[i] = '\0';
+            return;
+        }
+        p = hit + 1;
+    }
+}
+
+/* Secret-free passkey summary renderer (never displays keyValue or userHandle). */
+static void set_detail_with_passkeys(App *app, size_t row, char *base_text) {
+    if (!base_text) {
+        SetWindowTextW(app->detail, L"Select a vault item.");
+        return;
+    }
+    size_t pk_count = app->vault ? claviger_desktop_passkey_count(app->vault, row) : 0;
+    if (pk_count == 0) {
+        set_utf8(app->detail, base_text);
+        return;
+    }
+    char *summary_json = claviger_desktop_passkey_summary(app->vault, row);
+    if (!summary_json) {
+        set_utf8(app->detail, base_text);
+        return;
+    }
+    size_t base_len = strlen(base_text);
+    size_t cap = base_len + 512 + pk_count * 384;
+    char *combined = malloc(cap);
+    if (!combined) {
+        claviger_desktop_free(summary_json);
+        set_utf8(app->detail, base_text);
+        return;
+    }
+    size_t pos = (size_t)snprintf(combined, cap, "%s\r\n\r\nPasskeys (%zu):\r\n", base_text, pk_count);
+    const char *cursor = summary_json;
+    while (pos + 64 < cap && (cursor = strchr(cursor, '{')) != NULL) {
+        const char *obj_end = strchr(cursor, '}');
+        if (!obj_end) break;
+        char rp_name[128], rp_id[128], user_name[128], cred_id[128], created[64];
+        pk_json_extract_str(cursor, obj_end, "rpName", rp_name, sizeof(rp_name));
+        pk_json_extract_str(cursor, obj_end, "rpId", rp_id, sizeof(rp_id));
+        pk_json_extract_str(cursor, obj_end, "userName", user_name, sizeof(user_name));
+        pk_json_extract_str(cursor, obj_end, "credentialId", cred_id, sizeof(cred_id));
+        pk_json_extract_str(cursor, obj_end, "creationDate", created, sizeof(created));
+        const char *rp = rp_name[0] ? rp_name : (rp_id[0] ? rp_id : "Passkey");
+        int wrote = snprintf(combined + pos, cap - pos, "  - %s%s%s%s%s%s%s\r\n",
+                             rp,
+                             user_name[0] ? " (" : "", user_name, user_name[0] ? ")" : "",
+                             cred_id[0] ? "  [" : "", cred_id, cred_id[0] ? "]" : "");
+        if (wrote > 0 && (size_t)wrote < cap - pos) pos += (size_t)wrote;
+        if (created[0] && pos + 32 < cap) {
+            int cw = snprintf(combined + pos, cap - pos, "    Created: %s\r\n", created);
+            if (cw > 0 && (size_t)cw < cap - pos) pos += (size_t)cw;
+        }
+        cursor = obj_end + 1;
+    }
+    wchar_t *wcombined = wide(combined);
+    if (wcombined) {
+        SetWindowTextW(app->detail, wcombined);
+        SecureZeroMemory(wcombined, wcslen(wcombined) * sizeof(wchar_t));
+        free(wcombined);
+    }
+    SecureZeroMemory(combined, cap);
+    free(combined);
+    claviger_desktop_free(summary_json);
+    claviger_desktop_free(base_text);
+}
+
 static void details(App *app) {
     if (!app->vault) return;
     size_t row = selected(app);
     update_attachments(app, row);
     SetWindowTextW(app->proof, L"");
     SetWindowTextW(app->detail, L"Select a vault item.");
-    if (row != SIZE_MAX) set_utf8(app->detail, claviger_desktop_detail_layout(app->vault, row, NULL));
+    if (row != SIZE_MAX) set_detail_with_passkeys(app, row, claviger_desktop_detail_layout(app->vault, row, NULL));
+    BOOL has_item = row != SIZE_MAX;
+    size_t pk_count = has_item ? claviger_desktop_passkey_count(app->vault, row) : 0;
+    EnableWindow(app->passkey_create_btn, has_item && !app->pending);
+    EnableWindow(app->passkey_assert_btn, has_item && !app->pending && pk_count > 0);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     int state = claviger_desktop_lifecycle_state(app->vault, row);
     int view_state = (int)SendMessageW(app->states, CB_GETCURSEL, 0, 0) + VAULT_ACTIVE;
@@ -2508,8 +2657,9 @@ static void disclose(App *app, BOOL verification_code) {
     shred(password);
     SetWindowTextW(app->proof, L"");
     if (value) {
-        set_utf8(app->detail, value);
-        SetTimer(app->window, 2, 15000, NULL);
+        if (verification_code) set_utf8(app->detail, value);
+        else set_detail_with_passkeys(app, row, value);
+        SetTimer(app->window, TIMER_HIDE_VALUES, 15000, NULL);
     } else {
         SetWindowTextW(app->status, L"The value is unavailable or the master password did not match.");
     }
@@ -3234,6 +3384,632 @@ static void begin_create(App *app) {
 }
 #endif
 
+/* ---- PLAT-BRAND-ICONS: Owner-draw brand badge for item list ---- */
+static void draw_brand_badge(HDC hdc, const RECT *badge_rc, const ClavigerBrandIcon *icon) {
+    if (!hdc || !badge_rc || !icon) return;
+    BYTE r = (BYTE)((icon->hex_rgb >> 16) & 0xFFu);
+    BYTE g = (BYTE)((icon->hex_rgb >> 8) & 0xFFu);
+    BYTE b = (BYTE)(icon->hex_rgb & 0xFFu);
+    COLORREF bg = RGB(r, g, b);
+    int luma = (299 * (int)r + 587 * (int)g + 114 * (int)b) / 1000;
+    COLORREF fg = luma > 160 ? RGB(20, 20, 20) : RGB(255, 255, 255);
+    HBRUSH brush = CreateSolidBrush(bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, bg);
+    HGDIOBJ old_brush = SelectObject(hdc, brush);
+    HGDIOBJ old_pen = SelectObject(hdc, pen);
+    RoundRect(hdc, badge_rc->left, badge_rc->top, badge_rc->right, badge_rc->bottom, 6, 6);
+    SelectObject(hdc, old_pen);
+    SelectObject(hdc, old_brush);
+    DeleteObject(pen);
+    DeleteObject(brush);
+    HFONT badge_font = CreateFontW(-13, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                   0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    HGDIOBJ old_font = badge_font ? SelectObject(hdc, badge_font) : NULL;
+    int old_bk = SetBkMode(hdc, TRANSPARENT);
+    COLORREF old_color = SetTextColor(hdc, fg);
+    wchar_t glyph[2] = {(wchar_t)(unsigned char)(icon->initial ? icon->initial : '?'), L'\0'};
+    RECT text_rc = *badge_rc;
+    DrawTextW(hdc, glyph, 1, &text_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SetTextColor(hdc, old_color);
+    SetBkMode(hdc, old_bk);
+    if (old_font) SelectObject(hdc, old_font);
+    if (badge_font) DeleteObject(badge_font);
+}
+
+/* ---- Shared master-password reprompt dialog ---- */
+typedef struct {
+    const wchar_t *title;
+    const wchar_t *prompt;
+    wchar_t password[256];
+    HWND input;
+} RepromptState;
+
+static INT_PTR CALLBACK reprompt_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    RepromptState *st = (RepromptState *)GetWindowLongPtrW(dialog, DWLP_USER);
+    switch (message) {
+        case WM_INITDIALOG:
+            st = (RepromptState *)lparam;
+            SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)st);
+            SetWindowTextW(dialog, st->title ? st->title : L"Master password required");
+            CreateWindowW(L"STATIC", st->prompt ? st->prompt : L"Enter master password to continue:",
+                WS_CHILD | WS_VISIBLE, 14, 12, 286, 22, dialog, NULL, NULL, NULL);
+            st->input = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
+                14, 38, 286, 26, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"BUTTON", L"Confirm",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                136, 74, 78, 28, dialog, (HMENU)IDOK, NULL, NULL);
+            CreateWindowW(L"BUTTON", L"Cancel",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                222, 74, 78, 28, dialog, (HMENU)IDCANCEL, NULL, NULL);
+            SetFocus(st->input);
+            return FALSE;
+        case WM_COMMAND:
+            if (!st) break;
+            if (LOWORD(wparam) == IDOK) {
+                GetWindowTextW(st->input, st->password, ARRAYSIZE(st->password));
+                SetWindowTextW(st->input, L"");
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            if (LOWORD(wparam) == IDCANCEL) {
+                SetWindowTextW(st->input, L"");
+                SecureZeroMemory(st->password, sizeof(st->password));
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            break;
+        case WM_CLOSE:
+            if (st) {
+                if (st->input) SetWindowTextW(st->input, L"");
+                SecureZeroMemory(st->password, sizeof(st->password));
+            }
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static char *prompt_master_password(HWND owner, const wchar_t *title, const wchar_t *prompt) {
+    struct { DLGTEMPLATE tmpl; WORD menu, cls, title; } mem_tmpl;
+    ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+    mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    mem_tmpl.tmpl.cx = 165;
+    mem_tmpl.tmpl.cy = 65;
+    RepromptState st;
+    ZeroMemory(&st, sizeof(st));
+    st.title = title;
+    st.prompt = prompt;
+    char *utf8 = NULL;
+    if (DialogBoxIndirectParamW(GetModuleHandleW(NULL), &mem_tmpl.tmpl, owner,
+                                reprompt_dialog_proc, (LPARAM)&st) == IDOK && st.password[0]) {
+        utf8 = utf8_of(st.password);
+    }
+    SecureZeroMemory(&st, sizeof(st));
+    return utf8;
+}
+
+/* ---- VAULT-BIOMETRIC-PIN: PIN / Windows Hello unlock dialogs ---- */
+typedef struct {
+    wchar_t pin[64];
+    wchar_t confirm[64];
+    HWND pin_edit;
+    HWND confirm_edit;
+} PinSetupState;
+
+static INT_PTR CALLBACK pin_setup_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    PinSetupState *st = (PinSetupState *)GetWindowLongPtrW(dialog, DWLP_USER);
+    switch (message) {
+        case WM_INITDIALOG:
+            st = (PinSetupState *)lparam;
+            SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)st);
+            SetWindowTextW(dialog, L"Configure PIN / Windows Hello Unlock");
+            CreateWindowW(L"STATIC", L"New PIN (4-32 characters):", WS_CHILD | WS_VISIBLE,
+                14, 12, 286, 20, dialog, NULL, NULL, NULL);
+            st->pin_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
+                14, 34, 286, 26, dialog, NULL, NULL, NULL);
+            SendMessageW(st->pin_edit, EM_SETLIMITTEXT, 32, 0);
+            CreateWindowW(L"STATIC", L"Confirm PIN:", WS_CHILD | WS_VISIBLE,
+                14, 68, 286, 20, dialog, NULL, NULL, NULL);
+            st->confirm_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
+                14, 90, 286, 26, dialog, NULL, NULL, NULL);
+            SendMessageW(st->confirm_edit, EM_SETLIMITTEXT, 32, 0);
+            CreateWindowW(L"BUTTON", L"Save PIN",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                136, 128, 78, 28, dialog, (HMENU)IDOK, NULL, NULL);
+            CreateWindowW(L"BUTTON", L"Cancel",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                222, 128, 78, 28, dialog, (HMENU)IDCANCEL, NULL, NULL);
+            SetFocus(st->pin_edit);
+            return FALSE;
+        case WM_COMMAND:
+            if (!st) break;
+            if (LOWORD(wparam) == IDOK) {
+                GetWindowTextW(st->pin_edit, st->pin, ARRAYSIZE(st->pin));
+                GetWindowTextW(st->confirm_edit, st->confirm, ARRAYSIZE(st->confirm));
+                SetWindowTextW(st->pin_edit, L"");
+                SetWindowTextW(st->confirm_edit, L"");
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            if (LOWORD(wparam) == IDCANCEL) {
+                SetWindowTextW(st->pin_edit, L"");
+                SetWindowTextW(st->confirm_edit, L"");
+                SecureZeroMemory(st->pin, sizeof(st->pin));
+                SecureZeroMemory(st->confirm, sizeof(st->confirm));
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            break;
+        case WM_CLOSE:
+            if (st) {
+                if (st->pin_edit) SetWindowTextW(st->pin_edit, L"");
+                if (st->confirm_edit) SetWindowTextW(st->confirm_edit, L"");
+                SecureZeroMemory(st->pin, sizeof(st->pin));
+                SecureZeroMemory(st->confirm, sizeof(st->confirm));
+            }
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void begin_pin_setup(App *app) {
+    if (!app->vault || app->pending || app->smoke) return;
+    char *server = utf8_from(app->server);
+    char *email = utf8_from(app->email);
+    if (!server || !*server || !email || !*email) {
+        shred(server);
+        shred(email);
+        SetWindowTextW(app->status, L"Sign in with a server account to configure PIN unlock.");
+        return;
+    }
+    struct { DLGTEMPLATE tmpl; WORD menu, cls, title; } mem_tmpl;
+    ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+    mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    mem_tmpl.tmpl.cx = 165;
+    mem_tmpl.tmpl.cy = 96;
+    PinSetupState st;
+    ZeroMemory(&st, sizeof(st));
+    if (DialogBoxIndirectParamW(GetModuleHandleW(NULL), &mem_tmpl.tmpl, app->window,
+                                pin_setup_dialog_proc, (LPARAM)&st) == IDOK) {
+        size_t pin_len = wcslen(st.pin);
+        if (pin_len < 4 || pin_len > 32) {
+            SetWindowTextW(app->status, L"PIN must be between 4 and 32 characters.");
+        } else if (wcscmp(st.pin, st.confirm) != 0) {
+            SetWindowTextW(app->status, L"PIN entries did not match.");
+        } else {
+            char *pin_utf8 = utf8_of(st.pin);
+            unsigned char key[32] = {0};
+            BOOL ok = pin_utf8 && claviger_desktop_cache_key(key) &&
+                      desktop_pin_save(server, email, pin_utf8, key) == 1;
+            SecureZeroMemory(key, sizeof(key));
+            shred(pin_utf8);
+            SetWindowTextW(app->status, ok
+                ? L"PIN unlock enabled (DPAPI + 5-attempt lockout)."
+                : L"Could not save PIN unlock configuration.");
+        }
+    }
+    SecureZeroMemory(&st, sizeof(st));
+    shred(server);
+    shred(email);
+}
+
+typedef struct {
+    wchar_t pin[64];
+    HWND pin_edit;
+} PinUnlockState;
+
+static INT_PTR CALLBACK pin_unlock_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    PinUnlockState *st = (PinUnlockState *)GetWindowLongPtrW(dialog, DWLP_USER);
+    switch (message) {
+        case WM_INITDIALOG:
+            st = (PinUnlockState *)lparam;
+            SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)st);
+            SetWindowTextW(dialog, L"Unlock with PIN / Windows Hello");
+            CreateWindowW(L"STATIC", L"Enter your Claviger PIN (5 attempts max):", WS_CHILD | WS_VISIBLE,
+                14, 12, 286, 20, dialog, NULL, NULL, NULL);
+            st->pin_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
+                14, 38, 286, 26, dialog, NULL, NULL, NULL);
+            SendMessageW(st->pin_edit, EM_SETLIMITTEXT, 32, 0);
+            CreateWindowW(L"BUTTON", L"Unlock",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                136, 74, 78, 28, dialog, (HMENU)IDOK, NULL, NULL);
+            CreateWindowW(L"BUTTON", L"Cancel",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                222, 74, 78, 28, dialog, (HMENU)IDCANCEL, NULL, NULL);
+            SetFocus(st->pin_edit);
+            return FALSE;
+        case WM_COMMAND:
+            if (!st) break;
+            if (LOWORD(wparam) == IDOK) {
+                GetWindowTextW(st->pin_edit, st->pin, ARRAYSIZE(st->pin));
+                SetWindowTextW(st->pin_edit, L"");
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            if (LOWORD(wparam) == IDCANCEL) {
+                SetWindowTextW(st->pin_edit, L"");
+                SecureZeroMemory(st->pin, sizeof(st->pin));
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            break;
+        case WM_CLOSE:
+            if (st) {
+                if (st->pin_edit) SetWindowTextW(st->pin_edit, L"");
+                SecureZeroMemory(st->pin, sizeof(st->pin));
+            }
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void begin_pin_unlock(App *app) {
+    if (app->vault || app->pending || app->smoke) return;
+    char *server = utf8_from(app->server);
+    char *email = utf8_from(app->email);
+    if (!server || !*server || !email || !*email || !desktop_pin_exists(server, email)) {
+        shred(server);
+        shred(email);
+        SetWindowTextW(app->status, L"No PIN is configured for this account.");
+        update_offline_controls(app);
+        return;
+    }
+    struct { DLGTEMPLATE tmpl; WORD menu, cls, title; } mem_tmpl;
+    ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+    mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    mem_tmpl.tmpl.cx = 165;
+    mem_tmpl.tmpl.cy = 65;
+    PinUnlockState st;
+    ZeroMemory(&st, sizeof(st));
+    if (DialogBoxIndirectParamW(GetModuleHandleW(NULL), &mem_tmpl.tmpl, app->window,
+                                pin_unlock_dialog_proc, (LPARAM)&st) == IDOK && st.pin[0]) {
+        char *pin_utf8 = utf8_of(st.pin);
+        unsigned char key_out[32] = {0};
+        int remaining = 0;
+        int res = pin_utf8 ? desktop_pin_open(server, email, pin_utf8, key_out, &remaining) : -1;
+        SecureZeroMemory(key_out, sizeof(key_out));
+        shred(pin_utf8);
+        if (res == 1) {
+            if (GetWindowTextLengthW(app->password) > 0 && desktop_cache_exists(server, email)) {
+                SetWindowTextW(app->status, L"PIN verified. Unlocking offline vault…");
+                begin_sign_in(app, TRUE);
+            } else {
+                SetWindowTextW(app->status, L"PIN verified. Enter master password or sign in to open vault.");
+                SetFocus(app->password);
+            }
+        } else if (res == -2) {
+            SetWindowTextW(app->status, L"Too many failed PIN attempts. PIN lock wiped — sign in with master password.");
+            update_offline_controls(app);
+        } else if (res == 0) {
+            wchar_t msg[128];
+            swprintf(msg, ARRAYSIZE(msg), L"Incorrect PIN. %d attempt(s) remaining.", remaining);
+            SetWindowTextW(app->status, msg);
+        } else {
+            SetWindowTextW(app->status, L"PIN unlock unavailable. Sign in with master password.");
+            update_offline_controls(app);
+        }
+    }
+    SecureZeroMemory(&st, sizeof(st));
+    shred(server);
+    shred(email);
+}
+
+/* ---- PASSKEY-CREATE & PASSKEY-ASSERT dialogs ---- */
+typedef struct {
+    wchar_t origin[256];
+    wchar_t rp_id[128];
+    wchar_t rp_name[128];
+    wchar_t user_name[128];
+    wchar_t challenge[256];
+    wchar_t password[256];
+    HWND origin_edit, rp_id_edit, rp_name_edit, user_edit, challenge_edit, pass_edit;
+} PasskeyCreateState;
+
+static INT_PTR CALLBACK passkey_create_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    PasskeyCreateState *st = (PasskeyCreateState *)GetWindowLongPtrW(dialog, DWLP_USER);
+    switch (message) {
+        case WM_INITDIALOG:
+            st = (PasskeyCreateState *)lparam;
+            SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)st);
+            SetWindowTextW(dialog, L"Create Passkey");
+            CreateWindowW(L"STATIC", L"Origin (e.g. https://example.com):", WS_CHILD | WS_VISIBLE,
+                14, 10, 320, 18, dialog, NULL, NULL, NULL);
+            st->origin_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->origin,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 30, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"Relying Party ID (e.g. example.com):", WS_CHILD | WS_VISIBLE,
+                14, 58, 320, 18, dialog, NULL, NULL, NULL);
+            st->rp_id_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->rp_id,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 78, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"Relying Party Name:", WS_CHILD | WS_VISIBLE,
+                14, 106, 320, 18, dialog, NULL, NULL, NULL);
+            st->rp_name_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->rp_name,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 126, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"User Name:", WS_CHILD | WS_VISIBLE,
+                14, 154, 320, 18, dialog, NULL, NULL, NULL);
+            st->user_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->user_name,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 174, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"Challenge (Base64URL):", WS_CHILD | WS_VISIBLE,
+                14, 202, 320, 18, dialog, NULL, NULL, NULL);
+            st->challenge_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->challenge,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 222, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"Master Password (if item requires reprompt):", WS_CHILD | WS_VISIBLE,
+                14, 250, 320, 18, dialog, NULL, NULL, NULL);
+            st->pass_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 14, 270, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"BUTTON", L"Create",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 170, 304, 78, 28, dialog, (HMENU)IDOK, NULL, NULL);
+            CreateWindowW(L"BUTTON", L"Cancel",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 256, 304, 78, 28, dialog, (HMENU)IDCANCEL, NULL, NULL);
+            SetFocus(st->origin_edit);
+            return FALSE;
+        case WM_COMMAND:
+            if (!st) break;
+            if (LOWORD(wparam) == IDOK) {
+                GetWindowTextW(st->origin_edit, st->origin, ARRAYSIZE(st->origin));
+                GetWindowTextW(st->rp_id_edit, st->rp_id, ARRAYSIZE(st->rp_id));
+                GetWindowTextW(st->rp_name_edit, st->rp_name, ARRAYSIZE(st->rp_name));
+                GetWindowTextW(st->user_edit, st->user_name, ARRAYSIZE(st->user_name));
+                GetWindowTextW(st->challenge_edit, st->challenge, ARRAYSIZE(st->challenge));
+                GetWindowTextW(st->pass_edit, st->password, ARRAYSIZE(st->password));
+                SetWindowTextW(st->pass_edit, L"");
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            if (LOWORD(wparam) == IDCANCEL) {
+                SetWindowTextW(st->pass_edit, L"");
+                SecureZeroMemory(st->password, sizeof(st->password));
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            break;
+        case WM_CLOSE:
+            if (st) {
+                if (st->pass_edit) SetWindowTextW(st->pass_edit, L"");
+                SecureZeroMemory(st->password, sizeof(st->password));
+            }
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void begin_passkey_create(App *app) {
+    if (!app->vault || app->pending || app->smoke) return;
+    size_t row = selected(app);
+    if (row == SIZE_MAX) return;
+    struct { DLGTEMPLATE tmpl; WORD menu, cls, title; } mem_tmpl;
+    ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+    mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    mem_tmpl.tmpl.cx = 185;
+    mem_tmpl.tmpl.cy = 185;
+    PasskeyCreateState st;
+    ZeroMemory(&st, sizeof(st));
+    char *uri = claviger_desktop_primary_uri(app->vault, row);
+    if (uri && *uri) {
+        wchar_t *wuri = wide(uri);
+        if (wuri) { wcsncpy(st.origin, wuri, ARRAYSIZE(st.origin) - 1); free(wuri); }
+        char host[128] = {0};
+        claviger_brand_extract_host_(uri, host, sizeof(host));
+        if (host[0]) {
+            wchar_t *whost = wide(host);
+            if (whost) {
+                wcsncpy(st.rp_id, whost, ARRAYSIZE(st.rp_id) - 1);
+                wcsncpy(st.rp_name, whost, ARRAYSIZE(st.rp_name) - 1);
+                free(whost);
+            }
+        }
+    }
+    claviger_desktop_free(uri);
+    if (DialogBoxIndirectParamW(GetModuleHandleW(NULL), &mem_tmpl.tmpl, app->window,
+                                passkey_create_dialog_proc, (LPARAM)&st) != IDOK) {
+        SecureZeroMemory(&st, sizeof(st));
+        return;
+    }
+    char *origin = utf8_of(st.origin);
+    char *rp_id = utf8_of(st.rp_id);
+    char *rp_name = utf8_of(st.rp_name);
+    char *user_name = utf8_of(st.user_name);
+    char *challenge = utf8_of(st.challenge);
+    char *password = st.password[0] ? utf8_of(st.password) : utf8_from(app->proof);
+    SetWindowTextW(app->proof, L"");
+    SecureZeroMemory(&st, sizeof(st));
+    const char *pw_arg = (password && *password) ? password : NULL;
+    char *attestation = NULL;
+    int status = 0;
+    ClavigerDesktopVault *updated = claviger_desktop_passkey_create(
+        app->vault, row, origin, rp_id, rp_name, user_name, user_name, challenge, pw_arg, &attestation, &status);
+    /* Master-password reprompt guard when item has reprompt set (status == 2). */
+    if (!updated && status == 2) {
+        shred(password);
+        password = prompt_master_password(app->window, L"Master password required",
+            L"This item requires master password verification to create a passkey:");
+        if (password && *password) {
+            updated = claviger_desktop_passkey_create(
+                app->vault, row, origin, rp_id, rp_name, user_name, user_name, challenge, password, &attestation, &status);
+        }
+    }
+    if (updated) {
+        claviger_desktop_close(app->vault);
+        app->vault = updated;
+        refresh_filters(app, updated);
+        populate(app);
+        if (attestation && *attestation) {
+            copy_secret_to_clipboard(app, attestation, L"Passkey created. Attestation copied to clipboard (clears in 30s).");
+        } else {
+            SetWindowTextW(app->status, L"Passkey created.");
+        }
+    } else {
+        SetWindowTextW(app->status, status == 2
+            ? L"Master password verification failed for passkey creation."
+            : L"Could not create passkey. Check origin, RP ID, user name, and challenge.");
+    }
+    claviger_desktop_free(attestation);
+    shred(password);
+    shred(origin);
+    shred(rp_id);
+    shred(rp_name);
+    shred(user_name);
+    shred(challenge);
+}
+
+typedef struct {
+    wchar_t credential_id[256];
+    wchar_t origin[256];
+    wchar_t rp_id[128];
+    wchar_t challenge[256];
+    wchar_t password[256];
+    HWND cred_edit, origin_edit, rp_id_edit, challenge_edit, pass_edit;
+} PasskeyAssertState;
+
+static INT_PTR CALLBACK passkey_assert_dialog_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    PasskeyAssertState *st = (PasskeyAssertState *)GetWindowLongPtrW(dialog, DWLP_USER);
+    switch (message) {
+        case WM_INITDIALOG:
+            st = (PasskeyAssertState *)lparam;
+            SetWindowLongPtrW(dialog, DWLP_USER, (LONG_PTR)st);
+            SetWindowTextW(dialog, L"Assert Passkey");
+            CreateWindowW(L"STATIC", L"Credential ID:", WS_CHILD | WS_VISIBLE,
+                14, 10, 320, 18, dialog, NULL, NULL, NULL);
+            st->cred_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->credential_id,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 30, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"Origin (e.g. https://example.com):", WS_CHILD | WS_VISIBLE,
+                14, 58, 320, 18, dialog, NULL, NULL, NULL);
+            st->origin_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->origin,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 78, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"Relying Party ID:", WS_CHILD | WS_VISIBLE,
+                14, 106, 320, 18, dialog, NULL, NULL, NULL);
+            st->rp_id_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->rp_id,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 126, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"Challenge (Base64URL):", WS_CHILD | WS_VISIBLE,
+                14, 154, 320, 18, dialog, NULL, NULL, NULL);
+            st->challenge_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->challenge,
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 14, 174, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"STATIC", L"Master Password (if item requires reprompt):", WS_CHILD | WS_VISIBLE,
+                14, 202, 320, 18, dialog, NULL, NULL, NULL);
+            st->pass_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 14, 222, 320, 24, dialog, NULL, NULL, NULL);
+            CreateWindowW(L"BUTTON", L"Sign Assertion",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 152, 256, 96, 28, dialog, (HMENU)IDOK, NULL, NULL);
+            CreateWindowW(L"BUTTON", L"Cancel",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP, 256, 256, 78, 28, dialog, (HMENU)IDCANCEL, NULL, NULL);
+            SetFocus(st->challenge_edit);
+            return FALSE;
+        case WM_COMMAND:
+            if (!st) break;
+            if (LOWORD(wparam) == IDOK) {
+                GetWindowTextW(st->cred_edit, st->credential_id, ARRAYSIZE(st->credential_id));
+                GetWindowTextW(st->origin_edit, st->origin, ARRAYSIZE(st->origin));
+                GetWindowTextW(st->rp_id_edit, st->rp_id, ARRAYSIZE(st->rp_id));
+                GetWindowTextW(st->challenge_edit, st->challenge, ARRAYSIZE(st->challenge));
+                GetWindowTextW(st->pass_edit, st->password, ARRAYSIZE(st->password));
+                SetWindowTextW(st->pass_edit, L"");
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            if (LOWORD(wparam) == IDCANCEL) {
+                SetWindowTextW(st->pass_edit, L"");
+                SecureZeroMemory(st->password, sizeof(st->password));
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            break;
+        case WM_CLOSE:
+            if (st) {
+                if (st->pass_edit) SetWindowTextW(st->pass_edit, L"");
+                SecureZeroMemory(st->password, sizeof(st->password));
+            }
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void begin_passkey_assert(App *app) {
+    if (!app->vault || app->pending || app->smoke) return;
+    size_t row = selected(app);
+    if (row == SIZE_MAX || claviger_desktop_passkey_count(app->vault, row) == 0) {
+        SetWindowTextW(app->status, L"No passkeys are stored on this item.");
+        return;
+    }
+    struct { DLGTEMPLATE tmpl; WORD menu, cls, title; } mem_tmpl;
+    ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
+    mem_tmpl.tmpl.style = DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    mem_tmpl.tmpl.cx = 185;
+    mem_tmpl.tmpl.cy = 160;
+    PasskeyAssertState st;
+    ZeroMemory(&st, sizeof(st));
+    char *summary = claviger_desktop_passkey_summary(app->vault, row);
+    if (summary) {
+        const char *obj_start = strchr(summary, '{');
+        const char *obj_end = obj_start ? strchr(obj_start, '}') : NULL;
+        if (obj_start && obj_end) {
+            char cred[128], rp[128];
+            pk_json_extract_str(obj_start, obj_end, "credentialId", cred, sizeof(cred));
+            pk_json_extract_str(obj_start, obj_end, "rpId", rp, sizeof(rp));
+            if (cred[0]) {
+                wchar_t *wc = wide(cred);
+                if (wc) { wcsncpy(st.credential_id, wc, ARRAYSIZE(st.credential_id) - 1); free(wc); }
+            }
+            if (rp[0]) {
+                wchar_t *wr = wide(rp);
+                if (wr) {
+                    wcsncpy(st.rp_id, wr, ARRAYSIZE(st.rp_id) - 1);
+                    swprintf(st.origin, ARRAYSIZE(st.origin), L"https://%ls", wr);
+                    free(wr);
+                }
+            }
+        }
+        claviger_desktop_free(summary);
+    }
+    if (DialogBoxIndirectParamW(GetModuleHandleW(NULL), &mem_tmpl.tmpl, app->window,
+                                passkey_assert_dialog_proc, (LPARAM)&st) != IDOK) {
+        SecureZeroMemory(&st, sizeof(st));
+        return;
+    }
+    char *cred_id = utf8_of(st.credential_id);
+    char *origin = utf8_of(st.origin);
+    char *rp_id = utf8_of(st.rp_id);
+    char *challenge = utf8_of(st.challenge);
+    char *password = st.password[0] ? utf8_of(st.password) : utf8_from(app->proof);
+    SetWindowTextW(app->proof, L"");
+    SecureZeroMemory(&st, sizeof(st));
+    const char *pw_arg = (password && *password) ? password : NULL;
+    int status = 0;
+    char *assertion = claviger_desktop_passkey_assert(
+        app->vault, row, cred_id, origin, rp_id, challenge, pw_arg, &status);
+    /* Master-password reprompt guard when item has reprompt set (status == 2). */
+    if (!assertion && status == 2) {
+        shred(password);
+        password = prompt_master_password(app->window, L"Master password required",
+            L"This item requires master password verification to assert a passkey:");
+        if (password && *password) {
+            assertion = claviger_desktop_passkey_assert(
+                app->vault, row, cred_id, origin, rp_id, challenge, password, &status);
+        }
+    }
+    if (assertion) {
+        if (!copy_secret_to_clipboard(app, assertion, L"Passkey assertion signed and copied to clipboard (clears in 30s).")) {
+            SetWindowTextW(app->status, L"Passkey assertion signed.");
+        }
+        claviger_desktop_free(assertion);
+    } else {
+        SetWindowTextW(app->status, status == 2
+            ? L"Master password verification failed for passkey assertion."
+            : L"Could not assert passkey. Check credential ID, origin, RP ID, and challenge.");
+    }
+    shred(password);
+    shred(cred_id);
+    shred(origin);
+    shred(rp_id);
+    shred(challenge);
+}
+
 static BOOL detect_windows_dark_mode(void) {
     DWORD value = 1, size = sizeof(value);
     if (RegGetValueW(HKEY_CURRENT_USER,
@@ -3299,6 +4075,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             SendMessageW(app->otp, EM_SETLIMITTEXT, 6, 0);
             app->submit = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_SIGN_IN), WS_TABSTOP | BS_DEFPUSHBUTTON, SIGN_IN);
             app->unlock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_UNLOCK_OFFLINE), WS_TABSTOP, UNLOCK_OFFLINE);
+            app->pin_unlock_btn = control(app, L"BUTTON", L"Unlock with PIN", WS_TABSTOP, PIN_UNLOCK);
             app->remember = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_REMEMBER_OFFLINE), WS_TABSTOP | BS_AUTOCHECKBOX, 0);
             app->forget = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_FORGET_CACHE), WS_TABSTOP, FORGET);
             app->local_create = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_CREATE_LOCAL_VAULT), WS_TABSTOP, CREATE_LOCAL_VAULT);
@@ -3359,8 +4136,11 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->edit_save = control(app, L"BUTTON", L"Save change", WS_TABSTOP, SAVE_EDIT);
             app->edit_cancel = control(app, L"BUTTON", L"Cancel", WS_TABSTOP, CANCEL_EDIT);
 #endif
-            app->list = control(app, L"LISTBOX", L"", WS_TABSTOP | WS_BORDER | WS_VSCROLL | LBS_NOTIFY, ITEMS);
+            app->list = control(app, L"LISTBOX", L"",
+                                WS_TABSTOP | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS, ITEMS);
             app->detail = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | WS_VSCROLL | ES_AUTOVSCROLL | ES_MULTILINE | ES_READONLY, 0);
+            app->passkey_create_btn = control(app, L"BUTTON", L"Create passkey", WS_TABSTOP, PASSKEY_CREATE_BTN);
+            app->passkey_assert_btn = control(app, L"BUTTON", L"Assert passkey", WS_TABSTOP, PASSKEY_ASSERT_BTN);
             app->proof = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 0);
             app->reveal = control(app, L"BUTTON", L"Reveal values", WS_TABSTOP, REVEAL);
             app->code = control(app, L"BUTTON", L"Verification code", WS_TABSTOP, CODE);
@@ -3385,6 +4165,16 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->lock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_LOCK), WS_TABSTOP, LOCK);
             app->about = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_ABOUT), WS_TABSTOP, ABOUT_APP);
             app->health = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_VAULT_HEALTH), WS_TABSTOP, OPEN_HEALTH);
+            app->autolock_combo = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, AUTOLOCK_SELECT);
+            SendMessageW(app->autolock_combo, CB_ADDSTRING, 0, (LPARAM)L"Lock: 1 min");
+            SendMessageW(app->autolock_combo, CB_ADDSTRING, 0, (LPARAM)L"Lock: 5 min");
+            SendMessageW(app->autolock_combo, CB_ADDSTRING, 0, (LPARAM)L"Lock: 15 min");
+            SendMessageW(app->autolock_combo, CB_ADDSTRING, 0, (LPARAM)L"Lock: 30 min");
+            SendMessageW(app->autolock_combo, CB_ADDSTRING, 0, (LPARAM)L"Lock: 1 hour");
+            SendMessageW(app->autolock_combo, CB_ADDSTRING, 0, (LPARAM)L"Lock: Never");
+            SendMessageW(app->autolock_combo, CB_SETCURSEL, 1, 0);
+            claviger_autolock_init(&app->autolock, CLAVIGER_AUTOLOCK_5_MIN, autolock_now_secs());
+            app->pin_setup_btn = control(app, L"BUTTON", L"Set PIN", WS_TABSTOP, PIN_SETUP);
             app->import_btn = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_IMPORT_VAULT), WS_TABSTOP, OPEN_IMPORT);
             app->empty_import_cta = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_IMPORT_VAULT), WS_TABSTOP, OPEN_IMPORT);
             ShowWindow(app->import_btn, SW_HIDE);
@@ -3446,14 +4236,80 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             if (wparam == SIZE_MINIMIZED) lock(app);
             else layout(app);
             return 0;
+        case WM_MEASUREITEM: {
+            MEASUREITEMSTRUCT *mis = (MEASUREITEMSTRUCT *)lparam;
+            if (mis && mis->CtlID == ITEMS) {
+                mis->itemHeight = 30;
+                return TRUE;
+            }
+            break;
+        }
+        case WM_DRAWITEM: {
+            DRAWITEMSTRUCT *dis = (DRAWITEMSTRUCT *)lparam;
+            if (dis && dis->CtlID == ITEMS && dis->itemID != (UINT)-1) {
+                BOOL sel = (dis->itemState & ODS_SELECTED) != 0;
+                COLORREF bg = sel ? GetSysColor(COLOR_HIGHLIGHT)
+                                  : (app->dark_mode ? RGB(45, 45, 45) : GetSysColor(COLOR_WINDOW));
+                COLORREF fg = sel ? GetSysColor(COLOR_HIGHLIGHTTEXT)
+                                  : (app->dark_mode ? RGB(240, 240, 240) : GetSysColor(COLOR_WINDOWTEXT));
+                HBRUSH row_brush = CreateSolidBrush(bg);
+                FillRect(dis->hDC, &dis->rcItem, row_brush);
+                DeleteObject(row_brush);
+                wchar_t label[512] = {0};
+                LRESULT tlen = SendMessageW(dis->hwndItem, LB_GETTEXTLEN, dis->itemID, 0);
+                if (tlen > 0 && tlen < (LRESULT)ARRAYSIZE(label)) {
+                    SendMessageW(dis->hwndItem, LB_GETTEXT, dis->itemID, (LPARAM)label);
+                }
+                char *title_utf8 = utf8_of(label);
+                char *uri = app->vault ? claviger_desktop_primary_uri(app->vault, (size_t)dis->itemData) : NULL;
+                ClavigerBrandIcon icon = claviger_brand_icon_resolve(uri, title_utf8);
+                claviger_desktop_free(uri);
+                shred(title_utf8);
+                int row_h = dis->rcItem.bottom - dis->rcItem.top;
+                int badge_sz = 22;
+                int badge_top = dis->rcItem.top + (row_h - badge_sz) / 2;
+                RECT badge_rc = {dis->rcItem.left + 6, badge_top, dis->rcItem.left + 6 + badge_sz, badge_top + badge_sz};
+                draw_brand_badge(dis->hDC, &badge_rc, &icon);
+                RECT text_rc = dis->rcItem;
+                text_rc.left += 34;
+                text_rc.right -= 6;
+                int old_bk = SetBkMode(dis->hDC, TRANSPARENT);
+                COLORREF old_fg = SetTextColor(dis->hDC, fg);
+                HGDIOBJ old_font = SelectObject(dis->hDC, app->font);
+                DrawTextW(dis->hDC, label, -1, &text_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                SelectObject(dis->hDC, old_font);
+                SetTextColor(dis->hDC, old_fg);
+                SetBkMode(dis->hDC, old_bk);
+                if (dis->itemState & ODS_FOCUS) DrawFocusRect(dis->hDC, &dis->rcItem);
+                return TRUE;
+            }
+            break;
+        }
         case WM_WTSSESSION_CHANGE:
             if (wparam == WTS_SESSION_LOCK) lock(app);
             return 0;
         case WM_COMMAND:
-            app->activity = GetTickCount64();
+            reset_autolock_timer(app);
             switch (LOWORD(wparam)) {
                 case SIGN_IN: begin_sign_in(app, FALSE); return 0;
                 case UNLOCK_OFFLINE: begin_sign_in(app, TRUE); return 0;
+                case PIN_UNLOCK: begin_pin_unlock(app); return 0;
+                case PIN_SETUP: begin_pin_setup(app); return 0;
+                case PASSKEY_CREATE_BTN: begin_passkey_create(app); return 0;
+                case PASSKEY_ASSERT_BTN: begin_passkey_assert(app); return 0;
+                case AUTOLOCK_SELECT:
+                    if (HIWORD(wparam) == CBN_SELCHANGE) {
+                        static const uint64_t presets[] = {
+                            CLAVIGER_AUTOLOCK_1_MIN, CLAVIGER_AUTOLOCK_5_MIN,
+                            CLAVIGER_AUTOLOCK_15_MIN, CLAVIGER_AUTOLOCK_30_MIN,
+                            CLAVIGER_AUTOLOCK_1_HOUR, CLAVIGER_AUTOLOCK_NEVER
+                        };
+                        LRESULT idx = SendMessageW(app->autolock_combo, CB_GETCURSEL, 0, 0);
+                        if (idx >= 0 && (size_t)idx < ARRAYSIZE(presets)) {
+                            set_autolock_timeout(app, presets[idx]);
+                        }
+                    }
+                    return 0;
                 case FORGET: forget_offline(app); update_offline_controls(app); return 0;
                 case CREATE_LOCAL_VAULT: begin_local_vault_dialog(app, TRUE); return 0;
                 case OPEN_LOCAL_VAULT: begin_local_vault_dialog(app, FALSE); return 0;
@@ -3537,7 +4393,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                         app->local_vault = TRUE;
                         app->keep_cache = FALSE;
                         job->vault = NULL;
-                        app->activity = GetTickCount64();
+                        app->autolock.locked = false;
+                        reset_autolock_timer(app);
                         if (job->local_path) {
                             wchar_t *wp = wide(job->local_path);
                             if (wp) { SetWindowTextW(app->status, wp); free(wp); }
@@ -3555,7 +4412,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                         app->offline = job->offline;
                         app->keep_cache = job->remember;
                         job->vault = NULL;
-                        app->activity = GetTickCount64();
+                        app->autolock.locked = false;
+                        reset_autolock_timer(app);
                         BOOL saved = !job->remember || desktop_cache_save(job->server, job->email, app->vault);
                         SetWindowTextW(app->status, job->offline ? L"Offline snapshot" :
                                            saved ? L"" : L"The vault opened, but its offline snapshot could not be saved.");
@@ -3575,11 +4433,15 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             return 0;
         }
         case WM_TIMER:
-            if (wparam == TIMER_IDLE && app->vault && GetTickCount64() - app->activity >= 300000) lock(app);
+            if ((wparam == TIMER_AUTO_LOCK || wparam == TIMER_IDLE) && app->vault &&
+                claviger_autolock_is_expired(&app->autolock, autolock_now_secs())) {
+                lock(app);
+            }
             if (wparam == TIMER_HIDE_VALUES) {
                 KillTimer(window, TIMER_HIDE_VALUES);
-                char *masked = claviger_desktop_detail_layout(app->vault, selected(app), NULL);
-                if (masked) set_utf8(app->detail, masked);
+                size_t cur = selected(app);
+                char *masked = claviger_desktop_detail_layout(app->vault, cur, NULL);
+                if (masked) set_detail_with_passkeys(app, cur, masked);
                 else SetWindowTextW(app->detail, L"Select a vault item.");
             }
             if (wparam == TIMER_CLIPBOARD_CLEAR) clear_clipboard_if_matching(app);
@@ -3590,6 +4452,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                 UnregisterHotKey(window, HOTKEY_QUICK_ACCESS);
                 WTSUnRegisterSessionNotification(window);
             }
+            KillTimer(window, TIMER_AUTO_LOCK);
             KillTimer(window, TIMER_CLIPBOARD_CLEAR);
             KillTimer(window, TIMER_CLIPBOARD_RESTORE);
             if (app->bg_brush) { DeleteObject(app->bg_brush); app->bg_brush = NULL; }

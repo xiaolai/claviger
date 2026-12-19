@@ -123,6 +123,153 @@ int desktop_cache_forget(const char *server, const char *email) {
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
+#define CLAVIGER_PIN_MAGIC 0x314E4950u
+#define CLAVIGER_PIN_MAX_ATTEMPTS 5u
+
+static BOOL pin_location(const char *server, const char *email, wchar_t *directory, wchar_t *file) {
+    if (!location(server, email, directory, file)) return FALSE;
+    size_t len = wcslen(file);
+    if (len < 6) return FALSE;
+    wcscpy(file + len - 6, L".pin");
+    return TRUE;
+}
+
+static BOOL write_pin_blob(const wchar_t *directory, const wchar_t *path, DWORD attempts,
+                           const BYTE *dpapi_data, DWORD dpapi_len) {
+    wchar_t stage[MAX_PATH];
+    if (!CreateDirectoryW(directory, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) return FALSE;
+    if (!GetTempFileNameW(directory, L"cpn", 0, stage)) return FALSE;
+    HANDLE file = CreateFileW(stage, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    BOOL saved = FALSE;
+    if (file != INVALID_HANDLE_VALUE) {
+        DWORD magic = CLAVIGER_PIN_MAGIC;
+        saved = write_all(file, &magic, sizeof(magic)) &&
+                write_all(file, &attempts, sizeof(attempts)) &&
+                write_all(file, &dpapi_len, sizeof(dpapi_len)) &&
+                write_all(file, dpapi_data, dpapi_len) && FlushFileBuffers(file);
+        CloseHandle(file);
+        saved = saved && MoveFileExW(stage, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    }
+    DeleteFileW(stage);
+    return saved;
+}
+
+int desktop_pin_exists(const char *server, const char *email) {
+    if (!server || !*server || !email || !*email) return 0;
+    wchar_t directory[MAX_PATH], path[MAX_PATH];
+    if (!pin_location(server, email, directory, path)) return 0;
+    DWORD attrs = GetFileAttributesW(path);
+    return attrs != INVALID_FILE_ATTRIBUTES &&
+           !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+int desktop_pin_forget(const char *server, const char *email) {
+    wchar_t directory[MAX_PATH], path[MAX_PATH];
+    if (!pin_location(server, email, directory, path)) return 0;
+    if (DeleteFileW(path)) return 1;
+    DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
+int desktop_pin_save(const char *server, const char *email, const char *pin, const unsigned char key[32]) {
+    if (!server || !*server || !email || !*email || !pin || !*pin || !key) return 0;
+    wchar_t directory[MAX_PATH], path[MAX_PATH];
+    if (!pin_location(server, email, directory, path)) return 0;
+    size_t env_len = 0;
+    unsigned char *envelope = claviger_desktop_pin_seal(pin, key, &env_len);
+    if (!envelope || !env_len || env_len > 65536) {
+        if (envelope) claviger_desktop_free_cache(envelope, env_len);
+        return 0;
+    }
+    DATA_BLOB input = {(DWORD)env_len, envelope}, protected = {0};
+    BOOL sealed = CryptProtectData(&input, L"Claviger PIN unlock", NULL, NULL, NULL,
+                                   CRYPTPROTECT_UI_FORBIDDEN, &protected);
+    claviger_desktop_free_cache(envelope, env_len);
+    BOOL saved = FALSE;
+    if (sealed && protected.pbData && protected.cbData > 0 && protected.cbData <= 65536) {
+        saved = write_pin_blob(directory, path, 0u, protected.pbData, protected.cbData);
+    }
+    if (protected.pbData) {
+        SecureZeroMemory(protected.pbData, protected.cbData);
+        LocalFree(protected.pbData);
+    }
+    return saved ? 1 : 0;
+}
+
+int desktop_pin_open(const char *server, const char *email, const char *pin,
+                     unsigned char key_out[32], int *remaining_out) {
+    if (key_out) SecureZeroMemory(key_out, 32);
+    if (remaining_out) *remaining_out = 0;
+    if (!server || !*server || !email || !*email || !pin || !*pin || !key_out) return -1;
+    wchar_t directory[MAX_PATH], path[MAX_PATH];
+    if (!pin_location(server, email, directory, path)) return -1;
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (file == INVALID_HANDLE_VALUE) return -1;
+    DWORD header[3] = {0, 0, 0};
+    LARGE_INTEGER size;
+    BYTE *dpapi_bytes = NULL;
+    BOOL valid = GetFileSizeEx(file, &size) &&
+                 size.QuadPart > (LONGLONG)sizeof(header) &&
+                 size.QuadPart <= (LONGLONG)(sizeof(header) + 65536) &&
+                 read_all(file, header, sizeof(header)) &&
+                 header[0] == CLAVIGER_PIN_MAGIC &&
+                 header[2] > 0 && header[2] <= 65536 &&
+                 size.QuadPart == (LONGLONG)(sizeof(header) + header[2]);
+    if (valid) {
+        dpapi_bytes = malloc(header[2]);
+        if (!dpapi_bytes || !read_all(file, dpapi_bytes, header[2])) {
+            free(dpapi_bytes);
+            dpapi_bytes = NULL;
+            valid = FALSE;
+        }
+    }
+    CloseHandle(file);
+    if (!valid || !dpapi_bytes) return -1;
+    DWORD attempts = header[1];
+    DWORD dpapi_len = header[2];
+    if (attempts >= CLAVIGER_PIN_MAX_ATTEMPTS) {
+        SecureZeroMemory(dpapi_bytes, dpapi_len);
+        free(dpapi_bytes);
+        DeleteFileW(path);
+        if (remaining_out) *remaining_out = 0;
+        return -2;
+    }
+    DATA_BLOB protected = {dpapi_len, dpapi_bytes}, unwrapped = {0};
+    int result = -1;
+    if (CryptUnprotectData(&protected, NULL, NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &unwrapped) &&
+        unwrapped.pbData && unwrapped.cbData > 0) {
+        int opened = claviger_desktop_pin_open(pin, unwrapped.pbData, (size_t)unwrapped.cbData, key_out);
+        SecureZeroMemory(unwrapped.pbData, unwrapped.cbData);
+        LocalFree(unwrapped.pbData);
+        if (opened == 1) {
+            if (attempts > 0) write_pin_blob(directory, path, 0u, dpapi_bytes, dpapi_len);
+            if (remaining_out) *remaining_out = (int)CLAVIGER_PIN_MAX_ATTEMPTS;
+            result = 1;
+        } else {
+            SecureZeroMemory(key_out, 32);
+            attempts += 1u;
+            if (attempts >= CLAVIGER_PIN_MAX_ATTEMPTS) {
+                DeleteFileW(path);
+                if (remaining_out) *remaining_out = 0;
+                result = -2;
+            } else {
+                write_pin_blob(directory, path, attempts, dpapi_bytes, dpapi_len);
+                if (remaining_out) *remaining_out = (int)(CLAVIGER_PIN_MAX_ATTEMPTS - attempts);
+                result = 0;
+            }
+        }
+    } else {
+        if (unwrapped.pbData) {
+            SecureZeroMemory(unwrapped.pbData, unwrapped.cbData);
+            LocalFree(unwrapped.pbData);
+        }
+    }
+    SecureZeroMemory(dpapi_bytes, dpapi_len);
+    free(dpapi_bytes);
+    return result;
+}
+
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
 static HANDLE journal_lock(const char *server, const char *email, wchar_t directory[MAX_PATH],
                            wchar_t path[MAX_PATH], const char *scope) {
