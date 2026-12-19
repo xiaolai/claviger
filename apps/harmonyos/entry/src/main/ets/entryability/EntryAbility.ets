@@ -4,11 +4,15 @@ import { clavigerCore, ClavigerNativeModule } from '../bridge/ClavigerCoreBridge
 import { STORAGE_KEY_DARK_MODE } from '../model/VaultTypes';
 import { autoLockService } from '../services/AutoLockService';
 import { biometricAuthService } from '../services/BiometricAuthService';
+import { clipboardLeaseService } from '../services/ClipboardLeaseService';
 import { foldPostureService } from '../services/FoldPostureService';
 import { pinUnlockService } from '../services/PinUnlockService';
 
 export default class EntryAbility extends UIAbility {
   private enforceVaultLock(): void {
+    clipboardLeaseService.clearOnLock().catch(() => {
+      // Ignore previewer pasteboard errors on vault lock.
+    });
     clavigerCore.lockVault();
     foldPostureService.requestForceLock();
   }
@@ -78,6 +82,9 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageDestroy(): void {
+    clipboardLeaseService.clearOnLock().catch(() => {
+      // Ignore previewer pasteboard errors on destroy.
+    });
     autoLockService.stopIdleMonitor();
     foldPostureService.stopObserving();
   }

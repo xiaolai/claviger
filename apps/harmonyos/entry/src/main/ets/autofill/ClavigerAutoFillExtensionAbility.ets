@@ -3,8 +3,13 @@
  * Registered in module.json5 under extensionAbilities with type "autoFill/password".
  */
 import { AutoFillExtensionAbility, autoFillManager, UIExtensionContentSession } from '@kit.AbilityKit';
-import { clavigerCore } from '../bridge/ClavigerCoreBridge';
+import { clavigerCore, PasskeyAssertResponse } from '../bridge/ClavigerCoreBridge';
 import { CipherItem, CipherType } from '../model/VaultTypes';
+import {
+  extractHttpsOrigin,
+  PasskeyOriginMatch,
+  passkeyService
+} from '../services/PasskeyService';
 
 export interface AutoFillCredentialMatch {
   cipherId: string;
@@ -326,5 +331,37 @@ export default class ClavigerAutoFillExtensionAbility extends AutoFillExtensionA
         password: item.password || '',
         reprompt: item.reprompt === true
       }));
+  }
+
+  public findMatchingPasskeys(pageUrl: string): PasskeyOriginMatch[] {
+    if (!clavigerCore.getSession().unlocked) {
+      return [];
+    }
+    return passkeyService.findMatchingPasskeysForOrigin(pageUrl);
+  }
+
+  public assertPasskeyForOrigin(
+    cipherId: string,
+    credentialId: string,
+    rpId: string,
+    pageUrl: string,
+    challenge: string,
+    repromptVerified: boolean = false
+  ): PasskeyAssertResponse {
+    if (!clavigerCore.getSession().unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    const origin = extractHttpsOrigin(pageUrl);
+    if (!origin) {
+      throw new Error('Passkey AutoFill requires a valid https:// origin.');
+    }
+    return passkeyService.assertPasskey({
+      cipherId: cipherId,
+      credentialId: credentialId,
+      rpId: rpId,
+      origin: origin,
+      challenge: challenge,
+      repromptVerified: repromptVerified
+    });
   }
 }

@@ -5,13 +5,16 @@
  * opted into for DevEco Studio Previewer / Simulator mode.
  */
 import {
+  CipherAttachment,
   CipherItem,
+  CipherPasskeySummary,
   CipherType,
   ParsedOtpAuth,
   TotpResult,
   VaultFolder,
   VaultSession
 } from '../model/VaultTypes';
+import { clipboardLeaseService } from '../services/ClipboardLeaseService';
 import { computeTotp } from '../services/TotpService';
 
 export interface NativeSearchHit {
@@ -63,6 +66,58 @@ export interface ImportCommitSummary {
   warnings: ImportPreviewWarning[];
 }
 
+export interface AttachmentDownloadResult {
+  id: string;
+  fileName: string;
+  size: number;
+  sizeName: string;
+  dataBase64: string;
+}
+
+export interface PasskeyCreateRequest {
+  cipherId: string;
+  rpId: string;
+  rpName?: string;
+  origin: string;
+  challenge: string;
+  userName: string;
+  userDisplayName?: string;
+  userHandle?: string;
+  discoverable?: boolean;
+  repromptVerified?: boolean;
+}
+
+export interface PasskeyCreateResponse {
+  credentialId: string;
+  rpId: string;
+  rpName: string;
+  userName: string;
+  userDisplayName: string;
+  discoverable: boolean;
+  creationDate: string;
+  attestationObject: string;
+  authenticatorData: string;
+  publicKey: string;
+  clientDataJSON: string;
+}
+
+export interface PasskeyAssertRequest {
+  cipherId: string;
+  credentialId?: string;
+  rpId: string;
+  origin: string;
+  challenge: string;
+  repromptVerified?: boolean;
+}
+
+export interface PasskeyAssertResponse {
+  credentialId: string;
+  rpId: string;
+  authenticatorData: string;
+  clientDataJSON: string;
+  signature: string;
+}
+
 export interface ClavigerNativeModule {
   createLocalVault?(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
   unlockLocalVault(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
@@ -94,6 +149,13 @@ export interface ClavigerNativeModule {
   policyOriginMatch?(savedUrisJson: string, targetUrl: string, matchMode: number): string;
   importPreview?(dataBase64: string, format?: string): string;
   importCommit?(dataBase64: string, format?: string, skipDuplicates?: boolean): string;
+  listAttachments?(cipherId: string): string;
+  uploadAttachment?(cipherId: string, fileName: string, dataBase64: string): string;
+  downloadAttachment?(cipherId: string, attachmentId: string): string;
+  deleteAttachment?(cipherId: string, attachmentId: string): boolean;
+  listPasskeys?(cipherId: string): string;
+  createPasskey?(requestJson: string): string;
+  assertPasskey?(requestJson: string): string;
 }
 
 const DEMO_CIPHERS: CipherItem[] = [
@@ -215,6 +277,9 @@ class ClavigerCoreBridgeImpl {
     this.activeMasterProof = '';
     this.memoryCiphers = [];
     this.memoryFolders = [];
+    clipboardLeaseService.clearOnLock().catch(() => {
+      // Ignore previewer pasteboard errors during lock.
+    });
     if (this.nativeModule !== null && typeof this.nativeModule.lockVault === 'function') {
       try {
         this.nativeModule.lockVault();
@@ -723,6 +788,120 @@ class ClavigerCoreBridgeImpl {
       'Native vault core (libclaviger_ohos_napi.so) importCommit is not loaded.'
     );
   }
+
+  public listAttachments(cipherId: string): CipherAttachment[] {
+    if (!this.session.unlocked || !cipherId) {
+      return [];
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.listAttachments === 'function') {
+      const raw = this.nativeModule.listAttachments(cipherId);
+      const parsed = JSON.parse(raw) as CipherAttachment[];
+      return Array.isArray(parsed) ? parsed : [];
+    }
+    if (this.demoFallbackEnabled) {
+      const found = this.memoryCiphers.find((c: CipherItem) => c.id === cipherId);
+      return found && found.attachments ? found.attachments.slice() : [];
+    }
+    return [];
+  }
+
+  public uploadAttachment(
+    cipherId: string,
+    fileName: string,
+    dataBase64: string
+  ): CipherAttachment {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.uploadAttachment === 'function') {
+      const raw = this.nativeModule.uploadAttachment(cipherId, fileName, dataBase64);
+      return JSON.parse(raw) as CipherAttachment;
+    }
+    throw new Error(
+      'Native vault core (libclaviger_ohos_napi.so) uploadAttachment is not loaded.'
+    );
+  }
+
+  public downloadAttachment(cipherId: string, attachmentId: string): AttachmentDownloadResult {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.downloadAttachment === 'function') {
+      const raw = this.nativeModule.downloadAttachment(cipherId, attachmentId);
+      return JSON.parse(raw) as AttachmentDownloadResult;
+    }
+    throw new Error(
+      'Native vault core (libclaviger_ohos_napi.so) downloadAttachment is not loaded.'
+    );
+  }
+
+  public deleteAttachment(cipherId: string, attachmentId: string): boolean {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.deleteAttachment === 'function') {
+      return this.nativeModule.deleteAttachment(cipherId, attachmentId);
+    }
+    throw new Error(
+      'Native vault core (libclaviger_ohos_napi.so) deleteAttachment is not loaded.'
+    );
+  }
+
+  public listPasskeys(cipherId: string): CipherPasskeySummary[] {
+    if (!this.session.unlocked || !cipherId) {
+      return [];
+    }
+    let rawList: CipherPasskeySummary[] = [];
+    if (this.nativeModule !== null && typeof this.nativeModule.listPasskeys === 'function') {
+      const raw = this.nativeModule.listPasskeys(cipherId);
+      const parsed = JSON.parse(raw) as CipherPasskeySummary[];
+      rawList = Array.isArray(parsed) ? parsed : [];
+    } else if (this.demoFallbackEnabled) {
+      const found = this.memoryCiphers.find((c: CipherItem) => c.id === cipherId);
+      rawList = found && found.passkeys ? found.passkeys : [];
+    }
+    // Defensive projection: guarantee secret-free summaries (never emit keyValue or userHandle).
+    return rawList.map((pk: CipherPasskeySummary): CipherPasskeySummary => {
+      return {
+        credentialId: pk.credentialId || '',
+        rpId: pk.rpId || '',
+        rpName: pk.rpName || pk.rpId || '',
+        userName: pk.userName || '',
+        userDisplayName: pk.userDisplayName || pk.userName || '',
+        discoverable: pk.discoverable !== false,
+        creationDate: pk.creationDate || '',
+        keyType: pk.keyType || 'public-key',
+        keyAlgorithm: pk.keyAlgorithm || 'ECDSA',
+        keyCurve: pk.keyCurve || 'P-256'
+      };
+    });
+  }
+
+  public createPasskey(request: PasskeyCreateRequest): PasskeyCreateResponse {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.createPasskey === 'function') {
+      const raw = this.nativeModule.createPasskey(JSON.stringify(request));
+      return JSON.parse(raw) as PasskeyCreateResponse;
+    }
+    throw new Error(
+      'Native vault core (libclaviger_ohos_napi.so) createPasskey is not loaded.'
+    );
+  }
+
+  public assertPasskey(request: PasskeyAssertRequest): PasskeyAssertResponse {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    if (this.nativeModule !== null && typeof this.nativeModule.assertPasskey === 'function') {
+      const raw = this.nativeModule.assertPasskey(JSON.stringify(request));
+      return JSON.parse(raw) as PasskeyAssertResponse;
+    }
+    throw new Error(
+      'Native vault core (libclaviger_ohos_napi.so) assertPasskey is not loaded.'
+    );
+  }
 }
 
 export const clavigerCore = new ClavigerCoreBridgeImpl();
@@ -830,4 +1009,36 @@ export function importCommit(
   skipDuplicates: boolean = true
 ): ImportCommitSummary {
   return clavigerCore.importCommit(dataBase64, format, skipDuplicates);
+}
+
+export function listAttachments(cipherId: string): CipherAttachment[] {
+  return clavigerCore.listAttachments(cipherId);
+}
+
+export function uploadAttachment(
+  cipherId: string,
+  fileName: string,
+  dataBase64: string
+): CipherAttachment {
+  return clavigerCore.uploadAttachment(cipherId, fileName, dataBase64);
+}
+
+export function downloadAttachment(cipherId: string, attachmentId: string): AttachmentDownloadResult {
+  return clavigerCore.downloadAttachment(cipherId, attachmentId);
+}
+
+export function deleteAttachment(cipherId: string, attachmentId: string): boolean {
+  return clavigerCore.deleteAttachment(cipherId, attachmentId);
+}
+
+export function listPasskeys(cipherId: string): CipherPasskeySummary[] {
+  return clavigerCore.listPasskeys(cipherId);
+}
+
+export function createPasskey(request: PasskeyCreateRequest): PasskeyCreateResponse {
+  return clavigerCore.createPasskey(request);
+}
+
+export function assertPasskey(request: PasskeyAssertRequest): PasskeyAssertResponse {
+  return clavigerCore.assertPasskey(request);
 }

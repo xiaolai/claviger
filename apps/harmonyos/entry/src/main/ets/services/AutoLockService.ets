@@ -5,6 +5,7 @@
  *  2. Foreground idle-activity timer checks
  */
 import { STORAGE_KEY_AUTO_LOCK_MIN } from '../model/VaultTypes';
+import { clipboardLeaseService } from './ClipboardLeaseService';
 
 export const DEFAULT_AUTO_LOCK_MINUTES = 5;
 export const STORAGE_KEY_LAST_BACKGROUND_MS = 'claviger_last_background_ms';
@@ -107,6 +108,9 @@ class AutoLockService {
     }
 
     if (isUnlocked && shouldAutoLock(referenceTs, nowMs, autoLockMinutes, wasBackgrounded)) {
+      clipboardLeaseService.clearOnLock().catch(() => {
+        // Ignore previewer pasteboard errors during auto-lock.
+      });
       onLock();
       if (this.isUnlockedProvider && this.onLockCallback) {
         this.startIdleMonitor(this.isUnlockedProvider, this.onLockCallback);
@@ -140,6 +144,9 @@ class AutoLockService {
         return;
       }
       if (shouldAutoLock(this.lastActivityMs, Date.now(), autoLockMinutes, false)) {
+        clipboardLeaseService.clearOnLock().catch(() => {
+          // Ignore previewer pasteboard errors during idle auto-lock.
+        });
         this.onLockCallback();
       }
     }, IDLE_CHECK_INTERVAL_MS);

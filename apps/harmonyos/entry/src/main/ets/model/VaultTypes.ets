@@ -39,6 +39,30 @@ export interface CipherCustomField {
   hidden: boolean;
 }
 
+export interface CipherAttachment {
+  id: string;
+  fileName: string;
+  size: number;
+  sizeName: string;
+}
+
+/**
+ * Secret-free passkey summary for display and listing (PASSKEY-VIEW).
+ * Security invariant: NEVER includes `keyValue` or `userHandle`.
+ */
+export interface CipherPasskeySummary {
+  credentialId: string;
+  rpId: string;
+  rpName: string;
+  userName: string;
+  userDisplayName?: string;
+  discoverable: boolean;
+  creationDate: string;
+  keyType?: string;
+  keyAlgorithm?: string;
+  keyCurve?: string;
+}
+
 export interface CipherItem {
   id: string;
   type: CipherType;
@@ -65,6 +89,8 @@ export interface CipherItem {
   identityLicenseNumber?: string;
   sshKey?: CipherSshKey;
   fields: CipherCustomField[];
+  attachments?: CipherAttachment[];
+  passkeys?: CipherPasskeySummary[];
   reprompt?: boolean;
   deletedDate?: string;
   archivedDate?: string;

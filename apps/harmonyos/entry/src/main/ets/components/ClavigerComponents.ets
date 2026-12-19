@@ -10,6 +10,12 @@ import { BrandIconEntry } from '../model/BrandIconCatalogData';
 import { resolveBrandIcon } from '../model/BrandIconCatalog';
 import { CipherType } from '../model/VaultTypes';
 import {
+  clearClipboardIfUnchanged,
+  clipboardLeaseService,
+  PasteboardDataLike,
+  SystemPasteboardLike
+} from '../services/ClipboardLeaseService';
+import {
   ClavigerFoldable,
   ClavigerIconSize,
   ClavigerLayout,
@@ -22,57 +28,7 @@ import {
   getClavigerColors
 } from '../theme/ClavigerTokens';
 
-let activeClipboardClearTimer: number = -1;
-
-export interface PasteboardDataLike {
-  getPrimaryText(): string;
-}
-
-export interface SystemPasteboardLike {
-  getChangeCount?(): number;
-  getData?(): Promise<PasteboardDataLike>;
-  clearData(): Promise<void>;
-}
-
-/**
- * Clears the system pasteboard ONLY when ownership can be verified without
- * clobbering newer user clipboard data:
- * 1. Prefers permission-free `getChangeCount()` (API 12+) when `expectedChangeCount` is recorded.
- * 2. Falls back to `getData()` primary-text comparison only when `expectedChangeCount` is unavailable.
- */
-export async function clearClipboardIfUnchanged(
-  systemPasteboard: SystemPasteboardLike,
-  expectedSecret: string,
-  expectedChangeCount?: number
-): Promise<boolean> {
-  try {
-    if (
-      expectedChangeCount !== undefined &&
-      expectedChangeCount >= 0 &&
-      typeof systemPasteboard.getChangeCount === 'function'
-    ) {
-      const currentChangeCount = systemPasteboard.getChangeCount();
-      if (currentChangeCount !== expectedChangeCount) {
-        return false;
-      }
-      await systemPasteboard.clearData();
-      return true;
-    }
-    if (typeof systemPasteboard.getData !== 'function') {
-      return false;
-    }
-    const currentData = await systemPasteboard.getData();
-    const currentText = currentData ? currentData.getPrimaryText() : '';
-    if (currentText !== expectedSecret) {
-      return false;
-    }
-    await systemPasteboard.clearData();
-    return true;
-  } catch {
-    // Do not clear when pasteboard ownership cannot be verified (e.g. missing READ_PASTEBOARD).
-    return false;
-  }
-}
+export { clearClipboardIfUnchanged, PasteboardDataLike, SystemPasteboardLike };
 
 export function triggerCopyHaptic(): void {
   try {
@@ -113,20 +69,17 @@ export function copySecretWithFeedback(
     const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, value);
     const systemPasteboard = pasteboard.getSystemPasteboard();
     const supportsChangeCount = typeof systemPasteboard.getChangeCount === 'function';
-    if (activeClipboardClearTimer >= 0) {
-      clearTimeout(activeClipboardClearTimer);
-      activeClipboardClearTimer = -1;
-    }
+    clipboardLeaseService.cancelLease();
     const copiedSecret = value;
     systemPasteboard.setData(data).then(() => {
       if (effectiveSec > 0 && supportsChangeCount) {
         const expectedChangeCount = systemPasteboard.getChangeCount();
-        activeClipboardClearTimer = setTimeout(() => {
-          activeClipboardClearTimer = -1;
-          clearClipboardIfUnchanged(systemPasteboard, copiedSecret, expectedChangeCount).catch(() => {
-            // Ignore previewer pasteboard errors.
-          });
-        }, effectiveSec * 1000);
+        clipboardLeaseService.scheduleLease(
+          copiedSecret,
+          effectiveSec,
+          systemPasteboard as SystemPasteboardLike,
+          expectedChangeCount
+        );
       }
     }).catch(() => {
       // Ignore previewer pasteboard errors.

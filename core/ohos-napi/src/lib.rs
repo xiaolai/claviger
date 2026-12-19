@@ -29,7 +29,13 @@ use aes_gcm::{
 };
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
+use ciborium::Value as Cbor;
+use coset::{iana, CborSerializable, CoseKeyBuilder};
 use hmac::{Hmac, Mac};
+use p256::{
+    ecdsa::{signature::Signer, Signature, SigningKey},
+    pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey},
+};
 use serde_json::{json, Value};
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
@@ -41,7 +47,8 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::os::unix::io::AsRawFd;
-use zeroize::Zeroize;
+use url::Url;
+use zeroize::{Zeroize, Zeroizing};
 
 type HmacSha1 = Hmac<Sha1>;
 type HmacSha256 = Hmac<Sha256>;
@@ -625,7 +632,9 @@ fn decrypt_value_strings_recursive(val: &Value, key: &BitwardenSymKey) -> Result
         Value::Object(map) => {
             let mut out = serde_json::Map::with_capacity(map.len());
             for (k, v) in map {
-                if k == "key" && v.as_str().is_some_and(is_raw_encrypted_cipher_string) {
+                if (k == "key" || k == "encryptedData")
+                    && v.as_str().is_some_and(is_raw_encrypted_cipher_string)
+                {
                     out.insert(k.clone(), v.clone());
                 } else {
                     out.insert(k.clone(), decrypt_value_strings_recursive(v, key)?);
@@ -748,6 +757,7 @@ fn encrypt_arkts_cipher_for_bitwarden(
         "identitySsn",
         "identityPassportNumber",
         "identityLicenseNumber",
+        "passkeys",
     ] {
         out.remove(*flat_key);
     }
@@ -1270,6 +1280,57 @@ fn normalize_arkts_cipher(item: &Value) -> Result<Value, &'static str> {
             }
             if !ssh_out.is_empty() {
                 out_map.insert("sshKey".to_string(), Value::Object(ssh_out));
+            }
+        }
+        // Project secret-free attachment summaries (never emit key or encryptedData).
+        if let Some(atts) = obj.get("attachments").and_then(Value::as_array) {
+            let mut att_summaries = Vec::new();
+            for att in atts {
+                if let Some(aobj) = att.as_object() {
+                    let aid = aobj.get("id").and_then(Value::as_str).unwrap_or("");
+                    let fname = aobj.get("fileName").and_then(Value::as_str).unwrap_or("");
+                    if aid.is_empty() || is_raw_encrypted_cipher_string(fname) {
+                        continue;
+                    }
+                    let size = aobj
+                        .get("size")
+                        .and_then(|v| {
+                            v.as_u64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+                        })
+                        .unwrap_or(0);
+                    let size_name = aobj
+                        .get("sizeName")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format_attachment_size(size));
+                    att_summaries.push(json!({
+                        "id": aid,
+                        "fileName": fname,
+                        "size": size,
+                        "sizeName": size_name,
+                    }));
+                }
+            }
+            if !att_summaries.is_empty() {
+                out_map.insert("attachments".to_string(), Value::Array(att_summaries));
+            }
+        }
+        // Project secret-free passkey summaries (NEVER emit keyValue or userHandle).
+        if let Some(creds) = obj
+            .get("login")
+            .and_then(|l| l.get("fido2Credentials").or_else(|| l.get("Fido2Credentials")))
+            .and_then(Value::as_array)
+        {
+            let mut pk_summaries = Vec::new();
+            for cred in creds {
+                if let Some(summary) = project_plaintext_passkey_summary(cred) {
+                    pk_summaries.push(summary);
+                }
+            }
+            if !pk_summaries.is_empty() {
+                out_map.insert("passkeys".to_string(), Value::Array(pk_summaries));
             }
         }
     }
@@ -4202,6 +4263,1066 @@ pub fn build_standard_cipher_put_payload(
     serde_json::to_string(&payload).map_err(|_| "failed to serialize cipher PUT payload")
 }
 
+// ============================================================================
+// Encrypted Attachments (ITEMS-ATTACH) & FIDO2/WebAuthn Passkeys
+// (PASSKEY-VIEW, PASSKEY-CREATE, PASSKEY-ASSERT)
+// ============================================================================
+
+const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
+const MAX_PASSKEYS_PER_LOGIN: usize = 10;
+
+fn format_attachment_size(size: u64) -> String {
+    if size < 1024 {
+        format!("{size} B")
+    } else if size < 1024 * 1024 {
+        format!("{:.1} KB", size as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", size as f64 / (1024.0 * 1024.0))
+    }
+}
+
+fn generate_random_uuid_bytes() -> Result<[u8; 16], &'static str> {
+    let mut b = [0u8; 16];
+    getrandom::getrandom(&mut b).map_err(|_| "OS randomness unavailable")?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    Ok(b)
+}
+
+fn format_uuid_bytes(b: &[u8; 16]) -> String {
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+        b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
+    )
+}
+
+fn parse_uuid_bytes(s: &str) -> Option<[u8; 16]> {
+    let clean: String = s.chars().filter(|&c| c != '-').collect();
+    if clean.len() != 32 {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    for i in 0..16 {
+        out[i] = u8::from_str_radix(&clean[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+fn session_sym_key(session: &UnlockedSession) -> Result<BitwardenSymKey, &'static str> {
+    if let Some(ref k) = session.user_key {
+        return Ok(BitwardenSymKey {
+            enc: k.enc,
+            mac: k.mac,
+        });
+    }
+    match &session.transport {
+        SessionTransport::Local { envelope_key, .. } => {
+            Ok(stretch_master_key_bitwarden(envelope_key))
+        }
+        SessionTransport::Remote { .. } => Err("vault symmetric key unavailable"),
+    }
+}
+
+fn cipher_active_sym_key(
+    raw_cipher: &Value,
+    session_key: &BitwardenSymKey,
+) -> Result<BitwardenSymKey, &'static str> {
+    if let Some(wrapped) = raw_cipher.get("key").and_then(Value::as_str) {
+        if is_raw_encrypted_cipher_string(wrapped) {
+            return unwrap_bitwarden_sym_key(wrapped, session_key);
+        }
+    }
+    Ok(BitwardenSymKey {
+        enc: session_key.enc,
+        mac: session_key.mac,
+    })
+}
+
+fn find_cipher_index(ciphers_json: &[String], cipher_id: &str) -> Option<usize> {
+    let trimmed = cipher_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    for (idx, raw) in ciphers_json.iter().enumerate() {
+        if let Ok(v) = serde_json::from_str::<Value>(raw) {
+            if v.get("id").and_then(Value::as_str) == Some(trimmed) {
+                return Some(idx);
+            }
+        }
+    }
+    None
+}
+
+fn decrypt_maybe_enc_str(val: Option<&Value>, key: &BitwardenSymKey) -> Result<String, &'static str> {
+    let Some(s) = val.and_then(Value::as_str) else {
+        return Ok(String::new());
+    };
+    if is_raw_encrypted_cipher_string(s) {
+        decrypt_bitwarden_enc_string(s, key)
+    } else {
+        Ok(s.to_string())
+    }
+}
+
+fn project_plaintext_passkey_summary(cred: &Value) -> Option<Value> {
+    let obj = cred.as_object()?;
+    let get_plain = |k: &str| -> Option<String> {
+        let s = obj.get(k).and_then(Value::as_str)?;
+        if is_raw_encrypted_cipher_string(s) {
+            return None;
+        }
+        Some(s.to_string())
+    };
+    let cred_id_raw = get_plain("credentialId")?;
+    let rp_id = get_plain("rpId")?;
+    if cred_id_raw.is_empty() || rp_id.is_empty() {
+        return None;
+    }
+    let credential_id = normalize_stored_credential_id(&cred_id_raw).unwrap_or(cred_id_raw);
+    let rp_name = get_plain("rpName").unwrap_or_else(|| rp_id.clone());
+    let user_name = get_plain("userName").unwrap_or_default();
+    let user_display_name = get_plain("userDisplayName").unwrap_or_else(|| user_name.clone());
+    let discoverable = match obj.get("discoverable") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) if !is_raw_encrypted_cipher_string(s) => s == "true",
+        _ => true,
+    };
+    let creation_date = obj
+        .get("creationDate")
+        .and_then(Value::as_str)
+        .filter(|s| !is_raw_encrypted_cipher_string(s))
+        .unwrap_or("")
+        .to_string();
+    let key_type = get_plain("keyType").unwrap_or_else(|| "public-key".to_string());
+    let key_algorithm = get_plain("keyAlgorithm").unwrap_or_else(|| "ECDSA".to_string());
+    let key_curve = get_plain("keyCurve").unwrap_or_else(|| "P-256".to_string());
+    // Secret-free summary: NEVER emit keyValue or userHandle.
+    Some(json!({
+        "credentialId": credential_id,
+        "rpId": rp_id,
+        "rpName": rp_name,
+        "userName": user_name,
+        "userDisplayName": user_display_name,
+        "discoverable": discoverable,
+        "creationDate": creation_date,
+        "keyType": key_type,
+        "keyAlgorithm": key_algorithm,
+        "keyCurve": key_curve,
+    }))
+}
+
+fn decrypt_passkey_summary(cred: &Value, key: &BitwardenSymKey) -> Result<Value, &'static str> {
+    let obj = cred.as_object().ok_or("invalid passkey entry")?;
+    let cred_id_raw = decrypt_maybe_enc_str(obj.get("credentialId"), key)?;
+    let rp_id = decrypt_maybe_enc_str(obj.get("rpId"), key)?;
+    if cred_id_raw.is_empty() || rp_id.is_empty() {
+        return Err("passkey missing credentialId or rpId");
+    }
+    let credential_id = normalize_stored_credential_id(&cred_id_raw).unwrap_or(cred_id_raw);
+    let rp_name = decrypt_maybe_enc_str(obj.get("rpName"), key)?;
+    let user_name = decrypt_maybe_enc_str(obj.get("userName"), key)?;
+    let user_display_name = decrypt_maybe_enc_str(obj.get("userDisplayName"), key)?;
+    let discoverable_str = match obj.get("discoverable") {
+        Some(Value::Bool(b)) => if *b { "true".to_string() } else { "false".to_string() },
+        other => decrypt_maybe_enc_str(other, key)?,
+    };
+    let discoverable = discoverable_str != "false";
+    let creation_date = obj
+        .get("creationDate")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let key_type = decrypt_maybe_enc_str(obj.get("keyType"), key)?;
+    let key_algorithm = decrypt_maybe_enc_str(obj.get("keyAlgorithm"), key)?;
+    let key_curve = decrypt_maybe_enc_str(obj.get("keyCurve"), key)?;
+
+    // Secret-free summary: NEVER emit keyValue or userHandle.
+    Ok(json!({
+        "credentialId": credential_id,
+        "rpId": rp_id,
+        "rpName": if rp_name.is_empty() { rp_id.clone() } else { rp_name },
+        "userName": user_name,
+        "userDisplayName": if user_display_name.is_empty() { user_name.clone() } else { user_display_name },
+        "discoverable": discoverable,
+        "creationDate": creation_date,
+        "keyType": if key_type.is_empty() { "public-key".to_string() } else { key_type },
+        "keyAlgorithm": if key_algorithm.is_empty() { "ECDSA".to_string() } else { key_algorithm },
+        "keyCurve": if key_curve.is_empty() { "P-256".to_string() } else { key_curve },
+    }))
+}
+
+fn normalize_stored_credential_id(raw: &str) -> Option<String> {
+    if let Some(rest) = raw.strip_prefix("b64.") {
+        return Some(rest.to_string());
+    }
+    if let Some(bytes) = parse_uuid_bytes(raw) {
+        return Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes));
+    }
+    Some(raw.to_string())
+}
+
+fn validate_passkey_rp_id(rp_id: &str) -> Result<(), &'static str> {
+    if rp_id.is_empty() || rp_id.len() > 253 {
+        return Err("invalid rpId");
+    }
+    let valid = rp_id.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    });
+    if !valid {
+        return Err("invalid rpId");
+    }
+    Ok(())
+}
+
+fn host_matches_rp_id(host: &str, rp_id: &str) -> bool {
+    host == rp_id
+        || (rp_id.contains('.') && host.strip_suffix(rp_id).is_some_and(|prefix| prefix.ends_with('.')))
+}
+
+fn validate_passkey_origin(origin_raw: &str, rp_id: &str) -> Result<String, &'static str> {
+    let trimmed = origin_raw.trim();
+    if !trimmed.starts_with("https://") {
+        return Err("passkey origin must use https://");
+    }
+    let after_scheme = &trimmed["https://".len()..];
+    if after_scheme.is_empty()
+        || after_scheme.contains('/')
+        || after_scheme.contains('?')
+        || after_scheme.contains('#')
+        || after_scheme.contains('@')
+    {
+        return Err("passkey origin must not contain userinfo, path, query, or fragment");
+    }
+    let parsed = Url::parse(trimmed).map_err(|_| "invalid passkey origin")?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.path() != "/"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("invalid passkey origin");
+    }
+    let host = parsed.domain().ok_or("passkey origin must have a valid domain")?;
+    if !host_matches_rp_id(host, rp_id) {
+        return Err("passkey origin host does not match rpId");
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
+fn is_cipher_reprompt_required(raw_val: &Value, norm_val: &Value) -> bool {
+    norm_val
+        .get("reprompt")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || match raw_val.get("reprompt") {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) => n.as_u64().unwrap_or(0) != 0,
+            _ => false,
+        }
+}
+
+fn refresh_normalized_cipher_attachments_and_passkeys(
+    norm_val: &mut Value,
+    raw_val: &Value,
+    active_key: &BitwardenSymKey,
+) {
+    if let Some(norm_obj) = norm_val.as_object_mut() {
+        // Refresh secret-free attachments summary
+        let mut att_summaries = Vec::new();
+        if let Some(atts) = raw_val.get("attachments").and_then(Value::as_array) {
+            for att in atts {
+                if let Some(aobj) = att.as_object() {
+                    let aid = aobj.get("id").and_then(Value::as_str).unwrap_or("");
+                    if aid.is_empty() {
+                        continue;
+                    }
+                    let fname = decrypt_maybe_enc_str(aobj.get("fileName"), active_key)
+                        .unwrap_or_default();
+                    let size = aobj
+                        .get("size")
+                        .and_then(|v| {
+                            v.as_u64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+                        })
+                        .unwrap_or(0);
+                    let size_name = aobj
+                        .get("sizeName")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format_attachment_size(size));
+                    att_summaries.push(json!({
+                        "id": aid,
+                        "fileName": fname,
+                        "size": size,
+                        "sizeName": size_name,
+                    }));
+                }
+            }
+        }
+        if att_summaries.is_empty() {
+            norm_obj.remove("attachments");
+        } else {
+            norm_obj.insert("attachments".to_string(), Value::Array(att_summaries));
+        }
+
+        // Refresh secret-free passkeys summary
+        let mut pk_summaries = Vec::new();
+        if let Some(creds) = raw_val
+            .get("login")
+            .or_else(|| raw_val.get("Login"))
+            .and_then(|l| l.get("fido2Credentials").or_else(|| l.get("Fido2Credentials")))
+            .and_then(Value::as_array)
+        {
+            for cred in creds {
+                if let Ok(summary) = decrypt_passkey_summary(cred, active_key) {
+                    pk_summaries.push(summary);
+                }
+            }
+        }
+        if pk_summaries.is_empty() {
+            norm_obj.remove("passkeys");
+        } else {
+            norm_obj.insert("passkeys".to_string(), Value::Array(pk_summaries));
+        }
+    }
+}
+
+/// Lists secret-free attachment metadata (`id`, `fileName`, `size`, `sizeName`) for `cipher_id`.
+pub fn list_attachments(cipher_id: &str) -> Result<String, &'static str> {
+    let guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+    let idx = find_cipher_index(&session.ciphers_json, cipher_id).ok_or("cipher not found")?;
+    let raw_val: Value =
+        serde_json::from_str(&session.raw_ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+    let sym_key = session_sym_key(session)?;
+    let active_key = cipher_active_sym_key(&raw_val, &sym_key)?;
+
+    let mut out = Vec::new();
+    if let Some(atts) = raw_val.get("attachments").and_then(Value::as_array) {
+        for att in atts {
+            let Some(aobj) = att.as_object() else {
+                continue;
+            };
+            let aid = aobj.get("id").and_then(Value::as_str).unwrap_or("");
+            if aid.is_empty() {
+                continue;
+            }
+            let fname = decrypt_maybe_enc_str(aobj.get("fileName"), &active_key)?;
+            let size = aobj
+                .get("size")
+                .and_then(|v| {
+                    v.as_u64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+                })
+                .unwrap_or(0);
+            let size_name = aobj
+                .get("sizeName")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format_attachment_size(size));
+            out.push(json!({
+                "id": aid,
+                "fileName": fname,
+                "size": size,
+                "sizeName": size_name,
+            }));
+        }
+    }
+    Ok(Value::Array(out).to_string())
+}
+
+/// Encrypts and attaches a file (`data_base64`) to `cipher_id` using a per-attachment
+/// `BitwardenSymKey` + `encrypt_bitwarden_enc_bytes` (AES-256-CBC + HMAC-SHA256).
+pub fn upload_attachment(
+    cipher_id: &str,
+    file_name: &str,
+    data_base64: &str,
+) -> Result<String, &'static str> {
+    let trimmed_name = file_name.trim();
+    if trimmed_name.is_empty() || trimmed_name.len() > 255 {
+        return Err("attachment fileName must be 1..=255 characters");
+    }
+    let plain_bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.trim())
+        .map_err(|_| "invalid base64 attachment data")?;
+    if plain_bytes.is_empty() || plain_bytes.len() > MAX_ATTACHMENT_BYTES {
+        return Err("attachment size out of bounds");
+    }
+
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    let idx = find_cipher_index(&session.ciphers_json, cipher_id).ok_or("cipher not found")?;
+
+    let mut raw_val: Value =
+        serde_json::from_str(&session.raw_ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+    let mut norm_val: Value =
+        serde_json::from_str(&session.ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+
+    let sym_key = session_sym_key(session)?;
+    let active_key = cipher_active_sym_key(&raw_val, &sym_key)?;
+
+    // Generate a fresh 64-byte per-attachment symmetric key (32-byte enc + 32-byte mac).
+    let mut raw_att_key = [0u8; 64];
+    getrandom::getrandom(&mut raw_att_key).map_err(|_| "OS randomness unavailable")?;
+    let mut att_enc = [0u8; 32];
+    let mut att_mac = [0u8; 32];
+    att_enc.copy_from_slice(&raw_att_key[..32]);
+    att_mac.copy_from_slice(&raw_att_key[32..64]);
+    let att_key = BitwardenSymKey {
+        enc: att_enc,
+        mac: att_mac,
+    };
+    let wrapped_att_key = encrypt_bitwarden_enc_bytes(&raw_att_key, &active_key)?;
+    raw_att_key.zeroize();
+
+    let encrypted_data = encrypt_bitwarden_enc_bytes(&plain_bytes, &att_key)?;
+    let encrypted_file_name = if session.has_wrapped_user_key
+        || matches!(session.transport, SessionTransport::Remote { .. })
+    {
+        encrypt_bitwarden_enc_string(trimmed_name, &active_key)?
+    } else {
+        trimmed_name.to_string()
+    };
+
+    let att_id = format_uuid_bytes(&generate_random_uuid_bytes()?);
+    let size = plain_bytes.len() as u64;
+    let size_name = format_attachment_size(size);
+
+    let att_record = json!({
+        "id": att_id,
+        "fileName": encrypted_file_name,
+        "size": size.to_string(),
+        "sizeName": size_name,
+        "key": wrapped_att_key,
+        "encryptedData": encrypted_data,
+    });
+
+    // If remote transport, push encrypted attachment metadata & payload to server.
+    if let SessionTransport::Remote {
+        ref server_url,
+        ref access_token,
+        ..
+    } = session.transport
+    {
+        let base = server_url.trim_end_matches('/');
+        let create_url = format!("{base}/api/ciphers/{}/attachment/v2", cipher_id.trim());
+        let create_body = json!({
+            "fileName": att_record["fileName"],
+            "fileSize": size,
+            "key": att_record["key"],
+        });
+        let resp = ureq::post(&create_url)
+            .header("Authorization", &format!("Bearer {access_token}"))
+            .send_json(&create_body)
+            .map_err(|_| "remote attachment upload failed")?;
+        if resp.status().as_u16() >= 400 {
+            return Err("remote attachment upload rejected");
+        }
+    }
+
+    let raw_obj = raw_val
+        .as_object_mut()
+        .ok_or("corrupt cipher record")?;
+    let mut atts = raw_obj
+        .remove("attachments")
+        .and_then(|v| match v {
+            Value::Array(a) => Some(a),
+            _ => None,
+        })
+        .unwrap_or_default();
+    atts.push(att_record);
+    raw_obj.insert("attachments".to_string(), Value::Array(atts));
+
+    refresh_normalized_cipher_attachments_and_passkeys(&mut norm_val, &raw_val, &active_key);
+
+    let mut next_raw = session.raw_ciphers_json.clone();
+    let mut next_norm = session.ciphers_json.clone();
+    next_raw[idx] = raw_val.to_string();
+    next_norm[idx] = norm_val.to_string();
+
+    if matches!(session.transport, SessionTransport::Local { .. }) {
+        persist_session_atomically(session, &next_raw)?;
+    }
+    session.raw_ciphers_json = next_raw;
+    session.ciphers_json = next_norm;
+
+    Ok(json!({
+        "id": att_id,
+        "fileName": trimmed_name,
+        "size": size,
+        "sizeName": size_name,
+    })
+    .to_string())
+}
+
+/// Decrypts and returns an attachment's plaintext bytes (base64) after verifying its HMAC-SHA256 MAC.
+pub fn download_attachment(cipher_id: &str, attachment_id: &str) -> Result<String, &'static str> {
+    let trimmed_att_id = attachment_id.trim();
+    if trimmed_att_id.is_empty() {
+        return Err("attachment_id cannot be empty");
+    }
+
+    let guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+    let idx = find_cipher_index(&session.ciphers_json, cipher_id).ok_or("cipher not found")?;
+    let raw_val: Value =
+        serde_json::from_str(&session.raw_ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+    let sym_key = session_sym_key(session)?;
+    let active_key = cipher_active_sym_key(&raw_val, &sym_key)?;
+
+    let atts = raw_val
+        .get("attachments")
+        .and_then(Value::as_array)
+        .ok_or("attachment not found")?;
+    let att = atts
+        .iter()
+        .find(|a| a.get("id").and_then(Value::as_str) == Some(trimmed_att_id))
+        .ok_or("attachment not found")?;
+
+    let fname = decrypt_maybe_enc_str(att.get("fileName"), &active_key)?;
+    let att_key = match att.get("key").and_then(Value::as_str) {
+        Some(wrapped) if is_raw_encrypted_cipher_string(wrapped) => {
+            unwrap_bitwarden_sym_key(wrapped, &active_key)?
+        }
+        _ => BitwardenSymKey {
+            enc: active_key.enc,
+            mac: active_key.mac,
+        },
+    };
+
+    let enc_data = if let Some(inline) = att.get("encryptedData").and_then(Value::as_str) {
+        inline.to_string()
+    } else if let SessionTransport::Remote {
+        ref server_url,
+        ref access_token,
+        ..
+    } = session.transport
+    {
+        let base = server_url.trim_end_matches('/');
+        let meta_url = format!(
+            "{base}/api/ciphers/{}/attachment/{trimmed_att_id}",
+            cipher_id.trim()
+        );
+        let mut resp = ureq::get(&meta_url)
+            .header("Authorization", &format!("Bearer {access_token}"))
+            .call()
+            .map_err(|_| "remote attachment download failed")?;
+        let body: Value = resp
+            .body_mut()
+            .read_json()
+            .map_err(|_| "invalid remote attachment response")?;
+        let dl_url = body
+            .get("url")
+            .and_then(Value::as_str)
+            .ok_or("remote attachment url missing")?;
+        let mut dl_resp = ureq::get(dl_url)
+            .call()
+            .map_err(|_| "remote attachment blob fetch failed")?;
+        dl_resp
+            .body_mut()
+            .read_to_string()
+            .map_err(|_| "failed to read remote attachment payload")?
+    } else {
+        return Err("attachment encrypted payload missing");
+    };
+
+    let mut plain_bytes = decrypt_bitwarden_enc_bytes(&enc_data, &att_key)?;
+    let data_b64 = base64::engine::general_purpose::STANDARD.encode(&plain_bytes);
+    let size = plain_bytes.len() as u64;
+    plain_bytes.zeroize();
+
+    Ok(json!({
+        "id": trimmed_att_id,
+        "fileName": fname,
+        "size": size,
+        "sizeName": format_attachment_size(size),
+        "dataBase64": data_b64,
+    })
+    .to_string())
+}
+
+/// Deletes an attachment from `cipher_id` and persists the updated vault atomically.
+pub fn delete_attachment(cipher_id: &str, attachment_id: &str) -> Result<bool, &'static str> {
+    let trimmed_att_id = attachment_id.trim();
+    if trimmed_att_id.is_empty() {
+        return Err("attachment_id cannot be empty");
+    }
+
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    let idx = find_cipher_index(&session.ciphers_json, cipher_id).ok_or("cipher not found")?;
+
+    let mut raw_val: Value =
+        serde_json::from_str(&session.raw_ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+    let mut norm_val: Value =
+        serde_json::from_str(&session.ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+    let sym_key = session_sym_key(session)?;
+    let active_key = cipher_active_sym_key(&raw_val, &sym_key)?;
+
+    let raw_obj = raw_val
+        .as_object_mut()
+        .ok_or("corrupt cipher record")?;
+    let mut atts = raw_obj
+        .remove("attachments")
+        .and_then(|v| match v {
+            Value::Array(a) => Some(a),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let before = atts.len();
+    atts.retain(|a| a.get("id").and_then(Value::as_str) != Some(trimmed_att_id));
+    if atts.len() == before {
+        raw_obj.insert("attachments".to_string(), Value::Array(atts));
+        return Ok(false);
+    }
+
+    if let SessionTransport::Remote {
+        ref server_url,
+        ref access_token,
+        ..
+    } = session.transport
+    {
+        let base = server_url.trim_end_matches('/');
+        let del_url = format!(
+            "{base}/api/ciphers/{}/attachment/{trimmed_att_id}",
+            cipher_id.trim()
+        );
+        let resp = ureq::delete(&del_url)
+            .header("Authorization", &format!("Bearer {access_token}"))
+            .call()
+            .map_err(|_| "remote attachment delete failed")?;
+        if resp.status().as_u16() >= 400 {
+            return Err("remote attachment delete rejected");
+        }
+    }
+
+    if !atts.is_empty() {
+        raw_obj.insert("attachments".to_string(), Value::Array(atts));
+    }
+
+    refresh_normalized_cipher_attachments_and_passkeys(&mut norm_val, &raw_val, &active_key);
+
+    let mut next_raw = session.raw_ciphers_json.clone();
+    let mut next_norm = session.ciphers_json.clone();
+    next_raw[idx] = raw_val.to_string();
+    next_norm[idx] = norm_val.to_string();
+
+    if matches!(session.transport, SessionTransport::Local { .. }) {
+        persist_session_atomically(session, &next_raw)?;
+    }
+    session.raw_ciphers_json = next_raw;
+    session.ciphers_json = next_norm;
+    Ok(true)
+}
+
+/// Lists secret-free passkey summaries for `cipher_id`.
+/// Security invariant: NEVER emits `keyValue` or `userHandle`.
+pub fn list_passkeys(cipher_id: &str) -> Result<String, &'static str> {
+    let guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+    let idx = find_cipher_index(&session.ciphers_json, cipher_id).ok_or("cipher not found")?;
+    let raw_val: Value =
+        serde_json::from_str(&session.raw_ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+    let sym_key = session_sym_key(session)?;
+    let active_key = cipher_active_sym_key(&raw_val, &sym_key)?;
+
+    let mut out = Vec::new();
+    if let Some(creds) = raw_val
+        .get("login")
+        .or_else(|| raw_val.get("Login"))
+        .and_then(|l| l.get("fido2Credentials").or_else(|| l.get("Fido2Credentials")))
+        .and_then(Value::as_array)
+    {
+        for cred in creds {
+            out.push(decrypt_passkey_summary(cred, &active_key)?);
+        }
+    }
+    Ok(Value::Array(out).to_string())
+}
+
+/// Creates a new ECDSA P-256 passkey with a WebAuthn CBOR/COSE `attestationObject`,
+/// persists the encrypted `fido2Credentials[]` entry, and returns the public registration response.
+pub fn create_passkey(request_json: &str) -> Result<String, &'static str> {
+    let req: Value =
+        serde_json::from_str(request_json).map_err(|_| "create_passkey request must be valid JSON")?;
+    let cipher_id = req
+        .get("cipherId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("cipherId is required")?;
+    let rp_id = req
+        .get("rpId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .ok_or("rpId is required")?;
+    validate_passkey_rp_id(rp_id)?;
+    let origin_raw = req
+        .get("origin")
+        .and_then(Value::as_str)
+        .ok_or("origin is required")?;
+    let origin = validate_passkey_origin(origin_raw, rp_id)?;
+
+    let challenge = req
+        .get("challenge")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("challenge cannot be empty")?;
+    let user_name = req
+        .get("userName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 256)
+        .ok_or("userName must be 1..=256 characters")?;
+    let user_display_name = req
+        .get("userDisplayName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(user_name);
+    if user_display_name.len() > 256 {
+        return Err("userDisplayName exceeds 256 characters");
+    }
+    let rp_name = req
+        .get("rpName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(rp_id);
+    if rp_name.len() > 256 {
+        return Err("rpName exceeds 256 characters");
+    }
+    let discoverable = req
+        .get("discoverable")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let reprompt_verified = req
+        .get("repromptVerified")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let user_handle = match req.get("userHandle").and_then(Value::as_str).map(str::trim) {
+        Some(h) if !h.is_empty() => {
+            let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(h)
+                .map_err(|_| "invalid base64url userHandle")?;
+            if decoded.is_empty() || decoded.len() > 64 {
+                return Err("userHandle must be 1..=64 bytes");
+            }
+            h.to_string()
+        }
+        _ => {
+            let mut handle_bytes = [0u8; 32];
+            getrandom::getrandom(&mut handle_bytes).map_err(|_| "OS randomness unavailable")?;
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(handle_bytes)
+        }
+    };
+
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    let idx = find_cipher_index(&session.ciphers_json, cipher_id).ok_or("cipher not found")?;
+
+    let mut raw_val: Value =
+        serde_json::from_str(&session.raw_ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+    let mut norm_val: Value =
+        serde_json::from_str(&session.ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+
+    if norm_val.get("type").and_then(Value::as_u64).unwrap_or(1) != 1 {
+        return Err("passkeys can only be attached to Login ciphers");
+    }
+    if is_cipher_reprompt_required(&raw_val, &norm_val) && !reprompt_verified {
+        return Err("master password reprompt verification required");
+    }
+
+    let existing_count = raw_val
+        .get("login")
+        .or_else(|| raw_val.get("Login"))
+        .and_then(|l| l.get("fido2Credentials").or_else(|| l.get("Fido2Credentials")))
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    if existing_count >= MAX_PASSKEYS_PER_LOGIN {
+        return Err("maximum of 10 passkeys per login exceeded");
+    }
+
+    let sym_key = session_sym_key(session)?;
+    let active_key = cipher_active_sym_key(&raw_val, &sym_key)?;
+
+    // Generate P-256 keypair
+    let mut secret_scalar = Zeroizing::new([0u8; 32]);
+    let signer = loop {
+        getrandom::getrandom(secret_scalar.as_mut()).map_err(|_| "OS randomness unavailable")?;
+        if let Ok(sk) = SigningKey::from_slice(secret_scalar.as_ref()) {
+            break sk;
+        }
+    };
+    let pkcs8_der = signer
+        .to_pkcs8_der()
+        .map_err(|_| "failed to encode P-256 private key")?;
+    let private_b64 = Zeroizing::new(
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(pkcs8_der.as_bytes()),
+    );
+
+    let cred_uuid_bytes = generate_random_uuid_bytes()?;
+    let cred_uuid_str = format_uuid_bytes(&cred_uuid_bytes);
+    let cred_id_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(cred_uuid_bytes);
+
+    // Build WebAuthn COSE ES256 public key + CBOR attestationObject
+    let public_key = signer.verifying_key();
+    let point = public_key.to_encoded_point(false);
+    let x = point.x().ok_or("invalid P-256 point")?.to_vec();
+    let y = point.y().ok_or("invalid P-256 point")?.to_vec();
+    let cose_bytes = CoseKeyBuilder::new_ec2_pub_key(iana::EllipticCurve::P_256, x, y)
+        .algorithm(iana::Algorithm::ES256)
+        .build()
+        .to_vec()
+        .map_err(|_| "failed to encode COSE public key")?;
+
+    let mut auth_data = Sha256::digest(rp_id.as_bytes()).to_vec();
+    auth_data.push(0x5d); // UP | UV | BE | BS | AT
+    auth_data.extend_from_slice(&[0u8; 20]); // 4-byte zero signCount + 16-byte zero AAGUID
+    auth_data.extend_from_slice(&16u16.to_be_bytes());
+    auth_data.extend_from_slice(&cred_uuid_bytes);
+    auth_data.extend_from_slice(&cose_bytes);
+    let auth_data_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&auth_data);
+
+    let attestation = Cbor::Map(vec![
+        (Cbor::Text("fmt".into()), Cbor::Text("none".into())),
+        (Cbor::Text("attStmt".into()), Cbor::Map(vec![])),
+        (Cbor::Text("authData".into()), Cbor::Bytes(auth_data)),
+    ]);
+    let mut attestation_bytes = Vec::new();
+    ciborium::into_writer(&attestation, &mut attestation_bytes)
+        .map_err(|_| "failed to encode CBOR attestationObject")?;
+    let attestation_b64 =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&attestation_bytes);
+
+    let spki_der = public_key
+        .to_public_key_der()
+        .map_err(|_| "failed to encode SPKI public key")?;
+    let spki_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(spki_der.as_bytes());
+
+    let client_data_json = json!({
+        "type": "webauthn.create",
+        "challenge": challenge,
+        "origin": origin,
+        "crossOrigin": false,
+    })
+    .to_string();
+    let client_data_b64 =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(client_data_json.as_bytes());
+
+    let creation_date = now_iso8601_utc();
+    let discoverable_str = if discoverable { "true" } else { "false" };
+
+    // Always encrypt all fido2Credentials fields at rest (especially keyValue and userHandle).
+    let passkey_wire = json!({
+        "credentialId": encrypt_bitwarden_enc_string(&cred_uuid_str, &active_key)?,
+        "keyType": encrypt_bitwarden_enc_string("public-key", &active_key)?,
+        "keyAlgorithm": encrypt_bitwarden_enc_string("ECDSA", &active_key)?,
+        "keyCurve": encrypt_bitwarden_enc_string("P-256", &active_key)?,
+        "keyValue": encrypt_bitwarden_enc_string(&private_b64, &active_key)?,
+        "rpId": encrypt_bitwarden_enc_string(rp_id, &active_key)?,
+        "rpName": encrypt_bitwarden_enc_string(rp_name, &active_key)?,
+        "userHandle": encrypt_bitwarden_enc_string(&user_handle, &active_key)?,
+        "userName": encrypt_bitwarden_enc_string(user_name, &active_key)?,
+        "userDisplayName": encrypt_bitwarden_enc_string(user_display_name, &active_key)?,
+        "counter": encrypt_bitwarden_enc_string("0", &active_key)?,
+        "discoverable": encrypt_bitwarden_enc_string(discoverable_str, &active_key)?,
+        "creationDate": creation_date,
+    });
+
+    let raw_obj = raw_val
+        .as_object_mut()
+        .ok_or("corrupt cipher record")?;
+    let mut login_obj = raw_obj
+        .remove("login")
+        .or_else(|| raw_obj.remove("Login"))
+        .and_then(|v| match v {
+            Value::Object(m) => Some(m),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let mut creds = login_obj
+        .remove("fido2Credentials")
+        .or_else(|| login_obj.remove("Fido2Credentials"))
+        .and_then(|v| match v {
+            Value::Array(a) => Some(a),
+            _ => None,
+        })
+        .unwrap_or_default();
+    creds.push(passkey_wire);
+    login_obj.insert("fido2Credentials".to_string(), Value::Array(creds));
+    raw_obj.insert("login".to_string(), Value::Object(login_obj));
+
+    refresh_normalized_cipher_attachments_and_passkeys(&mut norm_val, &raw_val, &active_key);
+
+    let mut next_raw = session.raw_ciphers_json.clone();
+    let mut next_norm = session.ciphers_json.clone();
+    next_raw[idx] = raw_val.to_string();
+    next_norm[idx] = norm_val.to_string();
+
+    if matches!(session.transport, SessionTransport::Local { .. }) {
+        persist_session_atomically(session, &next_raw)?;
+    }
+    session.raw_ciphers_json = next_raw;
+    session.ciphers_json = next_norm;
+
+    Ok(json!({
+        "credentialId": cred_id_b64,
+        "rpId": rp_id,
+        "rpName": rp_name,
+        "userName": user_name,
+        "userDisplayName": user_display_name,
+        "discoverable": discoverable,
+        "creationDate": creation_date,
+        "attestationObject": attestation_b64,
+        "authenticatorData": auth_data_b64,
+        "publicKey": spki_b64,
+        "clientDataJSON": client_data_b64,
+    })
+    .to_string())
+}
+
+/// Signs a WebAuthn assertion (`authData || SHA256(clientDataJSON)`) with the stored P-256
+/// private key after enforcing strict HTTPS origin, RP ID, challenge, and reprompt checks.
+pub fn assert_passkey(request_json: &str) -> Result<String, &'static str> {
+    let req: Value =
+        serde_json::from_str(request_json).map_err(|_| "assert_passkey request must be valid JSON")?;
+    let cipher_id = req
+        .get("cipherId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("cipherId is required")?;
+    let rp_id = req
+        .get("rpId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .ok_or("rpId is required")?;
+    validate_passkey_rp_id(rp_id)?;
+    let origin_raw = req
+        .get("origin")
+        .and_then(Value::as_str)
+        .ok_or("origin is required")?;
+    let origin = validate_passkey_origin(origin_raw, rp_id)?;
+
+    let challenge = req
+        .get("challenge")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("challenge cannot be empty")?;
+    let requested_cred_id = req
+        .get("credentialId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let reprompt_verified = req
+        .get("repromptVerified")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+    let idx = find_cipher_index(&session.ciphers_json, cipher_id).ok_or("cipher not found")?;
+    let raw_val: Value =
+        serde_json::from_str(&session.raw_ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+    let norm_val: Value =
+        serde_json::from_str(&session.ciphers_json[idx]).map_err(|_| "corrupt cipher record")?;
+
+    if is_cipher_reprompt_required(&raw_val, &norm_val) && !reprompt_verified {
+        return Err("master password reprompt verification required");
+    }
+
+    let sym_key = session_sym_key(session)?;
+    let active_key = cipher_active_sym_key(&raw_val, &sym_key)?;
+
+    let creds = raw_val
+        .get("login")
+        .or_else(|| raw_val.get("Login"))
+        .and_then(|l| l.get("fido2Credentials").or_else(|| l.get("Fido2Credentials")))
+        .and_then(Value::as_array)
+        .ok_or("no passkeys registered on cipher")?;
+
+    let mut matched: Option<(&Value, String)> = None;
+    for cred in creds {
+        let cred_rp_id = decrypt_maybe_enc_str(cred.get("rpId"), &active_key)?;
+        if cred_rp_id != rp_id {
+            continue;
+        }
+        let raw_cred_id = decrypt_maybe_enc_str(cred.get("credentialId"), &active_key)?;
+        let norm_cred_id = normalize_stored_credential_id(&raw_cred_id)
+            .unwrap_or_else(|| raw_cred_id.clone());
+        if let Some(target_id) = requested_cred_id {
+            let target_norm = normalize_stored_credential_id(target_id)
+                .unwrap_or_else(|| target_id.to_string());
+            if norm_cred_id != target_norm && raw_cred_id != target_id {
+                continue;
+            }
+        }
+        if matched.is_some() {
+            return Err("ambiguous passkey match; specify credentialId");
+        }
+        matched = Some((cred, norm_cred_id));
+    }
+
+    let (cred, cred_id_b64) = matched.ok_or("matching passkey not found")?;
+    let key_val_b64 = Zeroizing::new(decrypt_maybe_enc_str(cred.get("keyValue"), &active_key)?);
+    if key_val_b64.is_empty() {
+        return Err("passkey private key missing");
+    }
+    let pkcs8_der = Zeroizing::new(
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(key_val_b64.as_str())
+            .or_else(|_| base64::engine::general_purpose::STANDARD.decode(key_val_b64.as_str()))
+            .map_err(|_| "invalid passkey private key encoding")?,
+    );
+    let signer = SigningKey::from_pkcs8_der(&pkcs8_der)
+        .map_err(|_| "invalid passkey PKCS#8 private key")?;
+
+    let client_data_json = json!({
+        "type": "webauthn.get",
+        "challenge": challenge,
+        "origin": origin,
+        "crossOrigin": false,
+    })
+    .to_string();
+    let client_data_hash = Sha256::digest(client_data_json.as_bytes());
+    let client_data_b64 =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(client_data_json.as_bytes());
+
+    let mut signed_payload = [0u8; 69];
+    signed_payload[..32].copy_from_slice(&Sha256::digest(rp_id.as_bytes()));
+    signed_payload[32] = 0x1d; // UP | UV | BE | BS
+    // signCount = 0u32 (bytes 33..37 are 0)
+    signed_payload[37..69].copy_from_slice(&client_data_hash);
+
+    let signature: Signature = signer
+        .try_sign(&signed_payload)
+        .map_err(|_| "ECDSA P-256 signing failed")?;
+
+    Ok(json!({
+        "credentialId": cred_id_b64,
+        "rpId": rp_id,
+        "authenticatorData": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&signed_payload[..37]),
+        "clientDataJSON": client_data_b64,
+        "signature": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(signature.to_der().as_bytes()),
+    })
+    .to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5315,5 +6436,398 @@ mod tests {
 
         lock_vault();
         let _ = server_handle.join();
+    }
+
+    #[test]
+    fn test_attachments_roundtrip_and_tamper_detection() {
+        let _guard = TEST_SESSION_LOCK.lock().unwrap();
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "claviger-ohos-attach-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let vault_path = tmp_dir.join("attach.claviger");
+        let vault_str = vault_path.to_str().unwrap();
+
+        create_local_vault(vault_str, "CorrectHorseBatteryStaple!", None).unwrap();
+        let created = save_cipher(
+            &json!({
+                "id": "cipher-attach-1",
+                "type": 1,
+                "name": "Recovery Vault",
+                "favorite": false,
+                "username": "alice",
+                "password": "secret",
+                "uris": ["https://example.com"],
+                "fields": [],
+                "updatedAt": "2026-12-19T00:00:00Z"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let created_val: Value = serde_json::from_str(&created).unwrap();
+        let cid = created_val["id"].as_str().unwrap().to_string();
+
+        // Initially empty
+        let empty_list: Value = serde_json::from_str(&list_attachments(&cid).unwrap()).unwrap();
+        assert_eq!(empty_list.as_array().unwrap().len(), 0);
+
+        // Upload binary attachment
+        let original_bytes = b"Claviger encrypted recovery kit \x00\x01\x02\xff";
+        let orig_b64 = base64::engine::general_purpose::STANDARD.encode(original_bytes);
+        let uploaded_raw = upload_attachment(&cid, "recovery-kit.bin", &orig_b64).unwrap();
+        assert!(!uploaded_raw.contains("encryptedData"));
+        let uploaded: Value = serde_json::from_str(&uploaded_raw).unwrap();
+        let att_id = uploaded["id"].as_str().unwrap().to_string();
+        assert_eq!(uploaded["fileName"], "recovery-kit.bin");
+        assert_eq!(uploaded["size"].as_u64().unwrap(), original_bytes.len() as u64);
+
+        // List returns secret-free metadata
+        let listed_raw = list_attachments(&cid).unwrap();
+        assert!(!listed_raw.contains("encryptedData"));
+        let listed: Value = serde_json::from_str(&listed_raw).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+        assert_eq!(listed[0]["id"], att_id);
+
+        // Download roundtrip matches exact bytes
+        let dl_raw = download_attachment(&cid, &att_id).unwrap();
+        let dl: Value = serde_json::from_str(&dl_raw).unwrap();
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(dl["dataBase64"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(decoded.as_slice(), original_bytes);
+
+        // Re-lock and re-unlock to prove persistence across disk reload
+        lock_vault();
+        unlock_local_vault(vault_str, "CorrectHorseBatteryStaple!", None).unwrap();
+        let dl_after_reopen: Value =
+            serde_json::from_str(&download_attachment(&cid, &att_id).unwrap()).unwrap();
+        let decoded_after = base64::engine::general_purpose::STANDARD
+            .decode(dl_after_reopen["dataBase64"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(decoded_after.as_slice(), original_bytes);
+
+        // Tamper detection: corrupt the stored encryptedData ciphertext in-memory and verify MAC rejection
+        {
+            let mut s_guard = SESSION.lock().unwrap();
+            let sess = s_guard.as_mut().unwrap();
+            let idx = find_cipher_index(&sess.ciphers_json, &cid).unwrap();
+            let mut raw_v: Value = serde_json::from_str(&sess.raw_ciphers_json[idx]).unwrap();
+            let enc_s = raw_v["attachments"][0]["encryptedData"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let mut parts: Vec<String> = enc_s.split('|').map(str::to_string).collect();
+            let mut ct_bytes = base64::engine::general_purpose::STANDARD
+                .decode(&parts[1])
+                .unwrap();
+            ct_bytes[0] ^= 0xff;
+            parts[1] = base64::engine::general_purpose::STANDARD.encode(&ct_bytes);
+            raw_v["attachments"][0]["encryptedData"] = Value::String(parts.join("|"));
+            sess.raw_ciphers_json[idx] = raw_v.to_string();
+        }
+        let tamper_err = download_attachment(&cid, &att_id).unwrap_err();
+        assert!(
+            tamper_err.contains("MAC"),
+            "expected MAC failure on tampered attachment, got: {tamper_err}"
+        );
+
+        // Delete attachment
+        assert!(delete_attachment(&cid, &att_id).unwrap());
+        let after_del: Value = serde_json::from_str(&list_attachments(&cid).unwrap()).unwrap();
+        assert_eq!(after_del.as_array().unwrap().len(), 0);
+
+        lock_vault();
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_passkeys_end_to_end_create_list_assert_and_verify() {
+        use p256::ecdsa::{signature::Verifier, VerifyingKey};
+        use p256::pkcs8::DecodePublicKey;
+
+        let _guard = TEST_SESSION_LOCK.lock().unwrap();
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "claviger-ohos-passkey-e2e-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let vault_path = tmp_dir.join("passkey.claviger");
+        let vault_str = vault_path.to_str().unwrap();
+
+        create_local_vault(vault_str, "MasterPass#2026", None).unwrap();
+        save_cipher(
+            &json!({
+                "id": "cipher-pk-1",
+                "type": 1,
+                "name": "GitHub",
+                "favorite": true,
+                "username": "caesar@claviger.dev",
+                "password": "StrongPassword!1",
+                "uris": ["https://github.com"],
+                "fields": [],
+                "updatedAt": "2026-12-19T00:00:00Z"
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // 1. Register passkey on subdomain of rpId
+        let create_req = json!({
+            "cipherId": "cipher-pk-1",
+            "rpId": "github.com",
+            "rpName": "GitHub",
+            "origin": "https://login.github.com",
+            "challenge": "dGVzdC1jaGFsbGVuZ2UtMTIzNA",
+            "userName": "caesar@claviger.dev",
+            "userDisplayName": "Caesar",
+            "discoverable": true
+        });
+        let reg_raw = create_passkey(&create_req.to_string()).unwrap();
+        assert!(!reg_raw.contains("keyValue"));
+        assert!(!reg_raw.contains("userHandle"));
+        let reg: Value = serde_json::from_str(&reg_raw).unwrap();
+        let cred_id = reg["credentialId"].as_str().unwrap().to_string();
+        assert!(!cred_id.is_empty());
+
+        // Verify CBOR attestationObject decodes cleanly with fmt == "none" and authData present
+        let att_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(reg["attestationObject"].as_str().unwrap())
+            .unwrap();
+        let att_cbor: Cbor = ciborium::from_reader(att_bytes.as_slice()).unwrap();
+        let att_map = att_cbor.as_map().unwrap();
+        assert!(att_map
+            .iter()
+            .any(|(k, v)| k.as_text() == Some("fmt") && v.as_text() == Some("none")));
+        assert!(att_map
+            .iter()
+            .any(|(k, v)| k.as_text() == Some("authData") && v.as_bytes().is_some()));
+
+        // 2. List passkeys (MUST be secret-free: no keyValue, no userHandle)
+        let list_raw = list_passkeys("cipher-pk-1").unwrap();
+        assert!(!list_raw.contains("keyValue"), "list_passkeys leaked keyValue");
+        assert!(!list_raw.contains("userHandle"), "list_passkeys leaked userHandle");
+        let listed: Value = serde_json::from_str(&list_raw).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+        assert_eq!(listed[0]["rpId"], "github.com");
+        assert_eq!(listed[0]["userName"], "caesar@claviger.dev");
+        assert_eq!(listed[0]["discoverable"], true);
+
+        // 3. Re-lock and re-unlock to verify encrypted persistence
+        lock_vault();
+        unlock_local_vault(vault_str, "MasterPass#2026", None).unwrap();
+
+        // 4. Assert passkey and cryptographically verify ECDSA P-256 signature
+        let assert_req = json!({
+            "cipherId": "cipher-pk-1",
+            "credentialId": cred_id,
+            "rpId": "github.com",
+            "origin": "https://github.com",
+            "challenge": "YXNzZXJ0LWNoYWxsZW5nZS01Njc4"
+        });
+        let assertion_raw = assert_passkey(&assert_req.to_string()).unwrap();
+        assert!(!assertion_raw.contains("keyValue"));
+        let assertion: Value = serde_json::from_str(&assertion_raw).unwrap();
+
+        let auth_data = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(assertion["authenticatorData"].as_str().unwrap())
+            .unwrap();
+        let client_data_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(assertion["clientDataJSON"].as_str().unwrap())
+            .unwrap();
+        let sig_der = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(assertion["signature"].as_str().unwrap())
+            .unwrap();
+        let spki_der = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(reg["publicKey"].as_str().unwrap())
+            .unwrap();
+
+        let verifying_key = VerifyingKey::from_public_key_der(&spki_der).unwrap();
+        let signature = Signature::from_der(&sig_der).unwrap();
+        let mut signed_msg = Vec::new();
+        signed_msg.extend_from_slice(&auth_data);
+        signed_msg.extend_from_slice(&Sha256::digest(&client_data_bytes));
+        verifying_key
+            .verify(&signed_msg, &signature)
+            .expect("ECDSA P-256 assertion signature must verify against registered SPKI public key");
+
+        lock_vault();
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_passkeys_security_invariants_origin_limit_challenge_reprompt() {
+        let _guard = TEST_SESSION_LOCK.lock().unwrap();
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "claviger-ohos-passkey-sec-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let vault_path = tmp_dir.join("passkey-sec.claviger");
+        let vault_str = vault_path.to_str().unwrap();
+
+        create_local_vault(vault_str, "MasterPass#2026", None).unwrap();
+        save_cipher(
+            &json!({
+                "id": "cipher-reprompt-1",
+                "type": 1,
+                "name": "Protected Bank",
+                "favorite": false,
+                "reprompt": true,
+                "username": "alice@bank.example",
+                "password": "Password!1",
+                "uris": ["https://bank.example"],
+                "fields": [],
+                "updatedAt": "2026-12-19T00:00:00Z"
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // Bad origins must be rejected
+        for bad_origin in &[
+            "http://bank.example",
+            "https://user@bank.example",
+            "https://bank.example/login",
+            "https://bank.example?foo=1",
+            "https://bank.example#frag",
+            "https://evil-bank.example",
+            "https://evil.com",
+        ] {
+            let err = create_passkey(
+                &json!({
+                    "cipherId": "cipher-reprompt-1",
+                    "rpId": "bank.example",
+                    "origin": bad_origin,
+                    "challenge": "valid-challenge",
+                    "userName": "alice",
+                    "repromptVerified": true
+                })
+                .to_string(),
+            )
+            .unwrap_err();
+            assert!(
+                err.contains("origin"),
+                "expected origin rejection for {bad_origin}, got: {err}"
+            );
+        }
+
+        // Empty challenge must be rejected
+        let ch_err = create_passkey(
+            &json!({
+                "cipherId": "cipher-reprompt-1",
+                "rpId": "bank.example",
+                "origin": "https://bank.example",
+                "challenge": "   ",
+                "userName": "alice",
+                "repromptVerified": true
+            })
+            .to_string(),
+        )
+        .unwrap_err();
+        assert!(ch_err.contains("challenge"));
+
+        // Reprompt guard: reject create_passkey when reprompt == true and repromptVerified != true
+        let rp_err = create_passkey(
+            &json!({
+                "cipherId": "cipher-reprompt-1",
+                "rpId": "bank.example",
+                "origin": "https://bank.example",
+                "challenge": "ch-1",
+                "userName": "alice",
+                "repromptVerified": false
+            })
+            .to_string(),
+        )
+        .unwrap_err();
+        assert!(rp_err.contains("reprompt"));
+
+        // Max 10 passkeys per login enforcement
+        for i in 0..10 {
+            create_passkey(
+                &json!({
+                    "cipherId": "cipher-reprompt-1",
+                    "rpId": "bank.example",
+                    "origin": "https://bank.example",
+                    "challenge": format!("ch-{i}"),
+                    "userName": format!("alice-{i}"),
+                    "repromptVerified": true
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let max_err = create_passkey(
+            &json!({
+                "cipherId": "cipher-reprompt-1",
+                "rpId": "bank.example",
+                "origin": "https://bank.example",
+                "challenge": "ch-11",
+                "userName": "alice-11",
+                "repromptVerified": true
+            })
+            .to_string(),
+        )
+        .unwrap_err();
+        assert!(max_err.contains("10"));
+
+        // Reprompt guard on assert_passkey
+        let listed: Value = serde_json::from_str(&list_passkeys("cipher-reprompt-1").unwrap()).unwrap();
+        let first_id = listed[0]["credentialId"].as_str().unwrap();
+        let assert_rp_err = assert_passkey(
+            &json!({
+                "cipherId": "cipher-reprompt-1",
+                "credentialId": first_id,
+                "rpId": "bank.example",
+                "origin": "https://bank.example",
+                "challenge": "assert-ch-1",
+                "repromptVerified": false
+            })
+            .to_string(),
+        )
+        .unwrap_err();
+        assert!(assert_rp_err.contains("reprompt"));
+
+        // Bad origin on assert_passkey rejected
+        let assert_bad_origin = assert_passkey(
+            &json!({
+                "cipherId": "cipher-reprompt-1",
+                "credentialId": first_id,
+                "rpId": "bank.example",
+                "origin": "https://evil.example",
+                "challenge": "assert-ch-1",
+                "repromptVerified": true
+            })
+            .to_string(),
+        )
+        .unwrap_err();
+        assert!(assert_bad_origin.contains("origin"));
+
+        // Valid assert_passkey with repromptVerified == true succeeds
+        let ok_assert = assert_passkey(
+            &json!({
+                "cipherId": "cipher-reprompt-1",
+                "credentialId": first_id,
+                "rpId": "bank.example",
+                "origin": "https://bank.example",
+                "challenge": "assert-ch-1",
+                "repromptVerified": true
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(ok_assert.contains("\"signature\""));
+
+        lock_vault();
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

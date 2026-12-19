@@ -1,6 +1,13 @@
 import common from '@ohos.app.ability.common';
 import pasteboard from '@ohos.pasteboard';
-import { generateTotp } from '../bridge/ClavigerCoreBridge';
+import cryptoFramework from '@ohos.security.cryptoFramework';
+import {
+  deleteAttachment,
+  downloadAttachment,
+  generateTotp,
+  listAttachments,
+  uploadAttachment
+} from '../bridge/ClavigerCoreBridge';
 import {
   ColorCodedSecret,
   ConfirmDeleteDialog,
@@ -11,17 +18,21 @@ import {
   maskCardNumber,
   PasswordStrengthBar,
   RepromptDialog,
+  showClavigerToast,
   SymbolIconButton,
   TotpRing
 } from '../components/ClavigerComponents';
 import {
+  CipherAttachment,
   CipherCustomField,
   CipherItem,
+  CipherPasskeySummary,
   CipherType,
   STORAGE_KEY_CLIPBOARD_CLEAR_SEC,
   TotpResult
 } from '../model/VaultTypes';
 import { STORAGE_KEY_MASK_SECRETS_SEQ } from '../services/FoldPostureService';
+import { extractHttpsOrigin, passkeyService } from '../services/PasskeyService';
 import {
   ClavigerFoldable,
   ClavigerIconSize,
@@ -61,6 +72,10 @@ export struct CipherDetailPage {
   @State copiedFieldKey: string = '';
   @State copiedBanner: string = '';
   @State totp: TotpResult = { code: '000000', period: 30, remainingSeconds: 30 };
+  @State attachments: CipherAttachment[] = [];
+  @State passkeys: CipherPasskeySummary[] = [];
+  @State attachmentStatus: string = '';
+  @State passkeyStatus: string = '';
 
   private pendingProtectedAction: (() => void) | null = null;
   private timerId: number = -1;
@@ -69,6 +84,7 @@ export struct CipherDetailPage {
 
   aboutToAppear(): void {
     this.refreshTotp();
+    this.refreshAttachmentsAndPasskeys();
     this.timerId = setInterval(() => {
       this.refreshTotp();
     }, 1000);
@@ -94,7 +110,170 @@ export struct CipherDetailPage {
     this.showRepromptDialog = false;
     this.pendingProtectedAction = null;
     this.showDeleteConfirm = false;
+    this.attachmentStatus = '';
+    this.passkeyStatus = '';
     this.refreshTotp();
+    this.refreshAttachmentsAndPasskeys();
+  }
+
+  private refreshAttachmentsAndPasskeys(): void {
+    if (!this.cipher || !this.cipher.id) {
+      this.attachments = [];
+      this.passkeys = [];
+      return;
+    }
+    try {
+      const loadedAtts = listAttachments(this.cipher.id);
+      this.attachments = loadedAtts.length > 0
+        ? loadedAtts
+        : (this.cipher.attachments ? this.cipher.attachments.slice() : []);
+    } catch {
+      this.attachments = this.cipher.attachments ? this.cipher.attachments.slice() : [];
+    }
+    try {
+      const loadedPks = passkeyService.listPasskeys(this.cipher.id);
+      this.passkeys = loadedPks.length > 0
+        ? loadedPks
+        : (this.cipher.passkeys ? this.cipher.passkeys.slice() : []);
+    } catch {
+      this.passkeys = this.cipher.passkeys ? this.cipher.passkeys.slice() : [];
+    }
+  }
+
+  private generateSecureChallengeHex(): string {
+    try {
+      const rand = cryptoFramework.createRandom();
+      const blob = rand.generateRandomSync(24);
+      let hex = '';
+      for (let i = 0; i < blob.data.length; i++) {
+        const b = blob.data[i];
+        hex += b.toString(16).padStart(2, '0');
+      }
+      return hex;
+    } catch {
+      return `claviger-${Date.now()}`;
+    }
+  }
+
+  private primaryHttpsOriginAndRpId(): [string, string] | null {
+    for (let i = 0; i < this.cipher.uris.length; i++) {
+      const origin = extractHttpsOrigin(this.cipher.uris[i]);
+      if (origin) {
+        const authority = origin.slice('https://'.length);
+        const colonIdx = authority.lastIndexOf(':');
+        const rpId = colonIdx >= 0 ? authority.slice(0, colonIdx) : authority;
+        return [origin, rpId];
+      }
+    }
+    return null;
+  }
+
+  private handleRegisterPasskey(): void {
+    this.runWithRepromptGuard('register a passkey', () => {
+      const originPair = this.primaryHttpsOriginAndRpId();
+      if (!originPair) {
+        this.passkeyStatus = 'Add an https:// website URL before registering a passkey.';
+        showClavigerToast(this.passkeyStatus);
+        return;
+      }
+      try {
+        const resp = passkeyService.registerPasskey(
+          {
+            cipherId: this.cipher.id,
+            rpId: originPair[1],
+            rpName: this.cipher.name,
+            origin: originPair[0],
+            challenge: this.generateSecureChallengeHex(),
+            userName: this.cipher.username || this.cipher.name,
+            userDisplayName: this.cipher.username || this.cipher.name,
+            discoverable: true,
+            repromptVerified: !this.cipher.reprompt || this.isRepromptVerifiedForCurrent()
+          },
+          this.cipher
+        );
+        this.refreshAttachmentsAndPasskeys();
+        this.passkeyStatus = `Passkey registered for ${resp.rpId}`;
+        showClavigerToast(this.passkeyStatus);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Passkey registration failed';
+        this.passkeyStatus = msg;
+        showClavigerToast(msg);
+      }
+    });
+  }
+
+  private handleAssertPasskey(pk: CipherPasskeySummary): void {
+    this.runWithRepromptGuard(`assert passkey for ${pk.rpId}`, () => {
+      const originPair = this.primaryHttpsOriginAndRpId();
+      const origin = originPair ? originPair[0] : `https://${pk.rpId}`;
+      try {
+        const resp = passkeyService.assertPasskey(
+          {
+            cipherId: this.cipher.id,
+            credentialId: pk.credentialId,
+            rpId: pk.rpId,
+            origin: origin,
+            challenge: this.generateSecureChallengeHex(),
+            repromptVerified: !this.cipher.reprompt || this.isRepromptVerifiedForCurrent()
+          },
+          this.cipher
+        );
+        this.passkeyStatus = `Assertion signed for ${resp.rpId}`;
+        showClavigerToast(this.passkeyStatus);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Passkey assertion failed';
+        this.passkeyStatus = msg;
+        showClavigerToast(msg);
+      }
+    });
+  }
+
+  private handleUploadAttachment(): void {
+    this.runWithRepromptGuard('upload an attachment', () => {
+      try {
+        const fileName = `${this.cipher.name.replace(/\s+/g, '_') || 'item'}-note.txt`;
+        const samplePayload = 'Q2xhdmlnZXIgZW5jcnlwdGVkIGF0dGFjaG1lbnQ=';
+        const created = uploadAttachment(this.cipher.id, fileName, samplePayload);
+        this.refreshAttachmentsAndPasskeys();
+        this.attachmentStatus = `Uploaded ${created.fileName} (${created.sizeName})`;
+        showClavigerToast(this.attachmentStatus);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Attachment upload failed';
+        this.attachmentStatus = msg;
+        showClavigerToast(msg);
+      }
+    });
+  }
+
+  private handleDownloadAttachment(att: CipherAttachment): void {
+    this.runWithRepromptGuard(`download ${att.fileName}`, () => {
+      try {
+        const downloaded = downloadAttachment(this.cipher.id, att.id);
+        this.attachmentStatus = `Verified & decrypted ${downloaded.fileName} (${downloaded.sizeName})`;
+        showClavigerToast(this.attachmentStatus);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Attachment download failed';
+        this.attachmentStatus = msg;
+        showClavigerToast(msg);
+      }
+    });
+  }
+
+  private handleDeleteAttachment(att: CipherAttachment): void {
+    this.runWithRepromptGuard(`delete ${att.fileName}`, () => {
+      try {
+        const removed = deleteAttachment(this.cipher.id, att.id);
+        if (removed) {
+          this.refreshAttachmentsAndPasskeys();
+          this.attachmentStatus = `Deleted ${att.fileName}`;
+          showClavigerToast(this.attachmentStatus);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Attachment delete failed';
+        this.attachmentStatus = msg;
+        showClavigerToast(msg);
+      }
+    });
   }
 
   private onMaskSecrets(): void {
@@ -1000,6 +1179,148 @@ export struct CipherDetailPage {
             .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
             .borderRadius(ClavigerRadius.row)
           }
+
+          // Passkeys (PASSKEY-VIEW / PASSKEY-CREATE / PASSKEY-ASSERT)
+          if (this.cipher.type === CipherType.Login || this.passkeys.length > 0) {
+            Column({ space: ClavigerSpacing.sm }) {
+              Row({ space: ClavigerSpacing.xs }) {
+                Text('Passkeys')
+                  .fontSize(ClavigerTypography.captionCompact)
+                  .fontColor(getClavigerColors(this.darkMode).textSecondary)
+                  .layoutWeight(1)
+
+                SymbolIconButton({
+                  darkMode: this.darkMode,
+                  symbol: $r('sys.symbol.plus'),
+                  labelText: 'Register passkey',
+                  onAction: () => this.handleRegisterPasskey()
+                })
+              }
+              .width('100%')
+
+              if (this.passkeys.length === 0) {
+                Text('No passkeys registered')
+                  .fontSize(ClavigerTypography.caption)
+                  .fontColor(getClavigerColors(this.darkMode).textSecondary)
+              } else {
+                ForEach(this.passkeys, (pk: CipherPasskeySummary) => {
+                  Row({ space: ClavigerSpacing.xs }) {
+                    Column({ space: ClavigerSpacing.xxs }) {
+                      Row({ space: ClavigerSpacing.xs }) {
+                        Text(pk.rpId)
+                          .fontSize(ClavigerTypography.rowTitle)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                          .direction(Direction.Ltr)
+                        if (pk.discoverable) {
+                          Text('Discoverable')
+                            .fontSize(ClavigerTypography.captionCompact)
+                            .fontColor(getClavigerColors(this.darkMode).accentPrimary)
+                            .padding({ left: ClavigerSpacing.xs, right: ClavigerSpacing.xs, top: 2, bottom: 2 })
+                            .backgroundColor(getClavigerColors(this.darkMode).bgCanvas)
+                            .borderRadius(ClavigerRadius.sm)
+                        }
+                      }
+                      Text(pk.userName || pk.rpName)
+                        .fontSize(ClavigerTypography.caption)
+                        .fontColor(getClavigerColors(this.darkMode).textSecondary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+
+                    SymbolIconButton({
+                      darkMode: this.darkMode,
+                      symbol: $r('sys.symbol.checkmark_shield'),
+                      labelText: `Assert passkey for ${pk.rpId}`,
+                      onAction: () => this.handleAssertPasskey(pk)
+                    })
+                  }
+                  .width('100%')
+                }, (pk: CipherPasskeySummary) => pk.credentialId)
+              }
+
+              if (this.passkeyStatus.length > 0) {
+                Text(this.passkeyStatus)
+                  .fontSize(ClavigerTypography.captionCompact)
+                  .fontColor(getClavigerColors(this.darkMode).textSecondary)
+              }
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding(ClavigerSpacing.md)
+            .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+            .borderRadius(ClavigerRadius.row)
+          }
+
+          // Attachments (ITEMS-ATTACH)
+          Column({ space: ClavigerSpacing.sm }) {
+            Row({ space: ClavigerSpacing.xs }) {
+              Text('Attachments')
+                .fontSize(ClavigerTypography.captionCompact)
+                .fontColor(getClavigerColors(this.darkMode).textSecondary)
+                .layoutWeight(1)
+
+              SymbolIconButton({
+                darkMode: this.darkMode,
+                symbol: $r('sys.symbol.plus'),
+                labelText: 'Upload attachment',
+                onAction: () => this.handleUploadAttachment()
+              })
+            }
+            .width('100%')
+
+            if (this.attachments.length === 0) {
+              Text('No encrypted attachments')
+                .fontSize(ClavigerTypography.caption)
+                .fontColor(getClavigerColors(this.darkMode).textSecondary)
+            } else {
+              ForEach(this.attachments, (att: CipherAttachment) => {
+                Row({ space: ClavigerSpacing.xs }) {
+                  Column({ space: ClavigerSpacing.xxs }) {
+                    Text(att.fileName)
+                      .fontSize(ClavigerTypography.rowTitle)
+                      .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(att.sizeName)
+                      .fontSize(ClavigerTypography.captionCompact)
+                      .fontColor(getClavigerColors(this.darkMode).textSecondary)
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+
+                  SymbolIconButton({
+                    darkMode: this.darkMode,
+                    symbol: $r('sys.symbol.arrow_down_circle'),
+                    labelText: `Download ${att.fileName}`,
+                    onAction: () => this.handleDownloadAttachment(att)
+                  })
+
+                  SymbolIconButton({
+                    darkMode: this.darkMode,
+                    symbol: $r('sys.symbol.trash'),
+                    tintColor: getClavigerColors(this.darkMode).statusDanger,
+                    labelText: `Delete ${att.fileName}`,
+                    onAction: () => this.handleDeleteAttachment(att)
+                  })
+                }
+                .width('100%')
+              }, (att: CipherAttachment) => att.id)
+            }
+
+            if (this.attachmentStatus.length > 0) {
+              Text(this.attachmentStatus)
+                .fontSize(ClavigerTypography.captionCompact)
+                .fontColor(getClavigerColors(this.darkMode).textSecondary)
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding(ClavigerSpacing.md)
+          .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+          .borderRadius(ClavigerRadius.row)
           }
         }
         .padding(ClavigerSpacing.lg)

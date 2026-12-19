@@ -511,9 +511,15 @@ const mockAppStorage = {
   setOrCreate: (k, v) => mockStore.set(k, v),
   get: (k) => mockStore.get(k)
 };
+const clipboardLeaseMod = loadArkTsModule('entry/src/main/ets/services/ClipboardLeaseService.ets', {
+  setTimeout,
+  clearTimeout,
+  Date
+});
 const autoLockMod = loadArkTsModule('entry/src/main/ets/services/AutoLockService.ets', {
   AppStorage: mockAppStorage,
-  STORAGE_KEY_AUTO_LOCK_MIN: 'claviger_auto_lock_min'
+  STORAGE_KEY_AUTO_LOCK_MIN: 'claviger_auto_lock_min',
+  clipboardLeaseService: clipboardLeaseMod.clipboardLeaseService
 });
 check(
   'shouldAutoLock returns false before timeout and true at/after timeout',
@@ -680,6 +686,7 @@ let capturedIdleCallback = null;
 const immediateAutoLockMod = loadArkTsModule('entry/src/main/ets/services/AutoLockService.ets', {
   AppStorage: mockAppStorage,
   STORAGE_KEY_AUTO_LOCK_MIN: 'claviger_auto_lock_min',
+  clipboardLeaseService: clipboardLeaseMod.clipboardLeaseService,
   setInterval: (fn) => {
     capturedIdleCallback = fn;
     return 42;
@@ -705,7 +712,8 @@ check(
 // 13c. ClavigerCoreBridge.lockVault() wipes plaintext memoryCiphers from RAM (P0-5)
 const bridgeMod = loadArkTsModule('entry/src/main/ets/bridge/ClavigerCoreBridge.ets', {
   CipherType: { Login: 1, Card: 2, SecureNote: 3, Identity: 4 },
-  computeTotp: totpMod.computeTotp
+  computeTotp: totpMod.computeTotp,
+  clipboardLeaseService: clipboardLeaseMod.clipboardLeaseService
 });
 bridgeMod.clavigerCore.setDemoFallbackEnabled(true);
 bridgeMod.clavigerCore.unlockLocalVault('/tmp/test.claviger', 'master-pass');
@@ -726,7 +734,9 @@ const componentsRaw = readText('entry/src/main/ets/components/ClavigerComponents
 const componentsLogicOnly = componentsRaw.slice(0, componentsRaw.indexOf('@Component'));
 const componentsExports = {};
 const componentsCjs = stripTypeScriptTypes(
-  componentsLogicOnly.replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, ''),
+  componentsLogicOnly
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/^\s*export\s+\{[^}]*\};\s*$/gm, ''),
   { mode: 'strip' }
 )
   .replace(/\bexport\s+async\s+function\s+(\w+)/g, 'async function $1')
@@ -735,6 +745,8 @@ vm.runInNewContext(
   `${componentsCjs}\nexports.clearClipboardIfUnchanged = clearClipboardIfUnchanged;`,
   {
     exports: componentsExports,
+    clearClipboardIfUnchanged: clipboardLeaseMod.clearClipboardIfUnchanged,
+    clipboardLeaseService: clipboardLeaseMod.clipboardLeaseService,
     Promise,
     setTimeout,
     clearTimeout
@@ -958,6 +970,278 @@ check(
   `path=${createdDemoSession.vaultFilePath}, count=${bridgeMod.clavigerCore.listCiphers().length}`
 );
 bridgeMod.clavigerCore.lockVault();
+
+// 17. Wave 1 Track 1A: ITEMS-ATTACH, PASSKEY-VIEW/CREATE/ASSERT, SEC-CLIPBOARD-LEASE
+const clipboardLeasePath = 'entry/src/main/ets/services/ClipboardLeaseService.ets';
+const passkeyServicePath = 'entry/src/main/ets/services/PasskeyService.ets';
+check(`File exists: ${clipboardLeasePath}`, fs.existsSync(path.join(harmonyRoot, clipboardLeasePath)));
+check(`File exists: ${passkeyServicePath}`, fs.existsSync(path.join(harmonyRoot, passkeyServicePath)));
+
+const track1ABridgeExports = [
+  'listAttachments',
+  'uploadAttachment',
+  'downloadAttachment',
+  'deleteAttachment',
+  'listPasskeys',
+  'createPasskey',
+  'assertPasskey'
+];
+for (const fn of track1ABridgeExports) {
+  check(`ClavigerCoreBridge exports ${fn}`, new RegExp(`export function ${fn}\\b`).test(bridgeText));
+}
+
+const passkeySummaryMatch = vaultTypesText.match(/export interface CipherPasskeySummary\s*\{[\s\S]*?\}/);
+check(
+  'VaultTypes declares CipherAttachment & secret-free CipherPasskeySummary (no keyValue / userHandle)',
+  vaultTypesText.includes('export interface CipherAttachment') &&
+    vaultTypesText.includes('attachments?: CipherAttachment[]') &&
+    vaultTypesText.includes('passkeys?: CipherPasskeySummary[]') &&
+    !!passkeySummaryMatch &&
+    !passkeySummaryMatch[0].includes('keyValue') &&
+    !passkeySummaryMatch[0].includes('userHandle')
+);
+
+check(
+  'CipherDetailPage renders Attachments section (list, upload, download, delete)',
+  detailPageRaw.includes("Text('Attachments')") &&
+    detailPageRaw.includes('handleUploadAttachment') &&
+    detailPageRaw.includes('handleDownloadAttachment') &&
+    detailPageRaw.includes('handleDeleteAttachment')
+);
+
+check(
+  'CipherDetailPage renders Passkeys section (RP ID, userName, Discoverable badge, register/assert)',
+  detailPageRaw.includes("Text('Passkeys')") &&
+    detailPageRaw.includes("Text('Discoverable')") &&
+    detailPageRaw.includes('handleRegisterPasskey') &&
+    detailPageRaw.includes('handleAssertPasskey')
+);
+
+const autoFillRaw = readText('entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets') || '';
+check(
+  'ClavigerAutoFillExtensionAbility wires passkeyService for origin discovery and assertion',
+  autoFillRaw.includes('passkeyService') &&
+    autoFillRaw.includes('findMatchingPasskeys') &&
+    autoFillRaw.includes('assertPasskeyForOrigin')
+);
+
+const autoLockRaw = readText('entry/src/main/ets/services/AutoLockService.ets') || '';
+check(
+  'SEC-CLIPBOARD-LEASE wired into ClavigerComponents, AutoLockService, EntryAbility, and ClavigerCoreBridge',
+  componentsPageRaw.includes('clipboardLeaseService.scheduleLease') &&
+    autoLockRaw.includes('clipboardLeaseService.clearOnLock') &&
+    entryAbilityText.includes('clipboardLeaseService.clearOnLock') &&
+    bridgeText.includes('clipboardLeaseService.clearOnLock')
+);
+
+// 17a. VM tests for ClipboardLeaseManager (changeCount + exact content + re-copy cancel + clearOnLock)
+let fakeNow = 1000;
+let nextFakeTimerId = 1;
+const scheduledTimers = new Map();
+const canceledTimerIds = new Set();
+const fakeTimerApi = {
+  schedule: (cb, delayMs) => {
+    const id = nextFakeTimerId++;
+    scheduledTimers.set(id, { cb, delayMs });
+    return id;
+  },
+  cancel: (id) => {
+    canceledTimerIds.add(id);
+    scheduledTimers.delete(id);
+  },
+  now: () => fakeNow
+};
+const leaseMgr = new clipboardLeaseMod.ClipboardLeaseManager(fakeTimerApi);
+let leasePbText = 'secret-1';
+let leasePbCount = 10;
+let leaseClearCalls = 0;
+const leasePb = {
+  getChangeCount: () => leasePbCount,
+  getData: async () => ({ getPrimaryText: () => leasePbText }),
+  clearData: async () => {
+    leaseClearCalls++;
+    leasePbText = '';
+    leasePbCount++;
+  }
+};
+
+// Re-copy cancels stale timer #1 and schedules timer #2
+leaseMgr.scheduleLease('secret-1', 30, leasePb, 10);
+const firstTimerId = 1;
+leasePbText = 'secret-2';
+leasePbCount = 11;
+leaseMgr.scheduleLease('secret-2', 30, leasePb, 11);
+check(
+  'ClipboardLeaseService cancels stale timer on re-copy',
+  canceledTimerIds.has(firstTimerId) && leaseMgr.hasActiveLease() && leaseMgr.getActiveLease()?.expectedSecret === 'secret-2',
+  `canceled=${canceledTimerIds.has(firstTimerId)}, active=${leaseMgr.getActiveLease()?.expectedSecret}`
+);
+
+// Expiry clears when changeCount + content both match
+const activeEntry = scheduledTimers.get(2);
+if (activeEntry) {
+  activeEntry.cb();
+  await new Promise((r) => setTimeout(r, 0));
+}
+check(
+  'ClipboardLeaseService clears clipboard on expiry when getChangeCount() + exact content match',
+  leaseClearCalls === 1 && leasePbText === '' && !leaseMgr.hasActiveLease(),
+  `clearCalls=${leaseClearCalls}, text=${leasePbText}`
+);
+
+// Expiry refuses to clear when user overwrote clipboard (changeCount changed)
+leasePbText = 'secret-3';
+leasePbCount = 20;
+leaseMgr.scheduleLease('secret-3', 30, leasePb, 20);
+leasePbText = 'user-newer-text';
+leasePbCount = 21;
+const clearedOnLockAfterOverwrite = await leaseMgr.clearOnLock();
+check(
+  'ClipboardLeaseService.clearOnLock skips clear if user overwrote clipboard',
+  clearedOnLockAfterOverwrite === false && leasePbText === 'user-newer-text' && !leaseMgr.hasActiveLease()
+);
+
+// clearOnLock clears active unchanged lease and cancels pending timer
+leasePbText = 'secret-4';
+leasePbCount = 30;
+leaseMgr.scheduleLease('secret-4', 30, leasePb, 30);
+const clearedOnLockUnchanged = await leaseMgr.clearOnLock();
+check(
+  'ClipboardLeaseService.clearOnLock cancels timer and clears unchanged clipboard secret',
+  clearedOnLockUnchanged === true && leasePbText === '' && !leaseMgr.hasActiveLease()
+);
+
+// 17b. VM tests for PasskeyService (secret-free view, HTTPS origin/RP ID, max 10, challenge, reprompt)
+let mockPasskeyStore = [
+  {
+    credentialId: 'cred-1',
+    rpId: 'github.com',
+    rpName: 'GitHub',
+    userName: 'caesar@claviger.dev',
+    userDisplayName: 'Caesar',
+    discoverable: true,
+    creationDate: '2026-12-19T00:00:00Z',
+    keyValue: 'SECRET_PRIVATE_KEY_MUST_NEVER_LEAK',
+    userHandle: 'SECRET_USER_HANDLE_MUST_NEVER_LEAK'
+  }
+];
+const mockPasskeyBridge = {
+  listPasskeys: () =>
+    mockPasskeyStore.map((pk) => ({
+      credentialId: pk.credentialId,
+      rpId: pk.rpId,
+      rpName: pk.rpName,
+      userName: pk.userName,
+      userDisplayName: pk.userDisplayName,
+      discoverable: pk.discoverable,
+      creationDate: pk.creationDate
+    })),
+  createPasskey: (req) => ({
+    credentialId: `cred-${mockPasskeyStore.length + 1}`,
+    rpId: req.rpId,
+    rpName: req.rpName || req.rpId,
+    userName: req.userName,
+    userDisplayName: req.userDisplayName || req.userName,
+    discoverable: req.discoverable !== false,
+    creationDate: '2026-12-19T00:00:00Z',
+    attestationObject: 'att-obj',
+    authenticatorData: 'auth-data',
+    publicKey: 'pub-key',
+    clientDataJSON: 'client-data'
+  }),
+  assertPasskey: (req) => ({
+    credentialId: req.credentialId || 'cred-1',
+    rpId: req.rpId,
+    authenticatorData: 'auth-data',
+    clientDataJSON: 'client-data',
+    signature: 'sig-der'
+  })
+};
+const passkeyMod = loadArkTsModule(passkeyServicePath, {
+  CipherType: { Login: 1, SecureNote: 2, Card: 3, Identity: 4, SshKey: 5 },
+  clavigerCore: {
+    getCipher: (id) =>
+      id === 'reprompt-login'
+        ? { id, type: 1, name: 'Protected', reprompt: true, uris: ['https://github.com'] }
+        : { id, type: 1, name: 'GitHub', reprompt: false, uris: ['https://github.com'] },
+    listCiphers: () => [{ id: 'gh-1', type: 1, name: 'GitHub', reprompt: false, uris: ['https://github.com'] }]
+  },
+  bridgeListPasskeys: mockPasskeyBridge.listPasskeys,
+  bridgeCreatePasskey: mockPasskeyBridge.createPasskey,
+  bridgeAssertPasskey: mockPasskeyBridge.assertPasskey
+});
+
+const listedPksJson = JSON.stringify(passkeyMod.passkeyService.listPasskeys('gh-1'));
+check(
+  'PasskeyService.listPasskeys is strictly secret-free (no keyValue or userHandle)',
+  !listedPksJson.includes('keyValue') && !listedPksJson.includes('userHandle') && listedPksJson.includes('github.com')
+);
+
+check(
+  'PasskeyService.isValidPasskeyOrigin accepts exact & subdomain https:// origins and rejects bad origins',
+  passkeyMod.isValidPasskeyOrigin('https://github.com', 'github.com') === true &&
+    passkeyMod.isValidPasskeyOrigin('https://login.github.com', 'github.com') === true &&
+    passkeyMod.isValidPasskeyOrigin('http://github.com', 'github.com') === false &&
+    passkeyMod.isValidPasskeyOrigin('https://user@github.com', 'github.com') === false &&
+    passkeyMod.isValidPasskeyOrigin('https://github.com/login', 'github.com') === false &&
+    passkeyMod.isValidPasskeyOrigin('https://github.com?a=1', 'github.com') === false &&
+    passkeyMod.isValidPasskeyOrigin('https://github.com#hash', 'github.com') === false &&
+    passkeyMod.isValidPasskeyOrigin('https://evil-github.com', 'github.com') === false
+);
+
+let passkeyRepromptBlocked = false;
+try {
+  passkeyMod.passkeyService.registerPasskey({
+    cipherId: 'reprompt-login',
+    rpId: 'github.com',
+    origin: 'https://github.com',
+    challenge: 'ch-1',
+    userName: 'caesar',
+    repromptVerified: false
+  });
+} catch (e) {
+  passkeyRepromptBlocked = String(e).includes('reprompt');
+}
+
+let passkeyEmptyChallengeBlocked = false;
+try {
+  passkeyMod.passkeyService.assertPasskey({
+    cipherId: 'gh-1',
+    rpId: 'github.com',
+    origin: 'https://github.com',
+    challenge: '   '
+  });
+} catch (e) {
+  passkeyEmptyChallengeBlocked = String(e).includes('challenge');
+}
+
+// Enforce max 10 passkeys per login
+mockPasskeyStore = Array.from({ length: 10 }, (_, i) => ({
+  credentialId: `cred-${i}`,
+  rpId: 'github.com',
+  rpName: 'GitHub',
+  userName: `u${i}`,
+  discoverable: true,
+  creationDate: '2026-12-19T00:00:00Z'
+}));
+let passkeyMax10Blocked = false;
+try {
+  passkeyMod.passkeyService.registerPasskey({
+    cipherId: 'gh-1',
+    rpId: 'github.com',
+    origin: 'https://github.com',
+    challenge: 'ch-11',
+    userName: 'caesar'
+  });
+} catch (e) {
+  passkeyMax10Blocked = String(e).includes('10');
+}
+
+check(
+  'PasskeyService enforces reprompt guard, non-empty challenge, and max 10 passkeys per login',
+  passkeyRepromptBlocked && passkeyEmptyChallengeBlocked && passkeyMax10Blocked,
+  `reprompt=${passkeyRepromptBlocked}, challenge=${passkeyEmptyChallengeBlocked}, max10=${passkeyMax10Blocked}`
+);
 
 console.log('==========================================');
 console.log(`Result: ${passed} passed, ${failed} failed`);
