@@ -1,18 +1,27 @@
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>
+#include <gio/gio.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <libsecret/secret.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string.h>
 #include "ClavigerDesktopCache.h"
+#include "pin_cache.h"
 
 static const SecretSchema cache_schema = {
     .name = "org.claviger.DesktopCache",
+    .flags = SECRET_SCHEMA_NONE,
+    .attributes = {{"account", SECRET_SCHEMA_ATTRIBUTE_STRING}, {NULL, 0}}
+};
+
+static const SecretSchema pin_schema = {
+    .name = "org.claviger.DesktopPin",
     .flags = SECRET_SCHEMA_NONE,
     .attributes = {{"account", SECRET_SCHEMA_ATTRIBUTE_STRING}, {NULL, 0}}
 };
@@ -135,12 +144,203 @@ int desktop_cache_forget(const char *server, const char *email) {
     if (owner >= 0) {
         GError *error = NULL;
         secret_password_clear_sync(&cache_schema, NULL, &error, "account", id, NULL);
+        GError *pin_err = NULL;
+        secret_password_clear_sync(&pin_schema, NULL, &pin_err, "account", id, NULL);
+        g_clear_error(&pin_err);
+        gchar *attempts_path = g_strconcat(path, ".pin.attempts", NULL);
+        g_unlink(attempts_path);
+        g_free(attempts_path);
         gboolean removed = !g_unlink(path) || errno == ENOENT;
         forgotten = removed && !error;
         g_clear_error(&error);
     }
     release(owner, id, path);
     return forgotten;
+}
+
+static int read_pin_attempts(const char *cache_path) {
+    gchar *attempts_path = g_strconcat(cache_path, ".pin.attempts", NULL);
+    size_t len = 0;
+    unsigned char *raw = read_private(attempts_path, &len, 32);
+    g_free(attempts_path);
+    if (!raw || len == 0) {
+        g_free(raw);
+        return 0;
+    }
+    char buf[33];
+    size_t copy = len < 32 ? len : 32;
+    memcpy(buf, raw, copy);
+    buf[copy] = '\0';
+    g_free(raw);
+    char *end = NULL;
+    long value = strtol(buf, &end, 10);
+    if (end == buf || value < 0) return 0;
+    return value > CLAVIGER_PIN_MAX_ATTEMPTS ? CLAVIGER_PIN_MAX_ATTEMPTS : (int)value;
+}
+
+static void write_pin_attempts(const char *cache_path, int attempts) {
+    gchar *attempts_path = g_strconcat(cache_path, ".pin.attempts", NULL);
+    if (attempts <= 0) {
+        g_unlink(attempts_path);
+    } else {
+        gchar *text = g_strdup_printf("%d", attempts);
+        g_file_set_contents_full(attempts_path, text, -1,
+            G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE, 0600, NULL);
+        g_free(text);
+    }
+    g_free(attempts_path);
+}
+
+int desktop_pin_available(const char *server, const char *email) {
+    char *id = NULL, *path = NULL;
+    int owner = acquire(server, email, &id, &path);
+    gboolean found = FALSE;
+    if (owner >= 0) {
+        GError *error = NULL;
+        gchar *secret = secret_password_lookup_sync(&pin_schema, NULL, &error, "account", id, NULL);
+        if (secret) {
+            found = secret[0] != '\0';
+            secret_password_free(secret);
+        }
+        g_clear_error(&error);
+    }
+    release(owner, id, path);
+    return found ? 1 : 0;
+}
+
+int desktop_pin_setup(const char *server, const char *email, const char *pin) {
+    if (!pin) return 0;
+    size_t pin_len = strlen(pin);
+    if (pin_len < CLAVIGER_PIN_MIN_LEN || pin_len > CLAVIGER_PIN_MAX_LEN) return 0;
+    char *id = NULL, *path = NULL;
+    int owner = acquire(server, email, &id, &path);
+    unsigned char key[32] = {0};
+    gboolean ok = FALSE;
+    if (owner >= 0 && vault_key(id, key, TRUE)) {
+        size_t env_len = 0;
+        unsigned char *envelope = claviger_desktop_pin_seal(pin, key, &env_len);
+        if (envelope && env_len > 0) {
+            gchar *encoded = g_base64_encode(envelope, env_len);
+            GError *error = NULL;
+            ok = secret_password_store_sync(&pin_schema, SECRET_COLLECTION_DEFAULT,
+                "Claviger unlock PIN", encoded, NULL, &error, "account", id, NULL);
+            if (ok) write_pin_attempts(path, 0);
+            erase(encoded, strlen(encoded));
+            g_free(encoded);
+            g_clear_error(&error);
+            claviger_desktop_free_cache(envelope, env_len);
+        }
+    }
+    erase(key, sizeof(key));
+    release(owner, id, path);
+    return ok ? 1 : 0;
+}
+
+int desktop_pin_clear(const char *server, const char *email) {
+    char *id = NULL, *path = NULL;
+    int owner = acquire(server, email, &id, &path);
+    gboolean ok = FALSE;
+    if (owner >= 0) {
+        GError *error = NULL;
+        secret_password_clear_sync(&pin_schema, NULL, &error, "account", id, NULL);
+        write_pin_attempts(path, 0);
+        ok = !error;
+        g_clear_error(&error);
+    }
+    release(owner, id, path);
+    return ok ? 1 : 0;
+}
+
+int desktop_pin_unlock_key(const char *server, const char *email, const char *pin,
+                           unsigned char key_out[32], int *attempts_left_out) {
+    if (key_out) erase(key_out, 32);
+    if (attempts_left_out) *attempts_left_out = 0;
+    if (!pin || !key_out) return 0;
+    char *id = NULL, *path = NULL;
+    int owner = acquire(server, email, &id, &path);
+    int result = 0;
+    if (owner >= 0) {
+        GError *error = NULL;
+        gchar *secret = secret_password_lookup_sync(&pin_schema, NULL, &error, "account", id, NULL);
+        g_clear_error(&error);
+        if (secret) {
+            gsize env_len = 0;
+            unsigned char *envelope = g_base64_decode(secret, &env_len);
+            secret_password_free(secret);
+            if (envelope && env_len > 0 && claviger_desktop_pin_open(pin, envelope, env_len, key_out) == 1) {
+                write_pin_attempts(path, 0);
+                if (attempts_left_out) *attempts_left_out = CLAVIGER_PIN_MAX_ATTEMPTS;
+                result = 1;
+            } else {
+                erase(key_out, 32);
+                int attempts = read_pin_attempts(path) + 1;
+                if (attempts >= CLAVIGER_PIN_MAX_ATTEMPTS) {
+                    /* Strict 5-attempt lockout: wipe the wrapped PIN blob from libsecret. */
+                    GError *clear_err = NULL;
+                    secret_password_clear_sync(&pin_schema, NULL, &clear_err, "account", id, NULL);
+                    g_clear_error(&clear_err);
+                    write_pin_attempts(path, 0);
+                    if (attempts_left_out) *attempts_left_out = 0;
+                    result = -1;
+                } else {
+                    write_pin_attempts(path, attempts);
+                    if (attempts_left_out) *attempts_left_out = CLAVIGER_PIN_MAX_ATTEMPTS - attempts;
+                    result = -2;
+                }
+            }
+            if (envelope) {
+                erase(envelope, env_len);
+                g_free(envelope);
+            }
+        }
+    }
+    release(owner, id, path);
+    return result;
+}
+
+ClavigerDesktopVault *desktop_cache_unlock_with_key(const char *server, const char *email,
+                                                    const char *password,
+                                                    const unsigned char key[32], int *status) {
+    char *id = NULL, *path = NULL;
+    int owner = acquire(server, email, &id, &path);
+    *status = CLAVIGER_CACHE_UNAVAILABLE;
+    ClavigerDesktopVault *vault = NULL;
+    if (owner >= 0 && key) {
+        size_t length = 0;
+        unsigned char *envelope = read_private(path, &length, CLAVIGER_CACHE_LIMIT);
+        if (envelope) {
+            vault = claviger_desktop_unlock(server, email, password, key, envelope, length, status);
+            g_free(envelope);
+        }
+    }
+    release(owner, id, path);
+    return vault;
+}
+
+int desktop_fprintd_available(void) {
+    GError *error = NULL;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &error);
+    if (!bus) {
+        g_clear_error(&error);
+        return 0;
+    }
+    GVariant *reply = g_dbus_connection_call_sync(
+        bus,
+        "net.reactivated.Fprint",
+        "/net/reactivated/Fprint/Manager",
+        "net.reactivated.Fprint.Manager",
+        "GetDefaultDevice",
+        NULL,
+        G_VARIANT_TYPE("(o)"),
+        G_DBUS_CALL_FLAGS_NONE,
+        500,
+        NULL,
+        &error);
+    int available = reply != NULL ? 1 : 0;
+    if (reply) g_variant_unref(reply);
+    g_clear_error(&error);
+    g_object_unref(bus);
+    return available;
 }
 
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
