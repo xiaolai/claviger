@@ -69,6 +69,8 @@ pub enum ImportFormat {
     Auto,
     #[serde(rename = "1pux")]
     OnePux,
+    #[serde(rename = "1pif")]
+    OnePif,
     BitwardenJson,
     BitwardenCsv,
     ChromeCsv,
@@ -80,6 +82,7 @@ impl ImportFormat {
         match value.trim().to_ascii_lowercase().as_str() {
             "" | "auto" => Some(Self::Auto),
             "1pux" | "onepux" | "1password" | "1password-1pux" => Some(Self::OnePux),
+            "1pif" | "onepif" | "1password-1pif" => Some(Self::OnePif),
             "bitwarden-json" | "bitwarden_json" | "bw-json" | "json" => Some(Self::BitwardenJson),
             "bitwarden-csv" | "bitwarden_csv" | "bw-csv" => Some(Self::BitwardenCsv),
             "chrome-csv" | "chrome_csv" | "edge-csv" | "brave-csv" | "browser-csv" => {
@@ -94,6 +97,7 @@ impl ImportFormat {
         match self {
             Self::Auto => "auto",
             Self::OnePux => "1pux",
+            Self::OnePif => "1pif",
             Self::BitwardenJson => "bitwarden-json",
             Self::BitwardenCsv => "bitwarden-csv",
             Self::ChromeCsv => "chrome-csv",

@@ -4,6 +4,7 @@
 //!
 //! Supports:
 //! - 1Password `.1pux` (ZIP archive containing `export.data` JSON)
+//! - 1Password 7 `.1pif` (1Password Interchange Format)
 //! - Bitwarden unencrypted JSON & Bitwarden CSV
 //! - Chrome / Edge / Brave CSV (`name,url,username,password,note`)
 //! - Apple Passwords CSV (`Title,URL,Username,Password,Notes,OTPAuth`)
@@ -11,6 +12,7 @@
 pub mod bitwarden;
 pub mod browser_csv;
 pub mod model;
+pub mod onepif;
 pub mod onepux;
 pub mod zip_reader;
 
@@ -24,6 +26,7 @@ pub use model::{
 
 use crate::bitwarden::{parse_bitwarden_csv, parse_bitwarden_json};
 use crate::browser_csv::{parse_browser_csv, BrowserCsvFlavor};
+use crate::onepif::{looks_like_1pif, parse_1pif};
 use crate::onepux::parse_1pux;
 use std::collections::HashSet;
 
@@ -42,6 +45,9 @@ pub fn detect_format(data: &[u8]) -> Result<ImportFormat, ImportError> {
     }
 
     let trimmed = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data);
+    if looks_like_1pif(trimmed) {
+        return Ok(ImportFormat::OnePif);
+    }
     let first_non_ws = trimmed
         .iter()
         .copied()
@@ -101,6 +107,7 @@ pub fn parse_import(data: &[u8], options: &ImportOptions) -> Result<ImportResult
     let mut payload = match resolved_format {
         ImportFormat::Auto => unreachable!(),
         ImportFormat::OnePux => parse_1pux(data)?,
+        ImportFormat::OnePif => parse_1pif(data)?,
         ImportFormat::BitwardenJson => parse_bitwarden_json(data)?,
         ImportFormat::BitwardenCsv => parse_bitwarden_csv(data)?,
         ImportFormat::ChromeCsv => parse_browser_csv(data, BrowserCsvFlavor::Chrome)?,

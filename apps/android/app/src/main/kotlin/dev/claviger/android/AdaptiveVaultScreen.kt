@@ -6695,6 +6695,7 @@ private fun VaultImportPreviewDialog(
     val formats = listOf(
         "auto" to stringResource(R.string.import_format_auto),
         "1pux" to "1Password (.1pux)",
+        "1pif" to "1Password 7 (.1pif)",
         "bitwarden-json" to "Bitwarden JSON",
         "bitwarden-csv" to "Bitwarden CSV",
         "chrome-csv" to "Chrome / Edge / Brave CSV",

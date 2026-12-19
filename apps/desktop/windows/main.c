@@ -1247,7 +1247,7 @@ static void begin_import_vault(App *app) {
     ofn.hwndOwner = app->window;
     ofn.lpstrFile = chosen;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Vault Exports (*.1pux;*.json;*.csv)\0*.1pux;*.json;*.csv\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"Vault Exports (*.1pux;*.1pif;*.json;*.csv)\0*.1pux;*.1pif;*.json;*.csv\0All Files (*.*)\0*.*\0";
     ofn.nFilterIndex = 1;
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&ofn)) return;

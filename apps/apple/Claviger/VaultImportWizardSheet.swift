@@ -135,7 +135,7 @@ struct VaultImportWizardSheet: View {
                     .foregroundStyle(dropTargeted ? Color.accentColor : Color.secondary)
                 Text(L10n("import.drop.title"))
                     .font(.headline)
-                Text("1Password (.1pux) · Bitwarden (.json, .csv) · Chrome/Edge/Brave (.csv) · Apple Passwords (.csv)")
+                Text("1Password (.1pux, .1pif) · Bitwarden (.json, .csv) · Chrome/Edge/Brave (.csv) · Apple Passwords (.csv)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -461,10 +461,15 @@ struct VaultImportWizardSheet: View {
 
     private func chooseFile() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.data, .json, .commaSeparatedText, .zip]
+        var types: [UTType] = [.data, .json, .commaSeparatedText, .zip, .folder]
+        if let onePux = UTType(filenameExtension: "1pux") { types.append(onePux) }
+        if let onePif = UTType(filenameExtension: "1pif") { types.append(onePif) }
+        panel.allowedContentTypes = types
         panel.allowsOtherFileTypes = true
         panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.treatsFilePackagesAsDirectories = false
         panel.message = L10n("import.drop.panel_message")
         if panel.runModal() == .OK, let url = panel.url {
             selectedFileURL = url

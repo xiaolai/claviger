@@ -350,12 +350,13 @@
   <dialog id="import-dialog" aria-labelledby="import-dialog-title">
     <form id="import-form" autocomplete="off">
       <h2 id="import-dialog-title" data-i18n="import.title">Import Vault Data</h2>
-      <p class="local-vault-note" data-i18n="import.subtitleSupported">Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.</p>
+      <p class="local-vault-note" data-i18n="import.subtitleSupported">Supports 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.</p>
       <label>
         <span data-i18n="import.formatSource">Source Format</span>
         <select id="import-format">
           <option value="auto" data-i18n="import.formatAuto">Auto-Detect Format</option>
           <option value="1pux" dir="ltr">1Password (.1pux)</option>
+          <option value="1pif" dir="ltr">1Password 7 (.1pif)</option>
           <option value="bitwarden-json" dir="ltr">Bitwarden JSON (.json)</option>
           <option value="bitwarden-csv" dir="ltr">Bitwarden CSV (.csv)</option>
           <option value="chrome-csv" dir="ltr">Chrome / Edge / Brave CSV (.csv)</option>
@@ -364,7 +365,7 @@
       </label>
       <label class="import-file-picker">
         <span data-i18n="import.chooseFile">Choose Export File…</span>
-        <input id="import-file" type="file" accept=".1pux,.json,.csv,*/*">
+        <input id="import-file" type="file" accept=".1pux,.1pif,.json,.csv,*/*">
       </label>
       <p id="import-file-name" class="import-file-name" dir="ltr" hidden></p>
       <section id="import-preview" class="import-preview" hidden aria-label="Import preview">

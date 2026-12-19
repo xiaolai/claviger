@@ -1638,8 +1638,9 @@ static void begin_import_vault(GtkWidget *btn, gpointer data) {
     );
     gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(app->import_picker), TRUE);
     GtkFileFilter *filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "Vault Exports (*.1pux, *.json, *.csv)");
+    gtk_file_filter_set_name(filter, "Vault Exports (*.1pux, *.1pif, *.json, *.csv)");
     gtk_file_filter_add_pattern(filter, "*.1pux");
+    gtk_file_filter_add_pattern(filter, "*.1pif");
     gtk_file_filter_add_pattern(filter, "*.json");
     gtk_file_filter_add_pattern(filter, "*.csv");
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(app->import_picker), filter);

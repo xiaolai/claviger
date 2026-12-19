@@ -38,7 +38,7 @@ done
 import_crate="$source/crates/claviger-import"
 mkdir -p "$import_crate/src"
 cp "$root/core/claviger-import/Cargo.toml" "$import_crate/Cargo.toml"
-for file in bitwarden.rs browser_csv.rs lib.rs model.rs onepux.rs zip_reader.rs; do
+for file in bitwarden.rs browser_csv.rs lib.rs model.rs onepif.rs onepux.rs zip_reader.rs; do
     cp "$root/core/claviger-import/src/$file" "$import_crate/src/$file"
 done
 ssh_crate="$source/crates/claviger-ssh-agent"

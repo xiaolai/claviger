@@ -27,7 +27,7 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-const USAGE: &str = "Usage: claviger-cli list (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli health [--check-breaches] (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli search QUERY (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli get ITEM [--field FIELD] (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli read claviger://ITEM/FIELD (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli run [--env-file FILE] (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin] -- COMMAND [ARGS...]\n       claviger-cli totp ITEM_ID (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli import [--format auto|1pux|bitwarden-json|bitwarden-csv|chrome-csv|apple-csv] [--dry-run] [--vault FILE [--keyfile FILE]] [--credentials-stdin] FILE\n       claviger-cli ssh-keygen [--type ed25519|ecdsa-p256] [--comment TEXT]\n       claviger-cli ssh-agent [--socket PATH] (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli attachments ITEM_ID (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli download ITEM_ID ATTACHMENT_ID --output FILE --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli --version\n       (Set CLAVIGER_VAULT / CLAVIGER_KEYFILE / CLAVIGER_CLI_SOCKET env vars as defaults)";
+const USAGE: &str = "Usage: claviger-cli list (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli health [--check-breaches] (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli search QUERY (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli get ITEM [--field FIELD] (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli read claviger://ITEM/FIELD (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli run [--env-file FILE] (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin] -- COMMAND [ARGS...]\n       claviger-cli totp ITEM_ID (--biometric | --vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli import [--format auto|1pux|1pif|bitwarden-json|bitwarden-csv|chrome-csv|apple-csv] [--dry-run] [--vault FILE [--keyfile FILE]] [--credentials-stdin] FILE\n       claviger-cli ssh-keygen [--type ed25519|ecdsa-p256] [--comment TEXT]\n       claviger-cli ssh-agent [--socket PATH] (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli attachments ITEM_ID (--vault FILE [--keyfile FILE] | --server HTTPS --email EMAIL) [--credentials-stdin]\n       claviger-cli download ITEM_ID ATTACHMENT_ID --output FILE --server HTTPS --email EMAIL [--credentials-stdin]\n       claviger-cli --version\n       (Set CLAVIGER_VAULT / CLAVIGER_KEYFILE / CLAVIGER_CLI_SOCKET env vars as defaults)";
 #[cfg(feature = "lifecycle")]
 const WRITE_USAGE: &str = "\n       claviger-cli <archive|unarchive|trash|restore> ITEM_ID --server HTTPS --email EMAIL [--credentials-stdin]";
 #[cfg(feature = "edit")]
@@ -717,12 +717,22 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
         dry_run,
     } = &options.command
     {
-        let meta = fs::metadata(file).map_err(|_| Failure::ImportInvalid)?;
+        let resolved_file = if fs::metadata(file).map(|m| m.is_dir()).unwrap_or(false) {
+            let candidate = file.join("data.1pif");
+            if candidate.is_file() {
+                candidate
+            } else {
+                return Err(Failure::ImportInvalid);
+            }
+        } else {
+            file.clone()
+        };
+        let meta = fs::metadata(&resolved_file).map_err(|_| Failure::ImportInvalid)?;
         if !meta.is_file() || meta.len() as usize > MAX_INPUT_BYTES {
             return Err(Failure::ImportInvalid);
         }
         let mut raw = Vec::with_capacity((meta.len() as usize).min(1024 * 1024));
-        fs::File::open(file)
+        fs::File::open(&resolved_file)
             .map_err(|_| Failure::ImportInvalid)?
             .take((MAX_INPUT_BYTES + 1) as u64)
             .read_to_end(&mut raw)

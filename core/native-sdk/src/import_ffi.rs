@@ -472,7 +472,7 @@ fn parse_format_arg(format: *const u8, format_len: usize) -> Result<ImportFormat
 }
 
 /// Runs a dry-run import preview on raw file bytes (`data`, `len`) with optional UTF-8 `format`
-/// hint (`"auto"`, `"1pux"`, `"bitwarden-json"`, `"bitwarden-csv"`, `"chrome-csv"`, `"apple-csv"`).
+/// hint (`"auto"`, `"1pux"`, `"1pif"`, `"bitwarden-json"`, `"bitwarden-csv"`, `"chrome-csv"`, `"apple-csv"`).
 ///
 /// Returns `{"result": <ImportPreview>}` or `{"error": "<code>", "message": "..."}`.
 ///

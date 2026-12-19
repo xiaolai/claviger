@@ -462,3 +462,187 @@ private func sample1PUXExportJSON() throws -> Data {
     #expect(reimportPlan.totalCount == 5)
     #expect(reimportPlan.folders == ["Engineering"])
 }
+
+@Test("1Password 7 .1pif auto-detects before Bitwarden JSON and parses all item types, TOTP, folders, warnings, and bundles")
+func parsesOnePassword1PIFAndDirectoryBundle() throws {
+    let delim = "***5642bee8-a5ff-11dc-8314-0800200c9a66***"
+    let totpURI = "otpauth://totp/GitHub:octocat?" + "secret" + "=JBSWY3DPEHPK3PXP&issuer=GitHub"
+
+    // 1. Sniffing: single JSON object with typeName + secureContents detects as .onePassword1PIF even with .json filename
+    let singleObj = Data(#"{"uuid":"u1","typeName":"webforms.WebForm","title":"Test","secureContents":{}}"#.utf8)
+    #expect(VaultImporter.detectFormat(data: singleObj, fileName: "export.json") == .onePassword1PIF)
+    let bwObj = Data(#"{"encrypted":false,"items":[]}"#.utf8)
+    #expect(VaultImporter.detectFormat(data: bwObj, fileName: "export.json") == .bitwardenJSON)
+
+    // 2. Full .1pif payload covering Login+TOTP, Password, Card, Identity, Passport, Bank, Attachment, Trashed, Tombstone, Malformed, Folder
+    let records: [[String: Any]] = [
+        [
+            "uuid": "login-1",
+            "typeName": "webforms.WebForm",
+            "title": "GitHub Legacy",
+            "location": "https://github.com/login",
+            "folderUuid": "folder-work",
+            "faveIndex": 1,
+            "openContents": ["tags": ["dev", "code"]],
+            "secureContents": [
+                "URLs": [
+                    ["label": "website", "url": "https://github.com/login"],
+                    ["label": "api", "url": "https://api.github.com"],
+                ],
+                "fields": [
+                    ["designation": "username", "type": "T", "name": "login", "value": "octocat@example.invalid"],
+                    ["designation": "password", "type": "P", "name": "password", "value": "synth-1pif-pass"],
+                ],
+                "notesPlain": "Migrated from 1Password 7",
+                "sections": [[
+                    "title": "Security",
+                    "fields": [
+                        ["k": "string", "n": "TOTP_1234", "t": "one-time password", "v": totpURI],
+                        ["k": "concealed", "n": "recovery", "t": "Recovery Code", "v": "synth-rec-01"],
+                    ],
+                ]],
+            ],
+        ],
+        [
+            "uuid": "pass-1",
+            "typeName": "passwords.Password",
+            "title": "Router Admin",
+            "location": "http://192.0.2.1",
+            "secureContents": ["password": "synth-router-pass"],
+        ],
+        [
+            "uuid": "card-1",
+            "typeName": "wallet.financial.CreditCard",
+            "title": "Corporate Visa",
+            "folderUuid": "folder-work",
+            "secureContents": [
+                "cardholder": "Alex Example",
+                "ccnum": "4111111111111111",
+                "cvv": "123",
+                "type": "visa",
+                "expiry_mm": 8,
+                "expiry_yy": 2029,
+                "bank": "Example Bank",
+            ],
+        ],
+        [
+            "uuid": "ident-1",
+            "typeName": "identities.Identity",
+            "title": "Alex Identity",
+            "secureContents": [
+                "firstname": "Alex",
+                "lastname": "Example",
+                "email": "alex@example.invalid",
+                "defphone": "+1-555-0100",
+                "company": "Acme Corp",
+                "address": [
+                    "street": "123 Main St",
+                    "city": "Metropolis",
+                    "state": "CA",
+                    "zip": "90210",
+                    "country": "US",
+                ],
+            ],
+        ],
+        [
+            "uuid": "passport-1",
+            "typeName": "wallet.government.Passport",
+            "title": "My Passport",
+            "secureContents": [
+                "fullname": "Alex Example",
+                "number": "P1234567",
+                "sections": [[
+                    "title": "Details",
+                    "fields": [
+                        ["k": "string", "n": "issuing_country", "t": "Issuing Country", "v": "US"],
+                    ],
+                ]],
+            ],
+        ],
+        [
+            "uuid": "note-attach",
+            "typeName": "securenotes.SecureNote",
+            "title": "Tax Note",
+            "attachments": [["filename": "receipt.pdf"]],
+            "secureContents": ["notesPlain": "See attached receipt"],
+        ],
+        [
+            "uuid": "trashed-1",
+            "typeName": "webforms.WebForm",
+            "title": "Deleted Login",
+            "trashed": true,
+            "secureContents": [:],
+        ],
+        [
+            "uuid": "tomb-1",
+            "typeName": "system.Tombstone",
+        ],
+        // Folder placed after items to verify two-pass resolution
+        [
+            "uuid": "folder-work",
+            "typeName": "system.folder.Regular",
+            "title": "Work",
+        ],
+    ]
+
+    var lines = [String]()
+    for rec in records {
+        let jsonData = try JSONSerialization.data(withJSONObject: rec)
+        lines.append(String(decoding: jsonData, as: UTF8.self))
+        lines.append(delim)
+    }
+    lines.append("{malformed json")
+    lines.append(delim)
+
+    let payload = Data(lines.joined(separator: "\n").utf8)
+    let plan = try VaultImporter.parse(data: payload, fileName: "data.1pif")
+
+    #expect(plan.format == .onePassword1PIF)
+    #expect(plan.folders == ["Work"])
+    #expect(plan.loginCount == 2)
+    #expect(plan.cardCount == 1)
+    #expect(plan.identityCount == 1)
+    #expect(plan.noteCount == 2)
+    #expect(plan.totalCount == 6)
+    // Warnings: attachment, trashed, tombstone, malformed
+    #expect(plan.warnings.count == 4)
+
+    let login = try #require(plan.items.first(where: { $0.name == "GitHub Legacy" }))
+    #expect(login.favorite == true)
+    #expect(login.folderName == "Work")
+    #expect(login.username == "octocat@example.invalid")
+    #expect(login.password == "synth-1pif-pass")
+    #expect(login.totp == totpURI)
+    #expect(login.uris.count == 2)
+    #expect(login.tags == ["dev", "code"])
+    #expect(login.customFields.contains(where: { $0.name == "Security: Recovery Code" && $0.hidden == true }))
+
+    let card = try #require(plan.items.first(where: { $0.kind == .card }))
+    #expect(card.cardFields["cardholderName"] == "Alex Example")
+    #expect(card.cardFields["number"] == "4111111111111111")
+    #expect(card.cardFields["expMonth"] == "8")
+    #expect(card.cardFields["expYear"] == "2029")
+    #expect(card.cardFields["code"] == "123")
+    #expect(card.customFields.contains(where: { $0.name == "Bank" && $0.value == "Example Bank" }))
+
+    let ident = try #require(plan.items.first(where: { $0.kind == .identity }))
+    #expect(ident.identityFields["firstName"] == "Alex")
+    #expect(ident.identityFields["address1"] == "123 Main St")
+    #expect(ident.identityFields["city"] == "Metropolis")
+
+    let passport = try #require(plan.items.first(where: { $0.name == "My Passport" }))
+    #expect(passport.kind == .note)
+    #expect(passport.tags.contains("1password/passport"))
+    #expect(passport.customFields.contains(where: { $0.name == "Details: Issuing Country" && $0.value == "US" }))
+
+    // 3. Directory bundle resolution: <dir>.1pif/data.1pif
+    let bundleDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("claviger-1pif-bundle-\(UUID().uuidString).1pif", isDirectory: true)
+    try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: bundleDir) }
+    try payload.write(to: bundleDir.appendingPathComponent("data.1pif"))
+
+    let bundlePlan = try VaultImporter.parse(fileURL: bundleDir)
+    #expect(bundlePlan.format == .onePassword1PIF)
+    #expect(bundlePlan.totalCount == 6)
+}

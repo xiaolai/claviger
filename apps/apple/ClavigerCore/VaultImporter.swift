@@ -6,6 +6,7 @@ import Foundation
 
 public enum VaultImportFormat: String, CaseIterable, Identifiable, Codable, Sendable {
     case onePassword1PUX = "1pux"
+    case onePassword1PIF = "1pif"
     case bitwardenJSON = "bitwarden-json"
     case bitwardenCSV = "bitwarden-csv"
     case chromeCSV = "chrome-csv"
@@ -16,6 +17,7 @@ public enum VaultImportFormat: String, CaseIterable, Identifiable, Codable, Send
     public var displayName: String {
         switch self {
         case .onePassword1PUX: "1Password (.1pux)"
+        case .onePassword1PIF: "1Password 7 (.1pif)"
         case .bitwardenJSON: "Bitwarden / Claviger JSON"
         case .bitwardenCSV: "Bitwarden CSV"
         case .chromeCSV: "Chrome / Edge / Brave CSV"
@@ -26,6 +28,7 @@ public enum VaultImportFormat: String, CaseIterable, Identifiable, Codable, Send
     public var shortLabel: String {
         switch self {
         case .onePassword1PUX: "1Password"
+        case .onePassword1PIF: "1Password 7"
         case .bitwardenJSON: "Bitwarden JSON"
         case .bitwardenCSV: "Bitwarden CSV"
         case .chromeCSV: "Chrome CSV"
@@ -264,6 +267,9 @@ public enum VaultImporter {
         }
 
         let trimmed = stripUTF8BOM(data)
+        if ext == "1pif" || looksLike1PIF(trimmed) {
+            return .onePassword1PIF
+        }
         if let firstNonWS = trimmed.first(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }),
            firstNonWS == UInt8(ascii: "{") || ext == "json" {
             return .bitwardenJSON
@@ -309,6 +315,8 @@ public enum VaultImporter {
         switch resolvedFormat {
         case .onePassword1PUX:
             parsed = try parse1PUX(data: data)
+        case .onePassword1PIF:
+            parsed = try parse1PIF(data: data)
         case .bitwardenJSON:
             parsed = try parseBitwardenJSON(data: data)
         case .bitwardenCSV:
@@ -354,12 +362,22 @@ public enum VaultImporter {
         format: VaultImportFormat? = nil,
         existingItems: [ItemSummary] = []
     ) throws -> VaultImportPlan {
-        let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey])
+        var resolvedURL = fileURL
+        let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+        if resourceValues?.isDirectory == true {
+            let bundleDataURL = fileURL.appendingPathComponent("data.1pif", isDirectory: false)
+            if FileManager.default.fileExists(atPath: bundleDataURL.path) {
+                resolvedURL = bundleDataURL
+            } else {
+                throw VaultImportError.unsupportedFormat
+            }
+        }
+        let values = try? resolvedURL.resourceValues(forKeys: [.fileSizeKey])
         if let size = values?.fileSize, size > maxArchiveBytes {
             throw VaultImportError.fileTooLarge(limitMB: maxArchiveBytes / (1024 * 1024))
         }
-        let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
-        return try parse(data: data, fileName: fileURL.lastPathComponent, format: format, existingItems: existingItems)
+        let data = try Data(contentsOf: resolvedURL, options: [.mappedIfSafe])
+        return try parse(data: data, fileName: resolvedURL.lastPathComponent, format: format, existingItems: existingItems)
     }
 
     // MARK: - Duplicate Detection
@@ -822,6 +840,457 @@ public enum VaultImporter {
         }
         output.count = decodedCount
         return output
+    }
+
+    // MARK: - 1Password 7 .1pif Parser
+
+    private static func is1PIFDelimiter(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count >= 6 && trimmed.hasPrefix("***") && trimmed.hasSuffix("***")
+    }
+
+    private static func looksLike1PIF(_ trimmedData: Data) -> Bool {
+        guard let text = String(data: trimmedData, encoding: .utf8) else { return false }
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
+            if is1PIFDelimiter(line) { return true }
+            if line.hasPrefix("{"),
+               let lineData = line.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+               obj["typeName"] is String,
+               obj["secureContents"] != nil || obj["uuid"] is String {
+                return true
+            }
+            return false
+        }
+        return false
+    }
+
+    private static func parse1PIF(data: Data) throws -> ([String], [ImportedCipher], [VaultImportWarning]) {
+        let clean = stripUTF8BOM(data)
+        guard let text = String(data: clean, encoding: .utf8) else {
+            throw VaultImportError.malformedJSON("1Password .1pif file is not valid UTF-8.")
+        }
+
+        var rawRecords: [(lineNo: Int, obj: [String: Any])] = []
+        var warnings = [VaultImportWarning]()
+
+        let lines = text.components(separatedBy: .newlines)
+        for (idx, rawLine) in lines.enumerated() {
+            let lineNo = idx + 1
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty || is1PIFDelimiter(line) {
+                continue
+            }
+            guard let lineData = line.data(using: .utf8),
+                  let parsed = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] else {
+                warnings.append(VaultImportWarning(
+                    row: lineNo,
+                    itemName: "Line \(lineNo)",
+                    message: "Skipped malformed .1pif JSON record."
+                ))
+                continue
+            }
+            rawRecords.append((lineNo, parsed))
+        }
+
+        if rawRecords.isEmpty {
+            throw VaultImportError.malformedJSON("No valid .1pif records found.")
+        }
+
+        // Pass 1: Collect folders (`system.folder.Regular`) so `folderUuid` resolves regardless of order.
+        var folders = [String]()
+        var folderUUIDToName = [String: String]()
+        for (_, obj) in rawRecords {
+            guard (obj["typeName"] as? String) == "system.folder.Regular" else { continue }
+            if obj["trashed"] as? Bool == true { continue }
+            guard let title = (obj["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !title.isEmpty else { continue }
+            folders.append(title)
+            if let uuid = (obj["uuid"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !uuid.isEmpty {
+                folderUUIDToName[uuid] = title
+            }
+        }
+
+        // Pass 2: Convert records into ImportedCipher items.
+        var items = [ImportedCipher]()
+        for (lineNo, obj) in rawRecords {
+            let typeName = (obj["typeName"] as? String) ?? ""
+            if typeName == "system.folder.Regular" { continue }
+
+            let rawTitle = ((obj["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = rawTitle.isEmpty ? "Untitled 1Password Item" : rawTitle
+
+            if obj["trashed"] as? Bool == true {
+                warnings.append(VaultImportWarning(row: lineNo, itemName: title, message: "Skipped trashed 1Password item."))
+                continue
+            }
+
+            if typeName == "system.Tombstone" {
+                warnings.append(VaultImportWarning(row: lineNo, itemName: title, message: "Skipped deleted 1Password tombstone."))
+                continue
+            }
+
+            if typeName.hasPrefix("system.") {
+                warnings.append(VaultImportWarning(row: lineNo, itemName: title, message: "Skipped unsupported 1Password system type '\(typeName)'."))
+                continue
+            }
+
+            let openContents = obj["openContents"] as? [String: Any] ?? [:]
+            let secureContents = obj["secureContents"] as? [String: Any] ?? [:]
+
+            let hasAttachments = ((obj["attachments"] as? [Any])?.isEmpty == false)
+                || ((secureContents["attachments"] as? [Any])?.isEmpty == false)
+                || (secureContents["documentAttributes"] != nil)
+            let isDocument = typeName.lowercased() == "document"
+                || typeName.lowercased() == "wallet.document"
+                || typeName.hasSuffix(".Document")
+
+            if hasAttachments || isDocument {
+                warnings.append(VaultImportWarning(
+                    row: lineNo,
+                    itemName: title,
+                    message: "Binary document/attachment metadata is not included in .1pif exports."
+                ))
+            }
+
+            let folderName: String? = (obj["folderUuid"] as? String)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .flatMap { folderUUIDToName[$0] }
+
+            let favorite = ((obj["faveIndex"] as? Int) ?? (openContents["faveIndex"] as? Int) ?? 0) > 0
+            var tags = (openContents["tags"] as? [String] ?? [])
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let notes = (secureContents["notesPlain"] as? String) ?? ""
+
+            var uris = [String]()
+            if let loc = (obj["location"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
+                uris.append(loc)
+            }
+            for entry in secureContents["URLs"] as? [[String: Any]] ?? [] {
+                if let u = (entry["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !u.isEmpty, !uris.contains(u) {
+                    uris.append(u)
+                }
+            }
+
+            struct SectionField1PIF {
+                let section: String?
+                let name: String
+                let title: String
+                let value: String
+                let isTOTP: Bool
+                let isConcealed: Bool
+            }
+
+            var sectionFields = [SectionField1PIF]()
+            for sec in secureContents["sections"] as? [[String: Any]] ?? [] {
+                let secTitle = (sec["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanSec = (secTitle?.isEmpty == false) ? secTitle : nil
+                for field in sec["fields"] as? [[String: Any]] ?? [] {
+                    let fname = ((field["n"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let rawFTitle = ((field["t"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let ftitle = rawFTitle.isEmpty ? fname : rawFTitle
+                    let fkind = ((field["k"] as? String) ?? "string").lowercased()
+                    guard let val = extract1PIFStringValue(field["v"]), !val.isEmpty else { continue }
+                    let lowName = fname.lowercased()
+                    let isTOTP = lowName.hasPrefix("totp_")
+                        || lowName == "totp"
+                        || val.lowercased().hasPrefix("otpauth://")
+                    let isConcealed = fkind == "concealed"
+                        || fkind == "creditcardnumber"
+                        || lowName == "cvv"
+                        || lowName == "pin"
+                        || lowName == "password"
+                    sectionFields.append(SectionField1PIF(
+                        section: cleanSec,
+                        name: fname,
+                        title: ftitle,
+                        value: val,
+                        isTOTP: isTOTP,
+                        isConcealed: isConcealed
+                    ))
+                }
+            }
+
+            var customFields = [ImportedCustomField]()
+            func appendSectionCustom(_ sf: SectionField1PIF) {
+                let label: String
+                if let sec = sf.section, !sec.isEmpty, !sf.title.isEmpty {
+                    label = "\(sec): \(sf.title)"
+                } else if !sf.title.isEmpty {
+                    label = sf.title
+                } else if !sf.name.isEmpty {
+                    label = sf.name
+                } else {
+                    label = "Field"
+                }
+                customFields.append(ImportedCustomField(name: label, value: sf.value, hidden: sf.isConcealed || sf.isTOTP))
+            }
+
+            switch typeName {
+            case "webforms.WebForm", "passwords.Password":
+                var username = ""
+                var password = ""
+                var totp: String?
+
+                for ff in secureContents["fields"] as? [[String: Any]] ?? [] {
+                    guard let val = extract1PIFStringValue(ff["value"]), !val.isEmpty else { continue }
+                    let designation = ((ff["designation"] as? String) ?? "").lowercased()
+                    let ftype = ((ff["type"] as? String) ?? "").uppercased()
+                    let fname = ((ff["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if designation == "username" && username.isEmpty {
+                        username = val
+                    } else if designation == "password" && password.isEmpty {
+                        password = val
+                    } else if ftype != "I" && ftype != "B" {
+                        customFields.append(ImportedCustomField(
+                            name: fname.isEmpty ? "Field" : fname,
+                            value: val,
+                            hidden: ftype == "P"
+                        ))
+                    }
+                }
+                if password.isEmpty, let p = secureContents["password"] as? String, !p.isEmpty {
+                    password = p
+                }
+                if username.isEmpty, let u = secureContents["username"] as? String, !u.isEmpty {
+                    username = u
+                }
+                for sf in sectionFields {
+                    if sf.isTOTP && totp == nil {
+                        totp = sf.value
+                    } else {
+                        appendSectionCustom(sf)
+                    }
+                }
+                items.append(ImportedCipher(
+                    name: title,
+                    kind: .login,
+                    folderName: folderName,
+                    notes: notes,
+                    favorite: favorite,
+                    username: username,
+                    password: password,
+                    uris: uris,
+                    totp: totp,
+                    customFields: customFields,
+                    tags: tags
+                ))
+
+            case "wallet.financial.CreditCard":
+                var cardFields = [String: String]()
+                let skipKeys: Set<String> = ["notesPlain", "sections", "fields", "URLs", "passwordHistory", "attachments"]
+                for (k, v) in secureContents where !skipKeys.contains(k) {
+                    guard let val = extract1PIFStringValue(v), !val.isEmpty else { continue }
+                    map1PIFCardField(key: k, label: k, value: val, into: &cardFields, extra: &customFields)
+                }
+                for sf in sectionFields {
+                    map1PIFCardField(key: sf.name, label: sf.title, value: sf.value, into: &cardFields, extra: &customFields)
+                }
+                items.append(ImportedCipher(
+                    name: title,
+                    kind: .card,
+                    folderName: folderName,
+                    notes: notes,
+                    favorite: favorite,
+                    cardFields: cardFields,
+                    customFields: customFields,
+                    tags: tags
+                ))
+
+            case "identities.Identity":
+                var identityFields = [String: String]()
+                let skipKeys: Set<String> = ["notesPlain", "sections", "fields", "URLs", "passwordHistory", "attachments"]
+                for (k, v) in secureContents where !skipKeys.contains(k) {
+                    if k == "address", let addr = v as? [String: Any] {
+                        if let s = addr["street"] as? String, !s.isEmpty { identityFields["address1"] = s }
+                        if let c = addr["city"] as? String, !c.isEmpty { identityFields["city"] = c }
+                        if let st = addr["state"] as? String, !st.isEmpty { identityFields["state"] = st }
+                        if let z = addr["zip"] as? String, !z.isEmpty { identityFields["postalCode"] = z }
+                        if let co = addr["country"] as? String, !co.isEmpty { identityFields["country"] = co }
+                        continue
+                    }
+                    guard let val = extract1PIFStringValue(v), !val.isEmpty else { continue }
+                    map1PIFIdentityField(key: k, label: k, value: val, into: &identityFields, extra: &customFields)
+                }
+                for sf in sectionFields {
+                    map1PIFIdentityField(key: sf.name, label: sf.title, value: sf.value, into: &identityFields, extra: &customFields)
+                }
+                items.append(ImportedCipher(
+                    name: title,
+                    kind: .identity,
+                    folderName: folderName,
+                    notes: notes,
+                    favorite: favorite,
+                    identityFields: identityFields,
+                    customFields: customFields,
+                    tags: tags
+                ))
+
+            default:
+                if let catTag = categoryTagFor1PIFType(typeName) {
+                    if !tags.contains(where: { $0.caseInsensitiveCompare(catTag) == .orderedSame }) {
+                        tags.append(catTag)
+                    }
+                } else if typeName != "securenotes.SecureNote" && !typeName.isEmpty {
+                    warnings.append(VaultImportWarning(
+                        row: lineNo,
+                        itemName: title,
+                        message: "1Password type '\(typeName)' imported as Secure Note with custom fields."
+                    ))
+                }
+
+                let skipKeys: Set<String> = [
+                    "notesPlain", "sections", "fields", "URLs", "passwordHistory",
+                    "attachments", "documentAttributes", "htmlAction", "htmlID", "htmlMethod", "htmlName"
+                ]
+                for k in secureContents.keys.sorted() where !skipKeys.contains(k) {
+                    guard let val = extract1PIFStringValue(secureContents[k]), !val.isEmpty else { continue }
+                    let low = k.lowercased()
+                    let isSecret = low.contains("password") || low.contains("secret") || low.contains("pin") || low.contains("key") || low.contains("code")
+                    customFields.append(ImportedCustomField(name: k, value: val, hidden: isSecret))
+                }
+                for sf in sectionFields {
+                    appendSectionCustom(sf)
+                }
+
+                if isDocument && notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && customFields.isEmpty {
+                    continue
+                }
+
+                items.append(ImportedCipher(
+                    name: title,
+                    kind: .note,
+                    folderName: folderName,
+                    notes: notes,
+                    favorite: favorite,
+                    customFields: customFields,
+                    tags: tags
+                ))
+            }
+        }
+
+        if items.isEmpty { throw VaultImportError.noImportableItems }
+        return (folders, items, warnings)
+    }
+
+    private static func extract1PIFStringValue(_ raw: Any?) -> String? {
+        guard let raw else { return nil }
+        if let s = raw as? String {
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        if let b = raw as? Bool {
+            return b ? "true" : "false"
+        }
+        if let n = raw as? NSNumber {
+            // Distinguish NSNumber booleans from integers/doubles.
+            if CFGetTypeID(n) == CFBooleanGetTypeID() {
+                return n.boolValue ? "true" : "false"
+            }
+            return n.stringValue
+        }
+        if let addr = raw as? [String: Any] {
+            let parts = ["street", "city", "state", "zip", "country"]
+                .compactMap { (addr[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        }
+        return nil
+    }
+
+    private static func map1PIFCardField(
+        key: String,
+        label: String,
+        value: String,
+        into card: inout [String: String],
+        extra: inout [ImportedCustomField]
+    ) {
+        switch key.lowercased() {
+        case "cardholder", "cardholder_name":
+            if card["cardholderName"] == nil { card["cardholderName"] = value }
+        case "ccnum", "number":
+            if card["number"] == nil { card["number"] = value }
+        case "cvv", "cvc", "code":
+            if card["code"] == nil { card["code"] = value }
+        case "type", "brand":
+            if card["brand"] == nil { card["brand"] = value }
+        case "expiry_mm":
+            let stripped = value.drop(while: { $0 == "0" })
+            if !stripped.isEmpty && card["expMonth"] == nil { card["expMonth"] = String(stripped) }
+        case "expiry_yy":
+            if card["expYear"] == nil { card["expYear"] = value }
+        case "expiry":
+            let digits = value.filter(\.isNumber)
+            if digits.count == 6 {
+                if card["expYear"] == nil { card["expYear"] = String(digits.prefix(4)) }
+                if card["expMonth"] == nil { card["expMonth"] = String(Int(String(digits.suffix(2))) ?? 1) }
+            } else {
+                extra.append(ImportedCustomField(name: label.isEmpty ? "Expiry" : label, value: value, hidden: false))
+            }
+        case "bank":
+            extra.append(ImportedCustomField(name: "Bank", value: value, hidden: false))
+        default:
+            let low = key.lowercased()
+            let hidden = low.contains("pin") || low.contains("cvv") || low.contains("code")
+            extra.append(ImportedCustomField(name: label.isEmpty ? key : label, value: value, hidden: hidden))
+        }
+    }
+
+    private static func map1PIFIdentityField(
+        key: String,
+        label: String,
+        value: String,
+        into identity: inout [String: String],
+        extra: inout [ImportedCustomField]
+    ) {
+        switch key.lowercased() {
+        case "firstname", "first_name": identity["firstName"] = value
+        case "initial", "middlename", "middle_name": identity["middleName"] = value
+        case "lastname", "last_name": identity["lastName"] = value
+        case "company": identity["company"] = value
+        case "email": identity["email"] = value
+        case "defphone", "phone", "cellphone", "homephone", "busphone":
+            if identity["phone"] == nil { identity["phone"] = value }
+            else { extra.append(ImportedCustomField(name: label.isEmpty ? key : label, value: value)) }
+        case "username": identity["username"] = value
+        case "ssn", "number": identity["ssn"] = value
+        case "passport", "passport_number": identity["passportNumber"] = value
+        case "license", "license_number": identity["licenseNumber"] = value
+        case "address1", "address", "street":
+            if identity["address1"] == nil { identity["address1"] = value }
+        case "address2": identity["address2"] = value
+        case "city": identity["city"] = value
+        case "state": identity["state"] = value
+        case "zip", "postalcode": identity["postalCode"] = value
+        case "country": identity["country"] = value
+        default:
+            extra.append(ImportedCustomField(name: label.isEmpty ? key : label, value: value))
+        }
+    }
+
+    private static func categoryTagFor1PIFType(_ typeName: String) -> String? {
+        if typeName == "securenotes.SecureNote" { return nil }
+        if typeName == "wallet.government.Passport" { return "1password/passport" }
+        if typeName == "wallet.government.DriversLicense" { return "1password/drivers-license" }
+        if typeName == "wallet.government.SsnUS" { return "1password/ssn" }
+        if typeName.hasPrefix("wallet.government.") { return "1password/government" }
+        if typeName.hasPrefix("wallet.membership.") { return "1password/membership" }
+        if typeName.hasPrefix("wallet.financial.BankAccount") { return "1password/bank-account" }
+        if typeName == "wallet.computer.License" { return "1password/software-license" }
+        if typeName == "wallet.computer.Router" { return "1password/wireless-router" }
+        if typeName == "wallet.computer.UnixServer" { return "1password/server" }
+        if typeName == "wallet.computer.Database" { return "1password/database" }
+        if typeName.hasPrefix("wallet.onlineservices.Email") { return "1password/email-account" }
+        if typeName.hasPrefix("wallet.loyalty.") { return "1password/reward-program" }
+        if typeName.hasPrefix("wallet.medical.") { return "1password/medical-record" }
+        if typeName.lowercased() == "document" || typeName.lowercased() == "wallet.document" || typeName.hasSuffix(".Document") {
+            return "1password/document"
+        }
+        return nil
     }
 
     // MARK: - Bitwarden JSON & Claviger Decrypted JSON Parser

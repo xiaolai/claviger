@@ -52,6 +52,7 @@ const MAX_IMPORT_BYTES: number = 64 * 1024 * 1024;
 const IMPORT_FORMAT_OPTIONS: string[] = [
   'auto',
   '1pux',
+  '1pif',
   'bitwarden-json',
   'bitwarden-csv',
   'chrome-csv',
@@ -381,7 +382,7 @@ export struct SettingsPage {
     try {
       const options = new picker.DocumentSelectOptions();
       options.maxSelectNumber = 1;
-      options.fileSuffixFilters = ['.1pux', '.json', '.csv'];
+      options.fileSuffixFilters = ['.1pux', '.1pif', '.json', '.csv'];
       const documentPicker = new picker.DocumentViewPicker();
       const uris = await documentPicker.select(options);
       if (!uris || uris.length === 0) {
