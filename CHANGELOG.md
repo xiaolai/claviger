@@ -2,13 +2,15 @@
 
 All notable changes to Claviger are documented in this file.
 
-## [1.0.6] - 2026-12-19
+## [1.0.6] - 2026-12-20
 
 ### Highlights
 - **100% Multi-Platform Feature Parity (235/235 Capabilities):**
   - Added the multi-platform feature parity ledger, 10 sharded proof lockfiles, and automated CI parity verification (`verify-parity.mjs`), closing all 18 remaining capability gaps across Windows Win32, Linux GTK4, HarmonyOS NEXT, Desktop FFI, and CLI (PIN/biometric unlock, passkey view/create/assert, auto-lock, offline brand icons, attachments, and clipboard lease).
-- **1Password 7 (`.1pif`) Vault Import:**
-  - Added zero-network `.1pif` import support across Rust `claviger-import`, Apple, and UI clients.
+- **1Password 7 (`.1pif`) Vault Import (`#9`):**
+  - Added zero-network `.1pif` import support (including `.1pif` export bundle directories containing `data.1pif`) across Rust `claviger-import`, CLI, Apple, and UI clients.
+- **Android In-App Check for Updates & Compressed `.apk.zip` Release (`#10`):**
+  - Added Settings → About → **Check for Updates** on the GitHub Android build with `SHA256SUMS.txt` verification, `github`/`play` build flavor isolation (keeping `REQUEST_INSTALL_PACKAGES` out of Google Play builds), and compressed `.apk.zip` release artifacts alongside the signed APK.
 - **Apple & Android Reliability & Polish:**
   - Registered `otpauth://` and `apple-otpauth://` URL schemes for incoming TOTP setup on Apple, hardened multi-vault lifecycle/recovery/attachment/mobile draft safety, and aligned the Android adaptive launcher icon to the 108dp canvas.
 
