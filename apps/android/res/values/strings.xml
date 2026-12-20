@@ -244,4 +244,24 @@
     <string name="field_notes">Notes</string>
     <string name="field_totp">One-Time Code</string>
     <string name="item_title_label">Item title</string>
+    <string name="settings_check_updates_title">Check for Updates</string>
+    <string name="settings_check_updates_subtitle">Download verified releases from GitHub</string>
+    <string name="update_dialog_title">App Update</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You’re up to date (v%1$s).</string>
+    <string name="update_available_title">Update Available: v%1$s</string>
+    <string name="update_download_size">Download size: %1$s</string>
+    <string name="update_release_notes">Release notes</string>
+    <string name="update_no_release_notes">No release notes provided.</string>
+    <string name="update_download_action">Download and Update</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_downloading_progress">Downloading %1$s / %2$s</string>
+    <string name="update_verifying">Verifying checksum and signature…</string>
+    <string name="update_permission_title">Allow App Installs</string>
+    <string name="update_permission_body">Allow Claviger to install updates in Android settings, then return here to continue.</string>
+    <string name="update_open_settings">Open Settings</string>
+    <string name="update_install_now">Install Update</string>
+    <string name="update_error_title">Update Failed</string>
+    <string name="update_error_generic">Unable to check for or verify the update.</string>
+    <string name="update_retry">Retry</string>
 </resources>

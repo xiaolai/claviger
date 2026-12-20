@@ -242,4 +242,24 @@
     <string name="field_notes">Catatan</string>
     <string name="field_totp">Kode sekali pakai</string>
     <string name="item_title_label">Judul item</string>
+    <string name="settings_check_updates_title">Periksa Pembaruan</string>
+    <string name="settings_check_updates_subtitle">Unduh rilis terverifikasi dari GitHub</string>
+    <string name="update_dialog_title">Pembaruan Aplikasi</string>
+    <string name="update_checking">Memeriksa pembaruan…</string>
+    <string name="update_up_to_date">Anda menggunakan versi terbaru (v%1$s).</string>
+    <string name="update_available_title">Pembaruan Tersedia: v%1$s</string>
+    <string name="update_download_size">Ukuran unduhan: %1$s</string>
+    <string name="update_release_notes">Catatan rilis</string>
+    <string name="update_no_release_notes">Tidak ada catatan rilis.</string>
+    <string name="update_download_action">Unduh dan Perbarui</string>
+    <string name="update_downloading">Mengunduh pembaruan…</string>
+    <string name="update_downloading_progress">Mengunduh %1$s / %2$s</string>
+    <string name="update_verifying">Memverifikasi checksum dan tanda tangan…</string>
+    <string name="update_permission_title">Izinkan Pemasangan Aplikasi</string>
+    <string name="update_permission_body">Izinkan Claviger memasang pembaruan di pengaturan Android, lalu kembali ke sini untuk melanjutkan.</string>
+    <string name="update_open_settings">Buka Pengaturan</string>
+    <string name="update_install_now">Pasang Pembaruan</string>
+    <string name="update_error_title">Pembaruan Gagal</string>
+    <string name="update_error_generic">Tidak dapat memeriksa atau memverifikasi pembaruan.</string>
+    <string name="update_retry">Coba Lagi</string>
 </resources>

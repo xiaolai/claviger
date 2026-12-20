@@ -242,4 +242,24 @@
     <string name="field_notes">備註</string>
     <string name="field_totp">一次性驗證碼</string>
     <string name="item_title_label">項目標題</string>
+    <string name="settings_check_updates_title">檢查更新</string>
+    <string name="settings_check_updates_subtitle">從 GitHub 下載經驗證的正式版</string>
+    <string name="update_dialog_title">應用程式更新</string>
+    <string name="update_checking">正在檢查更新…</string>
+    <string name="update_up_to_date">目前已是最新版本（v%1$s）。</string>
+    <string name="update_available_title">發現新版本：v%1$s</string>
+    <string name="update_download_size">下載大小：%1$s</string>
+    <string name="update_release_notes">更新說明</string>
+    <string name="update_no_release_notes">未提供更新說明。</string>
+    <string name="update_download_action">下載並更新</string>
+    <string name="update_downloading">正在下載更新…</string>
+    <string name="update_downloading_progress">正在下載 %1$s / %2$s</string>
+    <string name="update_verifying">正在驗證雜湊與簽章…</string>
+    <string name="update_permission_title">允許安裝應用程式</string>
+    <string name="update_permission_body">請在 Android 設定中允許 Claviger 安裝更新，然後返回此處繼續。</string>
+    <string name="update_open_settings">開啟設定</string>
+    <string name="update_install_now">安裝更新</string>
+    <string name="update_error_title">更新失敗</string>
+    <string name="update_error_generic">無法檢查或驗證更新。</string>
+    <string name="update_retry">重試</string>
 </resources>

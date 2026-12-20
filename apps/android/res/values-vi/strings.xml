@@ -242,4 +242,24 @@
     <string name="field_notes">Ghi chú</string>
     <string name="field_totp">Mã dùng một lần</string>
     <string name="item_title_label">Tiêu đề mục</string>
+    <string name="settings_check_updates_title">Kiểm tra bản cập nhật</string>
+    <string name="settings_check_updates_subtitle">Tải các bản phát hành đã xác minh từ GitHub</string>
+    <string name="update_dialog_title">Cập nhật ứng dụng</string>
+    <string name="update_checking">Đang kiểm tra bản cập nhật…</string>
+    <string name="update_up_to_date">Bạn đang dùng phiên bản mới nhất (v%1$s).</string>
+    <string name="update_available_title">Có bản cập nhật mới: v%1$s</string>
+    <string name="update_download_size">Dung lượng tải xuống: %1$s</string>
+    <string name="update_release_notes">Ghi chú phát hành</string>
+    <string name="update_no_release_notes">Không có ghi chú phát hành.</string>
+    <string name="update_download_action">Tải xuống và cập nhật</string>
+    <string name="update_downloading">Đang tải bản cập nhật…</string>
+    <string name="update_downloading_progress">Đang tải %1$s / %2$s</string>
+    <string name="update_verifying">Đang xác minh mã băm và chữ ký…</string>
+    <string name="update_permission_title">Cho phép cài đặt ứng dụng</string>
+    <string name="update_permission_body">Cho phép Claviger cài đặt bản cập nhật trong cài đặt Android, sau đó quay lại đây để tiếp tục.</string>
+    <string name="update_open_settings">Mở cài đặt</string>
+    <string name="update_install_now">Cài đặt bản cập nhật</string>
+    <string name="update_error_title">Cập nhật thất bại</string>
+    <string name="update_error_generic">Không thể kiểm tra hoặc xác minh bản cập nhật.</string>
+    <string name="update_retry">Thử lại</string>
 </resources>

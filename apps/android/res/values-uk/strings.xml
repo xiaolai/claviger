@@ -252,4 +252,24 @@
     <string name="field_notes">Нотатки</string>
     <string name="field_totp">Одноразовий код</string>
     <string name="item_title_label">Назва запису</string>
+    <string name="settings_check_updates_title">Перевірити оновлення</string>
+    <string name="settings_check_updates_subtitle">Завантажувати перевірені релізи з GitHub</string>
+    <string name="update_dialog_title">Оновлення додатка</string>
+    <string name="update_checking">Перевірка оновлень…</string>
+    <string name="update_up_to_date">У вас найновіша версія (v%1$s).</string>
+    <string name="update_available_title">Доступне оновлення: v%1$s</string>
+    <string name="update_download_size">Розмір завантаження: %1$s</string>
+    <string name="update_release_notes">Примітки до випуску</string>
+    <string name="update_no_release_notes">Примітки до випуску відсутні.</string>
+    <string name="update_download_action">Завантажити та оновити</string>
+    <string name="update_downloading">Завантаження оновлення…</string>
+    <string name="update_downloading_progress">Завантаження %1$s / %2$s</string>
+    <string name="update_verifying">Перевірка контрольної суми та підпису…</string>
+    <string name="update_permission_title">Дозволити встановлення додатків</string>
+    <string name="update_permission_body">Дозвольте Claviger встановлювати оновлення в налаштуваннях Android, а потім поверніться сюди, щоб продовжити.</string>
+    <string name="update_open_settings">Відкрити налаштування</string>
+    <string name="update_install_now">Встановити оновлення</string>
+    <string name="update_error_title">Помилка оновлення</string>
+    <string name="update_error_generic">Не вдалося перевірити або підтвердити оновлення.</string>
+    <string name="update_retry">Повторити</string>
 </resources>

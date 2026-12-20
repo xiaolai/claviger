@@ -244,4 +244,24 @@
     <string name="field_notes">Notlar</string>
     <string name="field_totp">Tek kullanımlık kod</string>
     <string name="item_title_label">Öğe başlığı</string>
+    <string name="settings_check_updates_title">Güncellemeleri Denetle</string>
+    <string name="settings_check_updates_subtitle">GitHub üzerinden doğrulanmış sürümleri indir</string>
+    <string name="update_dialog_title">Uygulama Güncellemesi</string>
+    <string name="update_checking">Güncellemeler denetleniyor…</string>
+    <string name="update_up_to_date">En güncel sürümü kullanıyorsunuz (v%1$s).</string>
+    <string name="update_available_title">Güncelleme Mevcut: v%1$s</string>
+    <string name="update_download_size">İndirme boyutu: %1$s</string>
+    <string name="update_release_notes">Sürüm notları</string>
+    <string name="update_no_release_notes">Sürüm notu sağlanmadı.</string>
+    <string name="update_download_action">İndir ve Güncelle</string>
+    <string name="update_downloading">Güncelleme indiriliyor…</string>
+    <string name="update_downloading_progress">İndiriliyor %1$s / %2$s</string>
+    <string name="update_verifying">Sağlama toplamı ve imza doğrulanıyor…</string>
+    <string name="update_permission_title">Uygulama Yüklemelerine İzin Ver</string>
+    <string name="update_permission_body">Android ayarlarında Claviger’ın güncelleme yüklemesine izin verin, ardından devam etmek için buraya dönün.</string>
+    <string name="update_open_settings">Ayarları Aç</string>
+    <string name="update_install_now">Güncellemeyi Yükle</string>
+    <string name="update_error_title">Güncelleme Başarısız</string>
+    <string name="update_error_generic">Güncelleme denetlenemedi veya doğrulanamadı.</string>
+    <string name="update_retry">Yeniden Dene</string>
 </resources>

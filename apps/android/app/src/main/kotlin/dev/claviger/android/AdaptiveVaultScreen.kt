@@ -4213,6 +4213,131 @@ private fun SettingsPane(
     }
     val context = LocalContext.current
     val settingsScope = rememberCoroutineScope()
+    val selfUpdateEnabled = remember(context) { AppUpdateManager.isSelfUpdateEnabled(context) }
+    var updateUiState by remember {
+        mutableStateOf<AppUpdateManager.AppUpdateUiState>(AppUpdateManager.AppUpdateUiState.Idle)
+    }
+    var activeUpdateJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    fun startUpdateCheck() {
+        activeUpdateJob?.cancel()
+        updateUiState = AppUpdateManager.AppUpdateUiState.Checking
+        activeUpdateJob = settingsScope.launch {
+            val result = AppUpdateManager.checkForUpdate(context)
+            updateUiState = result.fold(
+                onSuccess = { outcome ->
+                    when (outcome) {
+                        is AppUpdateManager.UpdateCheckResult.UpToDate ->
+                            AppUpdateManager.AppUpdateUiState.UpToDate(outcome.currentVersion)
+                        is AppUpdateManager.UpdateCheckResult.UpdateAvailable ->
+                            AppUpdateManager.AppUpdateUiState.UpdateAvailable(outcome.release)
+                    }
+                },
+                onFailure = { err ->
+                    AppUpdateManager.AppUpdateUiState.Error(
+                        message = err.message.orEmpty(),
+                        release = null,
+                    )
+                },
+            )
+        }
+    }
+
+    fun startUpdateDownload(release: AppUpdateManager.UpdateReleaseInfo) {
+        activeUpdateJob?.cancel()
+        updateUiState = AppUpdateManager.AppUpdateUiState.Downloading(
+            release = release,
+            downloadedBytes = 0L,
+            totalBytes = release.downloadSizeBytes,
+        )
+        activeUpdateJob = settingsScope.launch {
+            val result = AppUpdateManager.downloadAndVerifyUpdate(
+                context = context,
+                release = release,
+                onProgress = { downloaded, total ->
+                    updateUiState = AppUpdateManager.AppUpdateUiState.Downloading(
+                        release = release,
+                        downloadedBytes = downloaded,
+                        totalBytes = total,
+                    )
+                },
+                onVerifying = {
+                    updateUiState = AppUpdateManager.AppUpdateUiState.Verifying(release)
+                },
+            )
+            result.fold(
+                onSuccess = { verifiedApk ->
+                    if (AppUpdateManager.canRequestPackageInstalls(context)) {
+                        val launchResult = AppUpdateManager.launchApkInstaller(context, verifiedApk)
+                        updateUiState = launchResult.fold(
+                            onSuccess = { AppUpdateManager.AppUpdateUiState.Idle },
+                            onFailure = { err ->
+                                AppUpdateManager.AppUpdateUiState.Error(
+                                    message = err.message.orEmpty(),
+                                    release = release,
+                                )
+                            },
+                        )
+                    } else {
+                        updateUiState = AppUpdateManager.AppUpdateUiState.NeedsInstallPermission(
+                            release = release,
+                            verifiedApkPath = verifiedApk.absolutePath,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    updateUiState = AppUpdateManager.AppUpdateUiState.Error(
+                        message = err.message.orEmpty(),
+                        release = release,
+                    )
+                },
+            )
+        }
+    }
+
+    if (updateUiState !is AppUpdateManager.AppUpdateUiState.Idle) {
+        AppUpdateDialog(
+            state = updateUiState,
+            onDismiss = {
+                activeUpdateJob?.cancel()
+                activeUpdateJob = null
+                if (updateUiState is AppUpdateManager.AppUpdateUiState.Downloading ||
+                    updateUiState is AppUpdateManager.AppUpdateUiState.Verifying ||
+                    updateUiState is AppUpdateManager.AppUpdateUiState.NeedsInstallPermission
+                ) {
+                    AppUpdateManager.cleanupUpdatesDir(context)
+                }
+                updateUiState = AppUpdateManager.AppUpdateUiState.Idle
+            },
+            onStartDownload = { release -> startUpdateDownload(release) },
+            onOpenInstallSettings = {
+                runCatching { context.startActivity(AppUpdateManager.buildUnknownSourcesSettingsIntent(context)) }
+            },
+            onRetryInstall = { release, apkPath ->
+                if (AppUpdateManager.canRequestPackageInstalls(context)) {
+                    val launchResult = AppUpdateManager.launchApkInstaller(context, java.io.File(apkPath))
+                    updateUiState = launchResult.fold(
+                        onSuccess = { AppUpdateManager.AppUpdateUiState.Idle },
+                        onFailure = { err ->
+                            AppUpdateManager.AppUpdateUiState.Error(
+                                message = err.message.orEmpty(),
+                                release = release,
+                            )
+                        },
+                    )
+                } else {
+                    runCatching { context.startActivity(AppUpdateManager.buildUnknownSourcesSettingsIntent(context)) }
+                }
+            },
+            onRetry = { failedRelease ->
+                if (failedRelease != null) {
+                    startUpdateDownload(failedRelease)
+                } else {
+                    startUpdateCheck()
+                }
+            },
+        )
+    }
 
     if (showPinSetupDialog) {
         PinSetupDialog(
@@ -4623,6 +4748,38 @@ private fun SettingsPane(
                     Text(stringResource(if (copiedVersion) R.string.common_copied else R.string.common_copy))
                 }
             }
+            if (selfUpdateEnabled) {
+                HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                        .clickable(role = Role.Button) { startUpdateCheck() }
+                        .semantics(mergeDescendants = true) {},
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_check_updates_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_check_updates_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                    Icon(
+                        imageVector = Icons.Outlined.Download,
+                        contentDescription = stringResource(R.string.settings_check_updates_title),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             HorizontalDivider(thickness = ClavigerTokens.Stroke.hairline)
             Row(
                 modifier = Modifier
@@ -4698,6 +4855,234 @@ private fun SettingsPane(
                 Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
                 Text(stringResource(R.string.settings_sign_out))
             }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    state: AppUpdateManager.AppUpdateUiState,
+    onDismiss: () -> Unit,
+    onStartDownload: (AppUpdateManager.UpdateReleaseInfo) -> Unit,
+    onOpenInstallSettings: () -> Unit,
+    onRetryInstall: (AppUpdateManager.UpdateReleaseInfo, String) -> Unit,
+    onRetry: (AppUpdateManager.UpdateReleaseInfo?) -> Unit,
+) {
+    when (state) {
+        AppUpdateManager.AppUpdateUiState.Idle -> Unit
+
+        AppUpdateManager.AppUpdateUiState.Checking -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(stringResource(R.string.update_dialog_title)) },
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        Text(
+                            text = stringResource(R.string.update_checking),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
+            )
+        }
+
+        is AppUpdateManager.AppUpdateUiState.UpToDate -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(stringResource(R.string.update_dialog_title)) },
+                text = {
+                    Text(
+                        text = stringResource(R.string.update_up_to_date, state.currentVersion),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_close))
+                    }
+                },
+            )
+        }
+
+        is AppUpdateManager.AppUpdateUiState.UpdateAvailable -> {
+            val release = state.release
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = {
+                    Text(stringResource(R.string.update_available_title, release.version))
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                        if (release.downloadSizeBytes > 0L) {
+                            Text(
+                                text = stringResource(
+                                    R.string.update_download_size,
+                                    AppUpdateVerifier.formatByteSize(release.downloadSizeBytes),
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.update_release_notes),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp),
+                            shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Text(
+                                text = release.releaseNotes.ifBlank {
+                                    stringResource(R.string.update_no_release_notes)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(ClavigerTokens.Spacing.sm),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { onStartDownload(release) }) {
+                        Text(stringResource(R.string.update_download_action))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
+            )
+        }
+
+        is AppUpdateManager.AppUpdateUiState.Downloading -> {
+            val progressFraction = if (state.totalBytes > 0L) {
+                (state.downloadedBytes.toFloat() / state.totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+                null
+            }
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(stringResource(R.string.update_dialog_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md)) {
+                        Text(
+                            text = if (state.totalBytes > 0L) {
+                                stringResource(
+                                    R.string.update_downloading_progress,
+                                    AppUpdateVerifier.formatByteSize(state.downloadedBytes),
+                                    AppUpdateVerifier.formatByteSize(state.totalBytes),
+                                )
+                            } else {
+                                stringResource(R.string.update_downloading)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (progressFraction != null) {
+                            LinearProgressIndicator(
+                                progress = { progressFraction },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
+            )
+        }
+
+        is AppUpdateManager.AppUpdateUiState.Verifying -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(stringResource(R.string.update_dialog_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md)) {
+                        Text(
+                            text = stringResource(R.string.update_verifying),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
+            )
+        }
+
+        is AppUpdateManager.AppUpdateUiState.NeedsInstallPermission -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(stringResource(R.string.update_permission_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md)) {
+                        Text(
+                            text = stringResource(R.string.update_permission_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        OutlinedButton(
+                            onClick = onOpenInstallSettings,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Text(stringResource(R.string.update_open_settings))
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { onRetryInstall(state.release, state.verifiedApkPath) }) {
+                        Text(stringResource(R.string.update_install_now))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
+            )
+        }
+
+        is AppUpdateManager.AppUpdateUiState.Error -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(stringResource(R.string.update_error_title)) },
+                text = {
+                    Text(
+                        text = state.message.ifBlank { stringResource(R.string.update_error_generic) },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = { onRetry(state.release) }) {
+                        Text(stringResource(R.string.update_retry))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_close))
+                    }
+                },
+            )
         }
     }
 }

@@ -242,4 +242,24 @@
     <string name="field_notes">メモ</string>
     <string name="field_totp">ワンタイムコード</string>
     <string name="item_title_label">項目タイトル</string>
+    <string name="settings_check_updates_title">アップデートを確認</string>
+    <string name="settings_check_updates_subtitle">GitHub から検証済みリリースをダウンロード</string>
+    <string name="update_dialog_title">アプリのアップデート</string>
+    <string name="update_checking">アップデートを確認しています…</string>
+    <string name="update_up_to_date">最新バージョンです（v%1$s）。</string>
+    <string name="update_available_title">アップデートあり：v%1$s</string>
+    <string name="update_download_size">ダウンロードサイズ：%1$s</string>
+    <string name="update_release_notes">リリースノート</string>
+    <string name="update_no_release_notes">リリースノートはありません。</string>
+    <string name="update_download_action">ダウンロードして更新</string>
+    <string name="update_downloading">アップデートをダウンロード中…</string>
+    <string name="update_downloading_progress">ダウンロード中 %1$s / %2$s</string>
+    <string name="update_verifying">チェックサムと署名を検証中…</string>
+    <string name="update_permission_title">アプリのインストールを許可</string>
+    <string name="update_permission_body">Android の設定で Claviger による更新のインストールを許可してから、ここに戻って続行してください。</string>
+    <string name="update_open_settings">設定を開く</string>
+    <string name="update_install_now">アップデートをインストール</string>
+    <string name="update_error_title">アップデートに失敗しました</string>
+    <string name="update_error_generic">アップデートの確認または検証ができませんでした。</string>
+    <string name="update_retry">再試行</string>
 </resources>

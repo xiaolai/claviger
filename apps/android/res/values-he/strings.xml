@@ -252,4 +252,24 @@
     <string name="field_notes">הערות</string>
     <string name="field_totp">קוד חד־פעמי</string>
     <string name="item_title_label">כותרת הפריט</string>
+    <string name="settings_check_updates_title">בדוק עדכונים</string>
+    <string name="settings_check_updates_subtitle">הורד גרסאות מאומתות מ-GitHub</string>
+    <string name="update_dialog_title">עדכון אפליקציה</string>
+    <string name="update_checking">בודק עדכונים…</string>
+    <string name="update_up_to_date">האפליקציה מעודכנת (v%1$s).</string>
+    <string name="update_available_title">עדכון זמין: v%1$s</string>
+    <string name="update_download_size">גודל הורדה: %1$s</string>
+    <string name="update_release_notes">הערות גרסה</string>
+    <string name="update_no_release_notes">לא סופקו הערות גרסה.</string>
+    <string name="update_download_action">הורד ועדכן</string>
+    <string name="update_downloading">מוריד עדכון…</string>
+    <string name="update_downloading_progress">מוריד %1$s / %2$s</string>
+    <string name="update_verifying">מאמת חתימה וסיכום ביקורת…</string>
+    <string name="update_permission_title">אפשר התקנת אפליקציות</string>
+    <string name="update_permission_body">אפשר ל-Claviger להתקין עדכונים בהגדרות Android, ולאחר מכן חזור לכאן כדי להמשיך.</string>
+    <string name="update_open_settings">פתח הגדרות</string>
+    <string name="update_install_now">התקן עדכון</string>
+    <string name="update_error_title">העדכון נכשל</string>
+    <string name="update_error_generic">לא ניתן לבדוק או לאמת את העדכון.</string>
+    <string name="update_retry">נסה שוב</string>
 </resources>

@@ -244,4 +244,24 @@
     <string name="field_notes">Anteckningar</string>
     <string name="field_totp">Engångskod</string>
     <string name="item_title_label">Objektets titel</string>
+    <string name="settings_check_updates_title">Sök efter uppdateringar</string>
+    <string name="settings_check_updates_subtitle">Ladda ner verifierade utgåvor från GitHub</string>
+    <string name="update_dialog_title">Appuppdatering</string>
+    <string name="update_checking">Söker efter uppdateringar…</string>
+    <string name="update_up_to_date">Du har den senaste versionen (v%1$s).</string>
+    <string name="update_available_title">Uppdatering tillgänglig: v%1$s</string>
+    <string name="update_download_size">Hämtningsstorlek: %1$s</string>
+    <string name="update_release_notes">Versionsinformation</string>
+    <string name="update_no_release_notes">Ingen versionsinformation angavs.</string>
+    <string name="update_download_action">Hämta och uppdatera</string>
+    <string name="update_downloading">Hämtar uppdatering…</string>
+    <string name="update_downloading_progress">Hämtar %1$s / %2$s</string>
+    <string name="update_verifying">Verifierar kontrollsumma och signatur…</string>
+    <string name="update_permission_title">Tillåt appinstallationer</string>
+    <string name="update_permission_body">Tillåt Claviger att installera uppdateringar i Android-inställningarna och återvänd hit för att fortsätta.</string>
+    <string name="update_open_settings">Öppna inställningar</string>
+    <string name="update_install_now">Installera uppdatering</string>
+    <string name="update_error_title">Uppdateringen misslyckades</string>
+    <string name="update_error_generic">Kunde inte söka efter eller verifiera uppdateringen.</string>
+    <string name="update_retry">Försök igen</string>
 </resources>

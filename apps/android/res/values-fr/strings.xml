@@ -244,4 +244,24 @@
     <string name="field_notes">Notes</string>
     <string name="field_totp">Code à usage unique</string>
     <string name="item_title_label">Titre de l’élément</string>
+    <string name="settings_check_updates_title">Rechercher des mises à jour</string>
+    <string name="settings_check_updates_subtitle">Télécharger les versions vérifiées depuis GitHub</string>
+    <string name="update_dialog_title">Mise à jour de l’application</string>
+    <string name="update_checking">Recherche de mises à jour…</string>
+    <string name="update_up_to_date">Votre application est à jour (v%1$s).</string>
+    <string name="update_available_title">Mise à jour disponible : v%1$s</string>
+    <string name="update_download_size">Taille du téléchargement : %1$s</string>
+    <string name="update_release_notes">Notes de version</string>
+    <string name="update_no_release_notes">Aucune note de version fournie.</string>
+    <string name="update_download_action">Télécharger et mettre à jour</string>
+    <string name="update_downloading">Téléchargement de la mise à jour…</string>
+    <string name="update_downloading_progress">Téléchargement %1$s / %2$s</string>
+    <string name="update_verifying">Vérification de la somme et de la signature…</string>
+    <string name="update_permission_title">Autoriser l’installation d’applications</string>
+    <string name="update_permission_body">Autorisez Claviger à installer des mises à jour dans les paramètres Android, puis revenez ici pour continuer.</string>
+    <string name="update_open_settings">Ouvrir les paramètres</string>
+    <string name="update_install_now">Installer la mise à jour</string>
+    <string name="update_error_title">Échec de la mise à jour</string>
+    <string name="update_error_generic">Impossible de vérifier ou de valider la mise à jour.</string>
+    <string name="update_retry">Réessayer</string>
 </resources>

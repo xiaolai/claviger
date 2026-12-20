@@ -260,4 +260,24 @@
     <string name="field_notes">الملاحظات</string>
     <string name="field_totp">رمز لمرة واحدة</string>
     <string name="item_title_label">عنوان العنصر</string>
+    <string name="settings_check_updates_title">التحقق من التحديثات</string>
+    <string name="settings_check_updates_subtitle">تنزيل الإصدارات الموثّقة من GitHub</string>
+    <string name="update_dialog_title">تحديث التطبيق</string>
+    <string name="update_checking">جارٍ التحقق من التحديثات…</string>
+    <string name="update_up_to_date">لديك أحدث إصدار (v%1$s).</string>
+    <string name="update_available_title">يتوفر تحديث: v%1$s</string>
+    <string name="update_download_size">حجم التنزيل: %1$s</string>
+    <string name="update_release_notes">ملاحظات الإصدار</string>
+    <string name="update_no_release_notes">لم يتم تقديم ملاحظات لهذا الإصدار.</string>
+    <string name="update_download_action">تنزيل وتحديث</string>
+    <string name="update_downloading">جارٍ تنزيل التحديث…</string>
+    <string name="update_downloading_progress">جارٍ التنزيل %1$s / %2$s</string>
+    <string name="update_verifying">جارٍ التحقق من البصمة والتوقيع…</string>
+    <string name="update_permission_title">السماح بتثبيت التطبيقات</string>
+    <string name="update_permission_body">اسمح لتطبيق Claviger بتثبيت التحديثات من إعدادات Android، ثم عُد إلى هنا للمتابعة.</string>
+    <string name="update_open_settings">فتح الإعدادات</string>
+    <string name="update_install_now">تثبيت التحديث</string>
+    <string name="update_error_title">فشل التحديث</string>
+    <string name="update_error_generic">تعذّر التحقق من التحديث أو توثيقه.</string>
+    <string name="update_retry">إعادة المحاولة</string>
 </resources>

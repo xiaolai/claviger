@@ -38,6 +38,18 @@ android {
         buildConfig = true
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
+        }
+    }
+
     val releaseKeystorePath = System.getenv("CLAVIGER_ANDROID_KEYSTORE")
     val releaseKeystorePassword = System.getenv("CLAVIGER_ANDROID_KEYSTORE_PASSWORD")
     val releaseKeyAlias = System.getenv("CLAVIGER_ANDROID_KEY_ALIAS")

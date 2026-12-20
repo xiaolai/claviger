@@ -252,4 +252,24 @@
     <string name="field_notes">Заметки</string>
     <string name="field_totp">Одноразовый код</string>
     <string name="item_title_label">Название записи</string>
+    <string name="settings_check_updates_title">Проверить обновления</string>
+    <string name="settings_check_updates_subtitle">Загружать проверенные релизы с GitHub</string>
+    <string name="update_dialog_title">Обновление приложения</string>
+    <string name="update_checking">Проверка обновлений…</string>
+    <string name="update_up_to_date">Установлена последняя версия (v%1$s).</string>
+    <string name="update_available_title">Доступно обновление: v%1$s</string>
+    <string name="update_download_size">Размер загрузки: %1$s</string>
+    <string name="update_release_notes">Список изменений</string>
+    <string name="update_no_release_notes">Описание изменений не указано.</string>
+    <string name="update_download_action">Скачать и обновить</string>
+    <string name="update_downloading">Загрузка обновления…</string>
+    <string name="update_downloading_progress">Загрузка %1$s / %2$s</string>
+    <string name="update_verifying">Проверка контрольной суммы и подписи…</string>
+    <string name="update_permission_title">Разрешить установку приложений</string>
+    <string name="update_permission_body">Разрешите Claviger установку обновлений в настройках Android, затем вернитесь сюда для продолжения.</string>
+    <string name="update_open_settings">Открыть настройки</string>
+    <string name="update_install_now">Установить обновление</string>
+    <string name="update_error_title">Ошибка обновления</string>
+    <string name="update_error_generic">Не удалось проверить или подтвердить обновление.</string>
+    <string name="update_retry">Повторить</string>
 </resources>

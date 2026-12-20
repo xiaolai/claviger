@@ -9,7 +9,7 @@
       "test_sha256": "ea353e05d51ba7225dff7763156f6c5c3b819cd3841a2583b2f0a32dab1b52c4"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "b8ce5a030479e284cfb3f14ddffea9e1717554982c4239b28c3d702b3d0aa9b3",
+      "evidence_sha256": "c75cbb287f91daa3314b7af2bac97437c86a598e445219bdbcc345933be6155b",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt#VaultImportPreviewDialog,core/claviger-import/src/onepif.rs#parse_1pif",
       "obligation": "required",
       "result": "pass",
@@ -57,7 +57,7 @@
       "test_sha256": "6f892de55c7e9d3b36d5b12aa6af71925843dddd8295a3402bd5e39145622dc5"
     },
     "ITEMS-DETAIL-ORDER": {
-      "evidence_sha256": "3985ce5b32d9fa9d4397252bd51de5de74df21eac8d21cfe134a0608510c1ff4",
+      "evidence_sha256": "9ff5fc315e7eb5d96d61a1c7672272aba1d551c2fc7f74f70b9c905cb33aed84",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt#AdaptiveVaultScreen",
       "obligation": "required",
       "result": "pass",

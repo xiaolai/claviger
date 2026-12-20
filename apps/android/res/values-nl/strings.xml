@@ -244,4 +244,24 @@
     <string name="field_notes">Notities</string>
     <string name="field_totp">Eenmalige code</string>
     <string name="item_title_label">Titel van item</string>
+    <string name="settings_check_updates_title">Controleren op updates</string>
+    <string name="settings_check_updates_subtitle">Geverifieerde releases van GitHub downloaden</string>
+    <string name="update_dialog_title">App-update</string>
+    <string name="update_checking">Controleren op updates…</string>
+    <string name="update_up_to_date">Je gebruikt de nieuwste versie (v%1$s).</string>
+    <string name="update_available_title">Update beschikbaar: v%1$s</string>
+    <string name="update_download_size">Downloadgrootte: %1$s</string>
+    <string name="update_release_notes">Release-opmerkingen</string>
+    <string name="update_no_release_notes">Geen release-opmerkingen opgegeven.</string>
+    <string name="update_download_action">Downloaden en bijwerken</string>
+    <string name="update_downloading">Update downloaden…</string>
+    <string name="update_downloading_progress">Downloaden %1$s / %2$s</string>
+    <string name="update_verifying">Checksum en handtekening verifiëren…</string>
+    <string name="update_permission_title">App-installaties toestaan</string>
+    <string name="update_permission_body">Sta Claviger toe updates te installeren in de Android-instellingen en keer hier terug om door te gaan.</string>
+    <string name="update_open_settings">Instellingen openen</string>
+    <string name="update_install_now">Update installeren</string>
+    <string name="update_error_title">Update mislukt</string>
+    <string name="update_error_generic">Kan de update niet controleren of verifiëren.</string>
+    <string name="update_retry">Opnieuw proberen</string>
 </resources>

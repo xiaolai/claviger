@@ -244,4 +244,24 @@
     <string name="field_notes">Notizen</string>
     <string name="field_totp">Einmalcode</string>
     <string name="item_title_label">Objekttitel</string>
+    <string name="settings_check_updates_title">Nach Updates suchen</string>
+    <string name="settings_check_updates_subtitle">Verifizierte Releases von GitHub herunterladen</string>
+    <string name="update_dialog_title">App-Update</string>
+    <string name="update_checking">Suche nach Updates…</string>
+    <string name="update_up_to_date">Sie verwenden die neueste Version (v%1$s).</string>
+    <string name="update_available_title">Update verfügbar: v%1$s</string>
+    <string name="update_download_size">Downloadgröße: %1$s</string>
+    <string name="update_release_notes">Versionshinweise</string>
+    <string name="update_no_release_notes">Keine Versionshinweise angegeben.</string>
+    <string name="update_download_action">Herunterladen und aktualisieren</string>
+    <string name="update_downloading">Update wird heruntergeladen…</string>
+    <string name="update_downloading_progress">Wird heruntergeladen: %1$s / %2$s</string>
+    <string name="update_verifying">Prüfsumme und Signatur werden geprüft…</string>
+    <string name="update_permission_title">App-Installationen erlauben</string>
+    <string name="update_permission_body">Erlauben Sie Claviger in den Android-Einstellungen die Installation von Updates und kehren Sie dann hierher zurück.</string>
+    <string name="update_open_settings">Einstellungen öffnen</string>
+    <string name="update_install_now">Update installieren</string>
+    <string name="update_error_title">Update fehlgeschlagen</string>
+    <string name="update_error_generic">Update konnte nicht geprüft oder verifiziert werden.</string>
+    <string name="update_retry">Erneut versuchen</string>
 </resources>

@@ -252,4 +252,24 @@
     <string name="field_notes">Notatki</string>
     <string name="field_totp">Kod jednorazowy</string>
     <string name="item_title_label">Tytuł elementu</string>
+    <string name="settings_check_updates_title">Sprawdź aktualizacje</string>
+    <string name="settings_check_updates_subtitle">Pobieraj zweryfikowane wydania z GitHub</string>
+    <string name="update_dialog_title">Aktualizacja aplikacji</string>
+    <string name="update_checking">Sprawdzanie aktualizacji…</string>
+    <string name="update_up_to_date">Masz najnowszą wersję (v%1$s).</string>
+    <string name="update_available_title">Dostępna aktualizacja: v%1$s</string>
+    <string name="update_download_size">Rozmiar pobierania: %1$s</string>
+    <string name="update_release_notes">Informacje o wydaniu</string>
+    <string name="update_no_release_notes">Brak informacji o wydaniu.</string>
+    <string name="update_download_action">Pobierz i zaktualizuj</string>
+    <string name="update_downloading">Pobieranie aktualizacji…</string>
+    <string name="update_downloading_progress">Pobieranie %1$s / %2$s</string>
+    <string name="update_verifying">Weryfikowanie sumy kontrolnej i podpisu…</string>
+    <string name="update_permission_title">Zezwól na instalowanie aplikacji</string>
+    <string name="update_permission_body">Zezwól aplikacji Claviger na instalowanie aktualizacji w ustawieniach Androida, a następnie wróć tutaj, aby kontynuować.</string>
+    <string name="update_open_settings">Otwórz ustawienia</string>
+    <string name="update_install_now">Zainstaluj aktualizację</string>
+    <string name="update_error_title">Aktualizacja nie powiodła się</string>
+    <string name="update_error_generic">Nie można sprawdzić ani zweryfikować aktualizacji.</string>
+    <string name="update_retry">Spróbuj ponownie</string>
 </resources>
