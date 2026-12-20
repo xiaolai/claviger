@@ -169,7 +169,7 @@
       "test_sha256": null
     },
     "SEC-GENERATOR": {
-      "evidence_sha256": "544e0b82caf20843fa074032eb69cb6d3bd094a17963983875a3404b65e4ac70",
+      "evidence_sha256": "5f5ac5fce32cdbd773a3e65174d95b278596ce2188b5442899873e16e20e31ca",
       "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
       "obligation": "required",
       "result": "pass",

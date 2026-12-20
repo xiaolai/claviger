@@ -642,6 +642,19 @@ fn read_attachment_plan(path: &std::path::Path) -> Result<String, Failure> {
     Ok(plan)
 }
 
+fn resolve_import_path(file: &std::path::Path) -> Result<PathBuf, Failure> {
+    if fs::metadata(file).map(|m| m.is_dir()).unwrap_or(false) {
+        let candidate = file.join("data.1pif");
+        if candidate.is_file() {
+            Ok(candidate)
+        } else {
+            Err(Failure::ImportInvalid)
+        }
+    } else {
+        Ok(file.to_path_buf())
+    }
+}
+
 async fn run(options: Options) -> Result<ExitCode, Failure> {
     #[cfg(unix)]
     if let VaultTarget::Biometric { ref socket } = options.target {
@@ -717,16 +730,7 @@ async fn run(options: Options) -> Result<ExitCode, Failure> {
         dry_run,
     } = &options.command
     {
-        let resolved_file = if fs::metadata(file).map(|m| m.is_dir()).unwrap_or(false) {
-            let candidate = file.join("data.1pif");
-            if candidate.is_file() {
-                candidate
-            } else {
-                return Err(Failure::ImportInvalid);
-            }
-        } else {
-            file.clone()
-        };
+        let resolved_file = resolve_import_path(file)?;
         let meta = fs::metadata(&resolved_file).map_err(|_| Failure::ImportInvalid)?;
         if !meta.is_file() || meta.len() as usize > MAX_INPUT_BYTES {
             return Err(Failure::ImportInvalid);
@@ -1348,5 +1352,82 @@ fn main() -> ExitCode {
             eprintln!("{message}");
             ExitCode::from(status)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique_temp_dir(label: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!(
+            "claviger-cli-{label}-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).expect("create temp test dir");
+        dir
+    }
+
+    #[test]
+    fn resolve_import_path_resolves_1pif_bundle_directory() {
+        let root = unique_temp_dir("1pif-valid");
+        let bundle = root.join("Export.1pif");
+        fs::create_dir_all(&bundle).expect("create .1pif bundle dir");
+        let data_file = bundle.join("data.1pif");
+        let sample = concat!(
+            "{\"uuid\":\"11111111111111111111111111111111\",",
+            "\"typeName\":\"webforms.WebForm\",",
+            "\"title\":\"GitHub\",",
+            "\"location\":\"https://github.com\",",
+            "\"secureContents\":{\"fields\":[",
+            "{\"designation\":\"username\",\"value\":\"alice\"},",
+            "{\"designation\":\"password\",\"value\":\"s3cr3t\"}",
+            "]}}\n",
+            "***5642bee8-a5ff-11dc-8314-0800200c9a66***\n"
+        );
+        fs::write(&data_file, sample).expect("write data.1pif");
+
+        let resolved = resolve_import_path(&bundle).expect("should resolve bundle to data.1pif");
+        assert_eq!(resolved, data_file);
+
+        let raw = fs::read(&resolved).expect("read resolved data.1pif");
+        let parsed = parse_import(
+            &raw,
+            &ImportOptions {
+                format: ImportFormat::Auto,
+                existing_keys: Vec::new(),
+            },
+        )
+        .expect("parse resolved 1pif bundle");
+        assert_eq!(parsed.preview.format, ImportFormat::OnePif.as_str());
+        assert_eq!(parsed.ciphers.len(), 1);
+        assert_eq!(parsed.ciphers[0].name, "GitHub");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_import_path_rejects_directory_without_data_1pif() {
+        let root = unique_temp_dir("1pif-missing");
+        let empty_bundle = root.join("Empty.1pif");
+        fs::create_dir_all(&empty_bundle).expect("create empty .1pif dir");
+
+        let result = resolve_import_path(&empty_bundle);
+        assert!(matches!(result, Err(Failure::ImportInvalid)));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_import_path_passes_regular_file_through() {
+        let root = unique_temp_dir("1pif-file");
+        let file = root.join("export.1pif");
+        fs::write(&file, b"{}\n").expect("write regular file");
+
+        let resolved = resolve_import_path(&file).expect("regular file should pass through");
+        assert_eq!(resolved, file);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

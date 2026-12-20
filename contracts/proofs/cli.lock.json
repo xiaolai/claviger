@@ -9,7 +9,7 @@
       "test_sha256": null
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "88e78879c78b562ad85949bcf36c4784662e1c371c63cc56aad0f8c7a11fbcce",
+      "evidence_sha256": "b1f2c7336d0715cbd2c3307f63311b67219745f3516f3bc30f03363c13e8b3fb",
       "evidence_signature": "required|verified|core/claviger-import/src/onepif.rs#parse_1pif,core/portable-cli/src/main.rs#Command",
       "obligation": "required",
       "result": "pass",
@@ -41,7 +41,7 @@
       "test_sha256": "386d9e79fd6c1d38dbb950830a442af769d1af0142f2bea1045601c2b284fd54"
     },
     "ITEMS-ATTACH": {
-      "evidence_sha256": "c03b9dcef64504e90f31e2a86e740a5aa048b17d11704560093184cb2911a44f",
+      "evidence_sha256": "6d8bc4d8b615f0279714a328f5133245be20fb411ac62addf630c8f5bbec5cfd",
       "evidence_signature": "required|implemented|apps/cli/Sources/ClavigerCLI.swift#checkDestination,core/portable-cli/src/main.rs#read_attachment_plan",
       "obligation": "required",
       "result": "pass",
@@ -49,7 +49,7 @@
       "test_sha256": null
     },
     "ITEMS-CRUD": {
-      "evidence_sha256": "544e0b82caf20843fa074032eb69cb6d3bd094a17963983875a3404b65e4ac70",
+      "evidence_sha256": "5f5ac5fce32cdbd773a3e65174d95b278596ce2188b5442899873e16e20e31ca",
       "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
       "obligation": "required",
       "result": "pass",
@@ -73,7 +73,7 @@
       "test_sha256": "c93466cbdf397c461d24582c9f442ed5bf666422e4e1c8397765177864dd1b75"
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "544e0b82caf20843fa074032eb69cb6d3bd094a17963983875a3404b65e4ac70",
+      "evidence_sha256": "5f5ac5fce32cdbd773a3e65174d95b278596ce2188b5442899873e16e20e31ca",
       "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
       "obligation": "required",
       "result": "pass",
@@ -129,7 +129,7 @@
       "test_sha256": null
     },
     "SEARCH-OMNI": {
-      "evidence_sha256": "544e0b82caf20843fa074032eb69cb6d3bd094a17963983875a3404b65e4ac70",
+      "evidence_sha256": "5f5ac5fce32cdbd773a3e65174d95b278596ce2188b5442899873e16e20e31ca",
       "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
       "obligation": "required",
       "result": "pass",
@@ -169,7 +169,7 @@
       "test_sha256": null
     },
     "SEC-GENERATOR": {
-      "evidence_sha256": "544e0b82caf20843fa074032eb69cb6d3bd094a17963983875a3404b65e4ac70",
+      "evidence_sha256": "5f5ac5fce32cdbd773a3e65174d95b278596ce2188b5442899873e16e20e31ca",
       "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
       "obligation": "required",
       "result": "pass",
@@ -177,7 +177,7 @@
       "test_sha256": null
     },
     "SEC-HEALTH": {
-      "evidence_sha256": "544e0b82caf20843fa074032eb69cb6d3bd094a17963983875a3404b65e4ac70",
+      "evidence_sha256": "5f5ac5fce32cdbd773a3e65174d95b278596ce2188b5442899873e16e20e31ca",
       "evidence_signature": "required|implemented|core/portable-cli/src/main.rs#Command",
       "obligation": "required",
       "result": "pass",
@@ -217,7 +217,7 @@
       "test_sha256": "ae2a62c53f124da331cfd9e59a3eef1cabe59b91f14e6d714e7987ce66c80f91"
     },
     "VAULT-ONLINE": {
-      "evidence_sha256": "0013621d3c531e9069b9316981f8ae1355229d09cb8bab33d027d804f66f8a0f",
+      "evidence_sha256": "8e87f86bf7a51961ae6dfd76370df282315d903375db51cde42be259f8277590",
       "evidence_signature": "required|verified|apps/cli/Sources/ClavigerCLI.swift#ClavigerCLI,core/portable-cli/src/main.rs#VaultTarget",
       "obligation": "required",
       "result": "pass",
