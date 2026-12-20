@@ -244,4 +244,24 @@
     <string name="field_notes">नोट्स</string>
     <string name="field_totp">एक बार इस्तेमाल होने वाला कोड</string>
     <string name="item_title_label">आइटम का शीर्षक</string>
+    <string name="settings_check_updates_title">अपडेट जांचें</string>
+    <string name="settings_check_updates_subtitle">GitHub से सत्यापित रिलीज़ डाउनलोड करें</string>
+    <string name="update_dialog_title">ऐप अपडेट</string>
+    <string name="update_checking">अपडेट की जांच हो रही है…</string>
+    <string name="update_up_to_date">आप नवीनतम संस्करण का उपयोग कर रहे हैं (v%1$s)।</string>
+    <string name="update_available_title">अपडेट उपलब्ध: v%1$s</string>
+    <string name="update_download_size">डाउनलोड आकार: %1$s</string>
+    <string name="update_release_notes">रिलीज़ नोट्स</string>
+    <string name="update_no_release_notes">कोई रिलीज़ नोट्स उपलब्ध नहीं हैं।</string>
+    <string name="update_download_action">डाउनलोड और अपडेट करें</string>
+    <string name="update_downloading">अपडेट डाउनलोड हो रहा है…</string>
+    <string name="update_downloading_progress">डाउनलोड हो रहा है %1$s / %2$s</string>
+    <string name="update_verifying">चेकसम और हस्ताक्षर सत्यापित हो रहे हैं…</string>
+    <string name="update_permission_title">ऐप इंस्टॉल की अनुमति दें</string>
+    <string name="update_permission_body">Android सेटिंग्स में Claviger को अपडेट इंस्टॉल करने की अनुमति दें, फिर जारी रखने के लिए यहां वापस आएं।</string>
+    <string name="update_open_settings">सेटिंग्स खोलें</string>
+    <string name="update_install_now">अपडेट इंस्टॉल करें</string>
+    <string name="update_error_title">अपडेट विफल</string>
+    <string name="update_error_generic">अपडेट की जांच या सत्यापन नहीं किया जा सका।</string>
+    <string name="update_retry">पुनः प्रयास करें</string>
 </resources>

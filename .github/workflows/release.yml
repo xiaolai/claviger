@@ -200,16 +200,17 @@ jobs:
             chmod 600 "$ks_path"
             export CLAVIGER_ANDROID_KEYSTORE="$ks_path"
           fi
-          (cd apps/android && ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon)
+          (cd apps/android && ./gradlew :app:assembleGithubRelease :app:bundlePlayRelease --no-daemon)
           rm -f "$ks_path"
-          if [ -f apps/android/app/build/outputs/apk/release/app-release.apk ]; then
-            apk="apps/android/app/build/outputs/apk/release/app-release.apk"
+          if [ -f apps/android/app/build/outputs/apk/github/release/app-github-release.apk ]; then
+            apk="apps/android/app/build/outputs/apk/github/release/app-github-release.apk"
           else
-            apk="$(find apps/android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+            apk="$(find apps/android/app/build/outputs/apk/github/release -name '*.apk' | head -n 1)"
           fi
-          aab="$(find apps/android/app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
+          aab="$(find apps/android/app/build/outputs/bundle/playRelease -name '*.aab' | head -n 1)"
           cp "$apk" "release-artifacts/Claviger-${VERSION}-android.apk"
           cp "$aab" "release-artifacts/Claviger-${VERSION}-android.aab"
+          zip -9 -j "release-artifacts/Claviger-${VERSION}-android.apk.zip" "release-artifacts/Claviger-${VERSION}-android.apk"
           if [ -n "$ks_path" ]; then
             apksigner_bin="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
             "$apksigner_bin" verify --verbose --print-certs "release-artifacts/Claviger-${VERSION}-android.apk"

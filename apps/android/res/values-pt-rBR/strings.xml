@@ -244,4 +244,24 @@
     <string name="field_notes">Notas</string>
     <string name="field_totp">Código de uso único</string>
     <string name="item_title_label">Título do item</string>
+    <string name="settings_check_updates_title">Verificar atualizações</string>
+    <string name="settings_check_updates_subtitle">Baixar versões verificadas do GitHub</string>
+    <string name="update_dialog_title">Atualização do aplicativo</string>
+    <string name="update_checking">Verificando atualizações…</string>
+    <string name="update_up_to_date">Você está na versão mais recente (v%1$s).</string>
+    <string name="update_available_title">Atualização disponível: v%1$s</string>
+    <string name="update_download_size">Tamanho do download: %1$s</string>
+    <string name="update_release_notes">Notas da versão</string>
+    <string name="update_no_release_notes">Nenhuma nota de versão fornecida.</string>
+    <string name="update_download_action">Baixar e atualizar</string>
+    <string name="update_downloading">Baixando atualização…</string>
+    <string name="update_downloading_progress">Baixando %1$s / %2$s</string>
+    <string name="update_verifying">Verificando checksum e assinatura…</string>
+    <string name="update_permission_title">Permitir instalação de apps</string>
+    <string name="update_permission_body">Permita que o Claviger instale atualizações nas configurações do Android e volte aqui para continuar.</string>
+    <string name="update_open_settings">Abrir configurações</string>
+    <string name="update_install_now">Instalar atualização</string>
+    <string name="update_error_title">Falha na atualização</string>
+    <string name="update_error_generic">Não foi possível verificar ou validar a atualização.</string>
+    <string name="update_retry">Tentar novamente</string>
 </resources>

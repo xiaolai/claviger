@@ -63,6 +63,9 @@ else
         "$root/core/claviger-policy/src/lib.rs" \
         "$root/core/claviger-search/Cargo.toml" \
         "$root/core/claviger-search/src/index.rs" \
+        "$root/core/claviger-import/Cargo.toml" \
+        "$root/core/claviger-import/src/lib.rs" \
+        "$root/core/claviger-import/src/onepif.rs" \
         "$root/scripts/build-native-sdk.sh"
     do
         if [[ -f "$src" && "$src" -nt "$archive" ]]; then
@@ -95,6 +98,6 @@ trap 'rm -f -- "$tmp_output"' EXIT
     -ldl -llog -lm \
     -o "$tmp_output"
 
-"$strip_tool" --strip-debug "$tmp_output"
+"$strip_tool" --strip-unneeded "$tmp_output"
 mv -f "$tmp_output" "$output"
 printf '%s\n' "$output"

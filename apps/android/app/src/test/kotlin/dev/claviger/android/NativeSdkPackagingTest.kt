@@ -53,6 +53,10 @@ class NativeSdkPackagingTest {
             "libclaviger.so must be linked with 16KB page alignment for Android 15/16 devices",
             content.contains("-Wl,-z,max-page-size=16384"),
         )
+        assertTrue(
+            "libclaviger.so must be stripped with --strip-unneeded to shrink APK/AAB while preserving JNI exports",
+            content.contains("--strip-unneeded"),
+        )
     }
 
     @Test

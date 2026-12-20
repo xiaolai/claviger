@@ -242,4 +242,24 @@
     <string name="field_notes">โน้ต</string>
     <string name="field_totp">รหัสใช้ครั้งเดียว</string>
     <string name="item_title_label">ชื่อรายการ</string>
+    <string name="settings_check_updates_title">ตรวจสอบการอัปเดต</string>
+    <string name="settings_check_updates_subtitle">ดาวน์โหลดเวอร์ชันที่ตรวจสอบแล้วจาก GitHub</string>
+    <string name="update_dialog_title">อัปเดตแอป</string>
+    <string name="update_checking">กำลังตรวจสอบการอัปเดต…</string>
+    <string name="update_up_to_date">คุณใช้เวอร์ชันล่าสุดแล้ว (v%1$s)</string>
+    <string name="update_available_title">มีอัปเดตใหม่: v%1$s</string>
+    <string name="update_download_size">ขนาดไฟล์ดาวน์โหลด: %1$s</string>
+    <string name="update_release_notes">บันทึกประจำรุ่น</string>
+    <string name="update_no_release_notes">ไม่มีบันทึกประจำรุ่น</string>
+    <string name="update_download_action">ดาวน์โหลดและอัปเดต</string>
+    <string name="update_downloading">กำลังดาวน์โหลดอัปเดต…</string>
+    <string name="update_downloading_progress">กำลังดาวน์โหลด %1$s / %2$s</string>
+    <string name="update_verifying">กำลังตรวจสอบเช็กซัมและลายเซ็น…</string>
+    <string name="update_permission_title">อนุญาตการติดตั้งแอป</string>
+    <string name="update_permission_body">อนุญาตให้ Claviger ติดตั้งอัปเดตในการตั้งค่า Android แล้วกลับมาที่นี่เพื่อดำเนินการต่อ</string>
+    <string name="update_open_settings">เปิดการตั้งค่า</string>
+    <string name="update_install_now">ติดตั้งอัปเดต</string>
+    <string name="update_error_title">อัปเดตล้มเหลว</string>
+    <string name="update_error_generic">ไม่สามารถตรวจสอบหรือยืนยันการอัปเดตได้</string>
+    <string name="update_retry">ลองอีกครั้ง</string>
 </resources>

@@ -244,4 +244,24 @@
     <string name="field_notes">Note</string>
     <string name="field_totp">Codice monouso</string>
     <string name="item_title_label">Titolo dell’elemento</string>
+    <string name="settings_check_updates_title">Controlla aggiornamenti</string>
+    <string name="settings_check_updates_subtitle">Scarica versioni verificate da GitHub</string>
+    <string name="update_dialog_title">Aggiornamento app</string>
+    <string name="update_checking">Controllo aggiornamenti in corso…</string>
+    <string name="update_up_to_date">L’app è aggiornata (v%1$s).</string>
+    <string name="update_available_title">Aggiornamento disponibile: v%1$s</string>
+    <string name="update_download_size">Dimensione download: %1$s</string>
+    <string name="update_release_notes">Note di rilascio</string>
+    <string name="update_no_release_notes">Nessuna nota di rilascio fornita.</string>
+    <string name="update_download_action">Scarica e aggiorna</string>
+    <string name="update_downloading">Download aggiornamento…</string>
+    <string name="update_downloading_progress">Download %1$s / %2$s</string>
+    <string name="update_verifying">Verifica checksum e firma…</string>
+    <string name="update_permission_title">Consenti installazione app</string>
+    <string name="update_permission_body">Consenti a Claviger di installare aggiornamenti nelle impostazioni Android, poi torna qui per continuare.</string>
+    <string name="update_open_settings">Apri impostazioni</string>
+    <string name="update_install_now">Installa aggiornamento</string>
+    <string name="update_error_title">Aggiornamento non riuscito</string>
+    <string name="update_error_generic">Impossibile controllare o verificare l’aggiornamento.</string>
+    <string name="update_retry">Riprova</string>
 </resources>
