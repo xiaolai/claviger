@@ -7,9 +7,10 @@
 import { renderBrandBadge } from "./brand-icons.js";
 import { initMv3I18n, mv3T } from "./i18n.js";
 
-if (typeof document !== "undefined") {
-  void initMv3I18n();
-}
+const i18nReady =
+  typeof document !== "undefined"
+    ? initMv3I18n().catch(() => "system")
+    : Promise.resolve("system");
 
 export const CLIPBOARD_CLEAR_MS = 30_000;
 const TOTP_RING_CIRCUMFERENCE = 2 * Math.PI * 9; // r=9 -> ~56.55
@@ -592,7 +593,11 @@ function openDetailView(item) {
   $("detailPassword").textContent = "••••••••••••";
   $("detailRevealPwdBtn").textContent = "Reveal";
   $("detailRevealPwdBtn").setAttribute("aria-pressed", "false");
-  $("detailFillBtn").disabled = !currentContext.origin || currentContext.tabId === null;
+  $("detailFillBtn").disabled =
+    !currentContext.origin ||
+    currentContext.tabId === null ||
+    !currentContext.documentId ||
+    !currentContext.items.some((match) => match.id === item.id);
 
   $("listContainer").hidden = true;
   $("detailView").hidden = false;
@@ -769,7 +774,7 @@ function createItemRow(item, canFill) {
     fillBtn.className = "btn sm primary";
     fillBtn.textContent = "Fill";
     fillBtn.addEventListener("click", async () => {
-      const res = await chrome.runtime.sendMessage({
+      const res = await safeSendMessage({
         type: "popup:fillInTab",
         tabId: currentContext.tabId,
         origin: currentContext.origin,
@@ -847,7 +852,11 @@ function renderItems(filter = "") {
     filter,
     { trustServerResults },
   );
-  const canFill = Boolean(currentContext.origin && currentContext.tabId !== null);
+  const canFill = Boolean(
+    currentContext.origin &&
+    currentContext.tabId !== null &&
+    currentContext.documentId,
+  );
   renderedItems = [...suggested, ...others];
 
   suggested.forEach((item, idx) => {
@@ -860,7 +869,9 @@ function renderItems(filter = "") {
 
   others.forEach((item, idx) => {
     const rowIdx = suggested.length + idx;
-    const li = createItemRow(item, canFill);
+    // Non-matching vault items are rejected by strict origin authorization in NativeMessagingBridge;
+    // only offer Fill on suggested matches for the active origin.
+    const li = createItemRow(item, false);
     li.addEventListener("pointerenter", () => setActiveRow(rowIdx));
     li.addEventListener("focusin", () => setActiveRow(rowIdx));
     allList.appendChild(li);
@@ -892,7 +903,8 @@ function setActiveTab(name) {
     if (!currentGenerated) {
       void regeneratePassword(true);
     }
-    $("genFillBtn").disabled = !currentContext.origin || currentContext.tabId === null;
+    $("genFillBtn").disabled =
+      !currentContext.origin || currentContext.tabId === null || !currentContext.documentId;
   } else {
     updateQuickActionBar();
   }
@@ -1526,5 +1538,5 @@ if (
     stopTotpTimer();
     stopQuickActionTotpTimer();
   });
-  void refresh();
+  void i18nReady.then(() => refresh());
 }

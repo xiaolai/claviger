@@ -1307,7 +1307,13 @@ async function handleMainWorldWebAuthnMessage(data) {
   }
 }
 
-if (typeof document !== "undefined" && typeof chrome !== "undefined" && chrome.runtime) {
+if (
+  typeof document !== "undefined" &&
+  typeof chrome !== "undefined" &&
+  chrome.runtime &&
+  !globalThis.__clavigerContentScriptInstalled
+) {
+  globalThis.__clavigerContentScriptInstalled = true;
   window.addEventListener("message", (event) => {
     if (window !== window.top) return;
     if (event.source !== window || event.origin !== window.location.origin) return;

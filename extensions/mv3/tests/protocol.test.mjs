@@ -500,4 +500,114 @@ describe("MV3 manifest, zero-secret storage & NativeMessagingHosts installer", (
       globalThis.chrome = prevChrome;
     }
   });
+
+  it("resolves popup:init origin via webNavigation when tab.url is omitted, auto-injects content.js on missing receiver, and preserves host.unavailable error", async () => {
+    const bg = await import(`../src/background.js?test_autofill_fixes=${Date.now()}`);
+    const prevChrome = globalThis.chrome;
+    const listeners = [];
+    let disconnectCb = null;
+    const executedScripts = [];
+    let sendAttempts = 0;
+
+    globalThis.chrome = {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      windows: {
+        async getLastFocused() { return { id: 1 }; },
+      },
+      tabs: {
+        async query() {
+          // Simulate missing "tabs" permission: url is undefined
+          return [{ id: 42, windowId: 1, active: true, title: "Sign in" }];
+        },
+        async get(tabId) {
+          return { id: tabId, active: true };
+        },
+        async sendMessage(_tabId, payload, options) {
+          sendAttempts += 1;
+          if (sendAttempts === 1) {
+            throw new Error("Could not establish connection. Receiving end does not exist.");
+          }
+          assert.deepEqual(options, { frameId: 0, documentId: "doc-42" });
+          assert.equal(payload.type, "claviger:applyFill");
+          return { ok: true, filledCount: 1 };
+        },
+      },
+      scripting: {
+        async executeScript(details) {
+          executedScripts.push(details);
+          return [{ frameId: 0 }];
+        },
+      },
+      webNavigation: {
+        async getFrame({ tabId, frameId }) {
+          if (tabId === 42 && frameId === 0) {
+            return { url: "https://example.com/login?next=/app", documentId: "doc-42" };
+          }
+          return null;
+        },
+      },
+      runtime: {
+        lastError: null,
+        connectNative: () => ({
+          onMessage: { addListener: (fn) => listeners.push(fn) },
+          onDisconnect: { addListener: (fn) => { disconnectCb = fn; } },
+          postMessage: (req) => {
+            queueMicrotask(() => {
+              if (req.method === "vault.status") {
+                for (const fn of listeners) {
+                  fn({ id: req.id, ok: true, result: { phase: "open", pinEnrolled: false } });
+                }
+              } else if (req.method === "vault.queryOrigin") {
+                assert.equal(req.params.url, "https://example.com/login?next=/app");
+                for (const fn of listeners) {
+                  fn({
+                    id: req.id,
+                    ok: true,
+                    result: { items: [{ id: "item-1", name: "Example", username: "u@example.com" }] },
+                  });
+                }
+              } else if (req.method === "vault.search") {
+                for (const fn of listeners) {
+                  fn({ id: req.id, ok: true, result: { items: [] } });
+                }
+              }
+            });
+          },
+        }),
+      },
+    };
+
+    try {
+      const initRes = await bg.handleRuntimeMessage({ type: "popup:init" });
+      assert.equal(initRes.ok, true);
+      assert.equal(initRes.origin, "https://example.com");
+      assert.equal(initRes.documentId, "doc-42");
+      assert.equal(initRes.items.length, 1);
+
+      const fillRes = await bg.handleRuntimeMessage({
+        type: "popup:fillGeneratedPassword",
+        tabId: 42,
+        origin: "https://example.com",
+        documentId: "doc-42",
+        password: "Strong#Password123",
+      });
+      assert.equal(fillRes.ok, true);
+      assert.equal(sendAttempts, 2);
+      assert.equal(executedScripts.length, 1);
+      assert.deepEqual(executedScripts[0], { target: { tabId: 42, frameIds: [0] }, files: ["content.js"] });
+
+      // Preserve host.unavailable error when onDisconnect follows with no runtime.lastError
+      bg.handleNativeMessage({
+        type: "event",
+        event: "host.unavailable",
+        error: "Claviger desktop socket unavailable (~/.claviger/nm.sock)",
+      });
+      assert.equal(typeof disconnectCb, "function");
+      disconnectCb();
+      assert.equal(bg.getVaultState().connected, false);
+      assert.equal(bg.getVaultState().error, "Claviger desktop socket unavailable (~/.claviger/nm.sock)");
+    } finally {
+      globalThis.chrome = prevChrome;
+    }
+  });
 });
