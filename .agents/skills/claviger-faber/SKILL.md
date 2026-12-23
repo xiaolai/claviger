@@ -1,6 +1,6 @@
 ---
 name: claviger-faber
-description: Pure-native multi-platform UI craft, HIG compliance, and visual verification workflow for Claviger using Faber (faber-dev). Covers all 7 native Claviger UIs (macOS SwiftUI/AppKit, iOS SwiftUI, Android Jetpack Compose, Windows Win32 C17, Linux GTK4 C17, HarmonyOS NEXT ArkTS, and Vanilla Web Vault + MV3) with zero cross-platform UI frameworks.
+description: Pure-native multi-platform UI craft, HIG compliance, and visual verification workflow for Claviger using Faber (faber). Covers all 7 native Claviger UIs (macOS SwiftUI/AppKit, iOS SwiftUI, Android Jetpack Compose, Windows Win32 C17, Linux GTK4 C17, HarmonyOS NEXT ArkTS, and Vanilla Web Vault + MV3) with zero cross-platform UI frameworks.
 ---
 
 # Claviger Pure-Native Faber Skill
@@ -9,7 +9,7 @@ Claviger is a zero-knowledge password manager built on a strict **100% pure-nati
 - **Zero cross-platform UI frameworks**: no Electron, no Flutter, no React Native, no Tauri/WebView wrapper.
 - **Shared Rust core only**: `core/` (`claviger-policy`, `claviger-search`, `claviger-import`, `claviger-ssh-agent`, `native-sdk`, `web-crypto`, `ohos-napi`, `portable-cli`) supplies cryptography, policy, search, and sync semantics; every OS owns its own native UI toolkit, window chrome, accessibility tree, and autofill integration.
 
-Faber (`faber-dev`) is configured at the repo root via `faber.yaml`, `faber.lock.json`, and `contracts/faber.routes.json` to audit HIG compliance, token hygiene, route parity, and visual state matrices across all 7 pure-native UIs without collapsing their native idioms into lowest-common-denominator chrome.
+Faber (`faber`) is configured at the repo root via `faber.yaml`, `faber.lock.json`, and `contracts/faber.routes.json` to audit HIG compliance, token hygiene, route parity, and visual state matrices across all 7 pure-native UIs without collapsing their native idioms into lowest-common-denominator chrome.
 
 ## 1. Pure-Native Platform Inventory
 
@@ -23,42 +23,42 @@ Faber (`faber-dev`) is configured at the repo root via `faber.yaml`, `faber.lock
 | **HarmonyOS NEXT** | `harmony` | ArkTS / ArkUI + Rust N-API (`core/ohos-napi`) | `apps/harmonyos` | `hvigorw` in `apps/harmonyos` |
 | **Web Vault** | `web` | Vanilla JS + HTML5/CSS + Rust WASM (`core/web-crypto`) + MV3 | `apps/web`, `extensions/mv3` | `bash scripts/build-web-vault.sh dist/web-vault` |
 
-## 2. Canonical `faber-dev` Commands for Claviger
+## 2. Canonical `faber` Commands for Claviger
 
 Always pass `--json` for deterministic agent output and run from the Claviger repository root (or worktree root):
 
 ```bash
 # 1. Verify manifest schema & guideline lock
-faber-dev spec status --project . --json
-faber-dev routes validate --repo . --json
+faber spec status --project . --json
+faber routes validate --repo . --json
 
-# Re-lock after updating faber.yaml or upgrading faber-dev
-faber-dev spec lock --project . --json
+# Re-lock after updating faber.yaml or upgrading faber
+faber spec lock --project . --json
 
 # 2. Pull JIT HIG rules BEFORE editing any native surface
-faber-dev hig brief --platform <macos|ios|android|windows|linux|harmony|web> --surface <id> --json
-faber-dev hig crosswalk <pattern> --json
+faber hig brief --platform <macos|ios|android|windows|linux|harmony|web> --surface <id> --json
+faber hig crosswalk <pattern> --json
 
 # 3. Static HIG & design-token audit per pure-native platform
-faber-dev audit --static --platform macos --json
-faber-dev audit --static --platform ios --json
-faber-dev audit --static --platform android --json
-faber-dev audit --static --platform windows --json
-faber-dev audit --static --platform linux --json
-faber-dev audit --static --platform harmony --json
-faber-dev audit --static --platform web --json
+faber audit --static --platform macos --json
+faber audit --static --platform ios --json
+faber audit --static --platform android --json
+faber audit --static --platform windows --json
+faber audit --static --platform linux --json
+faber audit --static --platform harmony --json
+faber audit --static --platform web --json
 
 # 4. Asset & icon-bundle audit
-faber-dev audit --assets --path apps/apple/Support --platform macos --json
-faber-dev audit --assets --path apps/web/icons --platform web --json
+faber audit --assets --path apps/apple/Support --platform macos --json
+faber audit --assets --path apps/web/icons --platform web --json
 
 # 5. Live state-matrix capture, inspection & visual diffing (run on idle test runner)
-faber-dev matrix --manifest faber.yaml --targets <target> --json
-faber-dev inspect --target <id> --som --logs --json
-faber-dev diff <before.png> <after.png> --out <diff-sheet.png> --json
+faber matrix --manifest faber.yaml --targets <target> --json
+faber inspect --target <id> --som --logs --json
+faber diff <before.png> <after.png> --out <diff-sheet.png> --json
 
 # 6. Promote recurring Claviger UI scars into permanent rules
-faber-dev hig learn --id <scar-id> --inbox .faber-scars --platform <os> --tier static --note "<note>" --detect "<pattern>" --json
+faber hig learn --id <scar-id> --inbox .faber-scars --platform <os> --tier static --note "<note>" --detect "<pattern>" --json
 ```
 
 ## 3. Declarative Route & Fixture Matrix
@@ -87,15 +87,15 @@ Every pure-native Claviger client implements the same 7 security-critical user s
 Never port one OS's layout chrome onto another. Verify each platform against its own HIG:
 
 - **macOS (`apps/apple/Claviger`)**:
-  - Native `NavigationSplitView` / 3-pane layout, macOS Toolbar (`ToolbarItem`), Liquid Glass / vibrancy materials on macOS 26+, native menu bar & Quick Access panel.
+  - Native `NavigationSplitView` / 3-pane layout, macOS Toolbar (`ToolbarItem`), Liquid Glass / vibrancy materials on macOS 26+, native menu bar & Quick Access panel, and incoming `otpauth://` / `apple-otpauth://` TOTP URL scheme handling.
   - No iOS-style `.formStyle(.grouped)` chrome leaks; explicit minimum/ideal sizes on scrolling sheets and popovers; full keyboard navigation (`Cmd+K` omni-search, `Cmd+L` lock).
   - Verify `ClavigerPasswordProvider` extension renders cleanly in both Light and Dark modes.
 - **iOS / iPadOS (`apps/apple/Mobile`)**:
-  - Native `NavigationStack` on iPhone, adaptive split view on iPad, bottom/leading native tab & search placement, Dynamic Type scaling without clipping, 44pt+ touch targets.
+  - Native `NavigationStack` on iPhone, adaptive split view on iPad, bottom/leading native tab & search placement, Dynamic Type scaling without clipping, 44pt+ touch targets, and `otpauth://` / `apple-otpauth://` incoming TOTP links.
   - Verify `PasswordProvider` AutoFill extension in `Locked`, `Empty`, and `Populated` fixtures.
 - **Android (`apps/android`)**:
-  - Material 3 Expressive + `material3-adaptive` (`ListDetailPaneScaffold` / `NavigationSuiteScaffold`) using `WindowSizeClass` and `FoldingFeature` (phone, foldable cover/unfolded, tablet).
-  - `ClavigerTokens.*` semantic tokens, edge-to-edge insets, `BiometricPrompt`, and inline IME Autofill presentation.
+  - Material 3 Expressive + `material3-adaptive` (`ListDetailPaneScaffold` / `NavigationSuiteScaffold`) using `WindowSizeClass` and `FoldingFeature` (phone, foldable cover/unfolded, tablet), with 108dp adaptive launcher icon geometry.
+  - `ClavigerTokens.*` semantic tokens, edge-to-edge insets, `BiometricPrompt`, inline IME Autofill presentation, and Settings → About → **Check for Updates** visible only in the `github` flavor (isolated from `play`).
 - **Windows (`apps/desktop/windows`)**:
   - Pure Win32 C17 (`main.c`, `Claviger.manifest`, DPI-aware per-monitor v2), crisp native system controls, dark/light system theme parity, keyboard accelerators, zero WebView/Electron overhead.
 - **Linux (`apps/desktop/linux`)**:
@@ -107,7 +107,7 @@ Never port one OS's layout chrome onto another. Verify each platform against its
 
 ## 5. Preventing Cross-Platform Drift Without Losing Native Craft
 
-1. **Behavior parity comes from Rust `core/` and `contracts/`**: Run `node scripts/verify-parity.mjs --wave all` alongside `faber-dev` checks so policy, crypto, search, and capability contracts stay aligned across all platforms.
+1. **Behavior parity comes from Rust `core/` and `contracts/`**: Run `node scripts/verify-parity.mjs --wave all` alongside `faber` checks so policy, crypto, search, and capability contracts stay aligned across all platforms.
 2. **Visual parity means semantic consistency, not pixel clones**: All 7 platforms must expose the same 7 routes, same security states (`Locked`, `Conflict`), same 22-locale i18n coverage, and consistent brand accent (`#175DDC` light / `#3B82F6` dark), while respecting native window chrome, typography, and interaction physics.
 3. **Real-App Visual Sign-Off**: Before shipping UI changes, capture real-app screenshots on an idle remote test runner (never disrupt an active workstation) covering:
    - Multi-view navigation across top-level routes (`locked` -> `vault` -> `item-detail` -> `generator` -> `settings`),
