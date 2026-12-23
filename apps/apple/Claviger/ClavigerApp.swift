@@ -208,12 +208,9 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static var menuBarTemplateImage: NSImage? {
-        let loaded: NSImage?
-        if let pdfURL = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "pdf") {
-            loaded = NSImage(contentsOf: pdfURL)
-        } else {
-            loaded = Bundle.main.image(forResource: "MenuBarIcon")
-        }
+        let loaded = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "pdf")
+            .flatMap { NSImage(contentsOf: $0) }
+            ?? Bundle.main.image(forResource: "MenuBarIcon")
         guard let image = loaded else { return nil }
         image.size = ClavigerMetrics.Control.menuBarIconSize
         image.isTemplate = true

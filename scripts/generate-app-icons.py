@@ -9,7 +9,7 @@ Verifies exact path identity against:
   - apps/apple/Support/Claviger.icon/Assets/keyhole.svg
 
 Generates and verifies icons for all 7 pure-native platforms:
-  1. macOS Menu Bar Tray (MenuBarIcon.pdf, MenuBarIconLocked.pdf, icon18_safari*.png)
+  1. macOS Menu Bar Tray (MenuBarIcon.pdf bundled at runtime + MenuBarIconLocked.pdf & icon18_safari*.png in Support/ for Safari/future locked states)
   2. Android Adaptive, Monochrome & Legacy (drawable XML + values XML + 20 mipmap PNGs)
   3. Windows Win32 (.ico with 10 uniform frames: 16..256)
   4. Linux Hicolor (scalable SVG, symbolic SVG, 16..512 PNGs)
