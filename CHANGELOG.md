@@ -2,6 +2,17 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.7] - 2026-12-23
+
+### Highlights
+- **Unified Cross-Platform Icons & Crisp macOS Menu Bar Tray:**
+  - Added single-source deterministic icon generator (`scripts/generate-app-icons.py`) anchored to `claviger-mark.svg` and `keyhole.svg` so all 7 platforms share exact geometry, `#143057 → #08172E` navy background, and `#FAF7F0 → #E3DED1` cream keyhole disc.
+  - **macOS:** Replaced legacy `14 pt` Bitwarden Safari tray PNGs with vector template `MenuBarIcon.pdf` + `18×18`/`36×36` PNGs at **`16 pt` (`88.9%` fill, +30.6% area)** and added non-clipping `MenuBarIconLocked.pdf` / fixed `icon18_safari_locked*.png`.
+  - **Android:** Restored `#143057 → #08172E` full-bleed navy adaptive background with **`56 dp`** cream disc+keyhole foreground (`51.9%` of `108 dp`, `84.8%` of `66 dp` safe zone), `56 dp` white monochrome silhouette, and updated legacy launcher icons.
+  - **Windows & Linux:** Regenerated all 10 Windows `.ico` frames (`16..256`) uniformly (`100%` rounded-square plate, `73.8%` cream disc, subtle top highlight — eliminating the DPI split jump), raised Linux hicolor inner disc (`47.9% → 64.6%` = `73.8%` of GNOME `87.5%` plate) with subtle bevel/highlight, and added `org.claviger.Claviger-symbolic.svg`.
+  - **HarmonyOS NEXT:** Added missing P0 media assets (`app_icon.png`, `background.png`, `foreground.png` at `62.5%`, `layered_image.json`, `startIcon.png`).
+  - **Web, Site & MV3 Extension:** Synced `favicon.*`, `icon-192/512.png` (`100%` plate, `73.8%` disc), full-bleed `maskable`/`apple-touch-icon` (`58%` disc), and replaced MV3's procedural skeleton key with supersampled `claviger.svg` across `16/32/48/128` (fixing the `47×47` off-by-one bug at `48 px`).
+
 ## [1.0.6] - 2026-12-20
 
 ### Highlights

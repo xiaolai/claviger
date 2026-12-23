@@ -1,7 +1,7 @@
 /**
  * Canonical app version, author, and repository metadata for Claviger HarmonyOS NEXT.
  */
-export const APP_VERSION: string = '1.0.6';
+export const APP_VERSION: string = '1.0.7';
 export const APP_AUTHOR_HANDLE: string = '@xiaolai';
 export const APP_AUTHOR_URL: string = 'https://lixiaolai.com';
 export const APP_AUTHOR_DISPLAY: string = '@xiaolai (https://lixiaolai.com)';

@@ -105,12 +105,12 @@
       "test_sha256": "8b97767e587c3ca07b6787cbf0e23039ea990fbf56b930fda6475d9901696acd"
     },
     "PLAT-APP-METADATA": {
-      "evidence_sha256": "aa311ca4cde381eccfe1e75978940a0de89e837b8e01735b5e0316b118147e0e",
+      "evidence_sha256": "d397aacbe5efda6b18c5f95fe4afe618a4f58bea95f33a56d2ccf2ccd8f835db",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AppVersionInfo.kt#AppVersionInfo",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "5c6e2f28fe60287b5a8264bdd43c08d429386597b18a2a98563746f99d1d747b"
+      "test_sha256": "17ee9f5d88e3a00338ce85786cc04ff5fab772ecbb2ce29f2b3173490dc179e1"
     },
     "PLAT-AUTOFILL": {
       "evidence_sha256": "4126297a6f222c8b356b9fca6a3d93bb9640fc863e80da556631769961f1f6e9",

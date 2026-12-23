@@ -105,7 +105,7 @@
       "test_sha256": "7127afb739693f246528d874440a9385bfa8dd5d11259d57377912d14ac39b7e"
     },
     "PLAT-APP-METADATA": {
-      "evidence_sha256": "2105ed7c7188c61eb70f6ab53a925925bdffba7714a0ae90bc0375aeb6c6ee98",
+      "evidence_sha256": "1bd18efb15b5587eacc5d84b0ac9325866655278b963f5f7385ee1a8374cf47c",
       "evidence_signature": "required|verified|contracts/app-metadata.json#version",
       "obligation": "required",
       "result": "pass",

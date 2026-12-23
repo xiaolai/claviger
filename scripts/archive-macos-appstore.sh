@@ -10,7 +10,7 @@ set -euo pipefail
 #
 # Options:
 #   --team-id <id>                      Apple Developer Team ID (defaults to $APPLE_TEAM_ID)
-#   --version <ver>                     Override MARKETING_VERSION (default: 1.0.6)
+#   --version <ver>                     Override MARKETING_VERSION (default: 1.0.7)
 #   --build-number <n>                  Override CURRENT_PROJECT_VERSION (default: git rev-list --count HEAD)
 #   --output <dir>                      Output directory (default: .native-build/appstore-macos)
 #   --archive-only                      Stop after creating & verifying .xcarchive (skip -exportArchive)
@@ -156,6 +156,7 @@ test -x "$app_in_archive/Contents/MacOS/Claviger"
 test -x "$appex_in_archive/Contents/MacOS/ClavigerPasswordProvider"
 test -f "$app_in_archive/Contents/Resources/PrivacyInfo.xcprivacy"
 test -f "$appex_in_archive/Contents/Resources/PrivacyInfo.xcprivacy"
+test -f "$app_in_archive/Contents/Resources/MenuBarIcon.pdf"
 test -f "$app_in_archive/Contents/Resources/MenuBarIcon.png"
 test -f "$app_in_archive/Contents/Resources/MenuBarIcon@2x.png"
 for loc in en zh-Hans zh-Hant ja ko de fr es pt-BR it ru nl pl tr uk vi id th hi sv ar he; do
