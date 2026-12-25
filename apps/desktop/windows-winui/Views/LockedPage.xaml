@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Claviger.WinUI.Views.LockedPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid Padding="24,16,24,20">
+            <Border MaxWidth="420"
+                    MinWidth="340"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Padding="24,20"
+                    CornerRadius="{StaticResource OverlayCornerRadius}"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                        <Border Width="44"
+                                Height="44"
+                                CornerRadius="10"
+                                HorizontalAlignment="Center"
+                                Background="{ThemeResource ClavigerBrushPrimary}">
+                            <FontIcon Glyph="&#xE72E;"
+                                      FontSize="20"
+                                      Foreground="{ThemeResource ClavigerBrushOnPrimary}" />
+                        </Border>
+                        <TextBlock Text="Claviger"
+                                   Style="{StaticResource TitleLargeTextBlockStyle}"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="Your vault is locked. Sign in or unlock with Windows Hello."
+                                   Style="{StaticResource BodyTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center" />
+                    </StackPanel>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <TextBox x:Name="ServerBox"
+                                 Grid.Column="0"
+                                 Header="Server URL"
+                                 PlaceholderText="https://vault.example.com"
+                                 InputScope="Url"
+                                 AutomationProperties.AutomationId="locked-server-input" />
+
+                        <TextBox x:Name="EmailBox"
+                                 Grid.Column="1"
+                                 Header="Email"
+                                 PlaceholderText="you@example.com"
+                                 InputScope="EmailSmtpAddress"
+                                 AutomationProperties.AutomationId="locked-email-input" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <PasswordBox x:Name="PasswordBox"
+                                     Grid.Column="0"
+                                     Header="Master password"
+                                     PlaceholderText="Master password"
+                                     KeyDown="PasswordBox_KeyDown"
+                                     AutomationProperties.AutomationId="locked-password-input" />
+
+                        <TextBox x:Name="OtpBox"
+                                 Grid.Column="1"
+                                 Header="2FA code (optional)"
+                                 PlaceholderText="6-digit code"
+                                 AutomationProperties.AutomationId="locked-otp-input" />
+                    </Grid>
+
+                    <CheckBox x:Name="RememberBox"
+                              Content="Keep DPAPI-encrypted offline cache"
+                              IsChecked="True"
+                              AutomationProperties.AutomationId="locked-remember-offline" />
+
+                    <Button x:Name="UnlockButton"
+                            Content="Unlock vault"
+                            Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Stretch"
+                            Click="UnlockButton_Click"
+                            AutomationProperties.AutomationId="unlock-submit-button"
+                            AutomationProperties.Name="Unlock vault" />
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button Grid.Column="0"
+                                Content="Offline cache"
+                                HorizontalAlignment="Stretch"
+                                Click="OfflineButton_Click"
+                                AutomationProperties.AutomationId="locked-offline-button" />
+                        <Button Grid.Column="1"
+                                Content="Windows Hello"
+                                HorizontalAlignment="Stretch"
+                                Click="HelloButton_Click"
+                                AutomationProperties.AutomationId="locked-hello-button" />
+                    </Grid>
+
+                    <TextBlock Text="Zero-knowledge · Protected with Windows DPAPI &amp; ZeroMemory"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

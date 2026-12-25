@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Claviger.WinUI.Views.ItemDetailPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <StackPanel x:Name="EmptyDetailPanel"
+                    Visibility="Collapsed"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Spacing="10"
+                    Padding="32">
+            <FontIcon Glyph="&#xE8D7;" FontSize="36" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="Select a vault item" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+            <TextBlock Text="Choose an entry to inspect credentials, TOTP, passkeys, and notes."
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       MaxWidth="280" />
+        </StackPanel>
+        <ScrollViewer x:Name="DetailScroll" Padding="24,20,24,24" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="16" MaxWidth="680" HorizontalAlignment="Stretch">
+            <!-- Header card -->
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0"
+                        Width="44"
+                        Height="44"
+                        CornerRadius="10"
+                        Background="{ThemeResource ClavigerBrushPrimary}">
+                    <TextBlock x:Name="BadgeText"
+                               Text="G"
+                               Style="{StaticResource SubtitleTextBlockStyle}"
+                               Foreground="{ThemeResource ClavigerBrushOnPrimary}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock x:Name="ItemTitleText"
+                               Text="Select an item"
+                               Style="{StaticResource TitleTextBlockStyle}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="ItemSubtitleText"
+                               Text=""
+                               FlowDirection="LeftToRight"
+                               HorizontalAlignment="Left"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Border Grid.Column="2"
+                        x:Name="FolderChip"
+                        Padding="10,4"
+                        VerticalAlignment="Center"
+                        CornerRadius="12"
+                        Background="{ThemeResource ControlFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <TextBlock x:Name="FolderChipText"
+                               Text=""
+                               Style="{StaticResource CaptionTextBlockStyle}" />
+                </Border>
+            </Grid>
+
+            <!-- Credentials card -->
+            <Border Padding="16"
+                    CornerRadius="{StaticResource OverlayCornerRadius}"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <StackPanel Spacing="14">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Username"
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="UsernameText"
+                                       Text="—"
+                                       FlowDirection="LeftToRight"
+                                       HorizontalAlignment="Left"
+                                       Style="{StaticResource BodyStrongTextBlockStyle}"
+                                       IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Click="CopyUsername_Click"
+                                AutomationProperties.AutomationId="detail-copy-username"
+                                AutomationProperties.Name="Copy username"
+                                ToolTipService.ToolTip="Copy username">
+                            <FontIcon Glyph="&#xE8C8;" FontSize="15" />
+                        </Button>
+                    </Grid>
+
+                    <MenuFlyoutSeparator />
+
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Password"
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="PasswordText"
+                                       Text="••••••••••••••••••••"
+                                       FlowDirection="LeftToRight"
+                                       HorizontalAlignment="Left"
+                                       FontFamily="Cascadia Mono, Consolas"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1"
+                                      x:Name="RevealToggle"
+                                      Click="RevealToggle_Click"
+                                      AutomationProperties.AutomationId="detail-reveal-password"
+                                      AutomationProperties.Name="Reveal password"
+                                      ToolTipService.ToolTip="Reveal or hide password">
+                            <FontIcon Glyph="&#xE7B3;" FontSize="15" />
+                        </ToggleButton>
+                        <Button Grid.Column="2"
+                                Click="CopyPassword_Click"
+                                AutomationProperties.AutomationId="detail-copy-password"
+                                AutomationProperties.Name="Copy password"
+                                ToolTipService.ToolTip="Copy password (Ctrl+Shift+C)">
+                            <FontIcon Glyph="&#xE8C8;" FontSize="15" />
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Live TOTP card -->
+            <Border x:Name="TotpCard"
+                    Padding="16"
+                    CornerRadius="{StaticResource OverlayCornerRadius}"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                    <Grid Grid.Column="0" Width="40" Height="40" FlowDirection="LeftToRight">
+                        <ProgressRing x:Name="TotpRing"
+                                      Width="38"
+                                      Height="38"
+                                      IsIndeterminate="False"
+                                      Minimum="0"
+                                      Maximum="100"
+                                      Value="75"
+                                      Foreground="{ThemeResource ClavigerBrushPrimary}" />
+                        <TextBlock x:Name="TotpSecondsText"
+                                   Text="30"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="One-time password (TOTP)"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="TotpCodeText"
+                                   Text="— — —  — — —"
+                                   FlowDirection="LeftToRight"
+                                   HorizontalAlignment="Left"
+                                   FontFamily="Cascadia Mono, Consolas"
+                                   Style="{StaticResource SubtitleTextBlockStyle}" />
+                    </StackPanel>
+                    <Button Grid.Column="2"
+                            Click="CopyTotp_Click"
+                            AutomationProperties.AutomationId="detail-copy-totp"
+                            AutomationProperties.Name="Copy authenticator code"
+                            ToolTipService.ToolTip="Copy TOTP code (Ctrl+Shift+O)">
+                        <FontIcon Glyph="&#xE8C8;" FontSize="15" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Passkeys & Attachments summary -->
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                <Border Grid.Column="0"
+                        Padding="14"
+                        CornerRadius="{StaticResource OverlayCornerRadius}"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE928;" FontSize="18" Foreground="{ThemeResource ClavigerBrushPrimary}" />
+                        <StackPanel>
+                            <TextBlock Text="Passkeys" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="PasskeyCountText" Text="0 enrolled" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1"
+                        Padding="14"
+                        CornerRadius="{StaticResource OverlayCornerRadius}"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE723;" FontSize="18" Foreground="{ThemeResource ClavigerBrushPrimary}" />
+                        <StackPanel>
+                            <TextBlock Text="Attachments" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="AttachmentCountText" Text="0 files" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Notes card -->
+            <Border Padding="16"
+                    CornerRadius="{StaticResource OverlayCornerRadius}"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Notes"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock x:Name="NotesText"
+                               Text=""
+                               TextWrapping="Wrap"
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               IsTextSelectionEnabled="True" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

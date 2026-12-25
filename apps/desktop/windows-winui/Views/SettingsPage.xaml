@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Claviger.WinUI.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+    <ScrollViewer Padding="28,20,28,28" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12" MaxWidth="760" HorizontalAlignment="Left">
+            <BreadcrumbBar x:Name="SettingsCrumb" AutomationProperties.AutomationId="settings-breadcrumb" />
+            <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,8" />
+
+            <TextBlock Text="Security" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,2" />
+
+            <controls:SettingsCard Header="Vault auto-lock timeout"
+                                   Description="Lock vault automatically after inactivity (minutes).">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE72E;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="AutoLockCombo"
+                          Width="150"
+                          SelectionChanged="AutoLockCombo_SelectionChanged"
+                          AutomationProperties.AutomationId="settings-autolock-combo">
+                    <ComboBoxItem Content="5 minutes" Tag="5" />
+                    <ComboBoxItem Content="15 minutes" Tag="15" />
+                    <ComboBoxItem Content="60 minutes" Tag="60" />
+                    <ComboBoxItem Content="Never" Tag="0" />
+                </ComboBox>
+            </controls:SettingsCard>
+
+            <controls:SettingsCard Header="Clipboard auto-clear"
+                                   Description="Exclude secrets from Clipboard History &amp; Cloud Sync and clear automatically.">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8C8;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="ClipboardCombo"
+                          Width="150"
+                          SelectionChanged="ClipboardCombo_SelectionChanged"
+                          AutomationProperties.AutomationId="settings-clipboard-combo">
+                    <ComboBoxItem Content="15 seconds" Tag="15" />
+                    <ComboBoxItem Content="30 seconds" Tag="30" />
+                    <ComboBoxItem Content="60 seconds" Tag="60" />
+                    <ComboBoxItem Content="120 seconds" Tag="120" />
+                </ComboBox>
+            </controls:SettingsCard>
+
+            <controls:SettingsExpander Header="Unlock methods"
+                                       Description="Configure Windows Hello and local PIN unlock backed by DPAPI.">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE928;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard Header="Windows Hello unlock"
+                                           Description="Require biometric or PIN consent before decrypting offline cache.">
+                        <ToggleSwitch x:Name="HelloSwitch"
+                                      Toggled="HelloSwitch_Toggled"
+                                      AutomationProperties.AutomationId="settings-hello-switch" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Local PIN unlock"
+                                           Description="600k PBKDF2-HMAC-SHA256 + AES-256-GCM key wrapping (5-attempt wipe).">
+                        <ToggleSwitch x:Name="PinSwitch"
+                                      Toggled="PinSwitch_Toggled"
+                                      AutomationProperties.AutomationId="settings-pin-switch" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Screen-capture protection"
+                                           Description="Apply WDA_EXCLUDEFROMCAPTURE to hide vault windows from screenshots.">
+                        <ToggleSwitch x:Name="CaptureSwitch"
+                                      Toggled="CaptureSwitch_Toggled"
+                                      AutomationProperties.AutomationId="settings-capture-switch" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+
+            <TextBlock Text="Appearance &amp; Language" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,12,0,2" />
+
+            <controls:SettingsCard Header="App theme"
+                                   Description="Follows Windows 11 Light, Dark, and High Contrast themes automatically.">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE790;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="ThemeCombo"
+                          Width="150"
+                          SelectionChanged="ThemeCombo_SelectionChanged"
+                          AutomationProperties.AutomationId="settings-theme-combo">
+                    <ComboBoxItem Content="System" Tag="system" />
+                    <ComboBoxItem Content="Light" Tag="light" />
+                    <ComboBoxItem Content="Dark" Tag="dark" />
+                </ComboBox>
+            </controls:SettingsCard>
+
+            <controls:SettingsCard Header="Language (22 locales)"
+                                   Description="Includes RTL layout mirroring for Arabic and Hebrew.">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE774;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="LocaleCombo"
+                          Width="180"
+                          SelectionChanged="LocaleCombo_SelectionChanged"
+                          AutomationProperties.AutomationId="settings-locale-combo">
+                    <ComboBoxItem Content="English (US)" Tag="en-US" />
+                    <ComboBoxItem Content="简体中文" Tag="zh-Hans" />
+                    <ComboBoxItem Content="繁體中文" Tag="zh-Hant" />
+                    <ComboBoxItem Content="日本語" Tag="ja-JP" />
+                    <ComboBoxItem Content="한국어" Tag="ko" />
+                    <ComboBoxItem Content="Deutsch" Tag="de" />
+                    <ComboBoxItem Content="Français" Tag="fr" />
+                    <ComboBoxItem Content="Español" Tag="es" />
+                    <ComboBoxItem Content="Português (BR)" Tag="pt-BR" />
+                    <ComboBoxItem Content="العربية (RTL)" Tag="ar" />
+                    <ComboBoxItem Content="עברית (RTL)" Tag="he" />
+                </ComboBox>
+            </controls:SettingsCard>
+
+            <controls:SettingsCard Header="Compact list density"
+                                   Description="Show tighter row spacing on wide desktop monitors.">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8FD;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="DensitySwitch"
+                              Toggled="DensitySwitch_Toggled"
+                              AutomationProperties.AutomationId="settings-density-switch" />
+            </controls:SettingsCard>
+
+            <TextBlock Text="Integrations" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,12,0,2" />
+
+            <controls:SettingsCard Header="Quick Access panel"
+                                   Description="Compact Acrylic lookup window with instant copy and Esc dismiss.">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE721;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="QuickAccessSwitch"
+                              Toggled="QuickAccessSwitch_Toggled"
+                              AutomationProperties.AutomationId="settings-quickaccess-switch" />
+            </controls:SettingsCard>
+
+            <controls:SettingsCard Header="SSH agent"
+                                   Description="Serve Ed25519 SSH keys from the unlocked vault.">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE756;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="SshSwitch"
+                              Toggled="SshSwitch_Toggled"
+                              AutomationProperties.AutomationId="settings-ssh-switch" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

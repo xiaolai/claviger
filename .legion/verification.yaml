@@ -8,6 +8,33 @@ verifiers:
     command: "node scripts/verify-parity.mjs --wave all"
     timeout_sec: 300
     nightly: true
+  # Ready to promote to always_required once pre-existing secret_patterns.json
+  # false positives (18 hits across legacy apple/web/android/tests) are triaged.
+  spina_check:
+    repo: "."
+    runner: "local"
+    command: "spina check --mode dev --json"
+    timeout_sec: 120
+    nightly: true
+  spina_gen_check:
+    repo: "."
+    runner: "local"
+    command: "spina gen --check"
+    timeout_sec: 60
+    nightly: true
+  windows_ui_audit:
+    repo: "."
+    runner: "local"
+    command: "python3 /Users/joker/Legion-13/skills/windows-ui-ux/scripts/audit_windows.py apps/desktop/windows-winui"
+    timeout_sec: 60
+    nightly: true
+  # Ready to promote under windows-winui once Faber DS* token prefix aligns with Spina ClavigerSpace*.
+  faber_gate_windows:
+    repo: "."
+    runner: "local"
+    command: "faber audit --static --platform windows --json"
+    timeout_sec: 120
+    nightly: true
   differential_replay:
     repo: "claviger-verification"
     runner: "local"
@@ -31,16 +58,29 @@ rules:
     match:
       - "core/**"
       - "contracts/**"
-      - "contracts/rattle-traces.json"
+      - "spina.toml"
+      - "spina.lock"
+      - "spina.ratchet.json"
       - "Package.swift"
     verifiers:
       - parity
+      - spina_gen_check
       - differential_replay
       - mutation_assurance
+  - name: windows-winui
+    match:
+      - "apps/desktop/windows-winui/**"
+      - "core/spina-kernel/**"
+    verifiers:
+      - parity
+      - spina_gen_check
+      - windows_ui_audit
+      - ux_atlas
   - name: apps-and-extensions
     match:
       - "apps/**"
       - "extensions/**"
     verifiers:
       - parity
+      - spina_gen_check
       - ux_atlas

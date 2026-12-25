@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="Claviger.WinUI.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <ResourceDictionary Source="ms-appx:///Generated/SpinaTokens.generated.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <CornerRadius x:Key="ClavigerControlCornerRadius">4</CornerRadius>
+            <CornerRadius x:Key="ClavigerCardCornerRadius">8</CornerRadius>
+            <CornerRadius x:Key="ClavigerSheetCornerRadius">12</CornerRadius>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

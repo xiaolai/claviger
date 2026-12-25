@@ -1,0 +1,762 @@
+//! Thin `cabi-bytes v1` facade over `claviger-portable-cli::desktop`.
+//! Zero UI, zero duplicated crypto/policy, strict secret-free snapshots.
+
+pub mod ffi;
+#[cfg(feature = "fixture")]
+mod fixture_state;
+mod spina_defaults;
+
+use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+use claviger_portable_cli::{client::ConnectedVault, desktop};
+use serde_json::{Value, json};
+use std::{
+    collections::VecDeque,
+    ffi::{CStr, CString, c_char, c_int},
+    ptr,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use zeroize::Zeroizing;
+
+pub type KResult<T> = Result<T, (i32, String)>;
+
+#[derive(Clone)]
+pub struct SettingsState {
+    pub auto_lock_minutes: i64,
+    pub clipboard_clear_seconds: i64,
+    pub secret_reveal_seconds: i64,
+    pub lock_on_fold: bool,
+    pub totp_period_seconds: i64,
+    pub password_default_length: i64,
+    pub password_include_symbols: bool,
+    pub passphrase_word_count: i64,
+    pub health_weak_threshold: i64,
+    pub sync_interval_seconds: i64,
+    pub quick_access_enabled: bool,
+    pub theme_preference: String,
+    pub locale_override: String,
+    pub compact_density_enabled: bool,
+    pub biometric_unlock_enabled: bool,
+    pub pin_unlock_enabled: bool,
+    pub window_start_minimized: bool,
+    pub ssh_agent_enabled: bool,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            auto_lock_minutes: spina_defaults::DEFAULT_AUTO_LOCK_MINUTES,
+            clipboard_clear_seconds: spina_defaults::DEFAULT_CLIPBOARD_CLEAR_SECONDS,
+            secret_reveal_seconds: spina_defaults::DEFAULT_SECRET_REVEAL_SECONDS,
+            lock_on_fold: spina_defaults::DEFAULT_LOCK_ON_FOLD,
+            totp_period_seconds: spina_defaults::DEFAULT_TOTP_PERIOD_SECONDS,
+            password_default_length: spina_defaults::DEFAULT_PASSWORD_DEFAULT_LENGTH,
+            password_include_symbols: spina_defaults::DEFAULT_PASSWORD_INCLUDE_SYMBOLS,
+            passphrase_word_count: spina_defaults::DEFAULT_PASSPHRASE_WORD_COUNT,
+            health_weak_threshold: spina_defaults::DEFAULT_HEALTH_WEAK_THRESHOLD,
+            sync_interval_seconds: spina_defaults::DEFAULT_SYNC_INTERVAL_SECONDS,
+            quick_access_enabled: spina_defaults::DEFAULT_QUICK_ACCESS_ENABLED,
+            theme_preference: spina_defaults::DEFAULT_THEME_PREFERENCE.to_string(),
+            locale_override: spina_defaults::DEFAULT_LOCALE_OVERRIDE.to_string(),
+            compact_density_enabled: spina_defaults::DEFAULT_COMPACT_DENSITY_ENABLED,
+            biometric_unlock_enabled: spina_defaults::DEFAULT_BIOMETRIC_UNLOCK_ENABLED,
+            pin_unlock_enabled: spina_defaults::DEFAULT_PIN_UNLOCK_ENABLED,
+            window_start_minimized: spina_defaults::DEFAULT_WINDOW_START_MINIMIZED,
+            ssh_agent_enabled: spina_defaults::DEFAULT_SSH_AGENT_ENABLED,
+        }
+    }
+}
+
+impl SettingsState {
+    fn to_json(&self) -> Value {
+        json!({
+            "auto_lock_minutes": self.auto_lock_minutes,
+            "clipboard_clear_seconds": self.clipboard_clear_seconds,
+            "secret_reveal_seconds": self.secret_reveal_seconds,
+            "lock_on_fold": self.lock_on_fold,
+            "totp_period_seconds": self.totp_period_seconds,
+            "password_default_length": self.password_default_length,
+            "password_include_symbols": self.password_include_symbols,
+            "passphrase_word_count": self.passphrase_word_count,
+            "health_weak_threshold": self.health_weak_threshold,
+            "sync_interval_seconds": self.sync_interval_seconds,
+            "quick_access_enabled": self.quick_access_enabled,
+            "theme_preference": self.theme_preference,
+            "locale_override": self.locale_override,
+            "compact_density_enabled": self.compact_density_enabled,
+            "biometric_unlock_enabled": self.biometric_unlock_enabled,
+            "pin_unlock_enabled": self.pin_unlock_enabled,
+            "window_start_minimized": self.window_start_minimized,
+            "ssh_agent_enabled": self.ssh_agent_enabled,
+        })
+    }
+
+    fn apply_patch(&mut self, patch: &Value) -> KResult<()> {
+        let obj = patch.as_object().ok_or((1, "settings patch must be object".into()))?;
+        for (k, v) in obj {
+            match k.as_str() {
+                "auto_lock_minutes" => self.auto_lock_minutes = clamp_i64(v, 0, 1440, k)?,
+                "clipboard_clear_seconds" => self.clipboard_clear_seconds = clamp_i64(v, 0, 300, k)?,
+                "secret_reveal_seconds" => self.secret_reveal_seconds = clamp_i64(v, 5, 120, k)?,
+                "lock_on_fold" => self.lock_on_fold = req_bool(v, k)?,
+                "totp_period_seconds" => self.totp_period_seconds = clamp_i64(v, 15, 120, k)?,
+                "password_default_length" => self.password_default_length = clamp_i64(v, 8, 128, k)?,
+                "password_include_symbols" => self.password_include_symbols = req_bool(v, k)?,
+                "passphrase_word_count" => self.passphrase_word_count = clamp_i64(v, 3, 12, k)?,
+                "health_weak_threshold" => self.health_weak_threshold = clamp_i64(v, 8, 64, k)?,
+                "sync_interval_seconds" => self.sync_interval_seconds = clamp_i64(v, 30, 3600, k)?,
+                "quick_access_enabled" => self.quick_access_enabled = req_bool(v, k)?,
+                "theme_preference" => {
+                    let s = v.as_str().ok_or((1, "theme_preference must be string".into()))?;
+                    if !matches!(s, "system" | "light" | "dark") {
+                        return Err((1, "theme_preference must be system|light|dark".into()));
+                    }
+                    self.theme_preference = s.to_string();
+                }
+                "locale_override" => {
+                    let s = v.as_str().ok_or((1, "locale_override must be string".into()))?;
+                    if s.is_empty() || s.len() > 24 {
+                        return Err((1, "invalid locale_override".into()));
+                    }
+                    self.locale_override = s.to_string();
+                }
+                "compact_density_enabled" => self.compact_density_enabled = req_bool(v, k)?,
+                "biometric_unlock_enabled" => self.biometric_unlock_enabled = req_bool(v, k)?,
+                "pin_unlock_enabled" => self.pin_unlock_enabled = req_bool(v, k)?,
+                "window_start_minimized" => self.window_start_minimized = req_bool(v, k)?,
+                "ssh_agent_enabled" => self.ssh_agent_enabled = req_bool(v, k)?,
+                _ => return Err((1, format!("unknown setting key: {k}"))),
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct KernelState {
+    vault: *mut ConnectedVault,
+    session_password: Option<Zeroizing<String>>,
+    settings: SettingsState,
+    locale: String,
+    route: String,
+    selected_index: Option<usize>,
+    search_query: String,
+    type_filter: i32,
+    folder_filter: (i32, usize),
+    conflict: Option<Value>,
+    last_sync_epoch: Option<u64>,
+    last_error: Option<String>,
+    pending_effects: VecDeque<Value>,
+    #[cfg(feature = "fixture")]
+    fixture: Option<fixture_state::FixtureVault>,
+}
+
+// SAFETY: `ConnectedVault` is Arc-backed thread-safe state; access is serialized by Mutex in `ffi.rs`.
+unsafe impl Send for KernelState {}
+
+impl Drop for KernelState {
+    fn drop(&mut self) {
+        self.clear_vault();
+    }
+}
+
+impl KernelState {
+    pub fn open(cfg_bytes: &[u8]) -> Result<Self, String> {
+        let mut settings = SettingsState::default();
+        let mut locale = "en-US".to_string();
+        if !cfg_bytes.is_empty() {
+            let v: Value = serde_json::from_slice(cfg_bytes).map_err(|e| format!("invalid cfg json: {e}"))?;
+            if let Some(l) = v.get("locale").and_then(Value::as_str) {
+                if !l.is_empty() && l.len() <= 24 {
+                    locale = l.to_string();
+                }
+            }
+            if let Some(p) = v.get("settings") {
+                settings.apply_patch(p).map_err(|(_, m)| m)?;
+            }
+        }
+        Ok(Self {
+            vault: ptr::null_mut(),
+            session_password: None,
+            settings,
+            locale,
+            route: "locked".to_string(),
+            selected_index: None,
+            search_query: String::new(),
+            type_filter: 0,
+            folder_filter: (0, 0),
+            conflict: None,
+            last_sync_epoch: None,
+            last_error: None,
+            pending_effects: VecDeque::new(),
+            #[cfg(feature = "fixture")]
+            fixture: None,
+        })
+    }
+
+    fn clear_vault(&mut self) {
+        if !self.vault.is_null() {
+            unsafe { desktop::claviger_desktop_close(self.vault) };
+            self.vault = ptr::null_mut();
+        }
+        self.session_password = None;
+        self.selected_index = None;
+        self.conflict = None;
+        #[cfg(feature = "fixture")]
+        {
+            self.fixture = None;
+        }
+    }
+
+    fn replace_vault(&mut self, next: *mut ConnectedVault, password: Option<Zeroizing<String>>) {
+        if !self.vault.is_null() {
+            unsafe { desktop::claviger_desktop_close(self.vault) };
+        }
+        self.vault = next;
+        if let Some(pw) = password {
+            self.session_password = Some(pw);
+        }
+        self.last_sync_epoch = Some(now_epoch());
+        self.last_error = None;
+        let count = unsafe { desktop::claviger_desktop_count(self.vault) };
+        self.selected_index = if count > 0 { Some(0) } else { None };
+        self.route = "vault".to_string();
+    }
+
+    fn is_locked(&self) -> bool {
+        #[cfg(feature = "fixture")]
+        if let Some(ref f) = self.fixture {
+            return f.locked;
+        }
+        self.vault.is_null()
+    }
+
+    pub fn poll_effects(&mut self, max_items: usize) -> Vec<Value> {
+        let mut out = Vec::new();
+        while out.len() < max_items {
+            match self.pending_effects.pop_front() {
+                Some(ev) => out.push(ev),
+                None => break,
+            }
+        }
+        out
+    }
+
+    pub fn dispatch_json(&mut self, raw: &[u8]) -> KResult<Value> {
+        let cmd: Value = serde_json::from_slice(raw).map_err(|e| (1, format!("invalid command json: {e}")))?;
+        let op = cmd.get("op").and_then(Value::as_str).ok_or((1, "missing op".into()))?;
+        match op {
+            "lock" => {
+                self.clear_vault();
+                self.route = "locked".to_string();
+                self.last_error = None;
+                self.pending_effects.push_back(json!({ "kind": "clear_clipboard" }));
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "set_route" => {
+                let r = req_str(&cmd, "route")?;
+                if !matches!(r, "locked" | "vault" | "item-detail" | "generator" | "settings" | "autofill" | "sync-conflict") {
+                    return Err((1, format!("unknown route: {r}")));
+                }
+                self.route = r.to_string();
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "set_locale" => {
+                let l = req_str(&cmd, "locale")?;
+                if l.is_empty() || l.len() > 24 {
+                    return Err((1, "invalid locale".into()));
+                }
+                self.locale = l.to_string();
+                self.settings.locale_override = l.to_string();
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "settings_get" => Ok(json!({ "ok": true, "settings": self.settings.to_json() })),
+            "settings_set" => {
+                let patch = cmd.get("settings").unwrap_or(&cmd);
+                self.settings.apply_patch(patch)?;
+                Ok(json!({ "ok": true, "settings": self.settings.to_json(), "snapshot": self.snapshot_json() }))
+            }
+            "search" => {
+                self.search_query = cmd.get("query").and_then(Value::as_str).unwrap_or("").to_string();
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "filter" => {
+                if let Some(t) = cmd.get("type_filter").and_then(Value::as_i64) {
+                    self.type_filter = t.clamp(0, 5) as i32;
+                }
+                if let Some(f) = cmd.get("folder_filter").and_then(Value::as_i64) {
+                    let idx = cmd.get("folder_index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    self.folder_filter = (f.clamp(0, 3) as i32, idx);
+                }
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "select_item" => {
+                let idx = cmd.get("index").and_then(Value::as_u64).map(|x| x as usize);
+                self.selected_index = idx;
+                if cmd.get("open_detail").and_then(Value::as_bool).unwrap_or(false) && idx.is_some() {
+                    self.route = "item-detail".to_string();
+                }
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "generate_password" => {
+                let len = cmd.get("length").and_then(Value::as_u64).unwrap_or(self.settings.password_default_length as u64) as usize;
+                let upper = cmd.get("uppercase").and_then(Value::as_bool).unwrap_or(true);
+                let lower = cmd.get("lowercase").and_then(Value::as_bool).unwrap_or(true);
+                let digits = cmd.get("digits").and_then(Value::as_bool).unwrap_or(true);
+                let symbols = cmd.get("symbols").and_then(Value::as_bool).unwrap_or(self.settings.password_include_symbols);
+                let ptr = unsafe {
+                    desktop::claviger_desktop_generate_password(
+                        len.clamp(8, 128),
+                        upper.into(),
+                        lower.into(),
+                        digits.into(),
+                        symbols.into(),
+                    )
+                };
+                let value = take_cstring(ptr).ok_or((6, "password generation failed".into()))?;
+                Ok(json!({ "ok": true, "value": value.as_str(), "entropy_bits": estimate_entropy(len.clamp(8, 128), upper, lower, digits, symbols) }))
+            }
+            "generate_passphrase" => {
+                let words = cmd.get("word_count").and_then(Value::as_u64).unwrap_or(self.settings.passphrase_word_count as u64) as usize;
+                let ptr = unsafe { desktop::claviger_desktop_generate_passphrase(words.clamp(3, 12)) };
+                let value = take_cstring(ptr).ok_or((6, "passphrase generation failed".into()))?;
+                Ok(json!({ "ok": true, "value": value.as_str(), "entropy_bits": (words.clamp(3, 12) as f64 * 12.9).round() as i64 }))
+            }
+            "cache_id" => {
+                let server = to_cstr(req_str(&cmd, "server")?)?;
+                let email = to_cstr(req_str(&cmd, "email")?)?;
+                let id = take_cstring(unsafe { desktop::claviger_desktop_cache_id(server.as_ptr(), email.as_ptr()) })
+                    .ok_or((1, "invalid server or email".into()))?;
+                Ok(json!({ "ok": true, "cache_id": id.as_str() }))
+            }
+            "seal_cache" => {
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let server = to_cstr(req_str(&cmd, "server")?)?;
+                let email = to_cstr(req_str(&cmd, "email")?)?;
+                let mut key = Zeroizing::new([0u8; 32]);
+                if unsafe { desktop::claviger_desktop_cache_key(&mut *key) } == 0 {
+                    return Err((6, "failed generating cache key".into()));
+                }
+                let mut len: usize = 0;
+                let ptr = unsafe { desktop::claviger_desktop_seal(self.vault, server.as_ptr(), email.as_ptr(), &*key, &mut len) };
+                if ptr.is_null() || len == 0 {
+                    return Err((6, "failed sealing offline cache".into()));
+                }
+                let env_b64 = B64.encode(unsafe { std::slice::from_raw_parts(ptr, len) });
+                unsafe { desktop::claviger_desktop_free_cache(ptr, len) };
+                let id = take_cstring(unsafe { desktop::claviger_desktop_cache_id(server.as_ptr(), email.as_ptr()) })
+                    .ok_or((1, "invalid cache id".into()))?;
+                Ok(json!({ "ok": true, "cache_id": id.as_str(), "key_b64": B64.encode(&*key), "envelope_b64": env_b64 }))
+            }
+            "unlock_offline" => {
+                let server = to_cstr(req_str(&cmd, "server")?)?;
+                let email = to_cstr(req_str(&cmd, "email")?)?;
+                let password = Zeroizing::new(req_str(&cmd, "password")?.to_string());
+                let pw_c = to_cstr(&password)?;
+                let key_vec = Zeroizing::new(B64.decode(req_str(&cmd, "key_b64")?).map_err(|_| (1, "bad key_b64".into()))?);
+                if key_vec.len() != 32 {
+                    return Err((1, "cache key must be 32 bytes".into()));
+                }
+                let mut key = Zeroizing::new([0u8; 32]);
+                key.copy_from_slice(&key_vec);
+                let env = B64.decode(req_str(&cmd, "envelope_b64")?).map_err(|_| (1, "bad envelope_b64".into()))?;
+                let mut status: c_int = 0;
+                let next = unsafe {
+                    desktop::claviger_desktop_unlock(
+                        server.as_ptr(), email.as_ptr(), pw_c.as_ptr(),
+                        &*key, env.as_ptr(), env.len(), &mut status,
+                    )
+                };
+                if next.is_null() {
+                    self.last_error = Some(format!("offline unlock failed ({status})"));
+                    return Err((status, self.last_error.clone().unwrap()));
+                }
+                self.replace_vault(next, Some(password));
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "pin_seal" => {
+                let pin = Zeroizing::new(req_str(&cmd, "pin")?.to_string());
+                let pin_c = to_cstr(&pin)?;
+                let key_vec = Zeroizing::new(B64.decode(req_str(&cmd, "key_b64")?).map_err(|_| (1, "bad key_b64".into()))?);
+                if key_vec.len() != 32 {
+                    return Err((1, "pin key must be 32 bytes".into()));
+                }
+                let mut key = Zeroizing::new([0u8; 32]);
+                key.copy_from_slice(&key_vec);
+                let mut len: usize = 0;
+                let ptr = unsafe { desktop::claviger_desktop_pin_seal(pin_c.as_ptr(), &*key, &mut len) };
+                if ptr.is_null() || len == 0 {
+                    return Err((1, "invalid PIN or seal failed".into()));
+                }
+                let env_b64 = B64.encode(unsafe { std::slice::from_raw_parts(ptr, len) });
+                unsafe { desktop::claviger_desktop_free_cache(ptr, len) };
+                Ok(json!({ "ok": true, "envelope_b64": env_b64 }))
+            }
+            "pin_open" => {
+                let pin = Zeroizing::new(req_str(&cmd, "pin")?.to_string());
+                let pin_c = to_cstr(&pin)?;
+                let env = B64.decode(req_str(&cmd, "envelope_b64")?).map_err(|_| (1, "bad envelope_b64".into()))?;
+                let mut key = Zeroizing::new([0u8; 32]);
+                let ok = unsafe { desktop::claviger_desktop_pin_open(pin_c.as_ptr(), env.as_ptr(), env.len(), &mut *key) };
+                if ok == 0 {
+                    return Err((2, "wrong PIN or invalid envelope".into()));
+                }
+                Ok(json!({ "ok": true, "key_b64": B64.encode(&*key) }))
+            }
+            "open_remote" => {
+                let server = to_cstr(req_str(&cmd, "server")?)?;
+                let email = to_cstr(req_str(&cmd, "email")?)?;
+                let password = Zeroizing::new(req_str(&cmd, "password")?.to_string());
+                let otp = Zeroizing::new(cmd.get("otp").and_then(Value::as_str).unwrap_or("").to_string());
+                let pw_c = to_cstr(&password)?;
+                let otp_c = to_cstr(&otp)?;
+                let mut status: c_int = 0;
+                let next = unsafe { desktop::claviger_desktop_open(server.as_ptr(), email.as_ptr(), pw_c.as_ptr(), otp_c.as_ptr(), &mut status) };
+                if next.is_null() {
+                    self.last_error = Some(format!("sign-in failed ({status})"));
+                    return Err((status, self.last_error.clone().unwrap()));
+                }
+                self.replace_vault(next, Some(password));
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "open_local" | "create_local" => {
+                let path = to_cstr(req_str(&cmd, "vault_path")?)?;
+                let password = Zeroizing::new(req_str(&cmd, "password")?.to_string());
+                let keyfile = cmd.get("keyfile_path").and_then(Value::as_str).filter(|s| !s.is_empty()).map(to_cstr).transpose()?;
+                let pw_c = to_cstr(&password)?;
+                let kf_ptr = keyfile.as_ref().map_or(ptr::null(), |c| c.as_ptr());
+                let mut status: c_int = 0;
+                let next = unsafe {
+                    if op == "create_local" {
+                        desktop::claviger_desktop_create_local_vault(path.as_ptr(), pw_c.as_ptr(), kf_ptr, &mut status)
+                    } else {
+                        desktop::claviger_desktop_open_local_vault(path.as_ptr(), pw_c.as_ptr(), kf_ptr, &mut status)
+                    }
+                };
+                if next.is_null() {
+                    self.last_error = Some(format!("{op} failed ({status})"));
+                    return Err((status, self.last_error.clone().unwrap()));
+                }
+                self.replace_vault(next, Some(password));
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "sync" => {
+                #[cfg(feature = "fixture")]
+                if self.fixture.is_some() {
+                    self.last_sync_epoch = Some(now_epoch());
+                    return Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }));
+                }
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let mut status: c_int = 0;
+                let next = unsafe { desktop::claviger_desktop_sync(self.vault, &mut status) };
+                if next.is_null() {
+                    self.last_error = Some(format!("sync failed ({status})"));
+                    return Err((status, self.last_error.clone().unwrap()));
+                }
+                self.replace_vault(next, None);
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            "reveal_field" => {
+                let idx = cmd.get("index").and_then(Value::as_u64).or(self.selected_index.map(|x| x as u64)).unwrap_or(0) as usize;
+                #[cfg(feature = "fixture")]
+                if let Some(ref f) = self.fixture {
+                    let val = f.reveal_field(idx, cmd.get("field").and_then(Value::as_str).unwrap_or("password"))?;
+                    return Ok(json!({ "ok": true, "value": val.as_str(), "auto_hide_seconds": self.settings.secret_reveal_seconds }));
+                }
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let pw = self.session_password.as_ref().ok_or((5, "missing session password".into()))?;
+                let pw_c = to_cstr(pw)?;
+                let described = take_cstring(unsafe { desktop::claviger_desktop_describe(self.vault, idx, pw_c.as_ptr()) })
+                    .ok_or((1, "item unavailable".into()))?;
+                self.pending_effects.push_back(json!({
+                    "kind": "schedule_clipboard_clear",
+                    "seconds": self.settings.clipboard_clear_seconds,
+                }));
+                Ok(json!({ "ok": true, "value": described.as_str(), "auto_hide_seconds": self.settings.secret_reveal_seconds }))
+            }
+            "totp_code" => {
+                let idx = cmd.get("index").and_then(Value::as_u64).or(self.selected_index.map(|x| x as u64)).unwrap_or(0) as usize;
+                let period = self.settings.totp_period_seconds.max(15) as u64;
+                let remaining = period - (now_epoch() % period);
+                #[cfg(feature = "fixture")]
+                if let Some(ref f) = self.fixture {
+                    let code = f.totp_code(idx, remaining);
+                    return Ok(json!({ "ok": true, "code": code, "period_seconds": period, "remaining_seconds": remaining }));
+                }
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let pw = self.session_password.as_ref().ok_or((5, "missing session password".into()))?;
+                let pw_c = to_cstr(pw)?;
+                let code = take_cstring(unsafe { desktop::claviger_desktop_code(self.vault, idx, pw_c.as_ptr()) })
+                    .ok_or((1, "no TOTP configured".into()))?;
+                Ok(json!({ "ok": true, "code": code.as_str(), "period_seconds": period, "remaining_seconds": remaining }))
+            }
+            "vault_health" => {
+                #[cfg(feature = "fixture")]
+                if let Some(ref f) = self.fixture {
+                    return Ok(f.health_json(self.settings.health_weak_threshold));
+                }
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let mut checked: usize = 0;
+                let mut threshold: usize = 0;
+                let report = unsafe { desktop::claviger_desktop_health(self.vault, &mut checked, &mut threshold) };
+                if report.is_null() {
+                    return Err((6, "health report failed".into()));
+                }
+                let reused_n = unsafe { desktop::claviger_desktop_health_count(report, 0) };
+                let short_n = unsafe { desktop::claviger_desktop_health_count(report, 1) };
+                let reused: Vec<usize> = (0..reused_n).map(|i| unsafe { desktop::claviger_desktop_health_item(report, 0, i) }).collect();
+                let short: Vec<usize> = (0..short_n).map(|i| unsafe { desktop::claviger_desktop_health_item(report, 1, i) }).collect();
+                unsafe { desktop::claviger_desktop_health_free(report) };
+                Ok(json!({ "ok": true, "checked": checked, "threshold": threshold, "reused": reused, "short": short }))
+            }
+            "resolve_conflict" => {
+                let action = req_str(&cmd, "action")?;
+                if !matches!(action, "keep-local" | "keep-remote" | "duplicate") {
+                    return Err((1, format!("unknown conflict action: {action}")));
+                }
+                self.conflict = None;
+                self.route = "vault".to_string();
+                self.pending_effects.push_back(json!({ "kind": "conflict_resolved", "action": action }));
+                Ok(json!({ "ok": true, "action": action, "snapshot": self.snapshot_json() }))
+            }
+            "passkey_summary" => {
+                let idx = cmd.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                #[cfg(feature = "fixture")]
+                if self.fixture.is_some() {
+                    return Ok(json!({ "ok": true, "passkeys": [] }));
+                }
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let raw = take_cstring(unsafe { desktop::claviger_desktop_passkey_summary(self.vault, idx) });
+                let arr: Value = raw.and_then(|s| serde_json::from_str(s.as_str()).ok()).unwrap_or_else(|| json!([]));
+                Ok(json!({ "ok": true, "passkeys": arr }))
+            }
+            "import_preview" => {
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let path = to_cstr(req_str(&cmd, "file_path")?)?;
+                let fmt = to_cstr(req_str(&cmd, "format")?)?;
+                let mut status: c_int = 0;
+                let res = take_cstring(unsafe { desktop::claviger_desktop_import_preview(self.vault, path.as_ptr(), fmt.as_ptr(), &mut status) });
+                match res {
+                    Some(s) => Ok(json!({ "ok": true, "preview": serde_json::from_str::<Value>(s.as_str()).unwrap_or(Value::String(s.to_string())) })),
+                    None => Err((status, format!("import preview failed ({status})"))),
+                }
+            }
+            "export_vault" => {
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let fmt = cmd.get("format").and_then(Value::as_i64).unwrap_or(1) as c_int;
+                let dest = to_cstr(req_str(&cmd, "destination")?)?;
+                let pw = Zeroizing::new(req_str(&cmd, "password")?.to_string());
+                let pw_c = to_cstr(&pw)?;
+                let ok = unsafe { desktop::claviger_desktop_export_vault(self.vault, fmt, dest.as_ptr(), pw_c.as_ptr()) };
+                if ok == 0 {
+                    return Err((7, "export failed".into()));
+                }
+                Ok(json!({ "ok": true }))
+            }
+            #[cfg(feature = "fixture")]
+            "set_fixture" => {
+                let mode = cmd.get("mode").and_then(Value::as_str).unwrap_or("populated");
+                let route = cmd.get("route").and_then(Value::as_str);
+                let (fv, conflict, default_route) = fixture_state::build(mode);
+                self.clear_vault();
+                self.fixture = Some(fv);
+                self.conflict = conflict;
+                self.selected_index = if mode.eq_ignore_ascii_case("empty") || mode.eq_ignore_ascii_case("locked") { None } else { Some(0) };
+                self.route = route.unwrap_or(default_route).to_string();
+                self.last_sync_epoch = Some(now_epoch());
+                Ok(json!({ "ok": true, "snapshot": self.snapshot_json() }))
+            }
+            _ => Err((1, format!("unsupported op: {op}"))),
+        }
+    }
+
+    pub fn snapshot_json(&self) -> Value {
+        let period = self.settings.totp_period_seconds.max(15) as u64;
+        let remaining = period - (now_epoch() % period);
+        #[cfg(feature = "fixture")]
+        if let Some(ref f) = self.fixture {
+            return f.snapshot_json(self, period, remaining);
+        }
+        let mut items = Vec::new();
+        let mut folders = Vec::new();
+        let mut total_count = 0usize;
+        let mut can_create = false;
+        let mut can_import = false;
+        if !self.vault.is_null() {
+            total_count = unsafe { desktop::claviger_desktop_count(self.vault) };
+            can_create = unsafe { desktop::claviger_desktop_can_create(self.vault) != 0 };
+            can_import = unsafe { desktop::claviger_desktop_can_import(self.vault) != 0 };
+            let fcount = unsafe { desktop::claviger_desktop_folder_count(self.vault) };
+            for i in 0..fcount {
+                let name = take_cstring(unsafe { desktop::claviger_desktop_folder_name(self.vault, i) }).map(|s| s.to_string()).unwrap_or_default();
+                let id = take_cstring(unsafe { desktop::claviger_desktop_folder_id(self.vault, i) }).map(|s| s.to_string()).unwrap_or_default();
+                folders.push(json!({ "index": i, "id": id, "name": name }));
+            }
+            let candidates: Vec<usize> = if !self.search_query.trim().is_empty() {
+                if let Ok(q) = to_cstr(&self.search_query) {
+                    let s = unsafe { desktop::claviger_desktop_search(self.vault, q.as_ptr()) };
+                    if s.is_null() {
+                        Vec::new()
+                    } else {
+                        let n = unsafe { desktop::claviger_desktop_search_count(s) };
+                        let out = (0..n).map(|i| unsafe { desktop::claviger_desktop_search_item(s, i) }).collect();
+                        unsafe { desktop::claviger_desktop_search_free(s) };
+                        out
+                    }
+                } else {
+                    Vec::new()
+                }
+            } else {
+                (0..total_count).collect()
+            };
+            for idx in candidates {
+                if unsafe { desktop::claviger_desktop_matches_type(self.vault, idx, self.type_filter) == 0 } {
+                    continue;
+                }
+                if unsafe { desktop::claviger_desktop_matches_filter(self.vault, idx, self.folder_filter.0, self.folder_filter.1) == 0 } {
+                    continue;
+                }
+                let title = take_cstring(unsafe { desktop::claviger_desktop_title(self.vault, idx) }).map(|s| s.to_string()).unwrap_or_default();
+                let uri = take_cstring(unsafe { desktop::claviger_desktop_primary_uri(self.vault, idx) }).map(|s| s.to_string()).unwrap_or_default();
+                let passkeys = unsafe { desktop::claviger_desktop_passkey_count(self.vault, idx) };
+                let attachments = unsafe { desktop::claviger_desktop_attachment_count(self.vault, idx) };
+                items.push(json!({
+                    "index": idx,
+                    "title": title,
+                    "subtitle": uri,
+                    "kind": "login",
+                    "has_totp": false,
+                    "passkey_count": passkeys,
+                    "attachment_count": attachments,
+                    "favorite": false,
+                }));
+            }
+        }
+        let selected_detail = self.selected_index.and_then(|sel| items.iter().find(|it| it["index"] == sel).cloned());
+        json!({
+            "abi_version": ffi::SPINA_KERNEL_ABI_VERSION,
+            "route": self.route,
+            "locked": self.is_locked(),
+            "locale": self.locale,
+            "item_count": total_count,
+            "items": items,
+            "folders": folders,
+            "selected_index": self.selected_index,
+            "selected_detail": selected_detail,
+            "totp_period_seconds": period,
+            "totp_remaining_seconds": remaining,
+            "conflict": self.conflict,
+            "settings": self.settings.to_json(),
+            "last_sync_epoch": self.last_sync_epoch,
+            "last_error": self.last_error,
+            "can_create": can_create,
+            "can_import": can_import,
+            "fixture_active": false,
+        })
+    }
+}
+
+fn now_epoch() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+fn req_str<'a>(obj: &'a Value, key: &str) -> KResult<&'a str> {
+    obj.get(key).and_then(Value::as_str).ok_or_else(|| (1, format!("missing string field: {key}")))
+}
+
+fn req_bool(v: &Value, key: &str) -> KResult<bool> {
+    v.as_bool().ok_or_else(|| (1, format!("{key} must be bool")))
+}
+
+fn clamp_i64(v: &Value, lo: i64, hi: i64, key: &str) -> KResult<i64> {
+    let n = v.as_i64().ok_or_else(|| (1, format!("{key} must be int")))?;
+    Ok(n.clamp(lo, hi))
+}
+
+fn to_cstr(s: &str) -> KResult<CString> {
+    CString::new(s).map_err(|_| (1, "string contains NUL byte".into()))
+}
+
+fn take_cstring(ptr: *mut c_char) -> Option<Zeroizing<String>> {
+    if ptr.is_null() {
+        return None;
+    }
+    let s = unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned();
+    unsafe { desktop::claviger_desktop_free(ptr) };
+    Some(Zeroizing::new(s))
+}
+
+fn estimate_entropy(len: usize, upper: bool, lower: bool, digits: bool, symbols: bool) -> i64 {
+    let mut pool = 0.0f64;
+    if upper { pool += 26.0; }
+    if lower { pool += 26.0; }
+    if digits { pool += 10.0; }
+    if symbols { pool += 32.0; }
+    if pool < 2.0 { pool = 2.0; }
+    (len as f64 * pool.log2()).round() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CStr;
+
+    #[test]
+    fn cabi_abi_version_and_lifecycle_roundtrip() {
+        assert_eq!(ffi::spina_kernel_abi_version(), 1);
+        let mut handle: *mut ffi::SpinaKernelHandle = ptr::null_mut();
+        let mut buf = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
+        let rc = unsafe { ffi::spina_kernel_open(ptr::null(), 0, &mut handle, &mut buf) };
+        assert_eq!(rc, 0);
+        assert!(!handle.is_null());
+        let snap: Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(buf.ptr, buf.len) }).unwrap();
+        assert_eq!(snap["locked"], true);
+        assert_eq!(snap["settings"]["auto_lock_minutes"], 15);
+        assert_eq!(snap["settings"]["clipboard_clear_seconds"], 30);
+        unsafe { ffi::spina_buf_free(buf) };
+
+        let gen_cmd = br#"{"op":"generate_password","length":24,"uppercase":true,"lowercase":true,"digits":true,"symbols":true}"#;
+        let mut out = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
+        let rc2 = unsafe { ffi::spina_kernel_dispatch(handle, gen_cmd.as_ptr(), gen_cmd.len(), &mut out) };
+        assert_eq!(rc2, 0);
+        let res: Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(out.ptr, out.len) }).unwrap();
+        assert_eq!(res["value"].as_str().unwrap().len(), 24);
+        unsafe { ffi::spina_buf_free(out) };
+
+        // PIN seal / open round-trip
+        let key_b64 = B64.encode([42u8; 32]);
+        let seal_cmd = json!({ "op": "pin_seal", "pin": "123456", "key_b64": key_b64 }).to_string();
+        let mut sout = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
+        assert_eq!(unsafe { ffi::spina_kernel_dispatch(handle, seal_cmd.as_ptr(), seal_cmd.len(), &mut sout) }, 0);
+        let sres: Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(sout.ptr, sout.len) }).unwrap();
+        unsafe { ffi::spina_buf_free(sout) };
+
+        let open_cmd = json!({ "op": "pin_open", "pin": "123456", "envelope_b64": sres["envelope_b64"] }).to_string();
+        let mut oout = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
+        assert_eq!(unsafe { ffi::spina_kernel_dispatch(handle, open_cmd.as_ptr(), open_cmd.len(), &mut oout) }, 0);
+        let ores: Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(oout.ptr, oout.len) }).unwrap();
+        assert_eq!(ores["key_b64"], key_b64);
+        unsafe { ffi::spina_buf_free(oout) };
+
+        // Null handle fails closed
+        let mut nout = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
+        assert_ne!(unsafe { ffi::spina_kernel_snapshot(ptr::null_mut(), &mut nout) }, 0);
+
+        unsafe { ffi::spina_kernel_close(handle) };
+        let _ = CStr::from_bytes_with_nul(b"ok\0").unwrap();
+    }
+}

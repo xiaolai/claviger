@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Claviger.WinUI.Views.VaultShellPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:state="using:Claviger.WinUI.State"
+    xmlns:views="using:Claviger.WinUI.Views">
+    <NavigationView x:Name="NavView"
+                    IsBackButtonVisible="Collapsed"
+                    IsPaneToggleButtonVisible="False"
+                    IsSettingsVisible="True"
+                    PaneDisplayMode="Left"
+                    OpenPaneLength="220"
+                    SelectionChanged="NavView_SelectionChanged"
+                    AutomationProperties.AutomationId="vault-nav-view">
+        <NavigationView.MenuItems>
+            <NavigationViewItem Content="All Items" Tag="all" AccessKey="A" AutomationProperties.AutomationId="nav-all">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Favorites" Tag="favorites" AutomationProperties.AutomationId="nav-favorites">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE734;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItemSeparator />
+            <NavigationViewItem Content="Logins" Tag="type:1" AutomationProperties.AutomationId="nav-logins">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE8D7;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Secure Notes" Tag="type:2" AutomationProperties.AutomationId="nav-notes">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE70B;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Cards" Tag="type:3" AutomationProperties.AutomationId="nav-cards">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE8C7;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Identities" Tag="type:4" AutomationProperties.AutomationId="nav-identities">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE77B;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="SSH Keys" Tag="type:5" AutomationProperties.AutomationId="nav-ssh">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE756;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItemSeparator />
+            <NavigationViewItem Content="Generator" Tag="route:generator" AccessKey="G" AutomationProperties.AutomationId="generator-button">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE8D4;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Quick Access" Tag="action:quick-access" AutomationProperties.AutomationId="quick-access-button">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE721;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+        </NavigationView.MenuItems>
+
+        <NavigationView.FooterMenuItems>
+            <NavigationViewItem Content="Sync" Tag="action:sync" AutomationProperties.AutomationId="nav-sync">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Lock Vault" Tag="action:lock" AutomationProperties.AutomationId="nav-lock">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE72E;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+        </NavigationView.FooterMenuItems>
+
+        <Grid x:Name="WorkspaceGrid">
+            <!-- Master-Detail Vault Split -->
+            <Grid x:Name="VaultSplitGrid" ColumnDefinitions="340,*">
+                <Grid x:Name="ListPane"
+                      Grid.Column="0"
+                      RowDefinitions="Auto,*"
+                      Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                      BorderThickness="0,0,1,0">
+                    <Grid Grid.Row="0" Padding="14,12" ColumnDefinitions="*,Auto">
+                        <TextBlock x:Name="CountHeaderText"
+                                   Text="All Items"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Click="SyncButton_Click"
+                                AutomationProperties.AutomationId="vault-sync-button"
+                                AutomationProperties.Name="Sync vault"
+                                ToolTipService.ToolTip="Sync vault (F5)">
+                            <FontIcon Glyph="&#xE895;" FontSize="14" />
+                        </Button>
+                    </Grid>
+
+                    <ListView x:Name="VaultListView"
+                              Grid.Row="1"
+                              Padding="6,0,6,12"
+                              SelectionMode="Single"
+                              SelectionChanged="VaultListView_SelectionChanged"
+                              AutomationProperties.AutomationId="vault-items-list">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="8,10">
+                                    <Border Grid.Column="0"
+                                            Width="34"
+                                            Height="34"
+                                            CornerRadius="8"
+                                            Background="{ThemeResource ClavigerBrushPrimary}">
+                                        <TextBlock Text="{Binding BadgeInitial}"
+                                                   Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                   Foreground="{ThemeResource ClavigerBrushOnPrimary}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                        <TextBlock Text="{Binding Title}"
+                                                   Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Subtitle}"
+                                                   FlowDirection="LeftToRight"
+                                                   HorizontalAlignment="Left"
+                                                   MaxLines="1"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <FontIcon Grid.Column="2"
+                                              Glyph="{Binding KindGlyph}"
+                                              FontSize="14"
+                                              Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                              VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <StackPanel x:Name="EmptyStatePanel"
+                                Grid.Row="1"
+                                Visibility="Collapsed"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                Spacing="10"
+                                Padding="24">
+                        <FontIcon Glyph="&#xE72E;" FontSize="32" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                        <TextBlock Text="No items yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Add a login or import from 1Password, Bitwarden, or CSV."
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center" />
+                        <Button Content="Open Generator"
+                                Style="{StaticResource AccentButtonStyle}"
+                                HorizontalAlignment="Center"
+                                Click="EmptyCta_Click"
+                                AutomationProperties.AutomationId="vault-empty-cta" />
+                    </StackPanel>
+                </Grid>
+
+                <views:ItemDetailPane x:Name="DetailPane" Grid.Column="1" />
+            </Grid>
+
+            <views:GeneratorPage x:Name="GeneratorView" Visibility="Collapsed" />
+            <views:SettingsPage x:Name="SettingsView" Visibility="Collapsed" />
+            <views:SyncConflictView x:Name="ConflictView" Visibility="Collapsed" />
+        </Grid>
+    </NavigationView>
+</UserControl>
