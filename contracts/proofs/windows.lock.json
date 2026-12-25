@@ -81,7 +81,7 @@
       "test_sha256": null
     },
     "PASSKEY-ASSERT": {
-      "evidence_sha256": "dbd22515ad3395affd95a5933839dd4dc659966cae27df3518843d16968e52be",
+      "evidence_sha256": "4b959a699f74b7362bd49bb9b82b9978003943b15bf6f98ad0c80bc083d40a1d",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_passkey_assert,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_assert",
       "obligation": "required",
       "result": "pass",
@@ -89,7 +89,7 @@
       "test_sha256": null
     },
     "PASSKEY-CREATE": {
-      "evidence_sha256": "c584b110ae1441d62133f3b35027a2fabbfb8f27d27b3317fb97f701b729b33a",
+      "evidence_sha256": "9fc91987135a16aeea48986e5e5b7a5e811bd452139c8b2c7f3a80e2d8301010",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_passkey_create,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_create",
       "obligation": "required",
       "result": "pass",
@@ -97,7 +97,7 @@
       "test_sha256": null
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": "a5af0c8843c4f3c99c60cb8547d29f6f803956be3d75e7a755e09cd5729afb20",
+      "evidence_sha256": "9ee2eed507293ab3215475187d52942aef80520644b6aa722c3f42e4a3a2635e",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#set_detail_with_passkeys,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_summary",
       "obligation": "required",
       "result": "pass",

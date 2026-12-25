@@ -81,7 +81,7 @@
       "test_sha256": null
     },
     "PASSKEY-ASSERT": {
-      "evidence_sha256": "ebfe88ba3272bf41b92fffbd24847b1b5a10d66e42cd7c561cdf7a5cf8bcb0e1",
+      "evidence_sha256": "90aef8e967aba356420279e1fb29db4541939e2c156954fe315725a7d5125e5e",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_passkey_assert,apps/desktop/linux/main.c#passkey_assert_submit,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_assert",
       "obligation": "required",
       "result": "pass",
@@ -89,7 +89,7 @@
       "test_sha256": null
     },
     "PASSKEY-CREATE": {
-      "evidence_sha256": "6297c5780b5c7934147df90aeb1952523a6c09fef1418be7c4fe96ba4b8cd4d6",
+      "evidence_sha256": "50e19ea6323170be1efa17d7b88807cda8af7efba43bd0e008eff4219aff0ab4",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_passkey_create,apps/desktop/linux/main.c#passkey_create_submit,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_create",
       "obligation": "required",
       "result": "pass",
@@ -97,7 +97,7 @@
       "test_sha256": null
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": "c39ae21196f326a101ccc6ae811f62bc70f2a7f02548cf9fbb1a065e7896e8eb",
+      "evidence_sha256": "6e2cefbacf6545f8eab73e3bb2b32b865531eaf3c2da2f5f1a199c4ec34d7a0b",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#append_passkey_section,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_summary",
       "obligation": "required",
       "result": "pass",

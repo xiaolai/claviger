@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "about": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -140,7 +140,7 @@
       }
     },
     "all_items": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -278,7 +278,7 @@
       }
     },
     "all_types": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -416,7 +416,7 @@
       }
     },
     "app_title": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -554,7 +554,7 @@
       }
     },
     "archive": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -692,7 +692,7 @@
       }
     },
     "browse": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -830,7 +830,7 @@
       }
     },
     "cancel": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -968,7 +968,7 @@
       }
     },
     "cards": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1106,7 +1106,7 @@
       }
     },
     "confirm_password_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1244,7 +1244,7 @@
       }
     },
     "copied_plain_fmt": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1382,7 +1382,7 @@
       }
     },
     "copied_secret_fmt": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1520,7 +1520,7 @@
       }
     },
     "copy_code": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1658,7 +1658,7 @@
       }
     },
     "copy_password": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1796,7 +1796,7 @@
       }
     },
     "copy_username": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1934,7 +1934,7 @@
       }
     },
     "create": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2072,7 +2072,7 @@
       }
     },
     "create_local_vault": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2210,7 +2210,7 @@
       }
     },
     "delete_folder": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2348,7 +2348,7 @@
       }
     },
     "delete_folder_confirm": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2486,7 +2486,7 @@
       }
     },
     "delete_trash": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2624,7 +2624,7 @@
       }
     },
     "edit_item": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2762,7 +2762,7 @@
       }
     },
     "email_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2900,7 +2900,7 @@
       }
     },
     "empty_trash": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3038,7 +3038,7 @@
       }
     },
     "empty_trash_confirm": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3176,7 +3176,7 @@
       }
     },
     "empty_vault_no_items": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3314,7 +3314,7 @@
       }
     },
     "err_enter_2fa_code": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3452,7 +3452,7 @@
       }
     },
     "err_invalid_server_email": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3590,7 +3590,7 @@
       }
     },
     "err_local_vault_create_failed": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3728,7 +3728,7 @@
       }
     },
     "err_local_vault_path_required": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3866,7 +3866,7 @@
       }
     },
     "err_password_mismatch": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4004,7 +4004,7 @@
       }
     },
     "err_password_required": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4142,7 +4142,7 @@
       }
     },
     "err_rejected_credentials": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4280,7 +4280,7 @@
       }
     },
     "err_server_unreachable": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4418,7 +4418,7 @@
       }
     },
     "err_vault_open_failed": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4556,7 +4556,7 @@
       }
     },
     "export_encrypted": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4694,7 +4694,7 @@
       }
     },
     "export_failed": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4832,7 +4832,7 @@
       }
     },
     "export_json": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4970,7 +4970,7 @@
       }
     },
     "export_success": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5108,7 +5108,7 @@
       }
     },
     "export_vault": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5246,7 +5246,7 @@
       }
     },
     "favorites": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5384,7 +5384,7 @@
       }
     },
     "fingerprint_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5522,7 +5522,7 @@
       }
     },
     "folder_name_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5660,7 +5660,7 @@
       }
     },
     "folders": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5798,7 +5798,7 @@
       }
     },
     "forget_cache": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5936,7 +5936,7 @@
       }
     },
     "generate_password": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6074,7 +6074,7 @@
       }
     },
     "generator_copy": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6212,7 +6212,7 @@
       }
     },
     "generator_digits": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6350,7 +6350,7 @@
       }
     },
     "generator_length": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6488,7 +6488,7 @@
       }
     },
     "generator_lowercase": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6626,7 +6626,7 @@
       }
     },
     "generator_passphrase": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6764,7 +6764,7 @@
       }
     },
     "generator_password": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6902,7 +6902,7 @@
       }
     },
     "generator_regenerate": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7040,7 +7040,7 @@
       }
     },
     "generator_symbols": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7178,7 +7178,7 @@
       }
     },
     "generator_title": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7316,7 +7316,7 @@
       }
     },
     "generator_uppercase": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7454,7 +7454,7 @@
       }
     },
     "generator_words": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7592,7 +7592,7 @@
       }
     },
     "hide": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7730,7 +7730,7 @@
       }
     },
     "identities": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7868,7 +7868,7 @@
       }
     },
     "import_complete": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8006,7 +8006,7 @@
       }
     },
     "import_done_fmt": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8144,7 +8144,7 @@
       }
     },
     "import_error_unsupported": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8282,7 +8282,7 @@
       }
     },
     "import_failed": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8420,7 +8420,7 @@
       }
     },
     "import_in_progress": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8558,7 +8558,7 @@
       }
     },
     "import_keep_both": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8696,7 +8696,7 @@
       }
     },
     "import_preview_title": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8834,7 +8834,7 @@
       }
     },
     "import_privacy_title": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8972,7 +8972,7 @@
       }
     },
     "import_skip_duplicates": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9110,7 +9110,7 @@
       }
     },
     "import_subtitle_supported": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9248,7 +9248,7 @@
       }
     },
     "import_title": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9386,7 +9386,7 @@
       }
     },
     "import_vault": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9524,7 +9524,7 @@
       }
     },
     "keyfile_optional_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9662,7 +9662,7 @@
       }
     },
     "language_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9800,7 +9800,7 @@
       }
     },
     "lock": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9938,7 +9938,7 @@
       }
     },
     "logins": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10076,7 +10076,7 @@
       }
     },
     "new_folder": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10214,7 +10214,7 @@
       }
     },
     "new_item": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10352,7 +10352,7 @@
       }
     },
     "notes_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10490,7 +10490,7 @@
       }
     },
     "open_local_vault": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10628,7 +10628,7 @@
       }
     },
     "otp_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10766,7 +10766,7 @@
       }
     },
     "password_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10904,7 +10904,7 @@
       }
     },
     "permanent_delete": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11042,7 +11042,7 @@
       }
     },
     "permanent_delete_confirm": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11180,7 +11180,7 @@
       }
     },
     "private_key_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11318,7 +11318,7 @@
       }
     },
     "public_key_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11456,7 +11456,7 @@
       }
     },
     "quick_access_hint": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11594,7 +11594,7 @@
       }
     },
     "quick_access_title": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11732,7 +11732,7 @@
       }
     },
     "remember_offline": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11870,7 +11870,7 @@
       }
     },
     "rename_folder": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12008,7 +12008,7 @@
       }
     },
     "restore": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12146,7 +12146,7 @@
       }
     },
     "reveal": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12284,7 +12284,7 @@
       }
     },
     "save": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12422,7 +12422,7 @@
       }
     },
     "search_placeholder": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12560,7 +12560,7 @@
       }
     },
     "secure_notes": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12698,7 +12698,7 @@
       }
     },
     "server_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12836,7 +12836,7 @@
       }
     },
     "sign_in": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12974,7 +12974,7 @@
       }
     },
     "ssh_keys": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13112,7 +13112,7 @@
       }
     },
     "sync": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13250,7 +13250,7 @@
       }
     },
     "totp_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13388,7 +13388,7 @@
       }
     },
     "trash": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13526,7 +13526,7 @@
       }
     },
     "trash_emptied_fmt": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13664,7 +13664,7 @@
       }
     },
     "unarchive": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13802,7 +13802,7 @@
       }
     },
     "unfiled": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13940,7 +13940,7 @@
       }
     },
     "unlock_offline": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14078,7 +14078,7 @@
       }
     },
     "username_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14216,7 +14216,7 @@
       }
     },
     "vault_file_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14354,7 +14354,7 @@
       }
     },
     "vault_health": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14492,7 +14492,7 @@
       }
     },
     "website_label": {
-      "comment": "spina contract_sha256:6187b8ec21edef52bf66ac06b68dd8c48f768d20c30f99ae23b457c8fefadb02",
+      "comment": "spina contract_sha256:d41c7a7b5dfe33ce409ca58ffa3fbfeba8a1d33dc86f7808eabdcbf1f08d1cee",
       "extractionState": "manual",
       "localizations": {
         "ar": {
