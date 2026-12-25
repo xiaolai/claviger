@@ -69,6 +69,14 @@ mkdir -p "$output"
 
 archive=$(CLAVIGER_NATIVE_TARGET="$target" \
     CLAVIGER_RUST_TARGET_DIR="$root/.native-build/apple-mobile" "$root/scripts/build-native-sdk.sh")
+is_fixture=0
+if [[ "$mode" == --fixture || "$mode" == --device-fixture ]]; then
+    is_fixture=1
+    fixture_plist="$output/Info-Fixture.plist"
+    cp "$mobile/Support/Info.plist" "$fixture_plist"
+    plutil -insert CFBundleURLTypes.1 -xml '<dict><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLName</key><string>pro.claviger.fixture.routes</string><key>CFBundleURLSchemes</key><array><string>claviger</string></array></dict>' "$fixture_plist"
+    options+=("INFOPLIST_FILE=$fixture_plist")
+fi
 xcodegen generate --quiet --spec "$mobile/$spec" --project "$mobile" >&2
 xcodebuild build -quiet -project "$mobile/$project.xcodeproj" -scheme ClavigerMobile \
     -configuration Release -sdk "$sdk" -destination "$destination" -derivedDataPath "$output" \
@@ -76,6 +84,20 @@ xcodebuild build -quiet -project "$mobile/$project.xcodeproj" -scheme ClavigerMo
 
 app="$output/Build/Products/Release-$sdk/Claviger.app"
 test -x "$app/Claviger"
+python3 - "$app/Info.plist" "$is_fixture" <<'PY'
+import plistlib, sys
+plist_path, is_fixture = sys.argv[1], sys.argv[2] == "1"
+with open(plist_path, "rb") as fh:
+    info = plistlib.load(fh)
+url_types = info.get("CFBundleURLTypes") or []
+schemes = {s.lower() for entry in url_types for s in entry.get("CFBundleURLSchemes", [])}
+if not {"otpauth", "apple-otpauth"}.issubset(schemes):
+    raise SystemExit(f"FAIL: missing otpauth/apple-otpauth CFBundleURLSchemes in {plist_path}: {sorted(schemes)}")
+if is_fixture and "claviger" not in schemes:
+    raise SystemExit(f"FAIL: fixture build missing claviger CFBundleURLScheme in {plist_path}: {sorted(schemes)}")
+if not is_fixture and "claviger" in schemes:
+    raise SystemExit(f"FAIL: non-fixture build leaked claviger CFBundleURLScheme in {plist_path}: {sorted(schemes)}")
+PY
 for loc in en zh-Hans zh-Hant ja ko de fr es pt-BR it ru nl pl tr uk vi id th hi sv ar he; do
     test -f "$app/$loc.lproj/Localizable.strings"
     test -f "$app/$loc.lproj/Localizable.stringsdict"

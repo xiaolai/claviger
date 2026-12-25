@@ -18,6 +18,9 @@ struct ClavigerMobileApp: App {
             MobileVault(model: session)
                 .environment(\.locale, l10n.effectiveLocale)
                 .environment(\.layoutDirection, l10n.effectiveLayoutDirection)
+                #if CLAVIGER_FIXTURE_BUILD
+                .preferredColorScheme(session.fixtureColorScheme)
+                #endif
                 .onOpenURL { url in
                     session.handleIncomingURL(url)
                 }
@@ -81,6 +84,19 @@ private final class MobileSession {
     private var lockingInProgress = false
     private var lockGeneration: UInt64 = 0
     private var pendingActiveRestoreLockGeneration: UInt64?
+    #if CLAVIGER_FIXTURE_BUILD
+    private(set) var fixtureRouteActive = false
+    private(set) var fixtureActiveRoute: FaberRoute.RouteID?
+    private(set) var fixtureColorScheme: ColorScheme?
+    private(set) var fixtureTargetItem: ItemSummary?
+    var fixtureSyncConflictOpen = false
+    var fixtureAutoFillOpen = false
+    var fixtureAutoFillLocked = false
+    var fixtureAutoFillEmpty = false
+    private(set) var fixtureRouteRequest = UUID()
+    private var fixtureDetailsByID = [UUID: ItemDetail]()
+    private let fixtureCodeLease = UUID(uuidString: "11111111-1111-4111-8111-111111119999")!
+    #endif
 
     var biometricLabel: String {
         let context = LAContext()
@@ -97,10 +113,18 @@ private final class MobileSession {
     private let core: VaultSession
 
     func omniSearch(_ request: OmniSearchRequest) -> OmniSearchResponse {
-        core.omniSearch(request)
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            return FaberRoute.SyntheticVault.search(items: vault?.items ?? [], query: request.query)
+        }
+        #endif
+        return core.omniSearch(request)
     }
 
     func recordSearchUse(itemID: UUID, query: String = "") {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive { return }
+        #endif
         Task {
             await core.recordSearchUse(itemID: itemID, query: query)
         }
@@ -175,6 +199,12 @@ private final class MobileSession {
     }
 
     func restore(force: Bool = false) async {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            pending = false
+            return
+        }
+        #endif
         guard force || !started else { return }
         guard vault == nil else { return }
         if force {
@@ -312,6 +342,9 @@ private final class MobileSession {
     }
 
     func sync() async {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive { return }
+        #endif
         guard !pending, vault != nil else { return }
         pending = true
         alert = nil
@@ -367,6 +400,11 @@ private final class MobileSession {
     }
 
     func detail(for id: UUID) async -> ItemDetail? {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            return fixtureDetailsByID[id]
+        }
+        #endif
         guard vault != nil else { return nil }
         let version = generation
         let detail = try? await core.detail(for: id)
@@ -374,6 +412,11 @@ private final class MobileSession {
     }
 
     func healthReport() async throws -> VaultHealthReport {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            return FaberRoute.SyntheticVault.healthReport()
+        }
+        #endif
         guard !pending, vault != nil else { throw PilotError.locked }
         let version = generation
         let report = try await core.healthReport()
@@ -402,6 +445,15 @@ private final class MobileSession {
     }
 
     func revealField(_ field: String, in item: ItemSummary, proof: String?) async throws -> String {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            guard let detail = fixtureDetailsByID[item.id],
+                  let value = detail.fields.first(where: { $0.id == field })?.value else {
+                throw PilotError.unavailable
+            }
+            return value
+        }
+        #endif
         guard !pending, vault?.items.contains(where: { $0.id == item.id }) == true else { throw PilotError.locked }
         pending = true
         let version = generation
@@ -420,6 +472,16 @@ private final class MobileSession {
     }
 
     func copyField(_ field: String, label: String, in item: ItemSummary, proof: String?) async throws {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            guard let detail = fixtureDetailsByID[item.id],
+                  let value = detail.fields.first(where: { $0.id == field })?.value else {
+                throw PilotError.unavailable
+            }
+            copyToClipboard(value, label: label)
+            return
+        }
+        #endif
         guard !pending, vault?.items.contains(where: { $0.id == item.id }) == true else { throw PilotError.locked }
         pending = true
         let version = generation
@@ -438,6 +500,12 @@ private final class MobileSession {
     }
 
     func copyTOTP(in item: ItemSummary, proof: String?) async throws {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            copyToClipboard(FaberRoute.SyntheticVault.totpCode.code, label: L10n("item.field.otp"))
+            return
+        }
+        #endif
         guard !pending, vault?.items.contains(where: { $0.id == item.id }) == true else { throw PilotError.locked }
         pending = true
         let version = generation
@@ -541,6 +609,12 @@ private final class MobileSession {
 
     @discardableResult
     func handleIncomingURL(_ url: URL) -> Bool {
+        #if CLAVIGER_FIXTURE_BUILD
+        if let parsed = FaberRoute.parse(url) {
+            applyFixtureRoute(parsed)
+            return true
+        }
+        #endif
         guard let scheme = url.scheme?.lowercased(),
               scheme == "otpauth" || scheme == "apple-otpauth" else {
             return false
@@ -552,6 +626,68 @@ private final class MobileSession {
         pendingOTPAuthPayload = payload
         return true
     }
+
+    #if CLAVIGER_FIXTURE_BUILD
+    func applyFixtureRoute(_ parsed: FaberRoute.ParsedRoute) {
+        generation += 1
+        started = true
+        fixtureRouteActive = true
+        fixtureActiveRoute = parsed.route
+        fixtureColorScheme = parsed.prefersDarkScheme.map { $0 ? .dark : .light }
+        fixtureSyncConflictOpen = false
+        fixtureAutoFillOpen = false
+        fixtureAutoFillLocked = false
+        fixtureAutoFillEmpty = false
+        fixtureTargetItem = nil
+        pending = false
+        alert = nil
+        requiresTwoFactor = false
+        biometricCanEnroll = false
+        biometricEnrolled = false
+        pinEnrolled = false
+        isLocalVault = false
+        account = FaberRoute.SyntheticVault.account
+        let isEmpty = parsed.fixture == .empty
+        let presentation = FaberRoute.SyntheticVault.presentation(empty: isEmpty)
+        fixtureDetailsByID = isEmpty ? [:] : FaberRoute.SyntheticVault.detailsByID
+
+        switch parsed.route {
+        case .locked:
+            vault = nil
+        case .vault, .generator, .settings:
+            vault = presentation
+        case .itemDetail:
+            vault = presentation
+            if !isEmpty {
+                let target = FaberRoute.SyntheticVault.resolveDetail(itemID: parsed.itemID)
+                fixtureDetailsByID[target.summary.id] = target
+                fixtureTargetItem = target.summary
+            }
+        case .syncConflict:
+            vault = presentation
+            fixtureSyncConflictOpen = true
+        case .autofill:
+            let locked = parsed.fixture == .locked
+            fixtureAutoFillLocked = locked
+            fixtureAutoFillEmpty = isEmpty
+            vault = locked ? nil : presentation
+            fixtureAutoFillOpen = true
+        }
+        fixtureRouteRequest = UUID()
+    }
+
+    func completeFixtureUnlock() {
+        guard fixtureRouteActive else { return }
+        applyFixtureRoute(.init(route: .vault, fixture: .populated))
+    }
+
+    func resolveFixtureSyncConflictKeepLocal() {
+        guard fixtureRouteActive else { return }
+        fixtureSyncConflictOpen = false
+        fixtureActiveRoute = .vault
+        fixtureRouteRequest = UUID()
+    }
+    #endif
 
     #if CLAVIGER_WRITE_BUILD
     func verifySavedDraft(name: String, notes: String, details: NewItemDetails?, totp: String?) async -> UUID? {
@@ -786,6 +922,11 @@ private final class MobileSession {
     #endif
 
     func showCode(for item: ItemSummary, proof: String? = nil) async throws -> (code: ItemCode, lease: UUID)? {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            return (FaberRoute.SyntheticVault.totpCode, fixtureCodeLease)
+        }
+        #endif
         guard vault != nil, !pending else { return nil }
         let version = generation
         var result = try await core.request(.showTOTP, item: item.id)
@@ -805,12 +946,22 @@ private final class MobileSession {
     }
 
     func currentCode(lease: UUID) async -> ItemCode? {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            return lease == fixtureCodeLease ? FaberRoute.SyntheticVault.totpCode : nil
+        }
+        #endif
         let version = generation
         let result = try? await core.currentCode(lease: lease)
         return version == generation && vault != nil ? result : nil
     }
 
-    func hideCode(lease: UUID) async { await core.hideCode(lease: lease) }
+    func hideCode(lease: UUID) async {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive { return }
+        #endif
+        await core.hideCode(lease: lease)
+    }
 
     var localVaultDocumentsDirectory: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -1079,6 +1230,18 @@ private final class MobileSession {
     }
 
     func lock(clearClipboard: Bool = true) {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            fixtureSyncConflictOpen = false
+            fixtureAutoFillOpen = false
+            fixtureTargetItem = nil
+            fixtureActiveRoute = .locked
+            vault = nil
+            pending = false
+            fixtureRouteRequest = UUID()
+            return
+        }
+        #endif
         backgroundLockTracker.reset()
         generation += 1
         lockGeneration &+= 1
@@ -1245,10 +1408,16 @@ private final class MobileSession {
     }
 
     func releaseStoreOwnershipForBackground() async {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive { return }
+        #endif
         await core.releaseStoreOwnershipForBackground()
     }
 
     func cancelBackgroundStoreRelease() async {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive { return }
+        #endif
         do {
             try await core.cancelBackgroundStoreRelease()
         } catch {
@@ -1618,6 +1787,17 @@ private struct MobileVault: View {
         .sheet(isPresented: $showsGenerator) {
             MobileGeneratorView(onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) })
         }
+        #if CLAVIGER_FIXTURE_BUILD
+        .sheet(isPresented: Bindable(model).fixtureSyncConflictOpen) {
+            MobileFixtureSyncConflictView(model: model)
+        }
+        .sheet(isPresented: Bindable(model).fixtureAutoFillOpen) {
+            MobileFixtureAutoFillView(model: model)
+        }
+        .onChange(of: model.fixtureRouteRequest) {
+            applyFixtureNavigation()
+        }
+        #endif
         .onChange(of: model.vault?.folders) {
             if case .folder(let id) = folderScope, model.vault?.folders.contains(where: { $0.id == id }) != true {
                 folderScope = .all
@@ -1852,9 +2032,11 @@ private struct MobileVault: View {
                 }
                 Section(L10n("nav.tools")) {
                     Button(L10n("nav.generator"), systemImage: "dice.fill") { showsGenerator = true }
+                        .accessibilityIdentifier("generator-button")
                     Button(L10n("nav.vault_health"), systemImage: "checkmark.shield") { showsHealth = true }
                         .accessibilityIdentifier("VaultHealth")
                     Button(L10n("nav.settings"), systemImage: "gearshape") { showsSettings = true }
+                        .accessibilityIdentifier("settings-button")
                 }
             }
             .navigationTitle(L10n("nav.library"))
@@ -1976,11 +2158,12 @@ private struct MobileVault: View {
                             .listRowBackground(Color.clear)
                         }
                     } else {
-                        ForEach(items) { item in
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             if useNavigationLinks {
                                 NavigationLink(value: item) {
                                     vaultItemRow(item)
                                 }
+                                .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     trailingSwipeActions(for: item)
                                 }
@@ -1998,6 +2181,7 @@ private struct MobileVault: View {
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
                                 .listRowBackground(
                                     isSelected
                                         ? Color.accentColor.opacity(MobileMetrics.Opacity.selectedRow)
@@ -2323,6 +2507,14 @@ private struct MobileVault: View {
     @ToolbarContentBuilder
     private func vaultToolbar(isCompact: Bool, supportsDeskDisplay: Bool) -> some ToolbarContent {
         if model.vault != nil {
+            if isCompact {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(L10n("nav.settings"), systemImage: "gearshape") {
+                        selectedTab = .settings
+                    }
+                    .accessibilityIdentifier("settings-button")
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 #if CLAVIGER_WRITE_BUILD
                 if path.isEmpty && model.vault?.itemCreation == .available {
@@ -2334,6 +2526,14 @@ private struct MobileVault: View {
                     .accessibilityIdentifier("ArchiveTrash")
                     .disabled(model.pending)
                 #endif
+                Button(L10n("nav.generator"), systemImage: "dice") {
+                    if isCompact {
+                        selectedTab = .generator
+                    } else {
+                        showsGenerator = true
+                    }
+                }
+                .accessibilityIdentifier("generator-button")
                 if supportsDeskDisplay {
                     Button(L10n("nav.desk_display"), systemImage: "rectangle.split.1x2") {
                         deskDisplayMode.toggle()
@@ -2344,7 +2544,7 @@ private struct MobileVault: View {
                     Button(L10n("nav.settings"), systemImage: "gearshape") {
                         showsSettings = true
                     }
-                    .accessibilityIdentifier("VaultSettings")
+                    .accessibilityIdentifier("settings-button")
                     Button(L10n("vault.toolbar.sync"), systemImage: "arrow.clockwise") {
                         path = []
                         selectedItem = nil
@@ -2356,6 +2556,40 @@ private struct MobileVault: View {
             }
         }
     }
+
+    #if CLAVIGER_FIXTURE_BUILD
+    private func applyFixtureNavigation() {
+        showsSettings = false
+        showsGenerator = false
+        showsHealth = false
+        switch model.fixtureActiveRoute {
+        case .vault:
+            selectedTab = .vault
+            selectedItem = nil
+            path = []
+        case .itemDetail:
+            selectedTab = .vault
+            if let target = model.fixtureTargetItem {
+                selectedItem = target
+                path = [target]
+            }
+        case .generator:
+            if horizontalSizeClass == .compact {
+                selectedTab = .generator
+            } else {
+                showsGenerator = true
+            }
+        case .settings:
+            if horizontalSizeClass == .compact {
+                selectedTab = .settings
+            } else {
+                showsSettings = true
+            }
+        case .locked, .syncConflict, .autofill, .none:
+            break
+        }
+    }
+    #endif
 
     private func folderLabel(_ folders: [VaultFolder]) -> String {
         switch folderScope {
@@ -2584,11 +2818,24 @@ private struct MobileVault: View {
         }
 
         Section {
+            #if CLAVIGER_FIXTURE_BUILD
+            let canSubmit = model.fixtureRouteActive ? true : (!model.pending && !password.isEmpty
+                && (!online || model.account != nil
+                    || (!server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)))
+            #else
             let canSubmit = !model.pending && !password.isEmpty
                 && (!online || model.account != nil
                     || (!server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            #endif
             Button {
+                #if CLAVIGER_FIXTURE_BUILD
+                if model.fixtureRouteActive {
+                    model.completeFixtureUnlock()
+                    return
+                }
+                #endif
                 let input = (password, code)
                 let resolvedServer = model.account?.server ?? server
                 let resolvedEmail = model.account?.email ?? email
@@ -2612,6 +2859,7 @@ private struct MobileVault: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            .accessibilityIdentifier("unlock-submit-button")
             .disabled(!canSubmit)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -6879,3 +7127,104 @@ private struct MobileMarkdownNoteText: View {
         return attributed
     }
 }
+
+#if CLAVIGER_FIXTURE_BUILD
+private struct MobileFixtureSyncConflictView: View {
+    let model: MobileSession
+    private let conflict = FaberRoute.SyntheticVault.conflict
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Conflicting Item") {
+                    LabeledContent("Item", value: conflict.itemName)
+                    LabeledContent("Fields", value: conflict.fieldLabel)
+                }
+                Section("Local Revision") {
+                    Text(conflict.localRevision)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(conflict.localSummary)
+                        .font(.headline)
+                    Text(conflict.localValue)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Remote Revision") {
+                    Text(conflict.remoteRevision)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(conflict.remoteSummary)
+                        .font(.headline)
+                    Text(conflict.remoteValue)
+                        .foregroundStyle(.secondary)
+                }
+                Section {
+                    Button("Keep Local") {
+                        model.resolveFixtureSyncConflictKeepLocal()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("conflict-keep-local-button")
+                    Button("Use Remote") {
+                        model.fixtureSyncConflictOpen = false
+                    }
+                }
+            }
+            .navigationTitle("Sync Conflict")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private struct MobileFixtureAutoFillView: View {
+    let model: MobileSession
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if model.fixtureAutoFillLocked {
+                    ContentUnavailableView(
+                        "Vault Locked",
+                        systemImage: "lock.fill",
+                        description: Text("Unlock Claviger to browse matching AutoFill credentials and passkeys.")
+                    )
+                } else if model.fixtureAutoFillEmpty {
+                    ContentUnavailableView(
+                        "No Matching Credentials",
+                        systemImage: "key.slash",
+                        description: Text("No saved logins or passkeys match this site.")
+                    )
+                } else {
+                    List(FaberRoute.SyntheticVault.autofillCandidates) { candidate in
+                        HStack(spacing: MobileMetrics.Spacing.md) {
+                            Image(systemName: candidate.hasPasskey ? "person.badge.key.fill" : "key.fill")
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
+                                Text(candidate.title)
+                                    .font(.headline)
+                                Text("\(candidate.username) · \(candidate.domain)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if candidate.hasTOTP {
+                                Text("OTP")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("AutoFill & Passkeys")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        model.fixtureAutoFillOpen = false
+                    }
+                }
+            }
+        }
+    }
+}
+#endif

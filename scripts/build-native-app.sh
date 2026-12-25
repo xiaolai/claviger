@@ -82,6 +82,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 if [ -z "${1:-}" ]; then
     plutil -insert CFBundleURLTypes -xml '<array><dict><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLName</key><string>pro.claviger.otpauth</string><key>CFBundleURLSchemes</key><array><string>otpauth</string><string>apple-otpauth</string></array></dict></array>' "$app/Contents/Info.plist"
+elif [ "${1:-}" = --fixture ]; then
+    plutil -insert CFBundleURLTypes -xml '<array><dict><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLName</key><string>pro.claviger.fixture.routes</string><key>CFBundleURLSchemes</key><array><string>otpauth</string><string>apple-otpauth</string><string>claviger</string></array></dict></array>' "$app/Contents/Info.plist"
 fi
 icon_plist="$scratch/icon-info.plist"
 xcrun --sdk macosx actool --compile "$app/Contents/Resources" --platform macosx \

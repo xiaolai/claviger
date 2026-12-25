@@ -10,10 +10,10 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
-  <link rel="stylesheet" href="./generated/spina-tokens.generated.css">
-  <link rel="stylesheet" href="./generated/spina-adaptive.generated.css">
-  <link rel="stylesheet" href="./app.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="/generated/spina-tokens.generated.css">
+  <link rel="stylesheet" href="/generated/spina-adaptive.generated.css">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="top">
@@ -44,7 +44,7 @@
         <option value="ar">العربية</option>
         <option value="he">עברית</option>
       </select>
-      <button type="button" id="security-settings" hidden title="Session &amp; auto-lock settings" aria-label="Session and auto-lock settings" data-i18n="header.autoLock" data-i18n-title="header.autoLockTitle" data-i18n-aria-label="header.autoLockTitle">Auto-lock</button>
+      <button type="button" id="settings-button" data-testid="settings-button" hidden title="Session &amp; auto-lock settings" aria-label="settings-button" data-i18n="header.autoLock" data-i18n-title="header.autoLockTitle">Auto-lock</button>
       <button type="button" id="save-local-vault" hidden data-i18n="local.saveVault">Save .claviger</button>
       <button type="button" id="sync" hidden title="Sync vault now" data-i18n="header.syncNow" data-i18n-title="header.syncTitle">Sync now</button>
       <button type="button" id="lock" hidden title="Lock vault" data-i18n="header.lockVault" data-i18n-title="header.lockVault">Lock vault</button>
@@ -76,7 +76,7 @@
           <summary data-i18n="login.twoFactorSummary">Authenticator code (2FA)</summary>
           <label><span data-i18n="login.sixDigitCode">6-digit code</span> <input id="authenticator" dir="ltr" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" spellcheck="false"></label>
         </details>
-        <button type="submit" id="server-submit" data-i18n="login.signIn">Sign in</button>
+        <button type="submit" id="unlock-submit-button" data-testid="unlock-submit-button" aria-label="unlock-submit-button" data-i18n="login.signIn">Sign in</button>
       </div>
       <div id="local-auth-panel" hidden>
         <p class="local-vault-note" data-i18n="local.subtitle">Create a new encrypted .claviger vault or open an existing file directly from this device. No server sync or network connection is used.</p>
@@ -161,7 +161,7 @@
         <p id="sync-status" role="status"></p>
         <div class="sidebar-actions">
           <button id="vault-health" type="button" data-i18n="vault.health">Vault Health</button>
-          <button id="open-generator" type="button" data-i18n="vault.generator">Generator</button>
+          <button id="generator-button" data-testid="generator-button" aria-label="generator-button" type="button" data-i18n="vault.generator">Generator</button>
           <button id="new-item" type="button" hidden data-i18n="vault.newItem">New item</button>
           <button id="import-vault" type="button" hidden data-i18n="vault.import">Import Vault Data</button>
           <button id="manage-lifecycle" type="button" hidden data-i18n="vault.archiveTrash">Archive &amp; Trash</button>
@@ -438,6 +438,33 @@
         <button type="submit" id="import-confirm" class="primary-btn" disabled data-i18n="import.title">Import Vault Data</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="sync-conflict-dialog" aria-labelledby="sync-conflict-title">
+    <h2 id="sync-conflict-title">Sync Conflict</h2>
+    <p id="sync-conflict-item" class="local-vault-note"></p>
+    <div class="conflict-revisions">
+      <section class="conflict-card" aria-label="Local revision">
+        <h3>Local Revision</h3>
+        <p id="sync-conflict-local-meta" class="conflict-meta"></p>
+        <p id="sync-conflict-local-value"></p>
+      </section>
+      <section class="conflict-card" aria-label="Remote revision">
+        <h3>Remote Revision</h3>
+        <p id="sync-conflict-remote-meta" class="conflict-meta"></p>
+        <p id="sync-conflict-remote-value"></p>
+      </section>
+    </div>
+    <div class="actions">
+      <button type="button" id="conflict-use-remote-button">Use remote</button>
+      <button type="button" id="conflict-keep-local-button" data-testid="conflict-keep-local-button" aria-label="conflict-keep-local-button" class="primary-btn">Keep local</button>
+    </div>
+  </dialog>
+  <dialog id="autofill-dialog" aria-labelledby="autofill-title">
+    <h2 id="autofill-title">AutoFill &amp; Passkeys</h2>
+    <div id="autofill-content"></div>
+    <div class="actions">
+      <button type="button" id="autofill-close" class="primary-btn" data-i18n="common.done">Done</button>
+    </div>
   </dialog>
   <div id="copy-toast" class="copy-toast" role="status" aria-live="polite" hidden></div>
 </body>
