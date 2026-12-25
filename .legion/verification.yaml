@@ -58,6 +58,7 @@ rules:
     match:
       - "core/**"
       - "contracts/**"
+      - "contracts/rattle-traces.json"
       - "spina.toml"
       - "spina.lock"
       - "spina.ratchet.json"
