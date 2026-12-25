@@ -127,16 +127,18 @@ public sealed partial class ClavigerVaultStore : ObservableObject
 
     public const string TotpPlaceholder = "— — —  — — —";
 
+    public bool PassphraseMode { get; set; }
     public bool IsVaultEmpty => !IsLocked && ItemCount == 0;
     public bool IsFilterEmpty => !IsLocked && ItemCount > 0 && Items.Count == 0;
+    public bool IsFiltered => TypeFilter != 0 || FolderFilter != 0 || !string.IsNullOrWhiteSpace(SearchQuery);
     public string ActiveRouteTitle => Route switch
     {
         "locked" => Localizer.Get("lock", "Locked"),
         "item-detail" => SelectedItem?.Title ?? Localizer.Get("app_title", "Item Detail"),
         "generator" => Localizer.Get("generator_title", "Generator"),
-        "settings" => "Settings",
+        "settings" => Localizer.Get("settings", "Settings"),
         "autofill" => Localizer.Get("quick_access_title", "Quick Access"),
-        "sync-conflict" => "Sync Conflict",
+        "sync-conflict" => Localizer.Get("sync_conflict", "Sync Conflict"),
         _ => Localizer.Get("all_items", "All Items"),
     };
 

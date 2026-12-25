@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -5,33 +7,21 @@ namespace Claviger.WinUI.State;
 
 public sealed partial class ClavigerVaultStore
 {
-    private long _clipboardGeneration;
-    private long _ownedSecretGeneration = -1;
-    private bool _settingClipboard;
-    private bool _clipboardSubscribed;
-
-    public void EnsureClipboardTracking()
-    {
-        if (_clipboardSubscribed) return;
-        _clipboardSubscribed = true;
-        try { Clipboard.ContentChanged += OnClipboardContentChanged; } catch { }
-    }
-
-    private void OnClipboardContentChanged(object? sender, object e)
-    {
-        if (_settingClipboard) return;
-        Interlocked.Increment(ref _clipboardGeneration);
-    }
+    private readonly object _clipLock = new();
+    private byte[]? _ownedSecretSha256;
+    private long _ownedSecretSeq;
 
     public async Task<bool> CopyFieldAsync(string field) =>
         SelectedItem is not null && await CopyFieldForItemAsync(SelectedItem.Index, field);
 
     public async Task<bool> CopyFieldForItemAsync(int itemIndex, string field)
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         string? value = null;
         if (field == "totp")
         {
             var totpRes = await _kernel.DispatchAsync(new JsonObject { ["op"] = "totp_code", ["index"] = itemIndex });
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return false;
             if (totpRes["ok"]?.GetValue<bool>() != true)
             {
                 ShowNotice(totpRes["error"]?.GetValue<string>() ?? "No valid TOTP code available.", isError: true);
@@ -42,6 +32,7 @@ public sealed partial class ClavigerVaultStore
         else
         {
             var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "reveal_field", ["index"] = itemIndex, ["field"] = field });
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return false;
             if (res["ok"]?.GetValue<bool>() != true)
             {
                 ShowNotice(res["error"]?.GetValue<string>() ?? "Unable to copy field.", isError: true);
@@ -54,19 +45,33 @@ public sealed partial class ClavigerVaultStore
             ShowNotice("Nothing to copy.", isError: true);
             return false;
         }
-        bool copied = await CopyProtectedAsync(value, isSecret: field != "username" && field != "uri");
+        bool isSecret = field != "username" && field != "uri";
+        bool copied = await CopyProtectedAsync(value, isSecret);
         if (!copied)
         {
             ShowNotice("Windows rejected the clipboard write.", isError: true);
             return false;
         }
-        ShowNotice(field == "username" ? "Username copied." : $"Copied to clipboard (clears in {ClipboardClearSeconds}s).");
+        if (isSecret && ClipboardClearSeconds > 0)
+            ShowNotice($"Copied to clipboard (clears in {ClipboardClearSeconds}s if unchanged).");
+        else if (field == "username")
+            ShowNotice("Username copied.");
+        else
+            ShowNotice("Copied to clipboard.");
         return true;
     }
 
     public async Task<bool> CopyProtectedAsync(string text, bool isSecret)
     {
-        long capturedGen = -1;
+        byte[]? secretHash = null;
+        long seq = 0;
+        if (isSecret)
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(text);
+            try { secretHash = SHA256.HashData(utf8); }
+            finally { CryptographicOperations.ZeroMemory(utf8); }
+        }
+
         bool WriteOnUi()
         {
             try
@@ -78,21 +83,21 @@ public sealed partial class ClavigerVaultStore
                     IsAllowedInHistory = !isSecret,
                     IsRoamable = !isSecret,
                 };
-                _settingClipboard = true;
-                try
+                if (!Clipboard.SetContentWithOptions(pkg, opts)) return false;
+                if (isSecret && secretHash is not null)
                 {
-                    if (!Clipboard.SetContentWithOptions(pkg, opts)) return false;
+                    lock (_clipLock)
+                    {
+                        if (_ownedSecretSha256 is not null) CryptographicOperations.ZeroMemory(_ownedSecretSha256);
+                        _ownedSecretSha256 = secretHash;
+                        seq = ++_ownedSecretSeq;
+                    }
                 }
-                finally
-                {
-                    _settingClipboard = false;
-                }
-                capturedGen = Interlocked.Increment(ref _clipboardGeneration);
-                if (isSecret) Interlocked.Exchange(ref _ownedSecretGeneration, capturedGen);
                 return true;
             }
             catch
             {
+                if (secretHash is not null) CryptographicOperations.ZeroMemory(secretHash);
                 return false;
             }
         }
@@ -101,7 +106,11 @@ public sealed partial class ClavigerVaultStore
         if (UiDispatcher is not null && !UiDispatcher.HasThreadAccess)
         {
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!UiDispatcher.TryEnqueue(() => tcs.TrySetResult(WriteOnUi()))) return false;
+            if (!UiDispatcher.TryEnqueue(() => tcs.TrySetResult(WriteOnUi())))
+            {
+                if (secretHash is not null) CryptographicOperations.ZeroMemory(secretHash);
+                return false;
+            }
             ok = await tcs.Task.ConfigureAwait(false);
         }
         else
@@ -109,35 +118,72 @@ public sealed partial class ClavigerVaultStore
             ok = WriteOnUi();
         }
 
-        if (ok && isSecret && ClipboardClearSeconds > 0 && capturedGen > 0)
+        if (ok && isSecret && ClipboardClearSeconds > 0 && seq > 0)
         {
-            long targetGen = capturedGen;
-            _ = Task.Delay(TimeSpan.FromSeconds(ClipboardClearSeconds)).ContinueWith(_ => ClearClipboardIfOwned(targetGen));
+            long targetSeq = seq;
+            _ = Task.Delay(TimeSpan.FromSeconds(ClipboardClearSeconds)).ContinueWith(_ => ClearClipboardIfOwned(targetSeq));
         }
         return ok;
     }
 
-    private void ClearClipboardIfOwned(long targetGeneration)
+    /// <summary>
+    /// Verifies actual clipboard content matches the SHA-256 of our last copied secret before
+    /// clearing — immune to delayed ContentChanged notifications and subscription failures.
+    /// </summary>
+    private void ClearClipboardIfOwned(long? targetSeq = null)
     {
-        if (targetGeneration <= 0) return;
-        void DoClear()
+        byte[]? expectedHash;
+        long activeSeq;
+        lock (_clipLock)
         {
-            if (Interlocked.Read(ref _clipboardGeneration) != targetGeneration) return;
+            if (_ownedSecretSha256 is null) return;
+            if (targetSeq.HasValue && _ownedSecretSeq != targetSeq.Value) return;
+            expectedHash = (byte[])_ownedSecretSha256.Clone();
+            activeSeq = _ownedSecretSeq;
+        }
+
+        async Task VerifyAndClearAsync()
+        {
             try
             {
-                _settingClipboard = true;
-                Clipboard.Clear();
-                Interlocked.CompareExchange(ref _ownedSecretGeneration, -1, targetGeneration);
+                var content = Clipboard.GetContent();
+                if (content is null || !content.Contains(StandardDataFormats.Text)) return;
+                string current = await content.GetTextAsync();
+                byte[] utf8 = Encoding.UTF8.GetBytes(current);
+                byte[] actualHash;
+                try { actualHash = SHA256.HashData(utf8); }
+                finally { CryptographicOperations.ZeroMemory(utf8); }
+                try
+                {
+                    if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash)) return;
+                    Clipboard.Clear();
+                    lock (_clipLock)
+                    {
+                        if (_ownedSecretSeq == activeSeq && _ownedSecretSha256 is not null)
+                        {
+                            CryptographicOperations.ZeroMemory(_ownedSecretSha256);
+                            _ownedSecretSha256 = null;
+                        }
+                    }
+                }
+                finally { CryptographicOperations.ZeroMemory(actualHash); }
             }
             catch { }
-            finally { _settingClipboard = false; }
+            finally { CryptographicOperations.ZeroMemory(expectedHash); }
         }
-        if (UiDispatcher is not null && !UiDispatcher.HasThreadAccess) UiDispatcher.TryEnqueue(DoClear);
-        else DoClear();
+
+        if (UiDispatcher is not null && !UiDispatcher.HasThreadAccess)
+            UiDispatcher.TryEnqueue(() => _ = VerifyAndClearAsync());
+        else
+            _ = VerifyAndClearAsync();
     }
+
+    public Task GenerateCurrentModeAsync() =>
+        PassphraseMode ? GeneratePassphraseAsync() : GeneratePasswordAsync();
 
     public async Task GeneratePasswordAsync()
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         var res = await _kernel.DispatchAsync(new JsonObject
         {
             ["op"] = "generate_password",
@@ -147,6 +193,7 @@ public sealed partial class ClavigerVaultStore
             ["digits"] = IncludeDigits,
             ["symbols"] = IncludeSymbols,
         });
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
         if (res["ok"]?.GetValue<bool>() == true)
         {
             GeneratedValue = res["value"]?.GetValue<string>() ?? "";
@@ -162,7 +209,9 @@ public sealed partial class ClavigerVaultStore
 
     public async Task GeneratePassphraseAsync()
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "generate_passphrase", ["word_count"] = PassphraseWords });
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
         if (res["ok"]?.GetValue<bool>() == true)
         {
             GeneratedValue = res["value"]?.GetValue<string>() ?? "";
@@ -178,7 +227,9 @@ public sealed partial class ClavigerVaultStore
 
     public async Task ResolveConflictAsync(string action)
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "resolve_conflict", ["action"] = action });
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
         if (res["ok"]?.GetValue<bool>() != true)
         {
             ShowNotice(res["error"]?.GetValue<string>() ?? "Conflict resolution failed.", isError: true);

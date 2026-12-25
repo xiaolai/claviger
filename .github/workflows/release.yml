@@ -285,7 +285,7 @@ jobs:
 
   publish:
     name: Generate SHA256SUMS.txt, sign manifest, and publish GitHub Release
-    needs: [verify-gates, macos, windows, linux, android, web-mv3-harmony]
+    needs: [verify-gates, macos, windows, windows-winui-preview, linux, android, web-mv3-harmony]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

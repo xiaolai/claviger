@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
 
 namespace Claviger.WinUI.Interop;
 
@@ -20,21 +21,42 @@ public readonly record struct CacheLoadResult(
 /// Windows DPAPI offline cache envelope reader/writer compatible byte-for-byte with
 /// frozen Win32 C17 `apps/desktop/windows/cache.c`:
 ///   [uint32 LE dpapi_key_len][dpapi_encrypted_32B_key][claviger_desktop_seal_envelope]
-/// Stored at `%LOCALAPPDATA%\Claviger\&lt;cache_id&gt;.cache`.
-/// Caps envelope at 10 MiB so Base64-encoded unlock commands fit safely under the
-/// kernel's 16 MiB command ceiling.
+/// Supports the full 64 MiB legacy envelope limit (paired with 96 MiB kernel command cap)
+/// and validates reparse-point + size strictly on the opened file handle (no TOCTOU).
 /// </summary>
 public sealed class DpapiCacheService
 {
     private const uint CryptProtectUiForbidden = 0x1;
+    private const uint GenericRead = 0x80000000;
+    private const uint FileShareReadDelete = 0x1 | 0x4;
+    private const uint OpenExisting = 3;
+    private const uint FileFlagOpenReparsePoint = 0x00200000;
+    private const uint FileAttributeReparsePoint = 0x00000400;
+    private const int ErrorFileNotFound = 2;
+    private const int ErrorPathNotFound = 3;
     private const int MaxKeyBlob = 65_536;
-    private const int MaxEnvelope = 10 * 1024 * 1024;
+    private const int MaxEnvelope = 64 * 1024 * 1024;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct DataBlob
     {
         public uint cbData;
         public IntPtr pbData;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ByHandleFileInformation
+    {
+        public uint dwFileAttributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME ftCreationTime;
+        public System.Runtime.InteropServices.ComTypes.FILETIME ftLastAccessTime;
+        public System.Runtime.InteropServices.ComTypes.FILETIME ftLastWriteTime;
+        public uint dwVolumeSerialNumber;
+        public uint nFileSizeHigh;
+        public uint nFileSizeLow;
+        public uint nNumberOfLinks;
+        public uint nFileIndexHigh;
+        public uint nFileIndexLow;
     }
 
     [DllImport("Crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -56,6 +78,21 @@ public sealed class DpapiCacheService
         IntPtr pPromptStruct,
         uint dwFlags,
         out DataBlob pDataOut);
+
+    [DllImport("Kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern SafeFileHandle CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("Kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(
+        SafeFileHandle hFile,
+        out ByHandleFileInformation lpFileInformation);
 
     [DllImport("Kernel32.dll")]
     private static extern IntPtr LocalFree(IntPtr hMem);
@@ -123,30 +160,44 @@ public sealed class DpapiCacheService
             return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: ex.Message);
         }
 
-        if (!File.Exists(path)) return new CacheLoadResult(CacheLoadStatus.Missing);
-
         try
         {
-            var info = new FileInfo(path);
-            if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+            // Open directly with FILE_FLAG_OPEN_REPARSE_POINT and inspect the handle itself (zero TOCTOU).
+            using SafeFileHandle handle = CreateFileW(
+                path, GenericRead, FileShareReadDelete, IntPtr.Zero, OpenExisting, FileFlagOpenReparsePoint, IntPtr.Zero);
+            if (handle.IsInvalid)
+            {
+                int err = Marshal.GetLastWin32Error();
+                if (err is ErrorFileNotFound or ErrorPathNotFound)
+                {
+                    return new CacheLoadResult(CacheLoadStatus.Missing);
+                }
+                return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: $"Unable to open offline cache (win32 {err}).");
+            }
+            if (!GetFileInformationByHandle(handle, out ByHandleFileInformation info))
+            {
+                return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Unable to inspect offline cache metadata.");
+            }
+            if ((info.dwFileAttributes & FileAttributeReparsePoint) != 0)
             {
                 return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache file is a reparse point.");
             }
-            if (info.Length <= sizeof(uint) || info.Length > MaxEnvelope + MaxKeyBlob + sizeof(uint))
+            long fileSize = ((long)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+            if (fileSize <= sizeof(uint) || fileSize > (long)MaxEnvelope + MaxKeyBlob + sizeof(uint))
             {
                 return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache file size is invalid.");
             }
 
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var fs = new FileStream(handle, FileAccess.Read);
             using var br = new BinaryReader(fs);
             uint keyLen = br.ReadUInt32();
-            if (keyLen == 0 || keyLen > MaxKeyBlob || sizeof(uint) + (long)keyLen >= info.Length)
+            if (keyLen == 0 || keyLen > MaxKeyBlob || sizeof(uint) + (long)keyLen >= fileSize)
             {
                 return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache header is corrupted.");
             }
 
             byte[] protectedKey = br.ReadBytes((int)keyLen);
-            int envLen = (int)(info.Length - sizeof(uint) - keyLen);
+            int envLen = (int)(fileSize - sizeof(uint) - keyLen);
             if (envLen <= 0 || envLen > MaxEnvelope)
             {
                 return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache envelope exceeds safe bounds.");

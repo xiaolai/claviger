@@ -43,6 +43,8 @@ public partial class App : Application
         {
             if (e.Reason == SessionSwitchReason.SessionLock || e.Reason == SessionSwitchReason.RemoteDisconnect)
             {
+                // Synchronously invalidate all in-flight auth/reveal/generation operations before queuing UI lock.
+                Store.InvalidateSession();
                 MainWin?.DispatcherQueue.TryEnqueue(() => _ = Store.LockAsync());
             }
         };

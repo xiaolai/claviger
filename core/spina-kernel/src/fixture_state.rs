@@ -66,6 +66,14 @@ pub fn build(mode: &str) -> (FixtureVault, Option<Value>, &'static str) {
 }
 
 impl FixtureVault {
+    pub fn visible_indices(&self, state: &KernelState) -> Vec<usize> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, it)| self.matches_filters(it, state).then_some(idx))
+            .collect()
+    }
+
     pub fn matches_filters(&self, item: &FixtureItem, state: &KernelState) -> bool {
         let q = state.search_query.trim().to_ascii_lowercase();
         let kind_filter = match state.type_filter {
@@ -238,8 +246,21 @@ mod tests {
         assert_eq!(st.snapshot_json()["items"].as_array().unwrap().len(), 0);
 
         let f = st.fixture.as_ref().unwrap();
-        assert_ne!(f.totp_code(0, 0, 15).unwrap(), f.totp_code(0, 15, 15).unwrap());
+        // Period stability: equal across entire window, changes on boundary for both 15s and 30s.
+        assert_eq!(f.totp_code(0, 0, 15).unwrap(), f.totp_code(0, 14, 15).unwrap());
+        assert_ne!(f.totp_code(0, 14, 15).unwrap(), f.totp_code(0, 15, 15).unwrap());
+        assert_eq!(f.totp_code(0, 30, 30).unwrap(), f.totp_code(0, 59, 30).unwrap());
+        assert_ne!(f.totp_code(0, 59, 30).unwrap(), f.totp_code(0, 60, 30).unwrap());
         assert!(f.totp_code(5, 0, 30).is_err()); // card has no TOTP
+        assert!(f.totp_code(99, 0, 30).is_err()); // missing item
+
+        // Filtered-out selection must fail implicit reveal/totp.
+        st.type_filter = 3;
+        st.folder_filter = (0, 0);
+        st.selected_index = Some(0);
+        assert!(st.dispatch_json(br#"{"op":"reveal_field","field":"password"}"#).is_err());
+        assert!(st.dispatch_json(br#"{"op":"totp_code"}"#).is_err());
+        assert!(st.dispatch_json(br#"{"op":"reveal_field","index":5,"field":null}"#).is_err());
 
         let (empty_fv, _, _) = build("empty");
         let h = empty_fv.health_json(12).unwrap();

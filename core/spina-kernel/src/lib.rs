@@ -109,7 +109,13 @@ impl SettingsState {
                 "password_default_length" => next.password_default_length = clamp_i64(v, 8, 128, k)?,
                 "password_include_symbols" => next.password_include_symbols = req_bool(v, k)?,
                 "passphrase_word_count" => next.passphrase_word_count = clamp_i64(v, MIN_PASSPHRASE_WORDS, MAX_PASSPHRASE_WORDS, k)?,
-                "health_weak_threshold" => next.health_weak_threshold = clamp_i64(v, 8, 64, k)?,
+                "health_weak_threshold" => {
+                    let v_int = clamp_i64(v, 8, 64, k)?;
+                    if v_int != 15 {
+                        return Err((1, "health_weak_threshold override is unsupported by core password_health (fixed at 15)".into()));
+                    }
+                    next.health_weak_threshold = v_int;
+                }
                 "sync_interval_seconds" => next.sync_interval_seconds = clamp_i64(v, 30, 3600, k)?,
                 "quick_access_enabled" => next.quick_access_enabled = req_bool(v, k)?,
                 "theme_preference" => {
@@ -250,57 +256,52 @@ impl KernelState {
         self.vault.is_null()
     }
 
+    fn visible_indices(&self) -> Vec<usize> {
+        #[cfg(feature = "fixture")]
+        if let Some(ref f) = self.fixture {
+            return f.visible_indices(self);
+        }
+        if self.vault.is_null() {
+            return Vec::new();
+        }
+        let total_count = unsafe { desktop::claviger_desktop_count(self.vault) };
+        let candidates: Vec<usize> = if !self.search_query.trim().is_empty() {
+            if let Ok(q) = to_cstr(&self.search_query) {
+                let s = unsafe { desktop::claviger_desktop_search(self.vault, q.as_ptr()) };
+                if s.is_null() {
+                    Vec::new()
+                } else {
+                    let n = unsafe { desktop::claviger_desktop_search_count(s) };
+                    let out = (0..n).map(|i| unsafe { desktop::claviger_desktop_search_item(s, i) }).collect();
+                    unsafe { desktop::claviger_desktop_search_free(s) };
+                    out
+                }
+            } else {
+                Vec::new()
+            }
+        } else {
+            (0..total_count).collect()
+        };
+        candidates
+            .into_iter()
+            .filter(|&idx| {
+                let matches_t = unsafe { desktop::claviger_desktop_matches_type(self.vault, idx, self.type_filter) != 0 };
+                let matches_f = unsafe { desktop::claviger_desktop_matches_filter(self.vault, idx, self.folder_filter.0, self.folder_filter.1) != 0 };
+                matches_t && matches_f
+            })
+            .collect()
+    }
+
     fn resolve_target_index(&self, cmd: &Value) -> KResult<usize> {
         if let Some(raw) = cmd.get("index") {
             let idx = raw.as_u64().ok_or((1, "index must be a non-negative integer".into()))?;
             return usize::try_from(idx).map_err(|_| (1, "index out of range".into()));
         }
-        self.selected_index.ok_or((1, "no item selected".into()))
-    }
-
-    fn real_item_kind(&self, idx: usize) -> &'static str {
-        if unsafe { desktop::claviger_desktop_matches_type(self.vault, idx, 2) != 0 } {
-            "note"
-        } else if unsafe { desktop::claviger_desktop_matches_type(self.vault, idx, 3) != 0 } {
-            "card"
-        } else if unsafe { desktop::claviger_desktop_matches_type(self.vault, idx, 4) != 0 } {
-            "identity"
-        } else if unsafe { desktop::claviger_desktop_matches_type(self.vault, idx, 5) != 0 } {
-            "ssh_key"
-        } else {
-            "login"
+        let sel = self.selected_index.ok_or((1, "no item selected".into()))?;
+        if !self.visible_indices().contains(&sel) {
+            return Err((1, "no item selected in current view".into()));
         }
-    }
-
-    /// Reads strictly non-secret metadata labels via `claviger_desktop_describe(..., NULL)`.
-    fn read_public_item_meta(&self, idx: usize) -> (String, String, bool) {
-        let mut folder = String::new();
-        let mut username = String::new();
-        let mut has_totp = false;
-        let Some(desc) = take_cstring(unsafe { desktop::claviger_desktop_describe(self.vault, idx, ptr::null()) }) else {
-            return (folder, username, has_totp);
-        };
-        for line in desc.lines() {
-            if let Some((k, v)) = line.split_once(": ") {
-                if k.eq_ignore_ascii_case("Folder") {
-                    if !v.eq_ignore_ascii_case("No folder") {
-                        folder = v.to_string();
-                    }
-                } else if k.eq_ignore_ascii_case("Username") {
-                    if v != "Master password required" && v != "Hidden" {
-                        username = v.to_string();
-                    }
-                } else if k.eq_ignore_ascii_case("Verification code")
-                    || k.eq_ignore_ascii_case("Authenticator Code")
-                    || k.eq_ignore_ascii_case("One-Time Code")
-                    || k.eq_ignore_ascii_case("TOTP")
-                {
-                    has_totp = true;
-                }
-            }
-        }
-        drop(desc);
-        (folder, username, has_totp)
+        Ok(sel)
     }
 
     pub fn poll_effects(&mut self, max_items: usize) -> Vec<Value> {
@@ -566,7 +567,10 @@ impl KernelState {
             }
             "reveal_field" => {
                 let idx = self.resolve_target_index(cmd)?;
-                let field = cmd.get("field").and_then(Value::as_str).unwrap_or("password");
+                let field = match cmd.get("field") {
+                    None => "password",
+                    Some(v) => v.as_str().ok_or((1, "field must be a string".into()))?,
+                };
                 if !matches!(field, "password" | "username" | "notes" | "uri" | "totp") {
                     return Err((1, format!("unsupported field: {field}")));
                 }
@@ -579,14 +583,13 @@ impl KernelState {
                     return Err((5, "vault is locked".into()));
                 }
                 let pw = self.session_password.as_ref().ok_or((5, "missing session password".into()))?;
-                let pw_c = to_cstr(pw)?;
                 let val = if field == "totp" {
-                    take_cstring(unsafe { desktop::claviger_desktop_code(self.vault, idx, pw_c.as_ptr()) })
+                    let now = i64::try_from(now_epoch()).unwrap_or(0);
+                    unsafe { desktop::spina_totp_with_meta(self.vault, idx, now, pw.as_str()) }
+                        .map(|(code, _, _)| code)
                         .ok_or((1, "no TOTP configured".into()))?
                 } else {
-                    let described = take_cstring(unsafe { desktop::claviger_desktop_describe(self.vault, idx, pw_c.as_ptr()) })
-                        .ok_or((1, "item unavailable".into()))?;
-                    extract_single_field(described.as_str(), field)
+                    unsafe { desktop::spina_reveal_structured_field(self.vault, idx, field, pw.as_str()) }
                         .ok_or((1, format!("field not available on item: {field}")))?
                 };
                 if field != "username" && field != "uri" {
@@ -610,13 +613,11 @@ impl KernelState {
                 if self.vault.is_null() {
                     return Err((5, "vault is locked".into()));
                 }
-                // Production `desktop_totp` uses the item's RFC 6238 URI period (30s default).
-                let period: u64 = 30;
-                let remaining = period - (now % period);
                 let pw = self.session_password.as_ref().ok_or((5, "missing session password".into()))?;
-                let pw_c = to_cstr(pw)?;
-                let code = take_cstring(unsafe { desktop::claviger_desktop_code(self.vault, idx, pw_c.as_ptr()) })
-                    .ok_or((1, "no TOTP configured".into()))?;
+                let (code, period, remaining) = unsafe {
+                    desktop::spina_totp_with_meta(self.vault, idx, i64::try_from(now).unwrap_or(0), pw.as_str())
+                }
+                .ok_or((1, "no TOTP configured".into()))?;
                 Ok(json!({ "ok": true, "code": code.as_str(), "period_seconds": period, "remaining_seconds": remaining }))
             }
             "vault_health" => {
@@ -777,9 +778,9 @@ impl KernelState {
                 let uri = take_cstring(unsafe { desktop::claviger_desktop_primary_uri(self.vault, idx) }).map(|s| s.to_string()).unwrap_or_default();
                 let passkeys = unsafe { desktop::claviger_desktop_passkey_count(self.vault, idx) };
                 let attachments = unsafe { desktop::claviger_desktop_attachment_count(self.vault, idx) };
-                let kind = self.real_item_kind(idx);
-                let favorite = unsafe { desktop::claviger_desktop_matches_filter(self.vault, idx, 1, 0) != 0 };
-                let (folder, username, has_totp) = self.read_public_item_meta(idx);
+                let (kind, favorite, has_totp, folder, username) =
+                    unsafe { desktop::spina_item_public_meta(self.vault, idx) }
+                        .unwrap_or_else(|| ("login".to_string(), false, false, String::new(), String::new()));
                 items.push(json!({
                     "index": idx,
                     "title": title,
@@ -816,38 +817,6 @@ impl KernelState {
             "fixture_active": false,
         })
     }
-}
-
-fn extract_single_field(description: &str, field: &str) -> Option<Zeroizing<String>> {
-    let want_keys: &[&str] = match field {
-        "password" => &["Password"],
-        "username" => &["Username"],
-        "notes" => &["Notes", "Note"],
-        "uri" => &["Website", "URI", "URL"],
-        _ => return None,
-    };
-    let mut active_key = false;
-    let mut collected = Zeroizing::new(String::new());
-    for line in description.lines() {
-        if let Some((k, v)) = line.split_once(": ") {
-            if want_keys.iter().any(|w| k.eq_ignore_ascii_case(w)) {
-                active_key = true;
-                if !collected.is_empty() {
-                    collected.push('\n');
-                }
-                collected.push_str(v);
-                continue;
-            }
-            active_key = false;
-        } else if active_key && field == "notes" {
-            collected.push('\n');
-            collected.push_str(line);
-        }
-    }
-    if collected.is_empty() && !active_key {
-        return None;
-    }
-    Some(collected)
 }
 
 fn now_epoch() -> u64 {
@@ -950,17 +919,40 @@ mod tests {
         assert_eq!(rc_open, 0);
         assert_eq!(ores["key_b64"], key_b64);
 
-        // Missing selection and resolve_conflict fail closed.
+        // Health threshold override is honestly rejected (core evaluator fixed at 15).
+        assert_ne!(call_dispatch(handle, &json!({ "op": "settings_set", "health_weak_threshold": 20 })).0, 0);
+        assert_eq!(call_dispatch(handle, &json!({ "op": "settings_set", "health_weak_threshold": 15 })).0, 0);
+
+        // Missing selection, malformed field, and resolve_conflict fail closed.
         assert_ne!(call_dispatch(handle, &json!({ "op": "reveal_field", "field": "password" })).0, 0);
         assert_ne!(call_dispatch(handle, &json!({ "op": "reveal_field", "index": "bad", "field": "password" })).0, 0);
+        assert_ne!(call_dispatch(handle, &json!({ "op": "reveal_field", "index": 0, "field": Value::Null })).0, 0);
+        assert_ne!(call_dispatch(handle, &json!({ "op": "reveal_field", "index": 0, "field": 123 })).0, 0);
         assert_ne!(call_dispatch(handle, &json!({ "op": "resolve_conflict", "action": "keep-local" })).0, 0);
 
         // Null handle fails closed.
         let mut nout = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
         assert_ne!(unsafe { ffi::spina_kernel_snapshot(ptr::null_mut(), &mut nout) }, 0);
 
-        // Closing handle invalidates subsequent calls safely (registry-backed, no UAF).
+        // Synchronized concurrent close while multiple worker threads execute snapshots/dispatches.
+        let h_raw = handle as usize;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(5));
+        let workers: Vec<_> = (0..4).map(|_| {
+            let b = barrier.clone();
+            std::thread::spawn(move || {
+                b.wait();
+                for _ in 0..25 {
+                    let mut ob = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
+                    let _ = unsafe { ffi::spina_kernel_snapshot(h_raw as *mut ffi::SpinaKernelHandle, &mut ob) };
+                    unsafe { ffi::spina_buf_free(ob) };
+                }
+            })
+        }).collect();
+        barrier.wait();
         unsafe { ffi::spina_kernel_close(handle) };
+        for w in workers { w.join().unwrap(); }
+
+        // Closed handle fails closed safely (registry-backed, zero UAF).
         let mut closed_out = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
         assert_ne!(unsafe { ffi::spina_kernel_snapshot(handle, &mut closed_out) }, 0);
         let _ = CStr::from_bytes_with_nul(b"ok\0").unwrap();
@@ -984,20 +976,21 @@ mod tests {
         assert_eq!(rc_create, 0, "create_local failed: {cres}");
         assert_eq!(cres["snapshot"]["locked"], false);
 
-        // Search state resets on lock.
+        // Search state resets on lock and stays empty after reopen.
         call_dispatch(handle, &json!({ "op": "search", "query": "sensitive-query-123" }));
         let (_, lres) = call_dispatch(handle, &json!({ "op": "lock" }));
         assert_eq!(lres["snapshot"]["locked"], true);
         assert_ne!(call_dispatch(handle, &json!({ "op": "vault_health" })).0, 0);
+        assert_ne!(call_dispatch(handle, &json!({ "op": "reveal_field", "index": 0, "field": "password" })).0, 0);
         assert_ne!(call_dispatch(handle, &json!({ "op": "resolve_conflict", "action": "keep-local" })).0, 0);
 
-        // Scoped single-field extraction never leaks sibling fields.
-        let desc = "Folder: Work\r\nFavorite: Yes\r\n\r\nUsername: alice@example.com\r\nPassword: SuperSecret!42\r\nNotes: Line 1\r\nLine 2\r\n";
-        assert_eq!(extract_single_field(desc, "username").unwrap().as_str(), "alice@example.com");
-        assert_eq!(extract_single_field(desc, "password").unwrap().as_str(), "SuperSecret!42");
-        assert_eq!(extract_single_field(desc, "notes").unwrap().as_str(), "Line 1\nLine 2");
-        assert!(!extract_single_field(desc, "username").unwrap().contains("SuperSecret"));
-        assert!(extract_single_field(desc, "uri").is_none());
+        let (rc_reopen, _) = call_dispatch(handle, &json!({
+            "op": "open_local",
+            "vault_path": vault_path.to_str().unwrap(),
+            "password": "CorrectHorseBatteryStaple!99",
+        }));
+        assert_eq!(rc_reopen, 0);
+        assert_ne!(call_dispatch(handle, &json!({ "op": "reveal_field", "field": Value::Null })).0, 0);
 
         // Zeroize JSON Value wipes strings.
         let mut secret_val = json!({ "ok": true, "value": "PlaintextSecret99", "nested": ["AnotherSecret"] });

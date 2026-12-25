@@ -196,7 +196,9 @@ def main():
     parser.add_argument("--notices", type=Path)
     parser.add_argument("--supplements", type=Path)
     parser.add_argument("--build-mode", choices=["build", "test", "portable", "portable-fixture",
-                                                "desktop", "desktop-fixture", "desktop-test", "web-crypto"])
+                                                "desktop", "desktop-fixture", "desktop-test", "web-crypto",
+                                                "spina-kernel-test", "spina-kernel-test-fixture",
+                                                "windows-kernel", "windows-kernel-fixture"])
     args = parser.parse_args()
     if args.notices and not args.build_mode:
         parser.error("Notice bundles require a build mode.")

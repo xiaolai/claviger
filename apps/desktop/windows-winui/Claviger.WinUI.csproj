@@ -40,16 +40,21 @@
     <SpinaKernelDll Condition="'$(SpinaKernelDll)' == ''">..\..\..\.native-build\windows-winui\$(SpinaKernelArch)\$(SpinaKernelVariant)\spina_kernel.dll</SpinaKernelDll>
   </PropertyGroup>
 
-  <ItemGroup>
-    <None Include="$(SpinaKernelDll)"
-          Link="spina_kernel.dll"
-          CopyToOutputDirectory="PreserveNewest"
-          Condition="Exists('$(SpinaKernelDll)')" />
-  </ItemGroup>
-
-  <Target Name="EnsureSpinaKernel" BeforeTargets="Build">
+  <Target Name="EnsureAndCopySpinaKernel" BeforeTargets="Build" AfterTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(SpinaKernelDll)')"
            Text="Missing required native kernel DLL at '$(SpinaKernelDll)'. Run scripts/build-native-sdk.sh windows-kernel$([System.String]::Copy('$(SpinaKernelVariant)').Replace('shipping','').Replace('fixture','-fixture')) or pass -p:SpinaKernelDir=&lt;dir&gt;." />
+  </Target>
+
+  <!-- Always overwrite output spina_kernel.dll so switching between fixture and shipping never leaves a stale variant. -->
+  <Target Name="CopySpinaKernelUnconditional" AfterTargets="Build">
+    <Copy SourceFiles="$(SpinaKernelDll)"
+          DestinationFiles="$(OutDir)spina_kernel.dll"
+          SkipUnchangedFiles="false" />
+  </Target>
+  <Target Name="CopySpinaKernelPublish" AfterTargets="Publish">
+    <Copy SourceFiles="$(SpinaKernelDll)"
+          DestinationFiles="$(PublishDir)spina_kernel.dll"
+          SkipUnchangedFiles="false" />
   </Target>
 
   <ItemGroup>

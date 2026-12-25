@@ -63,7 +63,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         }
 
         LockedView.Initialize(Store);
-        ShellView.Initialize(Store, OpenQuickAccess);
+        ShellView.Initialize(Store, OpenQuickAccess, () => TitleSearchBox.Text = string.Empty);
         Store.UiDispatcher = DispatcherQueue;
         Store.PropertyChanged += Store_PropertyChanged;
         Store.ThemeRequested += ApplyTheme;

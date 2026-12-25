@@ -110,7 +110,7 @@ fn copy_input_zeroizing(ptr: *const u8, len: usize) -> Result<Zeroizing<Vec<u8>>
     if len == 0 {
         return Ok(Zeroizing::new(Vec::new()));
     }
-    if ptr.is_null() || len > 16 * 1024 * 1024 {
+    if ptr.is_null() || len > 96 * 1024 * 1024 {
         return Err(ERR_BAD_ARG);
     }
     let slice = unsafe { slice::from_raw_parts(ptr, len) };

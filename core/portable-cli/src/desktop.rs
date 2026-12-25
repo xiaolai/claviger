@@ -2020,6 +2020,99 @@ pub unsafe extern "C" fn claviger_desktop_pin_open(
     })
 }
 
+/// Strictly non-secret item metadata extracted directly from structured vault fields
+/// (never parses `describe` text, never leaks note bodies or custom fields).
+pub unsafe fn spina_item_public_meta(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> Option<(String, bool, bool, String, String)> {
+    let vault = unsafe { vault.as_ref() }?;
+    let item = vault.desktop_item_at(index).ok()?;
+    let kind = match item["kind"].as_str().unwrap_or("login") {
+        "note" => "note",
+        "card" => "card",
+        "identity" => "identity",
+        "sshKey" => "ssh_key",
+        _ => "login",
+    }
+    .to_owned();
+    let favorite = item["favorite"] == serde_json::Value::Bool(true);
+    let has_totp = item["totp"].as_str().is_some_and(|s| !s.trim().is_empty());
+    let folder = item["folderId"]
+        .as_str()
+        .and_then(|id| {
+            vault
+                .desktop_folders()
+                .iter()
+                .find(|f| f["id"].as_str() == Some(id))
+                .and_then(|f| f["name"].as_str())
+        })
+        .unwrap_or("")
+        .to_owned();
+    let protected = item["reprompt"] != serde_json::Value::Bool(false);
+    let username = if protected {
+        String::new()
+    } else {
+        item["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|f| f["id"] == "username" && f["secret"] == serde_json::Value::Bool(false))
+            .and_then(|f| f["value"].as_str())
+            .unwrap_or("")
+            .to_owned()
+    };
+    Some((kind, favorite, has_totp, folder, username))
+}
+
+/// Reveals a single field strictly by structured identifier (never by display label
+/// and never appending custom fields or multiline continuation text).
+pub unsafe fn spina_reveal_structured_field(
+    vault: *const ConnectedVault,
+    index: usize,
+    field: &str,
+    password: &str,
+) -> Option<zeroize::Zeroizing<String>> {
+    let vault = unsafe { vault.as_ref() }?;
+    let item = vault.desktop_item_at(index).ok()?;
+    vault.desktop_authorize_item(item, Some(password)).ok()?;
+    if field == "uri" {
+        return vault.desktop_primary_uri(index).map(zeroize::Zeroizing::new);
+    }
+    let want_id = match field {
+        "password" => "password",
+        "username" => "username",
+        "notes" => "notes",
+        _ => return None,
+    };
+    let val = item["fields"]
+        .as_array()?
+        .iter()
+        .find(|f| f["id"] == want_id)
+        .and_then(|f| f["value"].as_str())?;
+    Some(zeroize::Zeroizing::new(val.to_owned()))
+}
+
+/// Generates a TOTP code and returns `(code, period_seconds, remaining_seconds)`
+/// from a single `totp_at` evaluation at the caller's exact `timestamp`.
+pub unsafe fn spina_totp_with_meta(
+    vault: *const ConnectedVault,
+    index: usize,
+    timestamp: i64,
+    password: &str,
+) -> Option<(zeroize::Zeroizing<String>, u64, u64)> {
+    let vault = unsafe { vault.as_ref() }?;
+    let item = vault.desktop_item_at(index).ok()?;
+    vault.desktop_authorize_item(item, Some(password)).ok()?;
+    let seed = item["totp"].as_str().filter(|s| !s.trim().is_empty())?;
+    let payload = claviger_native_sdk::totp_at(seed, timestamp).ok()?;
+    let code = payload["code"].as_str()?.to_owned();
+    let period = payload["period"].as_u64().unwrap_or(30).max(1);
+    let ts_u = u64::try_from(timestamp.max(0)).unwrap_or(0);
+    let remaining = period - (ts_u % period);
+    Some((zeroize::Zeroizing::new(code), period, remaining))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

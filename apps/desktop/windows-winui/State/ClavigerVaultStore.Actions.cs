@@ -6,13 +6,18 @@ namespace Claviger.WinUI.State;
 
 public sealed partial class ClavigerVaultStore
 {
+    private long _sessionEpoch;
+
+    public long InvalidateSession() => Interlocked.Increment(ref _sessionEpoch);
+
     public async Task InitializeAsync(string? route, string? theme, string? locale, string? fixture)
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         IsBusy = true;
-        EnsureClipboardTracking();
         try
         {
             var snap = await _kernel.OpenAsync(locale);
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
             ApplySnapshot(snap);
             if (!string.IsNullOrWhiteSpace(theme))
             {
@@ -30,6 +35,7 @@ public sealed partial class ClavigerVaultStore
                 var cmd = new JsonObject { ["op"] = "set_fixture", ["mode"] = fixture };
                 if (!string.IsNullOrWhiteSpace(route)) cmd["route"] = route;
                 var res = await _kernel.DispatchAsync(cmd);
+                if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
                 if (res["snapshot"] is JsonObject fsnap) ApplySnapshot(fsnap);
             }
             else if (!string.IsNullOrWhiteSpace(route))
@@ -43,7 +49,7 @@ public sealed partial class ClavigerVaultStore
             }
 #endif
             await RefreshTotpAsync();
-            await GeneratePasswordAsync();
+            await GenerateCurrentModeAsync();
         }
         catch (Exception ex)
         {
@@ -57,6 +63,8 @@ public sealed partial class ClavigerVaultStore
 
     public async Task SignInRemoteAsync(string server, string email, string password, string otp, bool rememberOffline)
     {
+        if (IsBusy) return;
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         IsBusy = true;
         try
         {
@@ -68,6 +76,11 @@ public sealed partial class ClavigerVaultStore
                 ["password"] = password,
                 ["otp"] = otp.Trim(),
             });
+            if (epoch != Interlocked.Read(ref _sessionEpoch))
+            {
+                await ForceKernelLockQuietAsync();
+                return;
+            }
             if (res["ok"]?.GetValue<bool>() != true)
             {
                 ShowNotice(res["error"]?.GetValue<string>() ?? "Sign-in was rejected.", isError: true);
@@ -79,6 +92,7 @@ public sealed partial class ClavigerVaultStore
             if (rememberOffline)
             {
                 var (saved, err) = await SealOfflineCacheAsync(server.Trim(), email.Trim());
+                if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
                 if (!saved)
                 {
                     notice = $"Vault unlocked, but offline cache could not be saved: {err}";
@@ -97,10 +111,13 @@ public sealed partial class ClavigerVaultStore
 
     public async Task UnlockOfflineAsync(string server, string email, string password)
     {
+        if (IsBusy) return;
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         IsBusy = true;
         try
         {
             var idRes = await _kernel.DispatchAsync(new JsonObject { ["op"] = "cache_id", ["server"] = server, ["email"] = email });
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
             string? cacheId = idRes["cache_id"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(cacheId)) { ShowNotice("Enter valid server and email.", isError: true); return; }
             var loaded = _dpapi.TryLoad(cacheId);
@@ -116,6 +133,7 @@ public sealed partial class ClavigerVaultStore
             }
             try
             {
+                if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
                 var res = await _kernel.DispatchAsync(new JsonObject
                 {
                     ["op"] = "unlock_offline",
@@ -125,6 +143,11 @@ public sealed partial class ClavigerVaultStore
                     ["key_b64"] = Convert.ToBase64String(loaded.Key32),
                     ["envelope_b64"] = Convert.ToBase64String(loaded.Envelope),
                 });
+                if (epoch != Interlocked.Read(ref _sessionEpoch))
+                {
+                    await ForceKernelLockQuietAsync();
+                    return;
+                }
                 if (res["ok"]?.GetValue<bool>() != true)
                 {
                     ShowNotice(res["error"]?.GetValue<string>() ?? "Offline unlock failed.", isError: true);
@@ -148,10 +171,14 @@ public sealed partial class ClavigerVaultStore
 
     public async Task UnlockWithHelloAsync(string server, string email, string password)
     {
+        if (IsBusy) return;
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         if (!BiometricUnlockEnabled) { ShowNotice("Windows Hello unlock is disabled in Settings.", isError: true); return; }
         if (string.IsNullOrEmpty(password)) { ShowNotice("Enter your master password to decrypt the offline cache after Windows Hello verification.", isError: true); return; }
         if (!await _hello.IsAvailableAsync()) { ShowNotice("Windows Hello is unavailable on this device.", isError: true); return; }
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
         var (verified, error) = await _hello.VerifyForWindowAsync(OwnerHwnd, "Unlock Claviger vault");
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
         if (!verified)
         {
             ShowNotice(error ?? "Windows Hello verification failed.", isError: true);
@@ -166,35 +193,27 @@ public sealed partial class ClavigerVaultStore
         {
             var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "seal_cache", ["server"] = server, ["email"] = email });
             if (res["ok"]?.GetValue<bool>() != true)
-            {
                 return (false, res["error"]?.GetValue<string>() ?? "kernel rejected seal_cache");
-            }
             string? cacheId = res["cache_id"]?.GetValue<string>();
             string? keyB64 = res["key_b64"]?.GetValue<string>();
             string? envB64 = res["envelope_b64"]?.GetValue<string>();
             if (cacheId is null || keyB64 is null || envB64 is null)
-            {
                 return (false, "missing offline cache payload");
-            }
             byte[] key = Convert.FromBase64String(keyB64);
-            try
-            {
-                _dpapi.Save(cacheId, key, Convert.FromBase64String(envB64));
-                return (true, null);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(key);
-            }
+            try { _dpapi.Save(cacheId, key, Convert.FromBase64String(envB64)); return (true, null); }
+            finally { CryptographicOperations.ZeroMemory(key); }
         }
-        catch (Exception ex)
-        {
-            return (false, ex.Message);
-        }
+        catch (Exception ex) { return (false, ex.Message); }
+    }
+
+    private async Task ForceKernelLockQuietAsync()
+    {
+        try { await _kernel.DispatchAsync(new JsonObject { ["op"] = "lock" }); } catch { }
     }
 
     public async Task LockAsync()
     {
+        InvalidateSession();
         RevealedSecret = "";
         IsSecretRevealed = false;
         GeneratedValue = "";
@@ -202,19 +221,46 @@ public sealed partial class ClavigerVaultStore
         SearchQuery = "";
         TypeFilter = 0;
         FolderFilter = 0;
+        SelectedItem = null;
         ClearTotpState();
-        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "lock" });
-        if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
-        ClearClipboardIfOwned(_ownedSecretGeneration);
-        SessionCleared?.Invoke();
+        try
+        {
+            var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "lock" });
+            if (res["snapshot"] is JsonObject snap)
+            {
+                ApplySnapshot(snap);
+            }
+            else
+            {
+                IsLocked = true;
+                Route = "locked";
+                Items.Clear();
+                if (res["ok"]?.GetValue<bool>() != true)
+                    ShowNotice(res["error"]?.GetValue<string>() ?? "Vault locked locally (kernel lock returned error).", isError: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            IsLocked = true;
+            Route = "locked";
+            Items.Clear();
+            ShowNotice($"Vault locked locally ({ex.Message}).", isError: true);
+        }
+        finally
+        {
+            ClearClipboardIfOwned();
+            SessionCleared?.Invoke();
+        }
     }
 
     public async Task SyncAsync()
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         IsBusy = true;
         try
         {
             var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "sync" });
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
             if (res["ok"]?.GetValue<bool>() != true)
             {
                 ShowNotice(res["error"]?.GetValue<string>() ?? "Sync failed.", isError: true);
@@ -228,7 +274,9 @@ public sealed partial class ClavigerVaultStore
 
     public async Task NavigateAsync(string route)
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "set_route", ["route"] = route });
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
         if (res["ok"]?.GetValue<bool>() != true)
         {
             ShowNotice(res["error"]?.GetValue<string>() ?? "Navigation failed.", isError: true);
@@ -236,18 +284,21 @@ public sealed partial class ClavigerVaultStore
         }
         if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
         if (route is "item-detail" or "vault") await RefreshTotpAsync();
-        else if (route == "generator" && string.IsNullOrEmpty(GeneratedValue)) await GeneratePasswordAsync();
+        else if (route == "generator" && string.IsNullOrEmpty(GeneratedValue)) await GenerateCurrentModeAsync();
     }
 
     public async Task SearchAsync(string query)
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         SearchQuery = query;
         var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "search", ["query"] = query });
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
         if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
     }
 
     public async Task SetFilterAsync(int typeFilter, int folderFilter = 0, int folderIndex = 0)
     {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         TypeFilter = typeFilter;
         FolderFilter = folderFilter;
         var res = await _kernel.DispatchAsync(new JsonObject
@@ -257,12 +308,14 @@ public sealed partial class ClavigerVaultStore
             ["folder_filter"] = folderFilter,
             ["folder_index"] = folderIndex,
         });
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
         if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
     }
 
     public async Task<bool> SelectItemAsync(VaultItemSummary? item, bool openDetail = false)
     {
         if (item is null) return false;
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         RevealedSecret = "";
         IsSecretRevealed = false;
         ClearTotpState();
@@ -272,6 +325,7 @@ public sealed partial class ClavigerVaultStore
             ["index"] = item.Index,
             ["open_detail"] = openDetail,
         });
+        if (epoch != Interlocked.Read(ref _sessionEpoch)) return false;
         if (res["ok"]?.GetValue<bool>() != true)
         {
             ShowNotice(res["error"]?.GetValue<string>() ?? "Unable to select item.", isError: true);
@@ -286,7 +340,10 @@ public sealed partial class ClavigerVaultStore
     {
         if (IsSecretRevealed) { RevealedSecret = ""; IsSecretRevealed = false; return; }
         if (SelectedItem is null) return;
-        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "reveal_field", ["index"] = SelectedItem.Index, ["field"] = "password" });
+        int targetIdx = SelectedItem.Index;
+        long epoch = Interlocked.Read(ref _sessionEpoch);
+        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "reveal_field", ["index"] = targetIdx, ["field"] = "password" });
+        if (epoch != Interlocked.Read(ref _sessionEpoch) || IsLocked || SelectedItem?.Index != targetIdx) return;
         if (res["ok"]?.GetValue<bool>() == true)
         {
             RevealedSecret = res["value"]?.GetValue<string>() ?? "";
@@ -305,7 +362,10 @@ public sealed partial class ClavigerVaultStore
             ClearTotpState();
             return;
         }
-        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "totp_code", ["index"] = SelectedItem.Index });
+        int targetIdx = SelectedItem.Index;
+        long epoch = Interlocked.Read(ref _sessionEpoch);
+        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "totp_code", ["index"] = targetIdx });
+        if (epoch != Interlocked.Read(ref _sessionEpoch) || IsLocked || SelectedItem?.Index != targetIdx) return;
         if (res["ok"]?.GetValue<bool>() == true && res["code"]?.GetValue<string>() is string code && !string.IsNullOrWhiteSpace(code))
         {
             TotpCode = code;

@@ -57,53 +57,41 @@ public sealed partial class LockedPage : UserControl
 
     private async Task SubmitSignInAsync()
     {
-        if (_store is null) return;
+        if (_store is null || _store.IsBusy) return;
+        string server = ServerBox.Text;
+        string email = EmailBox.Text;
+        string password = PasswordBox.Password;
+        string otp = OtpBox.Text;
+        bool remember = RememberBox.IsChecked == true;
+        // Clear credential controls synchronously BEFORE awaiting network/kernel I/O.
+        ClearInputs();
 #if CLAVIGER_FIXTURE
-        if (string.IsNullOrWhiteSpace(ServerBox.Text) && string.IsNullOrWhiteSpace(PasswordBox.Password))
+        if (string.IsNullOrWhiteSpace(server) && string.IsNullOrWhiteSpace(password))
         {
             await _store.InitializeAsync("vault", null, null, "populated");
-            ClearInputs();
             return;
         }
 #endif
-        try
-        {
-            await _store.SignInRemoteAsync(
-                ServerBox.Text,
-                EmailBox.Text,
-                PasswordBox.Password,
-                OtpBox.Text,
-                RememberBox.IsChecked == true);
-        }
-        finally
-        {
-            ClearInputs();
-        }
+        await _store.SignInRemoteAsync(server, email, password, otp, remember);
     }
 
     private async void OfflineButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_store is null) return;
-        try
-        {
-            await _store.UnlockOfflineAsync(ServerBox.Text, EmailBox.Text, PasswordBox.Password);
-        }
-        finally
-        {
-            ClearInputs();
-        }
+        if (_store is null || _store.IsBusy) return;
+        string server = ServerBox.Text;
+        string email = EmailBox.Text;
+        string password = PasswordBox.Password;
+        ClearInputs();
+        await _store.UnlockOfflineAsync(server, email, password);
     }
 
     private async void HelloButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_store is null) return;
-        try
-        {
-            await _store.UnlockWithHelloAsync(ServerBox.Text, EmailBox.Text, PasswordBox.Password);
-        }
-        finally
-        {
-            ClearInputs();
-        }
+        if (_store is null || _store.IsBusy) return;
+        string server = ServerBox.Text;
+        string email = EmailBox.Text;
+        string password = PasswordBox.Password;
+        ClearInputs();
+        await _store.UnlockWithHelloAsync(server, email, password);
     }
 }

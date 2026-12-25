@@ -11,6 +11,7 @@ public sealed partial class VaultShellPage : UserControl
 {
     private ClavigerVaultStore? _store;
     private Action? _openQuickAccess;
+    private Action? _clearSearchBox;
     private SpinaAdaptiveLayout _layout = SpinaAdaptive.Classify(1280, 840, SpinaPosture.Flat);
     private bool _suppressNav;
     private bool _suppressSelection;
@@ -20,10 +21,11 @@ public sealed partial class VaultShellPage : UserControl
         InitializeComponent();
     }
 
-    public void Initialize(ClavigerVaultStore store, Action openQuickAccess)
+    public void Initialize(ClavigerVaultStore store, Action openQuickAccess, Action? clearSearchBox = null)
     {
         _store = store;
         _openQuickAccess = openQuickAccess;
+        _clearSearchBox = clearSearchBox;
         VaultListView.ItemsSource = _store.Items;
         DetailPane.Initialize(_store);
         GeneratorView.Initialize(_store);
@@ -108,7 +110,8 @@ public sealed partial class VaultShellPage : UserControl
         }
         else
         {
-            CountHeaderText.Text = $"{Localizer.Get("all_items", "Items")} ({_store.Items.Count})";
+            string label = _store.IsFiltered ? "Items" : Localizer.Get("all_items", "All Items");
+            CountHeaderText.Text = $"{label} ({_store.Items.Count})";
         }
     }
 
@@ -255,6 +258,10 @@ public sealed partial class VaultShellPage : UserControl
         {
             await _store.SetFilterAsync(0, 0);
             await _store.SearchAsync("");
+            _clearSearchBox?.Invoke();
+            _suppressNav = true;
+            try { NavView.SelectedItem = NavAll; }
+            finally { _suppressNav = false; }
         }
         else
         {

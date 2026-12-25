@@ -81,6 +81,7 @@ public sealed partial class GeneratorPage : UserControl
     private async void ModeBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         _passphraseMode = sender.SelectedItem == PassphraseModeItem;
+        if (_store is not null) _store.PassphraseMode = _passphraseMode;
         PasswordOptionsCard.Visibility = _passphraseMode ? Visibility.Collapsed : Visibility.Visible;
         PassphraseOptionsCard.Visibility = _passphraseMode ? Visibility.Visible : Visibility.Collapsed;
         await RegenerateAsync();

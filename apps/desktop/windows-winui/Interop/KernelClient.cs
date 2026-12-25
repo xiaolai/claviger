@@ -11,7 +11,8 @@ namespace Claviger.WinUI.Interop;
 /// Thread-safe, zeroizing managed wrapper over the fixed 7-symbol `cabi-bytes v1` boundary.
 /// Serializes commands directly to UTF-8 byte buffers (no intermediate credential `string`),
 /// serializes disposal with `_gate` so native close never races active calls, and zeroes
-/// every sensitive buffer via `ZeroMemory` before calling `spina_buf_free`.
+/// native `SpinaBuf`, input command buffers, and copied UTF-8 response buffers via `ZeroMemory`
+/// (parsed `JsonNode` objects remain in managed heap memory until GC).
 /// </summary>
 public sealed class KernelClient : IDisposable
 {

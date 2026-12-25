@@ -63,6 +63,9 @@ public sealed partial class QuickAccessWindow : Window
 
     private async void QuickSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
+        await _store.SearchAsync(args.QueryText ?? sender.Text);
+        if (!string.Equals(_store.SearchQuery, args.QueryText ?? sender.Text, StringComparison.Ordinal))
+            return;
         if (_store.Items.FirstOrDefault() is VaultItemSummary first)
         {
             if (await _store.CopyFieldForItemAsync(first.Index, "password"))
