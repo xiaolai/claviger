@@ -30,12 +30,27 @@
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="9.0.0" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <SpinaKernelArch Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And '$(Platform)' == 'x64')">x64</SpinaKernelArch>
+    <SpinaKernelArch Condition="'$(SpinaKernelArch)' == ''">arm64</SpinaKernelArch>
+    <SpinaKernelVariant Condition="'$(ClavigerFixture)' == '1'">fixture</SpinaKernelVariant>
+    <SpinaKernelVariant Condition="'$(SpinaKernelVariant)' == ''">shipping</SpinaKernelVariant>
+    <SpinaKernelDll Condition="'$(SpinaKernelDir)' != ''">$(SpinaKernelDir)\spina_kernel.dll</SpinaKernelDll>
+    <SpinaKernelDll Condition="'$(SpinaKernelDll)' == '' And Exists('Native\$(RuntimeIdentifier)\spina_kernel.dll')">Native\$(RuntimeIdentifier)\spina_kernel.dll</SpinaKernelDll>
+    <SpinaKernelDll Condition="'$(SpinaKernelDll)' == ''">..\..\..\.native-build\windows-winui\$(SpinaKernelArch)\$(SpinaKernelVariant)\spina_kernel.dll</SpinaKernelDll>
+  </PropertyGroup>
+
   <ItemGroup>
-    <None Include="Native\$(RuntimeIdentifier)\spina_kernel.dll"
+    <None Include="$(SpinaKernelDll)"
           Link="spina_kernel.dll"
           CopyToOutputDirectory="PreserveNewest"
-          Condition="Exists('Native\$(RuntimeIdentifier)\spina_kernel.dll')" />
+          Condition="Exists('$(SpinaKernelDll)')" />
   </ItemGroup>
+
+  <Target Name="EnsureSpinaKernel" BeforeTargets="Build">
+    <Error Condition="!Exists('$(SpinaKernelDll)')"
+           Text="Missing required native kernel DLL at '$(SpinaKernelDll)'. Run scripts/build-native-sdk.sh windows-kernel$([System.String]::Copy('$(SpinaKernelVariant)').Replace('shipping','').Replace('fixture','-fixture')) or pass -p:SpinaKernelDir=&lt;dir&gt;." />
+  </Target>
 
   <ItemGroup>
     <PRIResource Remove="Generated\Strings\**\*.resw" />

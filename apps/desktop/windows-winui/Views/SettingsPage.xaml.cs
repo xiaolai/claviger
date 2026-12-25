@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Claviger.WinUI.Interop;
 using Claviger.WinUI.State;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,19 +20,21 @@ public sealed partial class SettingsPage : UserControl
     public void Initialize(ClavigerVaultStore store)
     {
         _store = store;
+        _store.LocaleChanged += ApplyLocalization;
         _loading = true;
         try
         {
-            SelectTag(AutoLockCombo, _store.AutoLockMinutes.ToString());
-            SelectTag(ClipboardCombo, _store.ClipboardClearSeconds.ToString());
-            SelectTag(ThemeCombo, _store.ThemePreference);
-            SelectTag(LocaleCombo, _store.Locale);
+            SelectTagOrCustom(AutoLockCombo, _store.AutoLockMinutes.ToString(), $"{_store.AutoLockMinutes} min (custom)");
+            SelectTagOrCustom(ClipboardCombo, _store.ClipboardClearSeconds.ToString(), $"{_store.ClipboardClearSeconds} s (custom)");
+            SelectTagOrCustom(ThemeCombo, _store.ThemePreference, $"{_store.ThemePreference} (custom)");
+            SelectTagOrCustom(LocaleCombo, _store.Locale, $"{_store.Locale} (custom)");
             HelloSwitch.IsOn = _store.BiometricUnlockEnabled;
             PinSwitch.IsOn = _store.PinUnlockEnabled;
             CaptureSwitch.IsOn = _store.CaptureProtectionEnabled;
             DensitySwitch.IsOn = _store.CompactDensityEnabled;
             QuickAccessSwitch.IsOn = _store.QuickAccessEnabled;
             SshSwitch.IsOn = _store.SshAgentEnabled;
+            ApplyLocalization();
         }
         finally
         {
@@ -39,7 +42,16 @@ public sealed partial class SettingsPage : UserControl
         }
     }
 
-    private static void SelectTag(ComboBox box, string tag)
+    private void ApplyLocalization()
+    {
+        LanguageCard.Header = Localizer.Get("language_label", "Language (22 locales)");
+    }
+
+    /// <summary>
+    /// Matches stored value by tag; if unlisted, inserts a custom item showing the actual stored
+    /// value instead of silently displaying an unrelated default.
+    /// </summary>
+    private static void SelectTagOrCustom(ComboBox box, string tag, string customLabel)
     {
         foreach (var item in box.Items.OfType<ComboBoxItem>())
         {
@@ -49,7 +61,9 @@ public sealed partial class SettingsPage : UserControl
                 return;
             }
         }
-        box.SelectedIndex = 0;
+        var custom = new ComboBoxItem { Content = customLabel, Tag = tag };
+        box.Items.Add(custom);
+        box.SelectedItem = custom;
     }
 
     private async void AutoLockCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

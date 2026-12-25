@@ -5,7 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:state="using:Claviger.WinUI.State">
     <Grid Padding="28,24" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16" MaxWidth="820">
-        <InfoBar Grid.Row="0"
+        <InfoBar x:Name="ConflictInfoBar"
+                 Grid.Row="0"
                  IsOpen="True"
                  IsClosable="False"
                  Severity="Warning"

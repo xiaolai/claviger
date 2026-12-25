@@ -71,7 +71,7 @@
                 <StackPanel Spacing="14">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <StackPanel Spacing="2">
-                            <TextBlock Text="Username"
+                            <TextBlock x:Name="UsernameLabel" Text="Username"
                                        Style="{StaticResource CaptionTextBlockStyle}"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="UsernameText"
@@ -81,7 +81,7 @@
                                        Style="{StaticResource BodyStrongTextBlockStyle}"
                                        IsTextSelectionEnabled="True" />
                         </StackPanel>
-                        <Button Grid.Column="1"
+                        <Button x:Name="CopyUserBtn" Grid.Column="1"
                                 Click="CopyUsername_Click"
                                 AutomationProperties.AutomationId="detail-copy-username"
                                 AutomationProperties.Name="Copy username"
@@ -94,7 +94,7 @@
 
                     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                         <StackPanel Spacing="2">
-                            <TextBlock Text="Password"
+                            <TextBlock x:Name="PasswordLabel" Text="Password"
                                        Style="{StaticResource CaptionTextBlockStyle}"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="PasswordText"
@@ -113,7 +113,7 @@
                                       ToolTipService.ToolTip="Reveal or hide password">
                             <FontIcon Glyph="&#xE7B3;" FontSize="15" />
                         </ToggleButton>
-                        <Button Grid.Column="2"
+                        <Button x:Name="CopyPassBtn" Grid.Column="2"
                                 Click="CopyPassword_Click"
                                 AutomationProperties.AutomationId="detail-copy-password"
                                 AutomationProperties.Name="Copy password"
@@ -148,7 +148,7 @@
                                    VerticalAlignment="Center" />
                     </Grid>
                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="One-time password (TOTP)"
+                        <TextBlock x:Name="TotpLabel" Text="One-time password (TOTP)"
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock x:Name="TotpCodeText"
@@ -158,7 +158,7 @@
                                    FontFamily="Cascadia Mono, Consolas"
                                    Style="{StaticResource SubtitleTextBlockStyle}" />
                     </StackPanel>
-                    <Button Grid.Column="2"
+                    <Button x:Name="CopyTotpBtn" Grid.Column="2"
                             Click="CopyTotp_Click"
                             AutomationProperties.AutomationId="detail-copy-totp"
                             AutomationProperties.Name="Copy authenticator code"
@@ -207,7 +207,7 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Notes"
+                    <TextBlock x:Name="NotesLabel" Text="Notes"
                                Style="{StaticResource CaptionTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock x:Name="NotesText"

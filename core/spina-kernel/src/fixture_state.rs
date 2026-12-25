@@ -66,33 +66,7 @@ pub fn build(mode: &str) -> (FixtureVault, Option<Value>, &'static str) {
 }
 
 impl FixtureVault {
-    pub fn reveal_field(&self, idx: usize, field: &str) -> KResult<Zeroizing<String>> {
-        let _item = self.items.get(idx).ok_or((1, "fixture item missing".into()))?;
-        let val = match field {
-            "username" => _item.username.to_string(),
-            "notes" => _item.notes.to_string(),
-            _ => "K9!mP2#xL8$vR4@qT7&z".to_string(),
-        };
-        Ok(Zeroizing::new(val))
-    }
-
-    pub fn totp_code(&self, idx: usize, remaining: u64) -> String {
-        let seed = (idx as u64 + 1) * 1315423911u64 + (remaining / 30);
-        let num = seed % 1_000_000;
-        format!("{:03} {:03}", num / 1000, num % 1000)
-    }
-
-    pub fn health_json(&self, threshold: i64) -> Value {
-        json!({
-            "ok": true,
-            "checked": self.items.len(),
-            "threshold": threshold,
-            "reused": [1, 3],
-            "short": [2]
-        })
-    }
-
-    pub fn snapshot_json(&self, state: &KernelState, period: u64, remaining: u64) -> Value {
+    pub fn matches_filters(&self, item: &FixtureItem, state: &KernelState) -> bool {
         let q = state.search_query.trim().to_ascii_lowercase();
         let kind_filter = match state.type_filter {
             1 => Some("login"),
@@ -102,6 +76,93 @@ impl FixtureVault {
             5 => Some("ssh_key"),
             _ => None,
         };
+        if let Some(kf) = kind_filter {
+            if item.kind != kf {
+                return false;
+            }
+        }
+        match state.folder_filter.0 {
+            0 => {}
+            1 => {
+                if !item.favorite {
+                    return false;
+                }
+            }
+            2 => {
+                // Filter 2 matches unfiled items (`folderId` is null) in `desktop_matches_filter`.
+                if !item.folder.is_empty() {
+                    return false;
+                }
+            }
+            3 => {
+                let want = match state.folder_filter.1 {
+                    0 => "Work",
+                    1 => "Finance",
+                    2 => "Personal",
+                    _ => return false,
+                };
+                if item.folder != want {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        if !q.is_empty()
+            && !item.title.to_ascii_lowercase().contains(&q)
+            && !item.subtitle.to_ascii_lowercase().contains(&q)
+            && !item.username.to_ascii_lowercase().contains(&q)
+        {
+            return false;
+        }
+        true
+    }
+
+    pub fn reveal_field(&self, idx: usize, field: &str) -> KResult<Zeroizing<String>> {
+        if self.locked {
+            return Err((5, "vault is locked".into()));
+        }
+        let item = self.items.get(idx).ok_or((1, "fixture item missing".into()))?;
+        let val = match field {
+            "username" => item.username.to_string(),
+            "notes" => item.notes.to_string(),
+            "uri" => item.subtitle.to_string(),
+            "password" => "K9!mP2#xL8$vR4@qT7&z".to_string(),
+            _ => return Err((1, format!("unsupported field: {field}"))),
+        };
+        Ok(Zeroizing::new(val))
+    }
+
+    pub fn totp_code(&self, idx: usize, epoch: u64, period: u64) -> KResult<String> {
+        if self.locked {
+            return Err((5, "vault is locked".into()));
+        }
+        let item = self.items.get(idx).ok_or((1, "fixture item missing".into()))?;
+        if !item.has_totp {
+            return Err((1, "no TOTP configured".into()));
+        }
+        let safe_period = period.max(15);
+        let step = epoch / safe_period;
+        let seed = (idx as u64 + 1).wrapping_mul(1315423911u64).wrapping_add(step);
+        let num = seed % 1_000_000;
+        Ok(format!("{:03} {:03}", num / 1000, num % 1000))
+    }
+
+    pub fn health_json(&self, threshold: i64) -> KResult<Value> {
+        if self.locked {
+            return Err((5, "vault is locked".into()));
+        }
+        let reused: Vec<usize> = [1usize, 3usize].into_iter().filter(|&i| i < self.items.len()).collect();
+        let short: Vec<usize> = [2usize].into_iter().filter(|&i| i < self.items.len()).collect();
+        Ok(json!({
+            "ok": true,
+            "checked": self.items.len(),
+            "threshold": threshold,
+            "reused": reused,
+            "short": short
+        }))
+    }
+
+    pub fn snapshot_json(&self, state: &KernelState, period: u64, remaining: u64) -> Value {
         let folders = vec![
             json!({ "index": 0, "id": "work", "name": "Work" }),
             json!({ "index": 1, "id": "finance", "name": "Finance" }),
@@ -109,15 +170,7 @@ impl FixtureVault {
         ];
         let mut items = Vec::new();
         for (idx, it) in self.items.iter().enumerate() {
-            if let Some(kf) = kind_filter {
-                if it.kind != kf { continue; }
-            }
-            if state.folder_filter.0 == 1 && !it.favorite { continue; }
-            if state.folder_filter.0 == 3 {
-                let want = match state.folder_filter.1 { 0 => "Work", 1 => "Finance", _ => "Personal" };
-                if it.folder != want { continue; }
-            }
-            if !q.is_empty() && !it.title.to_ascii_lowercase().contains(&q) && !it.subtitle.to_ascii_lowercase().contains(&q) && !it.username.to_ascii_lowercase().contains(&q) {
+            if !self.matches_filters(it, state) {
                 continue;
             }
             items.push(json!({
@@ -134,7 +187,11 @@ impl FixtureVault {
                 "favorite": it.favorite,
             }));
         }
-        let selected_detail = state.selected_index.and_then(|sel| items.iter().find(|it| it["index"] == sel).cloned()).or_else(|| items.first().cloned());
+        // Keep reported selection strictly aligned with `state.selected_index` (no silent fallback to item 0).
+        let selected_detail = state
+            .selected_index
+            .and_then(|sel| items.iter().find(|it| it["index"] == sel).cloned());
+        let reported_selected_index = selected_detail.as_ref().and_then(|d| d["index"].as_u64());
         json!({
             "abi_version": crate::ffi::SPINA_KERNEL_ABI_VERSION,
             "route": state.route,
@@ -143,7 +200,7 @@ impl FixtureVault {
             "item_count": self.items.len(),
             "items": items,
             "folders": folders,
-            "selected_index": selected_detail.as_ref().and_then(|d| d["index"].as_u64()),
+            "selected_index": reported_selected_index,
             "selected_detail": selected_detail,
             "totp_period_seconds": period,
             "totp_remaining_seconds": remaining,
@@ -155,5 +212,43 @@ impl FixtureVault {
             "can_import": true,
             "fixture_active": true,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixture_filters_totp_health_and_selection_match_contract() {
+        let mut st = KernelState::open(&[]).unwrap();
+        let (fv, _, _) = build("populated");
+        st.fixture = Some(fv);
+        st.selected_index = Some(0); // GitHub Production (login)
+        st.type_filter = 3; // card (Corporate Visa Card, index 5)
+        let snap = st.snapshot_json();
+        assert_eq!(snap["items"].as_array().unwrap().len(), 1);
+        assert!(snap["selected_index"].is_null());
+        assert!(snap["selected_detail"].is_null());
+
+        st.type_filter = 0;
+        st.folder_filter = (2, 0); // unfiled -> 0 matches
+        assert_eq!(st.snapshot_json()["items"].as_array().unwrap().len(), 0);
+        st.folder_filter = (3, 99); // invalid folder -> 0 matches
+        assert_eq!(st.snapshot_json()["items"].as_array().unwrap().len(), 0);
+
+        let f = st.fixture.as_ref().unwrap();
+        assert_ne!(f.totp_code(0, 0, 15).unwrap(), f.totp_code(0, 15, 15).unwrap());
+        assert!(f.totp_code(5, 0, 30).is_err()); // card has no TOTP
+
+        let (empty_fv, _, _) = build("empty");
+        let h = empty_fv.health_json(12).unwrap();
+        assert_eq!(h["reused"].as_array().unwrap().len(), 0);
+        assert_eq!(h["short"].as_array().unwrap().len(), 0);
+
+        let (locked_fv, _, _) = build("locked");
+        assert!(locked_fv.health_json(12).is_err());
+        assert!(locked_fv.totp_code(0, 0, 30).is_err());
+        assert!(locked_fv.reveal_field(0, "password").is_err());
     }
 }

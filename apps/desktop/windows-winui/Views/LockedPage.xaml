@@ -28,7 +28,8 @@
                         <TextBlock Text="Claviger"
                                    Style="{StaticResource TitleLargeTextBlockStyle}"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="Your vault is locked. Sign in or unlock with Windows Hello."
+                        <TextBlock x:Name="SubtitleText"
+                                   Text="Your vault is locked. Sign in or unlock your offline cache with master password."
                                    Style="{StaticResource BodyTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"
@@ -80,15 +81,18 @@
                             AutomationProperties.Name="Unlock vault" />
 
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                        <Button Grid.Column="0"
+                        <Button x:Name="OfflineButton"
+                                Grid.Column="0"
                                 Content="Offline cache"
                                 HorizontalAlignment="Stretch"
                                 Click="OfflineButton_Click"
                                 AutomationProperties.AutomationId="locked-offline-button" />
-                        <Button Grid.Column="1"
-                                Content="Windows Hello"
+                        <Button x:Name="HelloButton"
+                                Grid.Column="1"
+                                Content="Hello + password"
                                 HorizontalAlignment="Stretch"
                                 Click="HelloButton_Click"
+                                ToolTipService.ToolTip="Verifies Windows Hello before decrypting the DPAPI offline cache with your master password."
                                 AutomationProperties.AutomationId="locked-hello-button" />
                     </Grid>
 

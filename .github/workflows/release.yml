@@ -135,6 +135,32 @@ jobs:
           name: artifacts-windows
           path: release-artifacts/*
 
+  windows-winui-preview:
+    name: Windows WinUI 3 preview package (x64, alongside frozen Win32 fallback)
+    needs: verify-gates
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build shipping spina_kernel.dll and WinUI 3 Release preview
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify-gates.outputs.version }}
+        run: |
+          mkdir -p release-artifacts "$RUNNER_TEMP/winui-pkg"
+          dll=$(CLAVIGER_NATIVE_TARGET=x86_64-pc-windows-msvc scripts/build-native-sdk.sh windows-kernel)
+          dotnet publish apps/desktop/windows-winui/Claviger.WinUI.csproj \
+            -c Release -p:Platform=x64 -r win-x64 -p:SpinaKernelDir="$(dirname "$dll")" \
+            -o "$RUNNER_TEMP/winui-pkg"
+          cp LICENSE "$RUNNER_TEMP/winui-pkg/LICENSE"
+          python3 -c 'import os,sys,zipfile; root=sys.argv[1]; out=sys.argv[2]; z=zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED); [z.write(os.path.join(d,f),os.path.relpath(os.path.join(d,f),root)) for d,_,fs in os.walk(root) for f in sorted(fs)]; z.close()' "$RUNNER_TEMP/winui-pkg" "$GITHUB_WORKSPACE/release-artifacts/Claviger-${VERSION}-windows-winui-preview-x86_64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-windows-winui-preview
+          path: release-artifacts/*
+
   linux:
     name: Linux GTK4 Desktop & linux-x86_64 CLI
     needs: verify-gates

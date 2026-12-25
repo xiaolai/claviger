@@ -143,7 +143,7 @@ dependencies = [
 ]
 LOCK
         ;;
-    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|windows-kernel|windows-kernel-fixture|spina-kernel-test|prepare-source)
+    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture|prepare-source)
         portable="$source/crates/claviger-portable-cli"
         mkdir -p "$portable/src/client"
         for file in Cargo.toml src/main.rs src/client.rs src/client/lifecycle.rs src/client/edit.rs src/client/create.rs src/client/attachment_write.rs src/lib.rs src/local_vault.rs src/desktop.rs src/snapshot.rs; do
@@ -192,7 +192,7 @@ dependencies = [
 ]
 LOCK
         case "${1:-build}" in
-            windows-kernel|windows-kernel-fixture|spina-kernel-test)
+            windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture)
                 kernel="$source/crates/spina-kernel"
                 mkdir -p "$kernel/src" "$source/generated"
                 cp "$root/core/generated/spina_defaults.rs" "$kernel/src/spina_defaults.rs"
@@ -223,7 +223,7 @@ case "${1:-build}" in
             exit 1
         fi
         ;;
-    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|windows-kernel|windows-kernel-fixture|spina-kernel-test|prepare-source)
+    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture|prepare-source)
         if [[ -f "$root/upstream/native.Cargo.lock" ]] && ! cmp -s "$lock" "$root/upstream/native.Cargo.lock"; then
             printf '%s\n' 'The reconstructed Cargo lockfile did not match the source bundle.' >&2
             exit 1
@@ -341,25 +341,36 @@ case "${CLAVIGER_NATIVE_TARGET:-}" in
         output="$output/$CLAVIGER_NATIVE_TARGET"
         ;;
     aarch64-pc-windows-msvc|x86_64-pc-windows-msvc)
-        rust_root=$(rustc --print sysroot)
-        rust_host=$(rustc -vV | awk '/^host:/ { print $2 }')
-        wrap_dir="$build/msvc-bin"
-        mkdir -p "$wrap_dir"
-        cat > "$wrap_dir/lld-link" <<WRAP
+        case "$(uname -s)" in
+            MINGW*|MSYS*|CYGWIN*|Windows_NT)
+                export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+                export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+                builder=(cargo build)
+                target_args=(--target "$CLAVIGER_NATIVE_TARGET")
+                output="$output/$CLAVIGER_NATIVE_TARGET"
+                ;;
+            *)
+                rust_root=$(rustc --print sysroot)
+                rust_host=$(rustc -vV | awk '/^host:/ { print $2 }')
+                wrap_dir="$build/msvc-bin"
+                mkdir -p "$wrap_dir"
+                cat > "$wrap_dir/lld-link" <<WRAP
 #!/bin/sh
 DYLD_LIBRARY_PATH="$rust_root/lib\${DYLD_LIBRARY_PATH:+:\$DYLD_LIBRARY_PATH}" exec "$rust_root/lib/rustlib/$rust_host/bin/rust-lld" "\$@"
 WRAP
-        chmod +x "$wrap_dir/lld-link"
-        export PATH="$wrap_dir:/opt/homebrew/opt/llvm/bin:$PATH"
-        export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER="$wrap_dir/lld-link"
-        export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$wrap_dir/lld-link"
-        export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
-        export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
-        command -v cargo-xwin >/dev/null
-        command -v clang-cl >/dev/null
-        builder=(cargo xwin build --cross-compiler clang)
-        target_args=(--target "$CLAVIGER_NATIVE_TARGET")
-        output="$output/$CLAVIGER_NATIVE_TARGET"
+                chmod +x "$wrap_dir/lld-link"
+                export PATH="$wrap_dir:/opt/homebrew/opt/llvm/bin:$PATH"
+                export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER="$wrap_dir/lld-link"
+                export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$wrap_dir/lld-link"
+                export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+                export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+                command -v cargo-xwin >/dev/null
+                command -v clang-cl >/dev/null
+                builder=(cargo xwin build --cross-compiler clang)
+                target_args=(--target "$CLAVIGER_NATIVE_TARGET")
+                output="$output/$CLAVIGER_NATIVE_TARGET"
+                ;;
+        esac
         ;;
     aarch64-unknown-linux-gnu)
         builder=(cargo zigbuild)
@@ -385,6 +396,10 @@ if [[ -n "${CLAVIGER_DEPENDENCY_INVENTORY:-}${CLAVIGER_DEPENDENCY_NOTICES:-}" ]]
     features=()
     case "${1:-build}" in
         web-crypto) package=claviger-web-crypto ;;
+        spina-kernel-test|spina-kernel-test-fixture|windows-kernel|windows-kernel-fixture)
+            package=spina_kernel
+            [[ "$1" != *-fixture ]] || features+=(--features "$package/fixture")
+            ;;
         portable|portable-fixture|desktop|desktop-fixture|desktop-test)
             package=claviger-portable-cli
             [[ "$1" != desktop* ]] || features+=(--features "$package/desktop")
@@ -443,17 +458,28 @@ case "${1:-build}" in
         cargo test --locked --release --lib -p spina_kernel
         exit
         ;;
+    spina-kernel-test-fixture)
+        cargo test --locked --release --lib -p spina_kernel --features fixture
+        exit
+        ;;
     windows-kernel|windows-kernel-fixture)
+        case "${CLAVIGER_NATIVE_TARGET:-}" in
+            aarch64-pc-windows-msvc) arch_dir=arm64 ;;
+            x86_64-pc-windows-msvc|x86_64-pc-windows-gnu) arch_dir=x64 ;;
+            *) printf '%s\n' "Unsupported Windows target for spina_kernel: ${CLAVIGER_NATIVE_TARGET:-<empty>}" >&2; exit 2 ;;
+        esac
+        variant=shipping
         features=()
-        if [[ $1 == windows-kernel-fixture ]]; then features=(--features fixture); fi
+        if [[ $1 == windows-kernel-fixture ]]; then
+            variant=fixture
+            features=(--features fixture)
+        fi
         "${builder[@]}" --locked --release --lib -p spina_kernel "${features[@]+"${features[@]}"}" ${target_args[@]+"${target_args[@]}"} >&2
         dll="$output/release/spina_kernel.dll"
         test -f "$dll"
-        arch_dir=arm64
-        if [[ "${CLAVIGER_NATIVE_TARGET:-}" == x86_64-pc-windows-msvc ]]; then arch_dir=x64; fi
-        mkdir -p "$build/windows-winui/$arch_dir"
-        cp "$dll" "$build/windows-winui/$arch_dir/spina_kernel.dll"
-        printf '%s\n' "$build/windows-winui/$arch_dir/spina_kernel.dll"
+        mkdir -p "$build/windows-winui/$arch_dir/$variant"
+        cp "$dll" "$build/windows-winui/$arch_dir/$variant/spina_kernel.dll"
+        printf '%s\n' "$build/windows-winui/$arch_dir/$variant/spina_kernel.dll"
         exit
         ;;
     portable-test)

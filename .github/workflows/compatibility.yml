@@ -47,6 +47,8 @@ jobs:
         run: |
           scripts/build-native-sdk.sh test
           scripts/build-native-sdk.sh desktop-test
+          scripts/build-native-sdk.sh spina-kernel-test
+          scripts/build-native-sdk.sh spina-kernel-test-fixture
 
   apple:
     name: macOS Swift vault contracts
@@ -165,3 +167,20 @@ jobs:
         run: |
           scripts/build-windows-app.sh "$RUNNER_TEMP/Claviger.exe"
           test -s "$RUNNER_TEMP/Claviger.exe"
+
+  windows-winui:
+    name: Windows WinUI 3 shell and spina_kernel preview build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build shipping spina_kernel.dll and WinUI 3 Release (x64)
+        shell: bash
+        run: |
+          test -x "$(command -v dotnet)"
+          dll=$(CLAVIGER_NATIVE_TARGET=x86_64-pc-windows-msvc scripts/build-native-sdk.sh windows-kernel)
+          test -s "$dll"
+          dotnet build apps/desktop/windows-winui/Claviger.WinUI.csproj \
+            -c Release -p:Platform=x64 -r win-x64 -p:SpinaKernelDir="$(dirname "$dll")"

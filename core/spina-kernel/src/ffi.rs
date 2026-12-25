@@ -1,11 +1,18 @@
 //! Fixed 7-symbol `cabi-bytes v1` FFI boundary for `spina_kernel`.
-//! All panics are caught here and every freed `SpinaBuf` is zeroed before deallocation.
+//! All panics are caught here, handles are tracked in a ref-counted registry so
+//! `spina_kernel_close` cannot cause a use-after-free during an active call,
+//! and every secret-bearing JSON Value and `SpinaBuf` is zeroed before free.
 
 use crate::KernelState;
+use serde_json::Value;
 use std::{
+    collections::HashMap,
     panic::{AssertUnwindSafe, catch_unwind},
     ptr, slice,
-    sync::Mutex,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -31,19 +38,64 @@ impl SpinaBuf {
     };
 }
 
+/// Opaque handle token (nonzero monotonic registry ID cast to `*mut SpinaKernelHandle`).
 pub struct SpinaKernelHandle {
-    inner: Mutex<KernelState>,
+    _opaque: [u8; 0],
 }
 
-fn write_json_buf(out_buf: *mut SpinaBuf, value: &serde_json::Value) -> i32 {
+type HandleMap = HashMap<usize, Arc<Mutex<KernelState>>>;
+
+fn handle_registry() -> &'static Mutex<HandleMap> {
+    static REGISTRY: OnceLock<Mutex<HandleMap>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn next_handle_id() -> usize {
+    static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
+    let mut id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    if id == 0 {
+        id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    }
+    id
+}
+
+fn lookup_handle(handle: *mut SpinaKernelHandle) -> Option<Arc<Mutex<KernelState>>> {
+    let id = handle as usize;
+    if id == 0 {
+        return None;
+    }
+    let reg = handle_registry().lock().ok()?;
+    reg.get(&id).cloned()
+}
+
+pub fn zeroize_json_value(value: &mut Value) {
+    match value {
+        Value::String(s) => s.zeroize(),
+        Value::Array(items) => {
+            for item in items.iter_mut() {
+                zeroize_json_value(item);
+            }
+        }
+        Value::Object(map) => {
+            for (_, v) in map.iter_mut() {
+                zeroize_json_value(v);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn write_json_buf(out_buf: *mut SpinaBuf, value: &mut Value) -> i32 {
     if out_buf.is_null() {
+        zeroize_json_value(value);
         return ERR_BAD_ARG;
     }
-    let bytes = match serde_json::to_vec(value) {
+    let res = serde_json::to_vec(value);
+    zeroize_json_value(value);
+    let mut boxed = match res {
         Ok(b) => b,
         Err(_) => return ERR_INTERNAL,
     };
-    let mut boxed = bytes;
     let ptr = boxed.as_mut_ptr();
     let len = boxed.len();
     let cap = boxed.capacity();
@@ -92,20 +144,22 @@ pub unsafe extern "C" fn spina_kernel_open(
         let state = match KernelState::open(&cfg) {
             Ok(s) => s,
             Err(msg) => {
-                let _ = write_json_buf(out_buf, &serde_json::json!({ "ok": false, "error": msg }));
+                let mut err = serde_json::json!({ "ok": false, "error": msg });
+                let _ = write_json_buf(out_buf, &mut err);
                 return ERR_COMMAND;
             }
         };
-        let snap = state.snapshot_json();
-        let handle = Box::into_raw(Box::new(SpinaKernelHandle {
-            inner: Mutex::new(state),
-        }));
-        let code = write_json_buf(out_buf, &snap);
+        let mut snap = state.snapshot_json();
+        let code = write_json_buf(out_buf, &mut snap);
         if code != ERR_OK {
-            unsafe { drop(Box::from_raw(handle)) };
             return code;
         }
-        unsafe { *out_handle = handle };
+        let id = next_handle_id();
+        let Ok(mut reg) = handle_registry().lock() else {
+            return ERR_INTERNAL;
+        };
+        reg.insert(id, Arc::new(Mutex::new(state)));
+        unsafe { *out_handle = id as *mut SpinaKernelHandle };
         ERR_OK
     }))
     .unwrap_or(ERR_INTERNAL)
@@ -129,18 +183,18 @@ pub unsafe extern "C" fn spina_kernel_dispatch(
             Ok(b) => b,
             Err(code) => return code,
         };
-        let h = unsafe { &*handle };
-        let mut guard = match h.inner.lock() {
+        let Some(arc) = lookup_handle(handle) else {
+            return ERR_BAD_ARG;
+        };
+        let mut guard = match arc.lock() {
             Ok(g) => g,
             Err(_) => return ERR_INTERNAL,
         };
         match guard.dispatch_json(&cmd) {
-            Ok(resp) => write_json_buf(out_buf, &resp),
+            Ok(mut resp) => write_json_buf(out_buf, &mut resp),
             Err((code, msg)) => {
-                let _ = write_json_buf(
-                    out_buf,
-                    &serde_json::json!({ "ok": false, "code": code, "error": msg }),
-                );
+                let mut err = serde_json::json!({ "ok": false, "code": code, "error": msg });
+                let _ = write_json_buf(out_buf, &mut err);
                 ERR_COMMAND
             }
         }
@@ -160,12 +214,15 @@ pub unsafe extern "C" fn spina_kernel_snapshot(
         return ERR_BAD_ARG;
     }
     catch_unwind(AssertUnwindSafe(|| {
-        let h = unsafe { &*handle };
-        let guard = match h.inner.lock() {
+        let Some(arc) = lookup_handle(handle) else {
+            return ERR_BAD_ARG;
+        };
+        let guard = match arc.lock() {
             Ok(g) => g,
             Err(_) => return ERR_INTERNAL,
         };
-        write_json_buf(out_buf, &guard.snapshot_json())
+        let mut snap = guard.snapshot_json();
+        write_json_buf(out_buf, &mut snap)
     }))
     .unwrap_or(ERR_INTERNAL)
 }
@@ -183,13 +240,16 @@ pub unsafe extern "C" fn spina_kernel_poll_effects(
         return ERR_BAD_ARG;
     }
     catch_unwind(AssertUnwindSafe(|| {
-        let h = unsafe { &*handle };
-        let mut guard = match h.inner.lock() {
+        let Some(arc) = lookup_handle(handle) else {
+            return ERR_BAD_ARG;
+        };
+        let mut guard = match arc.lock() {
             Ok(g) => g,
             Err(_) => return ERR_INTERNAL,
         };
         let items = guard.poll_effects(max_items as usize);
-        write_json_buf(out_buf, &serde_json::json!({ "effects": items }))
+        let mut payload = serde_json::json!({ "effects": items });
+        write_json_buf(out_buf, &mut payload)
     }))
     .unwrap_or(ERR_INTERNAL)
 }
@@ -197,8 +257,11 @@ pub unsafe extern "C" fn spina_kernel_poll_effects(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn spina_kernel_close(handle: *mut SpinaKernelHandle) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        if !handle.is_null() {
-            unsafe { drop(Box::from_raw(handle)) };
+        let id = handle as usize;
+        if id != 0 {
+            if let Ok(mut reg) = handle_registry().lock() {
+                drop(reg.remove(&id));
+            }
         }
     }));
 }

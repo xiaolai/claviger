@@ -1,6 +1,6 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Spina.Generated;
@@ -9,17 +9,18 @@ namespace Claviger.WinUI.Interop;
 
 /// <summary>
 /// Thread-safe, zeroizing managed wrapper over the fixed 7-symbol `cabi-bytes v1` boundary.
-/// Checks `spina_kernel_abi_version()` on open and wipes every sensitive buffer via ZeroMemory
-/// before calling `spina_buf_free`.
+/// Serializes commands directly to UTF-8 byte buffers (no intermediate credential `string`),
+/// serializes disposal with `_gate` so native close never races active calls, and zeroes
+/// every sensitive buffer via `ZeroMemory` before calling `spina_buf_free`.
 /// </summary>
 public sealed class KernelClient : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IntPtr _handle = IntPtr.Zero;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public uint AbiVersion { get; private set; }
-    public bool IsOpen => _handle != IntPtr.Zero;
+    public bool IsOpen => !_disposed && _handle != IntPtr.Zero;
 
     public async Task<JsonObject> OpenAsync(string? locale = null, CancellationToken ct = default)
     {
@@ -49,14 +50,14 @@ public sealed class KernelClient : IDisposable
 
         var cfgObj = new JsonObject();
         if (!string.IsNullOrWhiteSpace(locale)) cfgObj["locale"] = locale;
-        byte[] cfgBytes = Encoding.UTF8.GetBytes(cfgObj.ToJsonString());
+        byte[] cfgBytes = SerializeZeroizing(cfgObj, out int cfgLen);
         try
         {
             GCHandle pin = GCHandle.Alloc(cfgBytes, GCHandleType.Pinned);
             try
             {
                 int rc = SpinaKernelBridge.spina_kernel_open(
-                    pin.AddrOfPinnedObject(), (nuint)cfgBytes.Length, out IntPtr handle, out SpinaKernelBridge.SpinaBuf buf);
+                    pin.AddrOfPinnedObject(), (nuint)cfgLen, out IntPtr handle, out SpinaKernelBridge.SpinaBuf buf);
                 JsonObject payload = ConsumeAndWipeBuffer(buf);
                 if (rc != 0 || handle == IntPtr.Zero)
                 {
@@ -95,14 +96,14 @@ public sealed class KernelClient : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_handle == IntPtr.Zero) throw new InvalidOperationException("Kernel handle is not open.");
 
-        byte[] cmdBytes = Encoding.UTF8.GetBytes(command.ToJsonString());
+        byte[] cmdBytes = SerializeZeroizing(command, out int cmdLen);
         try
         {
             GCHandle pin = GCHandle.Alloc(cmdBytes, GCHandleType.Pinned);
             try
             {
                 int rc = SpinaKernelBridge.spina_kernel_dispatch(
-                    _handle, pin.AddrOfPinnedObject(), (nuint)cmdBytes.Length, out SpinaKernelBridge.SpinaBuf buf);
+                    _handle, pin.AddrOfPinnedObject(), (nuint)cmdLen, out SpinaKernelBridge.SpinaBuf buf);
                 JsonObject payload = ConsumeAndWipeBuffer(buf);
                 if (rc != 0)
                 {
@@ -166,6 +167,68 @@ public sealed class KernelClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Writes JSON directly to a UTF-8 byte buffer with `Utf8JsonWriter`, avoiding any
+    /// immutable managed `string` copy of passwords, OTPs, or cache keys.
+    /// </summary>
+    private static byte[] SerializeZeroizing(JsonObject obj, out int length)
+    {
+        var writerBuffer = new ZeroizingBufferWriter(256);
+        try
+        {
+            using (var writer = new Utf8JsonWriter(writerBuffer))
+            {
+                obj.WriteTo(writer);
+                writer.Flush();
+            }
+            length = writerBuffer.Length;
+            byte[] result = new byte[length];
+            writerBuffer.WrittenSpan.CopyTo(result);
+            return result;
+        }
+        finally
+        {
+            writerBuffer.Wipe();
+        }
+    }
+
+    private sealed class ZeroizingBufferWriter(int initialCapacity) : IBufferWriter<byte>
+    {
+        private byte[] _buffer = new byte[Math.Max(64, initialCapacity)];
+        public int Length { get; private set; }
+        public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, Length);
+
+        public void Advance(int count) => Length += count;
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            EnsureCapacity(Math.Max(1, sizeHint));
+            return _buffer.AsMemory(Length);
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            EnsureCapacity(Math.Max(1, sizeHint));
+            return _buffer.AsSpan(Length);
+        }
+
+        private void EnsureCapacity(int needed)
+        {
+            if (_buffer.Length - Length >= needed) return;
+            int nextSize = Math.Max(_buffer.Length * 2, Length + needed);
+            byte[] next = new byte[nextSize];
+            _buffer.AsSpan(0, Length).CopyTo(next);
+            CryptographicOperations.ZeroMemory(_buffer);
+            _buffer = next;
+        }
+
+        public void Wipe()
+        {
+            CryptographicOperations.ZeroMemory(_buffer);
+            Length = 0;
+        }
+    }
+
     private static unsafe JsonObject ConsumeAndWipeBuffer(SpinaKernelBridge.SpinaBuf buf)
     {
         if (buf.Ptr == IntPtr.Zero || buf.Len == 0)
@@ -194,15 +257,27 @@ public sealed class KernelClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Acquires `_gate` before closing the native handle so no in-flight call can race
+    /// teardown. Intentionally does not dispose `_gate` so concurrent waiters observe
+    /// `ObjectDisposedException` cleanly instead of throwing on `_gate.Release()`.
+    /// </summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        if (_handle != IntPtr.Zero)
+        _gate.Wait();
+        try
         {
-            SpinaKernelBridge.spina_kernel_close(_handle);
-            _handle = IntPtr.Zero;
+            if (_disposed) return;
+            _disposed = true;
+            if (_handle != IntPtr.Zero)
+            {
+                SpinaKernelBridge.spina_kernel_close(_handle);
+                _handle = IntPtr.Zero;
+            }
         }
-        _gate.Dispose();
+        finally
+        {
+            _gate.Release();
+        }
     }
 }

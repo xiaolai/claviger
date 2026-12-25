@@ -7,17 +7,18 @@
     <ScrollViewer Padding="28,20,28,28" VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="12" MaxWidth="760" HorizontalAlignment="Left">
             <BreadcrumbBar x:Name="SettingsCrumb" AutomationProperties.AutomationId="settings-breadcrumb" />
-            <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,8" />
+            <TextBlock x:Name="SettingsTitleText" Text="Settings" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,8" />
 
-            <TextBlock Text="Security" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,2" />
+            <TextBlock x:Name="SecurityHeader" Text="Security" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,2" />
 
-            <controls:SettingsCard Header="Vault auto-lock timeout"
+            <controls:SettingsCard x:Name="AutoLockCard"
+                                   Header="Vault auto-lock timeout"
                                    Description="Lock vault automatically after inactivity (minutes).">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE72E;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ComboBox x:Name="AutoLockCombo"
-                          Width="150"
+                          Width="160"
                           SelectionChanged="AutoLockCombo_SelectionChanged"
                           AutomationProperties.AutomationId="settings-autolock-combo">
                     <ComboBoxItem Content="5 minutes" Tag="5" />
@@ -27,13 +28,14 @@
                 </ComboBox>
             </controls:SettingsCard>
 
-            <controls:SettingsCard Header="Clipboard auto-clear"
+            <controls:SettingsCard x:Name="ClipboardCard"
+                                   Header="Clipboard auto-clear"
                                    Description="Exclude secrets from Clipboard History &amp; Cloud Sync and clear automatically.">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE8C8;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ComboBox x:Name="ClipboardCombo"
-                          Width="150"
+                          Width="160"
                           SelectionChanged="ClipboardCombo_SelectionChanged"
                           AutomationProperties.AutomationId="settings-clipboard-combo">
                     <ComboBoxItem Content="15 seconds" Tag="15" />
@@ -50,7 +52,7 @@
                 </controls:SettingsExpander.HeaderIcon>
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard Header="Windows Hello unlock"
-                                           Description="Require biometric or PIN consent before decrypting offline cache.">
+                                           Description="Require biometric or PIN consent before decrypting offline cache with master password.">
                         <ToggleSwitch x:Name="HelloSwitch"
                                       Toggled="HelloSwitch_Toggled"
                                       AutomationProperties.AutomationId="settings-hello-switch" />
@@ -70,7 +72,7 @@
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
-            <TextBlock Text="Appearance &amp; Language" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,12,0,2" />
+            <TextBlock x:Name="AppearanceHeader" Text="Appearance &amp; Language" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,12,0,2" />
 
             <controls:SettingsCard Header="App theme"
                                    Description="Follows Windows 11 Light, Dark, and High Contrast themes automatically.">
@@ -78,7 +80,7 @@
                     <FontIcon Glyph="&#xE790;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ComboBox x:Name="ThemeCombo"
-                          Width="150"
+                          Width="160"
                           SelectionChanged="ThemeCombo_SelectionChanged"
                           AutomationProperties.AutomationId="settings-theme-combo">
                     <ComboBoxItem Content="System" Tag="system" />
@@ -87,13 +89,14 @@
                 </ComboBox>
             </controls:SettingsCard>
 
-            <controls:SettingsCard Header="Language (22 locales)"
+            <controls:SettingsCard x:Name="LanguageCard"
+                                   Header="Language (22 locales)"
                                    Description="Includes RTL layout mirroring for Arabic and Hebrew.">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE774;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ComboBox x:Name="LocaleCombo"
-                          Width="180"
+                          Width="190"
                           SelectionChanged="LocaleCombo_SelectionChanged"
                           AutomationProperties.AutomationId="settings-locale-combo">
                     <ComboBoxItem Content="English (US)" Tag="en-US" />
@@ -104,7 +107,18 @@
                     <ComboBoxItem Content="Deutsch" Tag="de" />
                     <ComboBoxItem Content="Français" Tag="fr" />
                     <ComboBoxItem Content="Español" Tag="es" />
+                    <ComboBoxItem Content="Italiano" Tag="it" />
+                    <ComboBoxItem Content="Nederlands" Tag="nl" />
+                    <ComboBoxItem Content="Polski" Tag="pl" />
                     <ComboBoxItem Content="Português (BR)" Tag="pt-BR" />
+                    <ComboBoxItem Content="Русский" Tag="ru" />
+                    <ComboBoxItem Content="Українська" Tag="uk" />
+                    <ComboBoxItem Content="Svenska" Tag="sv" />
+                    <ComboBoxItem Content="Türkçe" Tag="tr" />
+                    <ComboBoxItem Content="Tiếng Việt" Tag="vi" />
+                    <ComboBoxItem Content="ไทย" Tag="th" />
+                    <ComboBoxItem Content="Bahasa Indonesia" Tag="id" />
+                    <ComboBoxItem Content="हिन्दी" Tag="hi" />
                     <ComboBoxItem Content="العربية (RTL)" Tag="ar" />
                     <ComboBoxItem Content="עברית (RTL)" Tag="he" />
                 </ComboBox>
@@ -120,7 +134,7 @@
                               AutomationProperties.AutomationId="settings-density-switch" />
             </controls:SettingsCard>
 
-            <TextBlock Text="Integrations" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,12,0,2" />
+            <TextBlock x:Name="IntegrationsHeader" Text="Integrations" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,12,0,2" />
 
             <controls:SettingsCard Header="Quick Access panel"
                                    Description="Compact Acrylic lookup window with instant copy and Esc dismiss.">

@@ -19,6 +19,7 @@ public sealed partial class SyncConflictView : UserControl
         _store = store;
         ConflictList.ItemsSource = _store.ConflictFields;
         _store.PropertyChanged += Store_PropertyChanged;
+        _store.LocaleChanged += Refresh;
         Refresh();
     }
 

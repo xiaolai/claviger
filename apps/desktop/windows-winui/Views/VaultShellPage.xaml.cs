@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Claviger.WinUI.Interop;
 using Claviger.WinUI.State;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -29,7 +30,28 @@ public sealed partial class VaultShellPage : UserControl
         SettingsView.Initialize(_store);
         ConflictView.Initialize(_store);
         _store.PropertyChanged += Store_PropertyChanged;
+        _store.LocaleChanged += ApplyLocalization;
         _store.Items.CollectionChanged += (_, _) => SyncListEmpty();
+        ApplyLocalization();
+        SyncListEmpty();
+    }
+
+    private void ApplyLocalization()
+    {
+        NavAll.Content = Localizer.Get("all_items", "All Items");
+        NavFavorites.Content = Localizer.Get("favorites", "Favorites");
+        NavLogins.Content = Localizer.Get("logins", "Logins");
+        NavNotes.Content = Localizer.Get("secure_notes", "Secure Notes");
+        NavCards.Content = Localizer.Get("cards", "Cards");
+        NavIdentities.Content = Localizer.Get("identities", "Identities");
+        NavSsh.Content = Localizer.Get("ssh_keys", "SSH Keys");
+        NavGenerator.Content = Localizer.Get("generator_title", "Generator");
+        NavQuickAccess.Content = Localizer.Get("quick_access_title", "Quick Access");
+        NavSync.Content = Localizer.Get("sync", "Sync");
+        NavLock.Content = Localizer.Get("lock", "Lock Vault");
+        string syncTip = Localizer.Get("sync", "Sync vault");
+        ToolTipService.SetToolTip(ListSyncButton, syncTip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ListSyncButton, syncTip);
         SyncListEmpty();
     }
 
@@ -47,8 +69,16 @@ public sealed partial class VaultShellPage : UserControl
                 try { VaultListView.SelectedItem = _store.SelectedItem; }
                 finally { _suppressSelection = false; }
             }
+            else if (_store?.SelectedItem is null && VaultListView.SelectedItem is not null)
+            {
+                _suppressSelection = true;
+                try { VaultListView.SelectedItem = null; }
+                finally { _suppressSelection = false; }
+            }
         }
-        else if (e.PropertyName is nameof(ClavigerVaultStore.IsVaultEmpty) or nameof(ClavigerVaultStore.ItemCount))
+        else if (e.PropertyName is nameof(ClavigerVaultStore.IsVaultEmpty)
+            or nameof(ClavigerVaultStore.IsFilterEmpty)
+            or nameof(ClavigerVaultStore.ItemCount))
         {
             SyncListEmpty();
         }
@@ -57,10 +87,29 @@ public sealed partial class VaultShellPage : UserControl
     private void SyncListEmpty()
     {
         if (_store is null) return;
-        bool empty = _store.Items.Count == 0;
-        EmptyStatePanel.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        VaultListView.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        CountHeaderText.Text = empty ? "All Items (0)" : $"Items ({_store.Items.Count})";
+        bool filteredEmpty = _store.IsFilterEmpty;
+        bool vaultEmpty = _store.Items.Count == 0 && !filteredEmpty;
+        bool showEmpty = vaultEmpty || filteredEmpty;
+        EmptyStatePanel.Visibility = showEmpty ? Visibility.Visible : Visibility.Collapsed;
+        VaultListView.Visibility = showEmpty ? Visibility.Collapsed : Visibility.Visible;
+        if (filteredEmpty)
+        {
+            CountHeaderText.Text = $"0 / {_store.ItemCount}";
+            EmptyTitleText.Text = "No matching items";
+            EmptySubtitleText.Text = "No entries match your current filter or search query.";
+            EmptyCtaButton.Content = Localizer.Get("all_items", "Show all items");
+        }
+        else if (vaultEmpty)
+        {
+            CountHeaderText.Text = $"{Localizer.Get("all_items", "All Items")} (0)";
+            EmptyTitleText.Text = Localizer.Get("empty_vault_no_items", "No items yet");
+            EmptySubtitleText.Text = "Add a login or import from 1Password, Bitwarden, or CSV.";
+            EmptyCtaButton.Content = Localizer.Get("generator_title", "Open Generator");
+        }
+        else
+        {
+            CountHeaderText.Text = $"{Localizer.Get("all_items", "Items")} ({_store.Items.Count})";
+        }
     }
 
     public void ApplyLayout(SpinaAdaptiveLayout layout)
@@ -92,7 +141,7 @@ public sealed partial class VaultShellPage : UserControl
         try
         {
             if (route == "settings") NavView.SelectedItem = NavView.SettingsItem;
-            else if (route == "generator") NavView.SelectedItem = NavView.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => i.Tag?.ToString() == "route:generator");
+            else if (route == "generator") NavView.SelectedItem = NavGenerator;
         }
         finally
         {
@@ -126,6 +175,24 @@ public sealed partial class VaultShellPage : UserControl
         }
     }
 
+    private async void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (_store is null || args.IsSettingsInvoked) return;
+        string tag = args.InvokedItemContainer?.Tag?.ToString() ?? "";
+        switch (tag)
+        {
+            case "action:quick-access":
+                _openQuickAccess?.Invoke();
+                break;
+            case "action:sync":
+                await _store.SyncAsync();
+                break;
+            case "action:lock":
+                await _store.LockAsync();
+                break;
+        }
+    }
+
     private async void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (_suppressNav || _store is null) return;
@@ -149,15 +216,6 @@ public sealed partial class VaultShellPage : UserControl
             case "route:generator":
                 await _store.NavigateAsync("generator");
                 break;
-            case "action:quick-access":
-                _openQuickAccess?.Invoke();
-                break;
-            case "action:sync":
-                await _store.SyncAsync();
-                break;
-            case "action:lock":
-                await _store.LockAsync();
-                break;
             default:
                 if (tag.StartsWith("type:", StringComparison.Ordinal) && int.TryParse(tag[5..], out int typeId))
                 {
@@ -176,6 +234,15 @@ public sealed partial class VaultShellPage : UserControl
         await _store.SelectItemAsync(summary, openDetail);
     }
 
+    private async void VaultListView_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (_store is null || e.ClickedItem is not VaultItemSummary summary) return;
+        if (_layout.EffectivePaneCount == 1 && _store.SelectedItem?.Index == summary.Index)
+        {
+            await _store.SelectItemAsync(summary, openDetail: true);
+        }
+    }
+
     private async void SyncButton_Click(object sender, RoutedEventArgs e)
     {
         if (_store is not null) await _store.SyncAsync();
@@ -183,6 +250,15 @@ public sealed partial class VaultShellPage : UserControl
 
     private async void EmptyCta_Click(object sender, RoutedEventArgs e)
     {
-        if (_store is not null) await _store.NavigateAsync("generator");
+        if (_store is null) return;
+        if (_store.IsFilterEmpty)
+        {
+            await _store.SetFilterAsync(0, 0);
+            await _store.SearchAsync("");
+        }
+        else
+        {
+            await _store.NavigateAsync("generator");
+        }
     }
 }

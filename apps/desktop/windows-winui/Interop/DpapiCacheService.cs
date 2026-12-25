@@ -3,17 +3,32 @@ using System.Security.Cryptography;
 
 namespace Claviger.WinUI.Interop;
 
+public enum CacheLoadStatus
+{
+    Ok,
+    Missing,
+    Corrupt,
+}
+
+public readonly record struct CacheLoadResult(
+    CacheLoadStatus Status,
+    byte[]? Key32 = null,
+    byte[]? Envelope = null,
+    string? Error = null);
+
 /// <summary>
 /// Windows DPAPI offline cache envelope reader/writer compatible byte-for-byte with
 /// frozen Win32 C17 `apps/desktop/windows/cache.c`:
 ///   [uint32 LE dpapi_key_len][dpapi_encrypted_32B_key][claviger_desktop_seal_envelope]
 /// Stored at `%LOCALAPPDATA%\Claviger\&lt;cache_id&gt;.cache`.
+/// Caps envelope at 10 MiB so Base64-encoded unlock commands fit safely under the
+/// kernel's 16 MiB command ceiling.
 /// </summary>
 public sealed class DpapiCacheService
 {
     private const uint CryptProtectUiForbidden = 0x1;
     private const int MaxKeyBlob = 65_536;
-    private const int MaxEnvelope = 64 * 1024 * 1024;
+    private const int MaxEnvelope = 10 * 1024 * 1024;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct DataBlob
@@ -63,7 +78,10 @@ public sealed class DpapiCacheService
     public void Save(string cacheId, byte[] rawKey32, byte[] envelope)
     {
         if (rawKey32.Length != 32) throw new ArgumentException("Expected 32-byte cache key.", nameof(rawKey32));
-        if (envelope.Length == 0 || envelope.Length > MaxEnvelope) throw new ArgumentException("Invalid envelope size.", nameof(envelope));
+        if (envelope.Length == 0 || envelope.Length > MaxEnvelope)
+        {
+            throw new ArgumentException($"Offline cache envelope must be 1–{MaxEnvelope / (1024 * 1024)} MiB.", nameof(envelope));
+        }
 
         Directory.CreateDirectory(CacheDirectory);
         byte[] protectedKey = Protect(rawKey32, "Claviger offline vault");
@@ -93,30 +111,69 @@ public sealed class DpapiCacheService
         }
     }
 
-    public (byte[] Key32, byte[] Envelope)? TryLoad(string cacheId)
+    public CacheLoadResult TryLoad(string cacheId)
     {
-        string path = GetCachePath(cacheId);
-        if (!File.Exists(path)) return null;
-
-        var info = new FileInfo(path);
-        if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return null;
-        if (info.Length <= sizeof(uint) || info.Length > MaxEnvelope + MaxKeyBlob + sizeof(uint)) return null;
-
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        using var br = new BinaryReader(fs);
-        uint keyLen = br.ReadUInt32();
-        if (keyLen == 0 || keyLen > MaxKeyBlob || sizeof(uint) + (long)keyLen >= info.Length) return null;
-
-        byte[] protectedKey = br.ReadBytes((int)keyLen);
-        int envLen = (int)(info.Length - sizeof(uint) - keyLen);
-        byte[] envelope = br.ReadBytes(envLen);
-        byte[] plainKey = Unprotect(protectedKey);
-        if (plainKey.Length != 32)
+        string path;
+        try
         {
-            CryptographicOperations.ZeroMemory(plainKey);
-            return null;
+            path = GetCachePath(cacheId);
         }
-        return (plainKey, envelope);
+        catch (ArgumentException ex)
+        {
+            return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: ex.Message);
+        }
+
+        if (!File.Exists(path)) return new CacheLoadResult(CacheLoadStatus.Missing);
+
+        try
+        {
+            var info = new FileInfo(path);
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache file is a reparse point.");
+            }
+            if (info.Length <= sizeof(uint) || info.Length > MaxEnvelope + MaxKeyBlob + sizeof(uint))
+            {
+                return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache file size is invalid.");
+            }
+
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var br = new BinaryReader(fs);
+            uint keyLen = br.ReadUInt32();
+            if (keyLen == 0 || keyLen > MaxKeyBlob || sizeof(uint) + (long)keyLen >= info.Length)
+            {
+                return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache header is corrupted.");
+            }
+
+            byte[] protectedKey = br.ReadBytes((int)keyLen);
+            int envLen = (int)(info.Length - sizeof(uint) - keyLen);
+            if (envLen <= 0 || envLen > MaxEnvelope)
+            {
+                return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache envelope exceeds safe bounds.");
+            }
+
+            byte[] envelope = br.ReadBytes(envLen);
+            if (protectedKey.Length != keyLen || envelope.Length != envLen)
+            {
+                return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache file was truncated.");
+            }
+
+            byte[] plainKey = Unprotect(protectedKey);
+            if (plainKey.Length != 32)
+            {
+                CryptographicOperations.ZeroMemory(plainKey);
+                return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Decrypted offline cache key has invalid length.");
+            }
+            return new CacheLoadResult(CacheLoadStatus.Ok, Key32: plainKey, Envelope: envelope);
+        }
+        catch (CryptographicException)
+        {
+            return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: "Offline cache could not be decrypted for this Windows user.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new CacheLoadResult(CacheLoadStatus.Corrupt, Error: $"Unable to read offline cache: {ex.Message}");
+        }
     }
 
     public void Forget(string cacheId)

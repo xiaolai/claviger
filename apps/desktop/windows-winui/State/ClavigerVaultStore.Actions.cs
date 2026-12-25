@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
-using Windows.ApplicationModel.DataTransfer;
+using Claviger.WinUI.Interop;
 
 namespace Claviger.WinUI.State;
 
@@ -9,6 +9,7 @@ public sealed partial class ClavigerVaultStore
     public async Task InitializeAsync(string? route, string? theme, string? locale, string? fixture)
     {
         IsBusy = true;
+        EnsureClipboardTracking();
         try
         {
             var snap = await _kernel.OpenAsync(locale);
@@ -73,9 +74,23 @@ public sealed partial class ClavigerVaultStore
                 return;
             }
             if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
-            if (rememberOffline) await SealOfflineCacheAsync(server.Trim(), email.Trim());
-            ShowNotice("Vault unlocked.");
+            string notice = "Vault unlocked.";
+            bool isWarn = false;
+            if (rememberOffline)
+            {
+                var (saved, err) = await SealOfflineCacheAsync(server.Trim(), email.Trim());
+                if (!saved)
+                {
+                    notice = $"Vault unlocked, but offline cache could not be saved: {err}";
+                    isWarn = true;
+                }
+            }
+            ShowNotice(notice, isError: isWarn);
             await RefreshTotpAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowNotice($"Sign-in error: {ex.Message}", isError: true);
         }
         finally { IsBusy = false; }
     }
@@ -88,8 +103,17 @@ public sealed partial class ClavigerVaultStore
             var idRes = await _kernel.DispatchAsync(new JsonObject { ["op"] = "cache_id", ["server"] = server, ["email"] = email });
             string? cacheId = idRes["cache_id"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(cacheId)) { ShowNotice("Enter valid server and email.", isError: true); return; }
-            var blob = _dpapi.TryLoad(cacheId);
-            if (blob is null) { ShowNotice("No offline cache found on this device.", isError: true); return; }
+            var loaded = _dpapi.TryLoad(cacheId);
+            if (loaded.Status == CacheLoadStatus.Missing)
+            {
+                ShowNotice("No offline cache found on this device.", isError: true);
+                return;
+            }
+            if (loaded.Status != CacheLoadStatus.Ok || loaded.Key32 is null || loaded.Envelope is null)
+            {
+                ShowNotice(loaded.Error ?? "Offline cache is corrupted.", isError: true);
+                return;
+            }
             try
             {
                 var res = await _kernel.DispatchAsync(new JsonObject
@@ -98,8 +122,8 @@ public sealed partial class ClavigerVaultStore
                     ["server"] = server,
                     ["email"] = email,
                     ["password"] = password,
-                    ["key_b64"] = Convert.ToBase64String(blob.Value.Key32),
-                    ["envelope_b64"] = Convert.ToBase64String(blob.Value.Envelope),
+                    ["key_b64"] = Convert.ToBase64String(loaded.Key32),
+                    ["envelope_b64"] = Convert.ToBase64String(loaded.Envelope),
                 });
                 if (res["ok"]?.GetValue<bool>() != true)
                 {
@@ -108,11 +132,16 @@ public sealed partial class ClavigerVaultStore
                 }
                 if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
                 ShowNotice("Offline cache unlocked.");
+                await RefreshTotpAsync();
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(blob.Value.Key32);
+                CryptographicOperations.ZeroMemory(loaded.Key32);
             }
+        }
+        catch (Exception ex)
+        {
+            ShowNotice($"Offline unlock error: {ex.Message}", isError: true);
         }
         finally { IsBusy = false; }
     }
@@ -120,32 +149,64 @@ public sealed partial class ClavigerVaultStore
     public async Task UnlockWithHelloAsync(string server, string email, string password)
     {
         if (!BiometricUnlockEnabled) { ShowNotice("Windows Hello unlock is disabled in Settings.", isError: true); return; }
+        if (string.IsNullOrEmpty(password)) { ShowNotice("Enter your master password to decrypt the offline cache after Windows Hello verification.", isError: true); return; }
         if (!await _hello.IsAvailableAsync()) { ShowNotice("Windows Hello is unavailable on this device.", isError: true); return; }
-        if (!await _hello.VerifyAsync("Unlock Claviger vault")) return;
+        var (verified, error) = await _hello.VerifyForWindowAsync(OwnerHwnd, "Unlock Claviger vault");
+        if (!verified)
+        {
+            ShowNotice(error ?? "Windows Hello verification failed.", isError: true);
+            return;
+        }
         await UnlockOfflineAsync(server, email, password);
     }
 
-    private async Task SealOfflineCacheAsync(string server, string email)
+    private async Task<(bool Ok, string? Error)> SealOfflineCacheAsync(string server, string email)
     {
-        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "seal_cache", ["server"] = server, ["email"] = email });
-        if (res["ok"]?.GetValue<bool>() != true) return;
-        string? cacheId = res["cache_id"]?.GetValue<string>();
-        string? keyB64 = res["key_b64"]?.GetValue<string>();
-        string? envB64 = res["envelope_b64"]?.GetValue<string>();
-        if (cacheId is null || keyB64 is null || envB64 is null) return;
-        byte[] key = Convert.FromBase64String(keyB64);
-        try { _dpapi.Save(cacheId, key, Convert.FromBase64String(envB64)); }
-        finally { CryptographicOperations.ZeroMemory(key); }
+        try
+        {
+            var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "seal_cache", ["server"] = server, ["email"] = email });
+            if (res["ok"]?.GetValue<bool>() != true)
+            {
+                return (false, res["error"]?.GetValue<string>() ?? "kernel rejected seal_cache");
+            }
+            string? cacheId = res["cache_id"]?.GetValue<string>();
+            string? keyB64 = res["key_b64"]?.GetValue<string>();
+            string? envB64 = res["envelope_b64"]?.GetValue<string>();
+            if (cacheId is null || keyB64 is null || envB64 is null)
+            {
+                return (false, "missing offline cache payload");
+            }
+            byte[] key = Convert.FromBase64String(keyB64);
+            try
+            {
+                _dpapi.Save(cacheId, key, Convert.FromBase64String(envB64));
+                return (true, null);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key);
+            }
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
     }
 
     public async Task LockAsync()
     {
         RevealedSecret = "";
         IsSecretRevealed = false;
-        TotpCode = "— — —  — — —";
+        GeneratedValue = "";
+        GeneratedEntropyBits = 0;
+        SearchQuery = "";
+        TypeFilter = 0;
+        FolderFilter = 0;
+        ClearTotpState();
         var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "lock" });
         if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
-        ClearClipboardNow();
+        ClearClipboardIfOwned(_ownedSecretGeneration);
+        SessionCleared?.Invoke();
     }
 
     public async Task SyncAsync()
@@ -168,8 +229,14 @@ public sealed partial class ClavigerVaultStore
     public async Task NavigateAsync(string route)
     {
         var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "set_route", ["route"] = route });
+        if (res["ok"]?.GetValue<bool>() != true)
+        {
+            ShowNotice(res["error"]?.GetValue<string>() ?? "Navigation failed.", isError: true);
+            return;
+        }
         if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
         if (route is "item-detail" or "vault") await RefreshTotpAsync();
+        else if (route == "generator" && string.IsNullOrEmpty(GeneratedValue)) await GeneratePasswordAsync();
     }
 
     public async Task SearchAsync(string query)
@@ -182,6 +249,7 @@ public sealed partial class ClavigerVaultStore
     public async Task SetFilterAsync(int typeFilter, int folderFilter = 0, int folderIndex = 0)
     {
         TypeFilter = typeFilter;
+        FolderFilter = folderFilter;
         var res = await _kernel.DispatchAsync(new JsonObject
         {
             ["op"] = "filter",
@@ -192,19 +260,26 @@ public sealed partial class ClavigerVaultStore
         if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
     }
 
-    public async Task SelectItemAsync(VaultItemSummary? item, bool openDetail = false)
+    public async Task<bool> SelectItemAsync(VaultItemSummary? item, bool openDetail = false)
     {
-        if (item is null) return;
+        if (item is null) return false;
         RevealedSecret = "";
         IsSecretRevealed = false;
+        ClearTotpState();
         var res = await _kernel.DispatchAsync(new JsonObject
         {
             ["op"] = "select_item",
             ["index"] = item.Index,
             ["open_detail"] = openDetail,
         });
+        if (res["ok"]?.GetValue<bool>() != true)
+        {
+            ShowNotice(res["error"]?.GetValue<string>() ?? "Unable to select item.", isError: true);
+            return false;
+        }
         if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
         await RefreshTotpAsync();
+        return true;
     }
 
     public async Task ToggleRevealSecretAsync()
@@ -217,126 +292,30 @@ public sealed partial class ClavigerVaultStore
             RevealedSecret = res["value"]?.GetValue<string>() ?? "";
             IsSecretRevealed = true;
         }
+        else
+        {
+            ShowNotice(res["error"]?.GetValue<string>() ?? "Unable to reveal password.", isError: true);
+        }
     }
 
     public async Task RefreshTotpAsync()
     {
         if (IsLocked || SelectedItem is null || !SelectedItem.HasTotp)
         {
-            TotpCode = "— — —  — — —";
+            ClearTotpState();
             return;
         }
         var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "totp_code", ["index"] = SelectedItem.Index });
-        if (res["ok"]?.GetValue<bool>() == true)
+        if (res["ok"]?.GetValue<bool>() == true && res["code"]?.GetValue<string>() is string code && !string.IsNullOrWhiteSpace(code))
         {
-            TotpCode = res["code"]?.GetValue<string>() ?? "— — —  — — —";
+            TotpCode = code;
             TotpPeriodSeconds = Math.Max(15, res["period_seconds"]?.GetValue<int>() ?? 30);
             TotpRemainingSeconds = Math.Clamp(res["remaining_seconds"]?.GetValue<int>() ?? 0, 0, TotpPeriodSeconds);
             TotpProgress = (double)TotpRemainingSeconds / TotpPeriodSeconds;
         }
-    }
-
-    public async Task CopyFieldAsync(string field)
-    {
-        if (SelectedItem is null) return;
-        string? value = field == "totp" ? (SelectedItem.HasTotp ? TotpCode.Replace(" ", "") : null) : null;
-        if (value is null)
-        {
-            var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "reveal_field", ["index"] = SelectedItem.Index, ["field"] = field });
-            if (res["ok"]?.GetValue<bool>() != true) { ShowNotice("Unable to copy field.", isError: true); return; }
-            value = res["value"]?.GetValue<string>();
-        }
-        if (!string.IsNullOrEmpty(value))
-        {
-            CopyProtected(value, isSecret: field != "username");
-            ShowNotice(field == "username" ? "Username copied." : $"Copied to clipboard (clears in {ClipboardClearSeconds}s).");
-        }
-    }
-
-    public void CopyProtected(string text, bool isSecret)
-    {
-        Action copyAction = () =>
-        {
-            var pkg = new DataPackage();
-            pkg.SetText(text);
-            var opts = new ClipboardContentOptions
-            {
-                IsAllowedInHistory = !isSecret,
-                IsRoamable = !isSecret,
-            };
-            Clipboard.SetContentWithOptions(pkg, opts);
-        };
-        if (UiDispatcher is not null && !UiDispatcher.HasThreadAccess) UiDispatcher.TryEnqueue(() => copyAction());
-        else copyAction();
-        if (isSecret && ClipboardClearSeconds > 0)
-        {
-            _ = Task.Delay(TimeSpan.FromSeconds(ClipboardClearSeconds)).ContinueWith(_ => ClearClipboardNow());
-        }
-    }
-
-    private void ClearClipboardNow()
-    {
-        if (UiDispatcher is not null && !UiDispatcher.HasThreadAccess)
-        {
-            UiDispatcher.TryEnqueue(() => { try { Clipboard.Clear(); } catch { } });
-        }
         else
         {
-            try { Clipboard.Clear(); } catch { }
+            ClearTotpState();
         }
-    }
-
-    public async Task GeneratePasswordAsync()
-    {
-        var res = await _kernel.DispatchAsync(new JsonObject
-        {
-            ["op"] = "generate_password",
-            ["length"] = PasswordLength,
-            ["uppercase"] = IncludeUppercase,
-            ["lowercase"] = IncludeLowercase,
-            ["digits"] = IncludeDigits,
-            ["symbols"] = IncludeSymbols,
-        });
-        if (res["ok"]?.GetValue<bool>() == true)
-        {
-            GeneratedValue = res["value"]?.GetValue<string>() ?? "";
-            GeneratedEntropyBits = res["entropy_bits"]?.GetValue<int>() ?? 0;
-        }
-    }
-
-    public async Task GeneratePassphraseAsync()
-    {
-        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "generate_passphrase", ["word_count"] = PassphraseWords });
-        if (res["ok"]?.GetValue<bool>() == true)
-        {
-            GeneratedValue = res["value"]?.GetValue<string>() ?? "";
-            GeneratedEntropyBits = res["entropy_bits"]?.GetValue<int>() ?? 0;
-        }
-    }
-
-    public async Task ResolveConflictAsync(string action)
-    {
-        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "resolve_conflict", ["action"] = action });
-        if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
-        ShowNotice($"Conflict resolved ({action}).");
-    }
-
-    public async Task UpdateSettingsAsync(JsonObject patch)
-    {
-        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "settings_set", ["settings"] = patch });
-        if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
-        if (patch["theme_preference"]?.GetValue<string>() is string t) ThemeRequested?.Invoke(t);
-    }
-
-    public async Task SetLocaleAsync(string locale)
-    {
-        var res = await _kernel.DispatchAsync(new JsonObject { ["op"] = "set_locale", ["locale"] = locale });
-        if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
-    }
-
-    public void SetCaptureProtection(bool enabled)
-    {
-        CaptureProtectionEnabled = enabled;
-        CaptureProtectionChanged?.Invoke(enabled);
     }
 }

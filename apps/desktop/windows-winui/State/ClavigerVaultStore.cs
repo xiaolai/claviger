@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Claviger.WinUI.Interop;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -29,7 +30,28 @@ public sealed class VaultItemSummary
         _ => "\uE8D7",
     };
 
-    public string BadgeInitial => string.IsNullOrWhiteSpace(Title) ? "C" : Title.Trim()[..1].ToUpperInvariant();
+    public string BadgeInitial
+    {
+        get
+        {
+            string trimmed = Title.Trim();
+            if (trimmed.Length == 0) return "C";
+            return StringInfo.GetNextTextElement(trimmed, 0).ToUpperInvariant();
+        }
+    }
+
+    public bool ValueEquals(VaultItemSummary o) =>
+        Index == o.Index
+        && Title == o.Title
+        && Subtitle == o.Subtitle
+        && Kind == o.Kind
+        && Username == o.Username
+        && Notes == o.Notes
+        && Folder == o.Folder
+        && HasTotp == o.HasTotp
+        && PasskeyCount == o.PasskeyCount
+        && AttachmentCount == o.AttachmentCount
+        && Favorite == o.Favorite;
 }
 
 public sealed class ConflictFieldRow
@@ -69,20 +91,21 @@ public sealed partial class ClavigerVaultStore : ObservableObject
     [ObservableProperty] private string _searchQuery = "";
     [ObservableProperty] private int _itemCount;
     [ObservableProperty] private int _typeFilter;
+    [ObservableProperty] private int _folderFilter;
     [ObservableProperty] private VaultItemSummary? _selectedItem;
     [ObservableProperty] private string _statusBanner = "";
     [ObservableProperty] private bool _hasStatusBanner;
     [ObservableProperty] private bool _isErrorBanner;
     [ObservableProperty] private string _revealedSecret = "";
     [ObservableProperty] private bool _isSecretRevealed;
-    [ObservableProperty] private string _totpCode = "— — —  — — —";
-    [ObservableProperty] private int _totpRemainingSeconds = (int)SpinaDefaults.TotpPeriodSeconds;
+    [ObservableProperty] private string _totpCode = TotpPlaceholder;
+    [ObservableProperty] private int _totpRemainingSeconds;
     [ObservableProperty] private int _totpPeriodSeconds = (int)SpinaDefaults.TotpPeriodSeconds;
-    [ObservableProperty] private double _totpProgress = 1.0;
+    [ObservableProperty] private double _totpProgress;
     [ObservableProperty] private string _generatedValue = "";
     [ObservableProperty] private int _generatedEntropyBits;
     [ObservableProperty] private int _passwordLength = (int)SpinaDefaults.PasswordDefaultLength;
-    [ObservableProperty] private int _passphraseWords = (int)SpinaDefaults.PassphraseWordCount;
+    [ObservableProperty] private int _passphraseWords = Math.Clamp((int)SpinaDefaults.PassphraseWordCount, 4, 12);
     [ObservableProperty] private bool _includeSymbols = SpinaDefaults.PasswordIncludeSymbols;
     [ObservableProperty] private bool _includeUppercase = true;
     [ObservableProperty] private bool _includeLowercase = true;
@@ -102,16 +125,19 @@ public sealed partial class ClavigerVaultStore : ObservableObject
     [ObservableProperty] private bool _isRtl;
     [ObservableProperty] private bool _canGoBack;
 
-    public bool IsVaultEmpty => !IsLocked && Items.Count == 0;
+    public const string TotpPlaceholder = "— — —  — — —";
+
+    public bool IsVaultEmpty => !IsLocked && ItemCount == 0;
+    public bool IsFilterEmpty => !IsLocked && ItemCount > 0 && Items.Count == 0;
     public string ActiveRouteTitle => Route switch
     {
-        "locked" => "Locked",
-        "item-detail" => SelectedItem?.Title ?? "Item Detail",
-        "generator" => "Generator",
+        "locked" => Localizer.Get("lock", "Locked"),
+        "item-detail" => SelectedItem?.Title ?? Localizer.Get("app_title", "Item Detail"),
+        "generator" => Localizer.Get("generator_title", "Generator"),
         "settings" => "Settings",
-        "autofill" => "Quick Access",
+        "autofill" => Localizer.Get("quick_access_title", "Quick Access"),
         "sync-conflict" => "Sync Conflict",
-        _ => "All Items",
+        _ => Localizer.Get("all_items", "All Items"),
     };
 
     public ClavigerVaultStore(KernelClient kernel, DpapiCacheService dpapi, WindowsHelloService hello)
@@ -123,6 +149,9 @@ public sealed partial class ClavigerVaultStore : ObservableObject
 
     public event Action<string>? ThemeRequested;
     public event Action<bool>? CaptureProtectionChanged;
+    public event Action? SessionCleared;
+    public event Action? LocaleChanged;
+    public IntPtr OwnerHwnd { get; set; }
     public Microsoft.UI.Dispatching.DispatcherQueue? UiDispatcher { get; set; }
 
     private void ApplySnapshot(JsonObject snap)
@@ -131,12 +160,13 @@ public sealed partial class ClavigerVaultStore : ObservableObject
         IsLocked = snap["locked"]?.GetValue<bool>() ?? true;
         Route = snap["route"]?.GetValue<string>() ?? (IsLocked ? "locked" : "vault");
         CanGoBack = Route is "item-detail" or "generator" or "settings" or "sync-conflict";
-        Locale = snap["locale"]?.GetValue<string>() ?? Locale;
+        string nextLocale = snap["locale"]?.GetValue<string>() ?? Locale;
+        bool localeUpdated = !string.Equals(nextLocale, Locale, StringComparison.OrdinalIgnoreCase);
+        Locale = nextLocale;
+        Localizer.SetLocale(Locale);
         IsRtl = Locale.StartsWith("ar", StringComparison.OrdinalIgnoreCase) || Locale.StartsWith("he", StringComparison.OrdinalIgnoreCase);
         ItemCount = snap["item_count"]?.GetValue<int>() ?? 0;
         TotpPeriodSeconds = Math.Max(15, snap["totp_period_seconds"]?.GetValue<int>() ?? 30);
-        TotpRemainingSeconds = Math.Clamp(snap["totp_remaining_seconds"]?.GetValue<int>() ?? TotpPeriodSeconds, 0, TotpPeriodSeconds);
-        TotpProgress = (double)TotpRemainingSeconds / TotpPeriodSeconds;
 
         if (snap["settings"] is JsonObject settings)
         {
@@ -177,7 +207,7 @@ public sealed partial class ClavigerVaultStore : ObservableObject
         {
             for (int i = 0; i < incoming.Count; i++)
             {
-                if (Items[i].Index != incoming[i].Index || Items[i].Title != incoming[i].Title || Items[i].Subtitle != incoming[i].Subtitle || Items[i].Favorite != incoming[i].Favorite)
+                if (!Items[i].ValueEquals(incoming[i]))
                 {
                     itemsChanged = true;
                     break;
@@ -206,7 +236,7 @@ public sealed partial class ClavigerVaultStore : ObservableObject
         }
 
         int? selIdx = snap["selected_index"]?.GetValue<int>();
-        SelectedItem = selIdx.HasValue ? Items.FirstOrDefault(i => i.Index == selIdx.Value) : Items.FirstOrDefault();
+        SelectedItem = selIdx.HasValue ? Items.FirstOrDefault(i => i.Index == selIdx.Value) : null;
 
         ConflictFields.Clear();
         if (snap["conflict"] is JsonObject conflict)
@@ -234,10 +264,27 @@ public sealed partial class ClavigerVaultStore : ObservableObject
         {
             HasConflict = false;
             ConflictTitle = "";
+            ConflictLocalRev = "";
+            ConflictRemoteRev = "";
         }
 
         OnPropertyChanged(nameof(IsVaultEmpty));
+        OnPropertyChanged(nameof(IsFilterEmpty));
         OnPropertyChanged(nameof(ActiveRouteTitle));
+        if (localeUpdated) LocaleChanged?.Invoke();
+    }
+
+    public void NotifyCaptureProtectionFailed()
+    {
+        CaptureProtectionEnabled = false;
+        ShowNotice("Screen-capture protection could not be applied on this window.", isError: true);
+    }
+
+    private void ClearTotpState()
+    {
+        TotpCode = TotpPlaceholder;
+        TotpRemainingSeconds = 0;
+        TotpProgress = 0;
     }
 
     private void ShowNotice(string message, bool isError = false)

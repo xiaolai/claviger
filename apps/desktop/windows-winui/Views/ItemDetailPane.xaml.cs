@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Claviger.WinUI.Interop;
 using Claviger.WinUI.State;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,6 +14,7 @@ public sealed partial class ItemDetailPane : UserControl
     public ItemDetailPane()
     {
         InitializeComponent();
+        Loaded += (_, _) => _totpTimer?.Start();
         Unloaded += (_, _) => _totpTimer?.Stop();
     }
 
@@ -20,6 +22,7 @@ public sealed partial class ItemDetailPane : UserControl
     {
         _store = store;
         _store.PropertyChanged += Store_PropertyChanged;
+        _store.LocaleChanged += Refresh;
         _totpTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _totpTimer.Tick += async (_, _) =>
         {
@@ -28,7 +31,7 @@ public sealed partial class ItemDetailPane : UserControl
                 await _store.RefreshTotpAsync();
             }
         };
-        _totpTimer.Start();
+        if (IsLoaded) _totpTimer.Start();
         Refresh();
     }
 
@@ -51,6 +54,17 @@ public sealed partial class ItemDetailPane : UserControl
         var item = _store.SelectedItem;
         if (item is null)
         {
+            // Wipe live visual tree text controls so revealed secrets never linger after deselection or lock.
+            BadgeText.Text = "";
+            ItemTitleText.Text = "";
+            ItemSubtitleText.Text = "";
+            UsernameText.Text = "";
+            PasswordText.Text = "";
+            TotpCodeText.Text = "";
+            TotpSecondsText.Text = "";
+            TotpRing.Value = 0;
+            NotesText.Text = "";
+            RevealToggle.IsChecked = false;
             EmptyDetailPanel.Visibility = Visibility.Visible;
             DetailScroll.Visibility = Visibility.Collapsed;
             return;
@@ -72,6 +86,21 @@ public sealed partial class ItemDetailPane : UserControl
         PasskeyCountText.Text = item.PasskeyCount == 1 ? "1 enrolled" : $"{item.PasskeyCount} enrolled";
         AttachmentCountText.Text = item.AttachmentCount == 1 ? "1 file" : $"{item.AttachmentCount} files";
         NotesText.Text = string.IsNullOrWhiteSpace(item.Notes) ? "No notes recorded." : item.Notes;
+
+        string copyUser = Localizer.Get("copy_username", "Copy username");
+        string copyPass = Localizer.Get("copy_password", "Copy password");
+        string copyTotp = Localizer.Get("copy_code", "Copy authenticator code");
+        string revealLbl = _store.IsSecretRevealed ? Localizer.Get("hide", "Hide") : Localizer.Get("reveal", "Reveal");
+        UsernameLabel.Text = Localizer.Get("username_label", "Username");
+        // Note: desktop `password_label` means "Master password" and `totp_label` means "Authenticator secret (TOTP)".
+        PasswordLabel.Text = "Password";
+        TotpLabel.Text = "One-time code (TOTP)";
+        NotesLabel.Text = Localizer.Get("notes_label", "Notes");
+        ToolTipService.SetToolTip(RevealToggle, revealLbl);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RevealToggle, revealLbl);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CopyUserBtn, copyUser);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CopyPassBtn, copyPass);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CopyTotpBtn, copyTotp);
     }
 
     private async void CopyUsername_Click(object sender, RoutedEventArgs e)

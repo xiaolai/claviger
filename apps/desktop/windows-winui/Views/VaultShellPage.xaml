@@ -12,44 +12,45 @@
                     PaneDisplayMode="Left"
                     OpenPaneLength="220"
                     SelectionChanged="NavView_SelectionChanged"
+                    ItemInvoked="NavView_ItemInvoked"
                     AutomationProperties.AutomationId="vault-nav-view">
         <NavigationView.MenuItems>
-            <NavigationViewItem Content="All Items" Tag="all" AccessKey="A" AutomationProperties.AutomationId="nav-all">
+            <NavigationViewItem x:Name="NavAll" Content="All Items" Tag="all" AccessKey="A" AutomationProperties.AutomationId="nav-all">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="Favorites" Tag="favorites" AutomationProperties.AutomationId="nav-favorites">
+            <NavigationViewItem x:Name="NavFavorites" Content="Favorites" Tag="favorites" AutomationProperties.AutomationId="nav-favorites">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE734;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItemSeparator />
-            <NavigationViewItem Content="Logins" Tag="type:1" AutomationProperties.AutomationId="nav-logins">
+            <NavigationViewItem x:Name="NavLogins" Content="Logins" Tag="type:1" AutomationProperties.AutomationId="nav-logins">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE8D7;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="Secure Notes" Tag="type:2" AutomationProperties.AutomationId="nav-notes">
+            <NavigationViewItem x:Name="NavNotes" Content="Secure Notes" Tag="type:2" AutomationProperties.AutomationId="nav-notes">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE70B;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="Cards" Tag="type:3" AutomationProperties.AutomationId="nav-cards">
+            <NavigationViewItem x:Name="NavCards" Content="Cards" Tag="type:3" AutomationProperties.AutomationId="nav-cards">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE8C7;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="Identities" Tag="type:4" AutomationProperties.AutomationId="nav-identities">
+            <NavigationViewItem x:Name="NavIdentities" Content="Identities" Tag="type:4" AutomationProperties.AutomationId="nav-identities">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE77B;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="SSH Keys" Tag="type:5" AutomationProperties.AutomationId="nav-ssh">
+            <NavigationViewItem x:Name="NavSsh" Content="SSH Keys" Tag="type:5" AutomationProperties.AutomationId="nav-ssh">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE756;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItemSeparator />
-            <NavigationViewItem Content="Generator" Tag="route:generator" AccessKey="G" AutomationProperties.AutomationId="generator-button">
+            <NavigationViewItem x:Name="NavGenerator" Content="Generator" Tag="route:generator" AccessKey="G" AutomationProperties.AutomationId="generator-button">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE8D4;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="Quick Access" Tag="action:quick-access" AutomationProperties.AutomationId="quick-access-button">
+            <NavigationViewItem x:Name="NavQuickAccess" Content="Quick Access" Tag="action:quick-access" SelectsOnInvoked="False" AutomationProperties.AutomationId="quick-access-button">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE721;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
         </NavigationView.MenuItems>
 
         <NavigationView.FooterMenuItems>
-            <NavigationViewItem Content="Sync" Tag="action:sync" AutomationProperties.AutomationId="nav-sync">
+            <NavigationViewItem x:Name="NavSync" Content="Sync" Tag="action:sync" SelectsOnInvoked="False" AutomationProperties.AutomationId="nav-sync">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="Lock Vault" Tag="action:lock" AutomationProperties.AutomationId="nav-lock">
+            <NavigationViewItem x:Name="NavLock" Content="Lock Vault" Tag="action:lock" SelectsOnInvoked="False" AutomationProperties.AutomationId="nav-lock">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE72E;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
         </NavigationView.FooterMenuItems>
@@ -69,6 +70,7 @@
                                    Style="{StaticResource BodyStrongTextBlockStyle}"
                                    VerticalAlignment="Center" />
                         <Button Grid.Column="1"
+                                x:Name="ListSyncButton"
                                 Click="SyncButton_Click"
                                 AutomationProperties.AutomationId="vault-sync-button"
                                 AutomationProperties.Name="Sync vault"
@@ -81,6 +83,8 @@
                               Grid.Row="1"
                               Padding="6,0,6,12"
                               SelectionMode="Single"
+                              IsItemClickEnabled="True"
+                              ItemClick="VaultListView_ItemClick"
                               SelectionChanged="VaultListView_SelectionChanged"
                               AutomationProperties.AutomationId="vault-items-list">
                         <ListView.ItemContainerStyle>
@@ -132,13 +136,15 @@
                                 Spacing="10"
                                 Padding="24">
                         <FontIcon Glyph="&#xE72E;" FontSize="32" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Text="No items yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
-                        <TextBlock Text="Add a login or import from 1Password, Bitwarden, or CSV."
+                        <TextBlock x:Name="EmptyTitleText" Text="No items yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="EmptySubtitleText"
+                                   Text="Add a login or import from 1Password, Bitwarden, or CSV."
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    TextAlignment="Center" />
-                        <Button Content="Open Generator"
+                        <Button x:Name="EmptyCtaButton"
+                                Content="Open Generator"
                                 Style="{StaticResource AccentButtonStyle}"
                                 HorizontalAlignment="Center"
                                 Click="EmptyCta_Click"

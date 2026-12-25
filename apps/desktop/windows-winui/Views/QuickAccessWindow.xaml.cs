@@ -10,6 +10,7 @@ namespace Claviger.WinUI.Views;
 
 /// <summary>
 /// Compact transient DesktopAcrylic lookup window (never used for main scrolling content).
+/// Copies strictly by the chosen item's index and closes only after clipboard write succeeds.
 /// </summary>
 public sealed partial class QuickAccessWindow : Window
 {
@@ -31,13 +32,8 @@ public sealed partial class QuickAccessWindow : Window
             _ => ElementTheme.Default,
         };
         QuickRoot.RequestedTheme = elTheme;
-        if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
-        {
-            bool dark = elTheme == ElementTheme.Dark;
-            AppWindow.TitleBar.ButtonForegroundColor = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
-            AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
-            AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
-        }
+        QuickRoot.ActualThemeChanged += (_, _) => UpdateCaptionColors();
+        UpdateCaptionColors();
 
         IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         uint dpi = GetDpiForWindow(hwnd);
@@ -46,6 +42,15 @@ public sealed partial class QuickAccessWindow : Window
 
         QuickList.ItemsSource = _store.Items;
         Activated += (_, _) => QuickSearchBox.Focus(FocusState.Programmatic);
+    }
+
+    private void UpdateCaptionColors()
+    {
+        if (!Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported()) return;
+        bool dark = QuickRoot.ActualTheme == ElementTheme.Dark;
+        AppWindow.TitleBar.ButtonForegroundColor = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
     }
 
     private async void QuickSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -60,9 +65,10 @@ public sealed partial class QuickAccessWindow : Window
     {
         if (_store.Items.FirstOrDefault() is VaultItemSummary first)
         {
-            await _store.SelectItemAsync(first);
-            await _store.CopyFieldAsync("password");
-            Close();
+            if (await _store.CopyFieldForItemAsync(first.Index, "password"))
+            {
+                Close();
+            }
         }
     }
 
@@ -70,9 +76,10 @@ public sealed partial class QuickAccessWindow : Window
     {
         if (e.ClickedItem is VaultItemSummary summary)
         {
-            await _store.SelectItemAsync(summary);
-            await _store.CopyFieldAsync("password");
-            Close();
+            if (await _store.CopyFieldForItemAsync(summary.Index, "password"))
+            {
+                Close();
+            }
         }
     }
 

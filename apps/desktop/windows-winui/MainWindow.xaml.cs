@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using Claviger.WinUI.Interop;
 using Claviger.WinUI.State;
 using Claviger.WinUI.Views;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -48,7 +49,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 
+        IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        Store.OwnerHwnd = hwnd;
+
+        RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtonColors();
         if (!string.IsNullOrWhiteSpace(initialTheme)) ApplyTheme(initialTheme);
+        else UpdateCaptionButtonColors();
         SizeWindowInDips(1280, 840);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -62,12 +68,14 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         Store.PropertyChanged += Store_PropertyChanged;
         Store.ThemeRequested += ApplyTheme;
         Store.CaptureProtectionChanged += ApplyCaptureProtection;
+        Store.LocaleChanged += ApplyLocalization;
 
         Closed += (_, _) =>
         {
             Store.PropertyChanged -= Store_PropertyChanged;
             Store.ThemeRequested -= ApplyTheme;
             Store.CaptureProtectionChanged -= ApplyCaptureProtection;
+            Store.LocaleChanged -= ApplyLocalization;
             _quickAccess?.Close();
             App.Kernel.Dispose();
         };
@@ -75,6 +83,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         RootGrid.Loaded += async (_, _) =>
         {
             await Store.InitializeAsync(initialRoute, initialTheme, initialLocale, fixtureMode);
+            ApplyLocalization();
             SyncViewVisibility();
             if (string.Equals(initialRoute, "autofill", StringComparison.OrdinalIgnoreCase))
             {
@@ -86,6 +95,14 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
                 Close();
             }
         };
+    }
+
+    private void ApplyLocalization()
+    {
+        string prompt = Localizer.Get("search_placeholder", "Search vault... (Ctrl+K)");
+        TitleSearchBox.PlaceholderText = prompt;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TitleSearchBox, prompt);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPaneToggleVisible)));
     }
 
     private void SizeWindowInDips(double dipWidth, double dipHeight)
@@ -120,23 +137,30 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             _ => ElementTheme.Default,
         };
         RootGrid.RequestedTheme = elTheme;
-        if (AppWindowTitleBar.IsCustomizationSupported())
-        {
-            bool dark = elTheme == ElementTheme.Dark;
-            AppWindow.TitleBar.ButtonForegroundColor = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
-            AppWindow.TitleBar.ButtonHoverForegroundColor = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
-            AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
-            AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
-            AppWindow.TitleBar.ButtonInactiveForegroundColor = dark
-                ? Windows.UI.Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)
-                : Windows.UI.Color.FromArgb(0x99, 0x00, 0x00, 0x00);
-        }
+        UpdateCaptionButtonColors();
+    }
+
+    private void UpdateCaptionButtonColors()
+    {
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        bool dark = RootGrid.ActualTheme == ElementTheme.Dark;
+        AppWindow.TitleBar.ButtonForegroundColor = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        AppWindow.TitleBar.ButtonHoverForegroundColor = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveForegroundColor = dark
+            ? Windows.UI.Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)
+            : Windows.UI.Color.FromArgb(0x99, 0x00, 0x00, 0x00);
     }
 
     private void ApplyCaptureProtection(bool enabled)
     {
         IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        SetWindowDisplayAffinity(hwnd, enabled ? WdaExcludeFromCapture : WdaNone);
+        bool ok = SetWindowDisplayAffinity(hwnd, enabled ? WdaExcludeFromCapture : WdaNone);
+        if (enabled && !ok)
+        {
+            Store.NotifyCaptureProtectionFailed();
+        }
     }
 
     private void Store_PropertyChanged(object? sender, PropertyChangedEventArgs e)

@@ -8,14 +8,14 @@ verifiers:
     command: "node scripts/verify-parity.mjs --wave all"
     timeout_sec: 300
     nightly: true
-  # Deferred until pre-existing secret_patterns.json hits (18 hits across legacy
-  # apple/web/android/tests) are triaged, then promote to always_required:
-  # spina_check:
-  #   repo: "."
-  #   runner: "local"
-  #   command: "spina check --mode dev --json"
-  #   timeout_sec: 120
-  #   nightly: true
+  # Deferred full spina_check until 18 pre-existing secret_patterns.json hits across legacy
+  # apple/web/android/tests are triaged. Enforce the other 4 Spina invariants right now:
+  spina_invariants_non_secret:
+    repo: "."
+    runner: "local"
+    command: "python3 -c \"import json,subprocess,sys; p=subprocess.run(['spina','check','--mode','dev','--json'],capture_output=True,text=True); d=json.loads(p.stdout or '{}'); invs=d.get('invariants',{}); req=('INV_SPINA_CLEAN_GEN','INV_ONE_OWNER_RATCHET','INV_RT_AND_WIRING_ISOLATION','INV_ADAPTIVE_NO_DEVICE_HARDCODE'); bad={k:invs.get(k,{}).get('ok') for k in req if invs.get(k,{}).get('ok') is not True}; sys.exit(0 if not bad else (print('FAIL',bad,{k:invs.get(k,{}).get('errors') for k in bad}) or 1))\""
+    timeout_sec: 120
+    nightly: true
   spina_gen_check:
     repo: "."
     runner: "local"
@@ -59,6 +59,7 @@ rules:
       - "core/**"
       - "contracts/**"
       - "contracts/rattle-traces.json"
+      - "generated/**"
       - "spina.toml"
       - "spina.lock"
       - "spina.ratchet.json"
@@ -66,6 +67,7 @@ rules:
     verifiers:
       - parity
       - spina_gen_check
+      - spina_invariants_non_secret
       - differential_replay
       - mutation_assurance
   - name: windows-winui
@@ -75,6 +77,7 @@ rules:
     verifiers:
       - parity
       - spina_gen_check
+      - spina_invariants_non_secret
       - windows_ui_audit
       - ux_atlas
   - name: apps-and-extensions
@@ -84,4 +87,5 @@ rules:
     verifiers:
       - parity
       - spina_gen_check
+      - spina_invariants_non_secret
       - ux_atlas
