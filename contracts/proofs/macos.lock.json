@@ -169,7 +169,7 @@
       "test_sha256": "8b6cf209bab87aafac0d5cd9023d227cef76087bfda163dca38c40fdd34f774c"
     },
     "SEC-GENERATOR": {
-      "evidence_sha256": "7b959c7e003ebaaa52965db2d54487a498983a9486800119219cb5e93b61c53d",
+      "evidence_sha256": "8af9e9a7d2255b7c1eef216bbf0091e128cdf08044225c38e01731c2884f94a3",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/PasswordOptions.swift#PasswordOptions",
       "obligation": "required",
       "result": "pass",
