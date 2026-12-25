@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "settings": {
+    "auto_lock_minutes": { "owner": "core", "type": "int", "default": 15, "minimum": 0, "maximum": 1440 },
+    "clipboard_clear_seconds": { "owner": "core", "type": "int", "default": 30, "minimum": 0, "maximum": 300 },
+    "secret_reveal_seconds": { "owner": "core", "type": "int", "default": 15, "minimum": 5, "maximum": 120 },
+    "lock_on_fold": { "owner": "core", "type": "bool", "default": true },
+    "totp_period_seconds": { "owner": "core", "type": "int", "default": 30, "minimum": 15, "maximum": 120 },
+    "password_default_length": { "owner": "core", "type": "int", "default": 20, "minimum": 8, "maximum": 128 },
+    "password_include_symbols": { "owner": "core", "type": "bool", "default": true },
+    "passphrase_word_count": { "owner": "core", "type": "int", "default": 5, "minimum": 3, "maximum": 12 },
+    "health_weak_threshold": { "owner": "core", "type": "int", "default": 12, "minimum": 8, "maximum": 64 },
+    "sync_interval_seconds": { "owner": "core", "type": "int", "default": 300, "minimum": 30, "maximum": 3600 },
+    "quick_access_enabled": { "owner": "shell", "type": "bool", "default": true },
+    "theme_preference": { "owner": "shell", "type": "string", "default": "system", "enum": ["system", "light", "dark"] },
+    "locale_override": { "owner": "shell", "type": "string", "default": "system" },
+    "compact_density_enabled": { "owner": "shell", "type": "bool", "default": false },
+    "biometric_unlock_enabled": { "owner": "shell", "type": "bool", "default": true },
+    "pin_unlock_enabled": { "owner": "shell", "type": "bool", "default": false },
+    "window_start_minimized": { "owner": "shell", "type": "bool", "default": false },
+    "ssh_agent_enabled": { "owner": "shell", "type": "bool", "default": false }
+  }
+}

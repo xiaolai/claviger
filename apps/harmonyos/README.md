@@ -26,6 +26,6 @@ Native HarmonyOS NEXT client for **Claviger**, supporting **Phone**, **MatePad T
 
 ## Automated Verification
 ```bash
-node apps/harmonyos/scripts/verify-harmonyos.mjs
+node apps/harmonyos/scripts/check-harmonyos-contract.mjs
 cargo test --manifest-path core/ohos-napi/Cargo.toml
 ```

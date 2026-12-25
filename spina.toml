@@ -1,0 +1,41 @@
+schema_version = 1
+app_name = "claviger"
+archetype = "inproc"
+# Note: "harmony" joins `platforms` in Phase 3C when migrating existing handwritten
+# apps/harmonyos/entry/src/main/resources/{base,dark}/element/{color,string}.json.
+# [paths].harmony stays mapped so Spina guards still inspect apps/harmonyos/.
+platforms = ["macos", "ios", "android", "windows", "linux", "web"]
+
+[paths]
+apple = "apps/apple"
+android = "apps/android"
+harmony = "apps/harmonyos"
+windows = "apps/desktop/windows-winui"
+linux = "apps/desktop/linux"
+web = "apps/web"
+
+[core]
+bridge = "cabi-bytes"
+audio_rt = false
+
+[contracts]
+tokens = "dtcg"
+i18n = "json"
+schema = "json-lossless"
+
+[guards]
+ratchet_file = "spina.ratchet.json"
+leak_patterns_ref = "$LEGION13_ROOT/scripts/secret_patterns.json"
+
+[adaptive]
+enabled = true
+contract = "contracts/adaptive.json"
+compact_height_max = 480
+
+[viewports]
+macos = ["desktop_compact", "desktop_regular", "desktop_wide"]
+ios = ["cover_phone", "compact_phone", "duo_half_fold", "ipad_expanded"]
+android = ["cover_fold", "compact_phone", "medium_fold", "tabletop_fold", "tablet_wide"]
+windows = ["narrow_960", "regular_1280", "wide_1920"]
+linux = ["narrow_960", "regular_1280", "wide_1920"]
+web = ["mobile_390", "tablet_840", "desktop_1440"]

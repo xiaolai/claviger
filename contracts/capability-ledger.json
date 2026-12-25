@@ -115,7 +115,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -279,7 +279,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -427,7 +427,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -561,7 +561,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "PIN_MAX_ATTEMPTS"
             }
           ]
@@ -723,7 +723,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -881,7 +881,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -1021,7 +1021,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -1342,7 +1342,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -1494,7 +1494,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -1637,7 +1637,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -2360,7 +2360,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -2522,7 +2522,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -2668,7 +2668,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -2810,7 +2810,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -2942,7 +2942,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -3085,7 +3085,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -3216,7 +3216,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "ClipboardLeaseService"
             }
           ]
@@ -3343,7 +3343,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "autoLockMod"
             }
           ]
@@ -3575,13 +3575,13 @@
           "status": "verified",
           "anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "baseStrings"
             }
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "baseKeys"
             }
           ]
@@ -3714,7 +3714,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]
@@ -3859,7 +3859,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "autoFillAbility"
             }
           ]
@@ -3982,7 +3982,7 @@
           ],
           "test_anchors": [
             {
-              "file": "apps/harmonyos/scripts/verify-harmonyos.mjs",
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
               "symbol": "appMetadataRaw"
             }
           ]

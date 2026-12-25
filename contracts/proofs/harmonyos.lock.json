@@ -2,7 +2,7 @@
   "capabilities": {
     "I18N-22": {
       "evidence_sha256": "b38cb3f605631a59952efe5bc6bfacbe9e145dd94254fa325ef5d5343728c86e",
-      "evidence_signature": "required|verified|apps/harmonyos/scripts/verify-harmonyos.mjs#baseStrings",
+      "evidence_signature": "required|verified|apps/harmonyos/scripts/check-harmonyos-contract.mjs#baseStrings",
       "obligation": "required",
       "result": "pass",
       "status": "verified",

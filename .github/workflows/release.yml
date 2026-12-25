@@ -250,7 +250,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           scripts/build-web-vault.sh "$RUNNER_TEMP/web-vault"
           tar -C "$RUNNER_TEMP/web-vault" -czf "release-artifacts/claviger-web-vault-${VERSION}.tar.gz" .
-          node apps/harmonyos/scripts/verify-harmonyos.mjs
+          node apps/harmonyos/scripts/check-harmonyos-contract.mjs
           tar -czf "release-artifacts/claviger-harmonyos-${VERSION}-source.tar.gz" apps/harmonyos contracts/i18n-locales.json contracts/app-metadata.json
       - uses: actions/upload-artifact@v4
         with:
