@@ -13,6 +13,9 @@ wasm=$(CLAVIGER_NATIVE_TARGET=wasm32-unknown-unknown CLAVIGER_RUST_TARGET_DIR="$
 cp "$root/apps/web/index.html" "$root/apps/web/app.css" "$root/apps/web/app.js" \
   "$root/apps/web/i18n.js" "$root/apps/web/brand-icons.js" "$root/apps/web/local-vault.js" \
   "$root/apps/web/attachment-recovery.js" "$root/apps/web/nginx.conf.in" "$root/apps/web/render-nginx.py" "$work"
+mkdir -p "$work/generated"
+cp "$root/apps/web/generated/spina-tokens.generated.css" \
+  "$root/apps/web/generated/spina-adaptive.generated.css" "$work/generated/"
 mkdir -p "$work/locales"
 locale_files=(locales/en.json locales/zh-Hans.json locales/zh-Hant.json locales/ja.json
               locales/ko.json locales/de.json locales/fr.json locales/es.json
@@ -29,7 +32,9 @@ icons=(favicon.ico favicon.svg apple-touch-icon.png site.webmanifest
 (
     cd "$work"
     shasum -a 256 index.html app.css app.js i18n.js brand-icons.js local-vault.js claviger_web_crypto.js claviger_web_crypto_bg.wasm \
-        attachment-recovery.js nginx.conf.in render-nginx.py "${locale_files[@]}" "${icons[@]}" > manifest.sha256
+        attachment-recovery.js nginx.conf.in render-nginx.py \
+        generated/spina-tokens.generated.css generated/spina-adaptive.generated.css \
+        "${locale_files[@]}" "${icons[@]}" > manifest.sha256
 )
 mkdir -- "$output"
 cp -R "$work/." "$output/"
