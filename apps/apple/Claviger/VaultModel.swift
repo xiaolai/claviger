@@ -137,6 +137,18 @@ final class VaultModel {
     var archiveItemTarget: WorkspaceItemRef?
     var largeTypeItemTarget: WorkspaceItemRef?
     var activeBrowserTab: NativeMessagingActiveTab?
+    #if CLAVIGER_FIXTURE_BUILD
+    var fixtureRouteActive = false
+    var fixtureActiveRoute: FaberRoute.RouteID?
+    var fixtureColorScheme: ColorScheme?
+    var fixtureSyncConflictOpen = false
+    var fixtureAutoFillOpen = false
+    var fixtureAutoFillLocked = false
+    var fixtureAutoFillEmpty = false
+    var fixtureNarrowRequested = false
+    var fixtureRouteRequest = UUID()
+    private var fixtureDetailsByID = [UUID: ItemDetail]()
+    #endif
 
     var workspaceScope: VaultWorkspaceScope = .allVaults
     private(set) var mountedVaults: [MountedVaultDescriptor] = []
@@ -174,6 +186,9 @@ final class VaultModel {
     }
 
     func restore() async {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive { return }
+        #endif
         guard phase == .starting else { return }
         do {
             if let account = try await session.restore() {
@@ -644,6 +659,9 @@ final class VaultModel {
     }
 
     private func beginSync(userInitiated: Bool) -> Task<Void, Never>? {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive { return nil }
+        #endif
         guard phase == .open, !syncing, !pending else { return nil }
         if userInitiated {
             activity()
@@ -1823,6 +1841,23 @@ final class VaultModel {
     }
 
     func lock() {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            fixtureSyncConflictOpen = false
+            fixtureAutoFillOpen = false
+            generatorOpen = false
+            newItemOpen = false
+            detail = nil
+            selection = nil
+            code = nil
+            revealed.removeAll()
+            fixtureActiveRoute = .locked
+            phase = .locked
+            fixtureRouteRequest = UUID()
+            onPhaseChanged?(phase)
+            return
+        }
+        #endif
         guard phase == .open || pending || syncing else { return }
         let next: Phase = phase == .signedOut ? .signedOut : .locked
         resetPresentation(next: next)
@@ -1874,6 +1909,15 @@ final class VaultModel {
     }
 
     func ensureHealthReport(force: Bool = false) {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            let report = FaberRoute.SyntheticVault.healthReport()
+            cachedHealthReport = (vaultGeneration, report)
+            healthReportFailed = false
+            healthFindingsCount = report.totalFindingsCount
+            return
+        }
+        #endif
         guard phase == .open else { return }
         let generation = vaultGeneration
         if !force {
@@ -1929,6 +1973,15 @@ final class VaultModel {
     }
 
     func healthReport(for generation: Int) async throws -> VaultHealthReport {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            let report = FaberRoute.SyntheticVault.healthReport()
+            cachedHealthReport = (generation, report)
+            healthReportFailed = false
+            healthFindingsCount = report.totalFindingsCount
+            return report
+        }
+        #endif
         guard phase == .open, vaultGeneration == generation else { throw CancellationError() }
         if let cached = cachedHealthReport, cached.generation == generation {
             return cached.report
@@ -2047,6 +2100,11 @@ final class VaultModel {
 
     func omniSearch(_ request: OmniSearchRequest) -> OmniSearchResponse {
         guard phase == .open else { return .empty }
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            return FaberRoute.SyntheticVault.search(items: vault?.items ?? [], query: request.query)
+        }
+        #endif
         if let workspaceOmniSearch, !mountedVaultStore.isEmpty {
             return workspaceOmniSearch.search(request)
         }
@@ -2059,6 +2117,9 @@ final class VaultModel {
     }
 
     func recordSearchUse(itemID: UUID, vaultID: UUID? = nil, query: String = "") {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive { return }
+        #endif
         guard phase == .open else { return }
         let targetSession: VaultSession
         if let vaultID {
@@ -2188,6 +2249,26 @@ final class VaultModel {
     }
 
     func request(_ operation: ItemOperation, item: UUID, vaultID: UUID? = nil, useExplicitVaultID: Bool = false) {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            guard let itemDetail = fixtureDetailsByID[item] else { return }
+            switch operation {
+            case .showTOTP:
+                code = FaberRoute.SyntheticVault.totpCode
+            case .copyTOTP:
+                _ = copy(FaberRoute.SyntheticVault.totpCode.code, label: Self.copyLabel(for: operation))
+            case .reveal(let field):
+                if let val = itemDetail.fields.first(where: { $0.id == field })?.value {
+                    revealed[field] = val
+                }
+            case .copy(let field):
+                if let val = itemDetail.fields.first(where: { $0.id == field })?.value {
+                    _ = copy(val, label: Self.copyLabel(for: operation))
+                }
+            }
+            return
+        }
+        #endif
         let label = Self.copyLabel(for: operation)
         let idPrefix = Self.shortID(item)
         guard phase == .open else {
@@ -2446,6 +2527,14 @@ final class VaultModel {
     }
 
     private func reloadDetailSync(_ id: UUID, vaultID: UUID?) -> SelectionLoadOutcome<ItemDetail> {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            guard phase == .open, let itemDetail = fixtureDetailsByID[id] else { return .missing }
+            detailVaultID = nil
+            code = itemDetail.hasTOTP ? FaberRoute.SyntheticVault.totpCode : nil
+            return .loaded(itemDetail)
+        }
+        #endif
         let idPrefix = Self.shortID(id)
         guard phase == .open else {
             Self.logger.notice("reloadDetail stale id=\(idPrefix, privacy: .public)")
@@ -2878,6 +2967,12 @@ final class VaultModel {
 
     @discardableResult
     func handleIncomingURL(_ url: URL) -> Bool {
+        #if CLAVIGER_FIXTURE_BUILD
+        if let parsed = FaberRoute.parse(url) {
+            applyFixtureRoute(parsed)
+            return true
+        }
+        #endif
         guard let scheme = url.scheme?.lowercased(),
               scheme == "otpauth" || scheme == "apple-otpauth" else {
             return false
@@ -2892,6 +2987,122 @@ final class VaultModel {
         }
         return true
     }
+
+    #if CLAVIGER_FIXTURE_BUILD
+    func applyFixtureRoute(_ parsed: FaberRoute.ParsedRoute) {
+        revision &+= 1
+        fixtureRouteActive = true
+        fixtureActiveRoute = parsed.route
+        fixtureColorScheme = parsed.prefersDarkScheme.map { $0 ? .dark : .light }
+        fixtureNarrowRequested = parsed.fixture == .narrow
+        fixtureSyncConflictOpen = false
+        fixtureAutoFillOpen = false
+        fixtureAutoFillLocked = false
+        fixtureAutoFillEmpty = false
+        generatorOpen = false
+        newItemOpen = false
+        importWizardOpen = false
+        mountVaultSheetOpen = false
+        editItemTarget = nil
+        archiveItemTarget = nil
+        largeTypeItemTarget = nil
+        verification = nil
+        alert = nil
+        status = nil
+        pending = false
+        syncing = false
+        revealed.removeAll()
+        code = nil
+        server = FaberRoute.SyntheticVault.account.server
+        email = FaberRoute.SyntheticVault.account.email
+        isLocalVault = false
+        localVaultURL = nil
+        touchIDCanEnroll = false
+        touchIDEnrolled = false
+        touchIDHardwareAvailable = false
+        pinEnrolled = false
+        let isEmpty = parsed.fixture == .empty
+        let presentation = FaberRoute.SyntheticVault.presentation(empty: isEmpty)
+        fixtureDetailsByID = isEmpty ? [:] : FaberRoute.SyntheticVault.detailsByID
+
+        switch parsed.route {
+        case .locked:
+            vault = nil
+            detail = nil
+            selection = nil
+            phase = .locked
+        case .vault:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+        case .itemDetail:
+            vault = presentation
+            let target = FaberRoute.SyntheticVault.resolveDetail(itemID: parsed.itemID)
+            if !isEmpty {
+                fixtureDetailsByID[target.summary.id] = target
+                phase = .open
+                workspaceSelection = target.summary.workspaceKey
+                detailVaultID = nil
+                detail = target
+                code = target.hasTOTP ? FaberRoute.SyntheticVault.totpCode : nil
+            } else {
+                detail = nil
+                selection = nil
+                phase = .open
+            }
+        case .generator:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            generatorOpen = true
+        case .settings:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            openSettingsRequest = UUID()
+        case .syncConflict:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            fixtureSyncConflictOpen = true
+        case .autofill:
+            let locked = parsed.fixture == .locked
+            fixtureAutoFillLocked = locked
+            fixtureAutoFillEmpty = isEmpty
+            if locked {
+                vault = nil
+                detail = nil
+                selection = nil
+                phase = .locked
+            } else {
+                vault = presentation
+                detail = nil
+                selection = nil
+                phase = .open
+            }
+            fixtureAutoFillOpen = true
+        }
+        fixtureRouteRequest = UUID()
+        onPhaseChanged?(phase)
+    }
+
+    func completeFixtureUnlock() {
+        guard fixtureRouteActive else { return }
+        applyFixtureRoute(.init(route: .vault, fixture: .populated))
+    }
+
+    func resolveFixtureSyncConflictKeepLocal() {
+        guard fixtureRouteActive else { return }
+        fixtureSyncConflictOpen = false
+        fixtureActiveRoute = .vault
+        status = "Resolved conflict by keeping local revision."
+        fixtureRouteRequest = UUID()
+    }
+    #endif
 
     private func readable(_ error: Error) -> String {
         (error as? PilotError)?.errorDescription ?? L10n("common.generic_error")

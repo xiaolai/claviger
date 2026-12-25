@@ -151,6 +151,30 @@ struct VaultWindow: View {
             largeTypePayload = LargeTypePayload(title: L10n("item.field.password"), value: value)
         }
         #if CLAVIGER_FIXTURE_BUILD
+        .onChange(of: model.fixtureRouteRequest) {
+            if model.fixtureActiveRoute == .settings {
+                sidebar = .settings
+                sidebarSelection = .settings
+            } else if model.fixtureActiveRoute == .vault || model.fixtureActiveRoute == .itemDetail {
+                sidebar = .all
+                sidebarSelection = .all
+                search = ""
+                recomputeFilteredItems()
+            }
+            if model.fixtureNarrowRequested,
+               let mainWindow = NSApp.windows.first(where: { ClavigerAppDelegate.isMainVaultWindow($0) }) {
+                mainWindow.setContentSize(CGSize(
+                    width: ClavigerMetrics.Window.minLockedWidth,
+                    height: ClavigerMetrics.Window.minHeight
+                ))
+            }
+        }
+        .sheet(isPresented: $model.fixtureSyncConflictOpen) {
+            FixtureSyncConflictSheet(model: model)
+        }
+        .sheet(isPresented: $model.fixtureAutoFillOpen) {
+            FixtureAutoFillSheet(model: model)
+        }
         .onReceive(NotificationCenter.default.publisher(for: FixtureSoakNotification.setUIState)) { note in
             if let category = note.userInfo?["sidebar"] as? String {
                 switch category {
@@ -433,10 +457,16 @@ struct VaultWindow: View {
             HStack {
                 let primaryLabel = isLocalFlow ? (localCreating ? L10n("auth.local.create_button") : L10n("auth.local.open_button")) : (online ? L10n("auth.sign_in") : L10n("auth.unlock"))
                 let localDisabled = isLocalFlow && (selectedLocalURL == nil || (localCreating && password != confirmPassword))
+                #if CLAVIGER_FIXTURE_BUILD
+                let submitDisabled = model.fixtureRouteActive ? false : (model.pending || password.isEmpty || localDisabled)
+                #else
+                let submitDisabled = model.pending || password.isEmpty || localDisabled
+                #endif
                 Button(primaryLabel) { submit(online: online) }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.pending || password.isEmpty || localDisabled)
+                    .accessibilityIdentifier("unlock-submit-button")
+                    .disabled(submitDisabled)
                 if model.pending { ProgressView().controlSize(.small) }
                 Spacer()
                 if model.phase == .locked {
@@ -775,6 +805,7 @@ struct VaultWindow: View {
             .labelStyle(.iconOnly)
             .help(L10n("vault.toolbar.generator_shortcut"))
             .accessibilityLabel(L10n("vault.toolbar.generator"))
+            .accessibilityIdentifier("generator-button")
 
             Button(L10n("vault.toolbar.lock"), systemImage: "lock", action: model.lock)
                 .labelStyle(.iconOnly)
@@ -808,6 +839,13 @@ struct VaultWindow: View {
     }
 
     private func handleVaultAppear() {
+        #if CLAVIGER_FIXTURE_BUILD
+        if model.fixtureRouteActive, model.fixtureActiveRoute == .settings {
+            sidebar = .settings
+            sidebarSelection = .settings
+            return
+        }
+        #endif
         if filteredItems.isEmpty, !(model.vault?.items.isEmpty ?? true) {
             recomputeFilteredItems()
         }
@@ -1035,6 +1073,7 @@ struct VaultWindow: View {
                 Section {
                     Label(L10n("nav.settings"), systemImage: "gearshape")
                         .tag(SidebarDestination.settings)
+                        .accessibilityIdentifier("settings-button")
                 }
             }
             .listStyle(.sidebar)
@@ -1225,7 +1264,7 @@ struct VaultWindow: View {
                     omniSearchFilterBar
                 }
                 List(selection: $model.workspaceSelection) {
-                    ForEach(displayedItems, id: \.workspaceKey) { item in
+                    ForEach(Array(displayedItems.enumerated()), id: \.element.workspaceKey) { index, item in
                         let hit = omniHitsByRef[item.workspaceKey]
                         let hasReason = !item.reprompt
                             && hit?.matchReason != nil
@@ -1233,6 +1272,7 @@ struct VaultWindow: View {
                             && !(hit?.matchReason?.snippet.isEmpty ?? true)
                         ItemListRow(item: item, hit: hit)
                             .frame(height: hasReason ? ClavigerMetrics.Row.itemWithReasonMinHeight : ClavigerMetrics.Row.itemMinHeight)
+                            .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
                             .tag(item.workspaceKey)
                             .listRowSeparator(.hidden)
                             .listRowInsets(ClavigerMetrics.Row.listInsets)
@@ -1619,6 +1659,12 @@ struct VaultWindow: View {
     }
 
     private func submit(online: Bool) {
+        #if CLAVIGER_FIXTURE_BUILD
+        if model.fixtureRouteActive {
+            model.completeFixtureUnlock()
+            return
+        }
+        #endif
         guard !model.pending else { return }
         if VaultLockScreenPolicy.shouldInvokeTouchIDOnEmptyPasswordSubmit(
             passwordIsEmpty: password.isEmpty,
@@ -4270,3 +4316,119 @@ private struct VaultCopyToastView: View {
         .accessibilityLabel(message)
     }
 }
+
+#if CLAVIGER_FIXTURE_BUILD
+private struct FixtureSyncConflictSheet: View {
+    let model: VaultModel
+    private let conflict = FaberRoute.SyntheticVault.conflict
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Conflicting Item") {
+                    LabeledContent("Item", value: conflict.itemName)
+                    LabeledContent("Fields", value: conflict.fieldLabel)
+                }
+                Section("Local Revision") {
+                    Text(conflict.localRevision)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(conflict.localSummary)
+                        .font(.headline)
+                    Text(conflict.localValue)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Remote Revision") {
+                    Text(conflict.remoteRevision)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(conflict.remoteSummary)
+                        .font(.headline)
+                    Text(conflict.remoteValue)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Sync Conflict")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Use Remote") {
+                        model.fixtureSyncConflictOpen = false
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Keep Local") {
+                        model.resolveFixtureSyncConflictKeepLocal()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("conflict-keep-local-button")
+                }
+            }
+        }
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.compactMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.compactIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.generatorMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.generatorIdealHeight
+        )
+    }
+}
+
+private struct FixtureAutoFillSheet: View {
+    let model: VaultModel
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if model.fixtureAutoFillLocked {
+                    ContentUnavailableView(
+                        "Vault Locked",
+                        systemImage: "lock.fill",
+                        description: Text("Unlock Claviger to browse matching AutoFill credentials and passkeys.")
+                    )
+                } else if model.fixtureAutoFillEmpty {
+                    ContentUnavailableView(
+                        "No Matching Credentials",
+                        systemImage: "key.slash",
+                        description: Text("No saved logins or passkeys match this site.")
+                    )
+                } else {
+                    List(FaberRoute.SyntheticVault.autofillCandidates) { candidate in
+                        HStack(spacing: ClavigerMetrics.Spacing.md) {
+                            Image(systemName: candidate.hasPasskey ? "person.badge.key.fill" : "key.fill")
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
+                                Text(candidate.title)
+                                    .font(.headline)
+                                Text("\(candidate.username) · \(candidate.domain)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if candidate.hasTOTP {
+                                Text("OTP")
+                                    .font(ClavigerMetrics.Typography.captionCompactMedium)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("AutoFill & Passkeys")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        model.fixtureAutoFillOpen = false
+                    }
+                }
+            }
+        }
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.compactMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.compactIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.generatorMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.generatorIdealHeight
+        )
+    }
+}
+#endif

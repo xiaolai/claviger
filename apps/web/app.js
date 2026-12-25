@@ -30,8 +30,19 @@ const extensionBanner = document.querySelector("#extension-banner");
 const dismissExtensionBanner = document.querySelector("#dismiss-extension-banner");
 const status = document.querySelector("#status");
 const vault = document.querySelector("#vault");
-const securitySettingsButton = document.querySelector("#security-settings");
+const securitySettingsButton = document.querySelector("#settings-button");
 const securityDialog = document.querySelector("#security-dialog");
+const syncConflictDialog = document.querySelector("#sync-conflict-dialog");
+const syncConflictItem = document.querySelector("#sync-conflict-item");
+const syncConflictLocalMeta = document.querySelector("#sync-conflict-local-meta");
+const syncConflictLocalValue = document.querySelector("#sync-conflict-local-value");
+const syncConflictRemoteMeta = document.querySelector("#sync-conflict-remote-meta");
+const syncConflictRemoteValue = document.querySelector("#sync-conflict-remote-value");
+const conflictUseRemoteButton = document.querySelector("#conflict-use-remote-button");
+const conflictKeepLocalButton = document.querySelector("#conflict-keep-local-button");
+const autofillDialog = document.querySelector("#autofill-dialog");
+const autofillContent = document.querySelector("#autofill-content");
+const autofillClose = document.querySelector("#autofill-close");
 const autoLockSelect = document.querySelector("#auto-lock-timeout");
 const revealOnHoverCheckbox = document.querySelector("#reveal-on-hover");
 const headerLanguageSelect = document.querySelector("#header-language-select");
@@ -193,6 +204,11 @@ let lockGeneration = 0;
 let generatorHistory = [];
 let generatorTargetInput;
 let largeTypeValue = "";
+let fixtureVaultActive = false;
+let fixtureFolders = [];
+let fixtureDetailsById = new Map();
+let fixtureRoutePreset = null;
+let fixturePopstateBound = false;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ICON_PATHS = {
@@ -509,11 +525,14 @@ try {
 if (revealOnHoverCheckbox) revealOnHoverCheckbox.checked = revealOnHover;
 
 securitySettingsButton?.addEventListener("click", () => {
-  if (!openVault || request || securityDialog?.open) return;
+  if ((!openVault && !fixtureVaultActive) || request || securityDialog?.open) return;
   if (autoLockSelect) autoLockSelect.value = String(autoLockMs);
   if (revealOnHoverCheckbox) revealOnHoverCheckbox.checked = revealOnHover;
   populateLanguageSelect(securityLanguageSelect);
   if (appVersionLabel) appVersionLabel.textContent = t("security.versionLabel", { version: APP_VERSION });
+  if (fixtureVaultActive && isWebFixtureMode()) {
+    navigateToWebRoute("settings", null);
+  }
   securityDialog?.showModal();
 });
 
@@ -590,6 +609,13 @@ function lock() {
   proof.value = "";
   if (confirmDialog?.open) confirmDialog.close("cancel");
   if (securityDialog?.open) securityDialog.close();
+  if (syncConflictDialog?.open) syncConflictDialog.close();
+  if (autofillDialog?.open) autofillDialog.close();
+  fixtureVaultActive = false;
+  fixtureFolders = [];
+  fixtureDetailsById = new Map();
+  fixtureRoutePreset = null;
+  login?.removeAttribute("novalidate");
   closeLargeType();
   closeEditor();
   if (health.open) health.close();
@@ -1153,6 +1179,45 @@ function isLongOrMultilineSecret(field, revealedValue = "") {
 function shouldRevealSecretOnHover({ hidden, protectedItem, revealOnHover: allowHover, isLongSecret, pinnedRevealed }) {
   return Boolean(hidden && !protectedItem && allowHover && !isLongSecret && !pinnedRevealed);
 }
+
+const WEB_ROUTE_IDS = new Set([
+  "locked",
+  "vault",
+  "item-detail",
+  "generator",
+  "settings",
+  "sync-conflict",
+  "autofill",
+]);
+
+function isWebFixtureMode(win = globalThis) {
+  return Boolean(win && win.__CLAVIGER_FIXTURE_MODE__ === true);
+}
+
+function parseWebRoute(pathname, search = "") {
+  const rawPath = typeof pathname === "string" ? pathname : "";
+  const match = rawPath.match(/^\/route(?:\/([a-z-]+)(?:\/([^/]+))?)?\/?$/i);
+  if (!match) return null;
+  const route = (match[1] || "locked").toLowerCase();
+  if (!WEB_ROUTE_IDS.has(route)) return null;
+  const itemId = route === "item-detail" && match[2] ? decodeURIComponent(match[2]) : null;
+  let fixture = null;
+  if (typeof search === "string" && search.length > 0) {
+    try {
+      const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+      const rawFixture = params.get("fixture");
+      if (rawFixture) fixture = rawFixture.trim().toLowerCase();
+    } catch {}
+  }
+  return { route, itemId, fixture };
+}
+
+function buildWebRoutePath(route, itemId = null) {
+  if (route === "item-detail" && itemId) {
+    return `/route/item-detail/${encodeURIComponent(itemId)}`;
+  }
+  return `/route/${route}`;
+}
 // === CLAVIGER_WEB_PURE_HELPERS_END ===
 
 const routes = new Map([
@@ -1285,6 +1350,11 @@ function normalizeSync(data, email, tokenKey) {
 
 login.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (fixtureVaultActive && isWebFixtureMode()) {
+    navigateToWebRoute("vault", null);
+    applyFixtureWebRoute({ route: "vault", itemId: null, fixture: "populated" });
+    return;
+  }
   if (request) return;
   const email = login.querySelector("#email").value.trim().toLowerCase();
   const field = login.querySelector("#password");
@@ -2155,10 +2225,15 @@ function renderRows() {
 
   const current = visible.find(({ id }) => id === selected);
   if (selected && !current && !rawQuery) clearItemSelection();
-  for (const item of visible) {
+  visible.forEach((item, index) => {
     const hit = hitMeta.get(item.id);
     const row = add(rows, "li", "");
     const control = button(row, "", () => selectItem(item));
+    if (index === 0) {
+      control.id = "vault-first-item";
+      control.setAttribute("data-testid", "vault-first-item");
+      control.setAttribute("aria-label", "vault-first-item");
+    }
     const itemRow = add(control, "span", "");
     itemRow.className = "vault-item-row";
     const badge = add(itemRow, "span", "");
@@ -2195,7 +2270,7 @@ function renderRows() {
       reason.className = hit.match_reason.redacted ? "vault-item-reason redacted" : "vault-item-reason";
     }
     if (selected === item.id) control.setAttribute("aria-current", "true");
-  }
+  });
   if (!rows.children.length) {
     const isTrulyEmpty = summaries.length === 0
       && !rawQuery
@@ -2232,9 +2307,12 @@ function renderRows() {
 }
 
 function selectItem(item) {
-  if (!openVault || request) return;
+  if ((!openVault && !fixtureVaultActive) || request) return;
   selected = item.id;
-  if (typeof openVault.record_search_use === "function") {
+  if (fixtureVaultActive && isWebFixtureMode()) {
+    navigateToWebRoute("item-detail", item.id);
+  }
+  if (openVault && typeof openVault.record_search_use === "function") {
     try {
       openVault.record_search_use(item.id, search.value.trim(), Math.floor(Date.now() / 1000));
     } catch {}
@@ -2408,6 +2486,22 @@ if (generator) {
   const passphraseOptions = document.querySelector("#passphrase-options");
 
   function generateCandidate() {
+    if (fixtureVaultActive && !openVault) {
+      if (generatorMode.value === "passphrase") {
+        const count = Number.isFinite(words.valueAsNumber) ? Math.min(12, Math.max(4, Math.round(words.valueAsNumber))) : 6;
+        const sampleWords = ["amber", "beacon", "cedar", "delta", "ember", "frost", "grove", "harbor", "ivory", "juniper", "kite", "lantern"];
+        let parts = sampleWords.slice(0, count);
+        if (capitalize?.checked) {
+          parts = parts.map((part) => part[0].toUpperCase() + part.slice(1));
+        }
+        return parts.join(separator?.value ?? "-");
+      }
+      const targetLength = Number.isFinite(length.valueAsNumber)
+        ? Math.min(128, Math.max(8, Math.round(length.valueAsNumber)))
+        : 20;
+      const sample = "V8k!mP2#qR7$zL4@wX9%cT6&nB3*hF5";
+      return sample.repeat(Math.ceil(targetLength / sample.length)).slice(0, targetLength);
+    }
     if (generatorMode.value === "passphrase") {
       const count = Number.isFinite(words.valueAsNumber) ? Math.min(12, Math.max(4, Math.round(words.valueAsNumber))) : 6;
       let parts = make_passphrase(count).split("-");
@@ -2433,7 +2527,7 @@ if (generator) {
   }
 
   function runGenerator({ recordPrevious = true } = {}) {
-    if (!openVault || !generator.open) return;
+    if ((!openVault && !fixtureVaultActive) || !generator.open) return;
     const previous = generatedValue.value;
     try {
       const next = generateCandidate();
@@ -2461,7 +2555,7 @@ if (generator) {
   }
 
   function openGeneratorModal(targetInput) {
-    if (!openVault || request || generator.open) return;
+    if ((!openVault && !fixtureVaultActive) || request || generator.open) return;
     generatorTargetInput = targetInput;
     if (useGenerated) useGenerated.hidden = !targetInput;
     updateGeneratorMode({ regenerate: false });
@@ -2472,7 +2566,10 @@ if (generator) {
 
   openGeneratorForTarget = (targetInput) => openGeneratorModal(targetInput);
 
-  document.querySelector("#open-generator").addEventListener("click", () => openGeneratorModal(undefined));
+  document.querySelector("#generator-button").addEventListener("click", () => {
+    if (fixtureVaultActive && isWebFixtureMode()) navigateToWebRoute("generator", null);
+    openGeneratorModal(undefined);
+  });
   editPasswordGenerate?.addEventListener("click", () => openGeneratorModal(editPassword));
   document.querySelector("#close-generator").addEventListener("click", () => generator.close());
   generator.addEventListener("close", () => {
@@ -2560,10 +2657,24 @@ async function confirmAndChangeLifecycle(item, expected, action) {
 }
 
 function renderDetail(item) {
-  if (!openVault) return;
+  if (!openVault && !fixtureVaultActive) return;
   detail.replaceChildren();
-  const information = JSON.parse(openVault.fields(item.id));
+  const information = fixtureVaultActive
+    ? (fixtureDetailsById.get(item.id) ?? { protected: false, fields: [], hasTOTP: false })
+    : JSON.parse(openVault.fields(item.id));
   const detailGeneration = lockGeneration;
+  const revealFieldValue = (fieldId, password) => {
+    if (fixtureVaultActive) {
+      return information.fields.find((f) => f.id === fieldId)?.value ?? "";
+    }
+    return openVault.reveal(item.id, fieldId, password);
+  };
+  const readTotpCode = (now, password) => {
+    if (fixtureVaultActive) {
+      return { code: "482910", period: 30 };
+    }
+    return JSON.parse(openVault.code(item.id, BigInt(now), password));
+  };
 
   const header = add(detail, "div", "");
   header.className = "detail-header";
@@ -2621,7 +2732,9 @@ function renderDetail(item) {
 
   const meta = add(detail, "div", "");
   meta.className = "detail-meta";
-  const folder = item.folderId && JSON.parse(openVault.folders()).find(({ id }) => id === item.folderId);
+  const folder = item.folderId && (fixtureVaultActive
+    ? fixtureFolders.find(({ id }) => id === item.folderId)
+    : JSON.parse(openVault.folders()).find(({ id }) => id === item.folderId));
   const folderPill = add(meta, "span", folder?.name ?? (item.folderId ? "Unavailable folder" : "No folder"));
   folderPill.className = "meta-pill";
   if (item.favorite) {
@@ -2750,7 +2863,7 @@ function renderDetail(item) {
         return;
       }
       await disclose(item.id, information.protected, (password) => {
-        const secret = openVault.reveal(item.id, field.id, password);
+        const secret = revealFieldValue(field.id, password);
         pinnedRevealed = true;
         hoverRevealed = false;
         renderRevealedSecret(secret);
@@ -2784,7 +2897,7 @@ function renderDetail(item) {
     }
 
     const triggerCopy = () => {
-      copyItemValue(item.id, information.protected, row, (password) => openVault.reveal(item.id, field.id, password));
+      copyItemValue(item.id, information.protected, row, (password) => revealFieldValue(field.id, password));
       if (!information.protected && cueEl) {
         row.classList.add("is-copied");
         cueEl.textContent = `✓ ${t("item.cueCopied")}`;
@@ -2808,7 +2921,7 @@ function renderDetail(item) {
           pinnedRevealed,
         })) return;
         hoverTimer = setTimeout(() => {
-          if (!openVault || !row.isConnected || detailGeneration !== lockGeneration) return;
+          if ((!openVault && !fixtureVaultActive) || !row.isConnected || detailGeneration !== lockGeneration) return;
           if (!shouldRevealSecretOnHover({
             hidden: field.hidden,
             protectedItem: information.protected,
@@ -2817,7 +2930,7 @@ function renderDetail(item) {
             pinnedRevealed,
           })) return;
           try {
-            const secret = openVault.reveal(item.id, field.id, "");
+            const secret = revealFieldValue(field.id, "");
             if (isLongOrMultilineSecret(field, secret)) {
               knownLongSecret = true;
               return;
@@ -2868,7 +2981,7 @@ function renderDetail(item) {
               return;
             }
             await disclose(item.id, information.protected, (password) => {
-              const secret = openVault.reveal(item.id, field.id, password);
+              const secret = revealFieldValue(field.id, password);
               openLargeType(field.label, secret);
             });
           },
@@ -2952,7 +3065,7 @@ function renderDetail(item) {
         let currentWindow = -1;
         let period = 30;
         const tick = () => {
-          if (!openVault || !code.isConnected || detailGeneration !== lockGeneration) {
+          if ((!openVault && !fixtureVaultActive) || !code.isConnected || detailGeneration !== lockGeneration) {
             clearInterval(totpTimer);
             return;
           }
@@ -2960,7 +3073,7 @@ function renderDetail(item) {
           const nextWindow = Math.floor(now / period);
           if (nextWindow !== currentWindow) {
             try {
-              const result = JSON.parse(openVault.code(item.id, BigInt(now), password));
+              const result = readTotpCode(now, password);
               period = Number(result.period) > 0 ? Number(result.period) : 30;
               currentWindow = Math.floor(now / period);
               code.textContent = formatTotpCode(result.code);
@@ -3872,7 +3985,7 @@ editForm.addEventListener("submit", async (event) => {
 async function disclose(id, protectedItem, run) {
   const generation = lockGeneration;
   const password = protectedItem ? await promptForPassword() : "";
-  if (password === undefined || !openVault || generation !== lockGeneration || selected !== id) return;
+  if (password === undefined || (!openVault && !fixtureVaultActive) || generation !== lockGeneration || selected !== id) return;
   try {
     run(password);
   } catch {
@@ -3881,9 +3994,9 @@ async function disclose(id, protectedItem, run) {
 }
 
 function copyItemValue(id, protectedItem, scope, readValue) {
-  if (!openVault || request || selected !== id || !scope.isConnected) return;
+  if ((!openVault && !fixtureVaultActive) || request || selected !== id || !scope.isConnected) return;
   const generation = lockGeneration;
-  const isCurrent = () => openVault && !request && generation === lockGeneration && selected === id && scope.isConnected;
+  const isCurrent = () => (openVault || fixtureVaultActive) && !request && generation === lockGeneration && selected === id && scope.isConnected;
   const copy = async (password) => {
     if (!isCurrent()) return;
     const feedback = detail.querySelector('[role="status"]');
@@ -4357,3 +4470,295 @@ importFileInput?.addEventListener("change", () => {
 importFormatSelect?.addEventListener("change", () => runImportPreviewOnBuffer());
 importDuplicateStrategy?.addEventListener("change", () => updateImportConfirmLabel());
 importForm?.addEventListener("submit", (event) => void commitWebImport(event));
+
+function createFixtureVaultData(preset) {
+  const workFolder = { id: "11111111-1111-4111-8111-000000000001", name: "Work" };
+  const personalFolder = { id: "11111111-1111-4111-8111-000000000002", name: "Personal" };
+  const isEmpty = preset === "empty";
+  const items = isEmpty ? [] : [
+    {
+      id: "11111111-1111-4111-8111-111111111001",
+      name: "GitHub",
+      kind: "login",
+      favorite: true,
+      folderId: workFolder.id,
+      reprompt: false,
+      subtitle: "dev@claviger.invalid",
+      host: "github.com",
+      uris: ["https://github.com/login"],
+      hasTotp: true,
+      tags: ["dev", "sso"],
+    },
+    {
+      id: "11111111-1111-4111-8111-111111111002",
+      name: "Fastmail",
+      kind: "login",
+      favorite: true,
+      folderId: personalFolder.id,
+      reprompt: false,
+      subtitle: "alex@claviger.invalid",
+      host: "fastmail.com",
+      uris: ["https://app.fastmail.com"],
+      hasTotp: false,
+      tags: ["mail"],
+    },
+    {
+      id: "11111111-1111-4111-8111-111111111003",
+      name: "Emergency Recovery Kit",
+      kind: "note",
+      favorite: false,
+      folderId: personalFolder.id,
+      reprompt: false,
+      subtitle: "Secure note",
+      tags: ["backup"],
+    },
+    {
+      id: "11111111-1111-4111-8111-111111111004",
+      name: "Studio Expense Card",
+      kind: "card",
+      favorite: false,
+      folderId: workFolder.id,
+      reprompt: false,
+      subtitle: "Visa •••• 4242",
+      tags: ["finance"],
+    },
+  ];
+  const details = new Map();
+  if (!isEmpty) {
+    details.set(items[0].id, {
+      protected: false,
+      hasTOTP: true,
+      fields: [
+        { id: "username", label: "Username", value: "dev@claviger.invalid", hidden: false },
+        { id: "password", label: "Password", value: "synthetic-demo-value-only", hidden: true },
+        { id: "website", label: "Website", value: "https://github.com/login", hidden: false },
+        { id: "notes", label: "Notes", value: "Synthetic login item for route and layout verification.", hidden: false },
+      ],
+    });
+    details.set(items[1].id, {
+      protected: false,
+      hasTOTP: false,
+      fields: [
+        { id: "username", label: "Username", value: "alex@claviger.invalid", hidden: false },
+        { id: "password", label: "Password", value: "synthetic-mail-demo-only", hidden: true },
+        { id: "website", label: "Website", value: "https://app.fastmail.com", hidden: false },
+      ],
+    });
+    details.set(items[2].id, {
+      protected: false,
+      hasTOTP: false,
+      fields: [
+        { id: "notes", label: "Notes", value: "Synthetic recovery kit note for visual inspection.\nZero real vault data is loaded.", hidden: false },
+      ],
+    });
+    details.set(items[3].id, {
+      protected: false,
+      hasTOTP: false,
+      fields: [
+        { id: "cardholderName", label: "Cardholder name", value: "Alex Rivera", hidden: false },
+        { id: "brand", label: "Brand", value: "Visa", hidden: false },
+        { id: "number", label: "Card number", value: "4242424242424242", hidden: true },
+        { id: "expMonth", label: "Expiration month", value: "12", hidden: false },
+        { id: "expYear", label: "Expiration year", value: "2030", hidden: false },
+        { id: "code", label: "Security code", value: "424", hidden: true },
+      ],
+    });
+  }
+  return {
+    folders: isEmpty ? [] : [workFolder, personalFolder],
+    items,
+    details,
+    conflict: {
+      item: "GitHub · Password & Notes",
+      localMeta: "Rev 42 · Local · Today 09:14",
+      localValue: "Updated security key note on this device.",
+      remoteMeta: "Rev 43 · Remote · Today 09:17",
+      remoteValue: "Rotated recovery note on another device.",
+    },
+    autofill: [
+      { title: "GitHub", username: "dev@claviger.invalid", domain: "github.com", badge: "Passkey · OTP" },
+      { title: "Fastmail", username: "alex@claviger.invalid", domain: "fastmail.com", badge: "Login" },
+    ],
+  };
+}
+
+function navigateToWebRoute(route, itemId = null, { replace = false } = {}) {
+  if (typeof history === "undefined" || typeof location === "undefined") return;
+  const targetPath = buildWebRoutePath(route, itemId);
+  if (location.pathname === targetPath) return;
+  const targetUrl = `${targetPath}${location.search || ""}`;
+  if (replace) history.replaceState({ route, itemId }, "", targetUrl);
+  else history.pushState({ route, itemId }, "", targetUrl);
+}
+
+function applyFixtureThemeAndViewport(preset) {
+  const root = document.documentElement;
+  if (preset === "light") root.dataset.theme = "light";
+  else if (preset === "dark") root.dataset.theme = "dark";
+  else delete root.dataset.theme;
+  if (preset === "narrow") root.dataset.fixtureNarrow = "true";
+  else delete root.dataset.fixtureNarrow;
+}
+
+function renderFixtureSyncConflict(conflict) {
+  if (!syncConflictDialog) return;
+  if (syncConflictItem) syncConflictItem.textContent = conflict.item;
+  if (syncConflictLocalMeta) syncConflictLocalMeta.textContent = conflict.localMeta;
+  if (syncConflictLocalValue) syncConflictLocalValue.textContent = conflict.localValue;
+  if (syncConflictRemoteMeta) syncConflictRemoteMeta.textContent = conflict.remoteMeta;
+  if (syncConflictRemoteValue) syncConflictRemoteValue.textContent = conflict.remoteValue;
+  if (!syncConflictDialog.open) syncConflictDialog.showModal();
+}
+
+function renderFixtureAutofill(data, preset) {
+  if (!autofillDialog || !autofillContent) return;
+  autofillContent.replaceChildren();
+  if (preset === "locked") {
+    add(autofillContent, "p", "Vault locked. Unlock Claviger to browse matching AutoFill credentials and passkeys.");
+  } else if (preset === "empty" || !data.autofill.length) {
+    add(autofillContent, "p", "No saved logins or passkeys match this site.");
+  } else {
+    const list = add(autofillContent, "ul", "");
+    list.className = "autofill-list";
+    for (const candidate of data.autofill) {
+      const li = add(list, "li", "");
+      li.className = "autofill-row";
+      const meta = add(li, "div", "");
+      meta.className = "autofill-row-meta";
+      add(meta, "strong", candidate.title);
+      const sub = add(meta, "span", `${candidate.username} · ${candidate.domain}`);
+      sub.className = "autofill-row-sub";
+      const badge = add(li, "span", candidate.badge);
+      badge.className = "autofill-badge";
+    }
+  }
+  if (!autofillDialog.open) autofillDialog.showModal();
+}
+
+function applyFixtureWebRoute(parsed) {
+  if (!isWebFixtureMode() || !parsed) return;
+  const data = createFixtureVaultData(parsed.fixture);
+  fixtureRoutePreset = parsed.fixture;
+  fixtureVaultActive = true;
+  fixtureFolders = data.folders;
+  fixtureDetailsById = data.details;
+  summaries = data.items;
+  applyFixtureThemeAndViewport(parsed.fixture);
+
+  if (generator?.open) generator.close();
+  if (securityDialog?.open) securityDialog.close();
+  if (syncConflictDialog?.open) syncConflictDialog.close();
+  if (autofillDialog?.open) autofillDialog.close();
+
+  const populateFolderSelect = () => {
+    const options = data.folders.map(({ id, name }) => new Option(name, id));
+    folderFilter.replaceChildren(new Option("All folders", ""), new Option("No folder", "none"), ...options);
+  };
+
+  if (parsed.route === "locked" || (parsed.route === "autofill" && parsed.fixture === "locked")) {
+    vault.hidden = true;
+    login.hidden = false;
+    login.setAttribute("novalidate", "");
+    if (securitySettingsButton) securitySettingsButton.hidden = true;
+    lockButton.hidden = true;
+    syncButton.hidden = true;
+    lastAccountEmail = "fixture@claviger.invalid";
+    if (lockedBanner && lockedAccountText) {
+      lockedAccountText.textContent = "Vault locked · fixture@claviger.invalid";
+      lockedBanner.hidden = false;
+    }
+    if (loginTitle) loginTitle.textContent = "Unlock your vault";
+    if (parsed.route === "autofill") renderFixtureAutofill(data, "locked");
+    return;
+  }
+
+  login.hidden = true;
+  login.removeAttribute("novalidate");
+  vault.hidden = false;
+  if (securitySettingsButton) securitySettingsButton.hidden = false;
+  lockButton.hidden = false;
+  syncButton.hidden = true;
+  populateFolderSelect();
+  resetFilters();
+
+  if (parsed.route === "item-detail" && data.items.length > 0) {
+    const target = data.items.find((entry) => entry.id === parsed.itemId)
+      ?? data.items.find((entry) => parsed.itemId && entry.name.toLowerCase().includes(parsed.itemId.toLowerCase()))
+      ?? data.items[0];
+    selected = target.id;
+    renderRows();
+    renderDetail(target);
+  } else {
+    selected = undefined;
+    renderRows();
+    clearItemSelection();
+  }
+
+  if (parsed.route === "generator") {
+    document.querySelector("#generator-button")?.click();
+  } else if (parsed.route === "settings") {
+    if (autoLockSelect) autoLockSelect.value = String(autoLockMs);
+    if (revealOnHoverCheckbox) revealOnHoverCheckbox.checked = revealOnHover;
+    populateLanguageSelect(securityLanguageSelect);
+    if (appVersionLabel) appVersionLabel.textContent = t("security.versionLabel", { version: APP_VERSION });
+    securityDialog?.showModal();
+  } else if (parsed.route === "sync-conflict") {
+    renderFixtureSyncConflict(data.conflict);
+  } else if (parsed.route === "autofill") {
+    renderFixtureAutofill(data, parsed.fixture);
+  }
+}
+
+conflictKeepLocalButton?.addEventListener("click", () => {
+  if (syncConflictDialog?.open) syncConflictDialog.close();
+  if (fixtureVaultActive && isWebFixtureMode()) {
+    syncStatus.textContent = "Resolved conflict by keeping local revision.";
+    navigateToWebRoute("vault", null);
+  }
+});
+
+conflictUseRemoteButton?.addEventListener("click", () => {
+  if (syncConflictDialog?.open) syncConflictDialog.close();
+  if (fixtureVaultActive && isWebFixtureMode()) {
+    navigateToWebRoute("vault", null);
+  }
+});
+
+autofillClose?.addEventListener("click", () => {
+  if (autofillDialog?.open) autofillDialog.close();
+  if (fixtureVaultActive && isWebFixtureMode() && fixtureRoutePreset !== "locked") {
+    navigateToWebRoute("vault", null);
+  }
+});
+
+securityDialog?.addEventListener("close", () => {
+  if (fixtureVaultActive && isWebFixtureMode() && parseWebRoute(location.pathname, location.search)?.route === "settings") {
+    navigateToWebRoute("vault", null);
+  }
+});
+
+generator?.addEventListener("close", () => {
+  if (fixtureVaultActive && isWebFixtureMode() && parseWebRoute(location.pathname, location.search)?.route === "generator") {
+    navigateToWebRoute("vault", null);
+  }
+});
+
+function bootWebRouter() {
+  if (typeof location === "undefined" || typeof window === "undefined") return;
+  const applyCurrent = () => {
+    const parsed = parseWebRoute(location.pathname, location.search);
+    if (!parsed) return;
+    if (isWebFixtureMode()) {
+      applyFixtureWebRoute(parsed);
+    }
+    // Fail-closed: when __CLAVIGER_FIXTURE_MODE__ !== true, ?fixture= is ignored and
+    // unauthenticated /route/* requests remain on the real locked/sign-in form.
+  };
+  applyCurrent();
+  if (!fixturePopstateBound) {
+    fixturePopstateBound = true;
+    window.addEventListener("popstate", applyCurrent);
+  }
+}
+
+bootWebRouter();

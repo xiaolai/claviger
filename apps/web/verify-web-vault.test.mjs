@@ -20,6 +20,7 @@ function loadWebPureHelpers() {
   const sandbox = {
     exports: exportsObj,
     URL,
+    URLSearchParams,
     Date,
     Set,
     Array,
@@ -45,7 +46,11 @@ exports.applyStandardCipherEdit = applyStandardCipherEdit;
 exports.readRevealOnHoverPref = readRevealOnHoverPref;
 exports.writeRevealOnHoverPref = writeRevealOnHoverPref;
 exports.isLongOrMultilineSecret = isLongOrMultilineSecret;
-exports.shouldRevealSecretOnHover = shouldRevealSecretOnHover;`,
+exports.shouldRevealSecretOnHover = shouldRevealSecretOnHover;
+exports.WEB_ROUTE_IDS = WEB_ROUTE_IDS;
+exports.isWebFixtureMode = isWebFixtureMode;
+exports.parseWebRoute = parseWebRoute;
+exports.buildWebRoutePath = buildWebRoutePath;`,
     sandbox,
     { filename: 'apps/web/app.js#pure-helpers' },
   );
@@ -441,4 +446,54 @@ test('Web Vault UI strips redundant trailing detail-row icon buttons and wires h
   assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"eye"/);
   assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"copy"/);
   assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"large-type"/);
+});
+
+test('Web Vault SPA /route/* parser, fail-closed fixture gate, nginx fallback, and all 5 Faber contract IDs', () => {
+  const nginxConf = fs.readFileSync(path.join(__dirname, 'nginx.conf.in'), 'utf8');
+  const i18nJs = fs.readFileSync(path.join(__dirname, 'i18n.js'), 'utf8');
+
+  // Fail-closed fixture gating
+  assert.equal(helpers.isWebFixtureMode({}), false);
+  assert.equal(helpers.isWebFixtureMode({ __CLAVIGER_FIXTURE_MODE__: 'true' }), false);
+  assert.equal(helpers.isWebFixtureMode({ __CLAVIGER_FIXTURE_MODE__: 1 }), false);
+  assert.equal(helpers.isWebFixtureMode({ __CLAVIGER_FIXTURE_MODE__: false }), false);
+  assert.equal(helpers.isWebFixtureMode({ __CLAVIGER_FIXTURE_MODE__: true }), true);
+  assert.ok(!indexHtml.includes('fixture-mode.js'), 'Production index.html must not load fixture-mode.js');
+  assert.ok(!indexHtml.includes('__CLAVIGER_FIXTURE_MODE__'), 'Production index.html must not inject fixture flag');
+
+  // All 7 routes parse cleanly
+  for (const route of ['locked', 'vault', 'item-detail', 'generator', 'settings', 'sync-conflict', 'autofill']) {
+    const parsed = helpers.parseWebRoute(`/route/${route}`, '?fixture=Populated');
+    assert.deepEqual({ ...parsed }, { route, itemId: null, fixture: 'populated' });
+  }
+  assert.deepEqual(
+    { ...helpers.parseWebRoute('/route/item-detail/11111111-1111-4111-8111-111111111001', '?fixture=Dark') },
+    { route: 'item-detail', itemId: '11111111-1111-4111-8111-111111111001', fixture: 'dark' },
+  );
+  assert.equal(helpers.parseWebRoute('/route/unknown', ''), null);
+  assert.equal(helpers.parseWebRoute('/api/sync', ''), null);
+  assert.equal(helpers.buildWebRoutePath('vault'), '/route/vault');
+  assert.equal(helpers.buildWebRoutePath('item-detail', 'abc-123'), '/route/item-detail/abc-123');
+
+  // Root-relative assets for /route/* SPA depth + nginx fallback
+  assert.ok(indexHtml.includes('href="/generated/spina-tokens.generated.css"'));
+  assert.ok(indexHtml.includes('href="/app.css"'));
+  assert.ok(indexHtml.includes('src="/app.js"'));
+  assert.ok(i18nJs.includes('fetch(`/locales/${code}.json`'));
+  assert.match(nginxConf, /location\s+\/route\/\s*\{\s*try_files\s+\$uri\s+\/index\.html;\s*\}/);
+
+  // All 5 Faber flow contract IDs (id, data-testid, aria-label)
+  for (const contractId of [
+    'unlock-submit-button',
+    'generator-button',
+    'settings-button',
+    'conflict-keep-local-button',
+  ]) {
+    assert.ok(indexHtml.includes(`id="${contractId}"`), `index.html missing id=${contractId}`);
+    assert.ok(indexHtml.includes(`data-testid="${contractId}"`), `index.html missing data-testid=${contractId}`);
+    assert.ok(indexHtml.includes(`aria-label="${contractId}"`), `index.html missing aria-label=${contractId}`);
+  }
+  assert.ok(appJs.includes('control.id = "vault-first-item"'));
+  assert.ok(appJs.includes('control.setAttribute("data-testid", "vault-first-item")'));
+  assert.ok(appJs.includes('control.setAttribute("aria-label", "vault-first-item")'));
 });

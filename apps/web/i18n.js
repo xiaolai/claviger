@@ -115,7 +115,7 @@ export function getLocale() {
 async function fetchCatalog(code) {
   if (loadedCatalogs.has(code)) return loadedCatalogs.get(code);
   try {
-    const res = await fetch(`./locales/${code}.json`, { credentials: "same-origin" });
+    const res = await fetch(`/locales/${code}.json`, { credentials: "same-origin" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     loadedCatalogs.set(code, data);

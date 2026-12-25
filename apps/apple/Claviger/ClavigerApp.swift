@@ -66,22 +66,25 @@ final class ClavigerAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        let otpURLs = urls.filter { url in
+        let supportedURLs = urls.filter { url in
             guard let scheme = url.scheme?.lowercased() else { return false }
+            #if CLAVIGER_FIXTURE_BUILD
+            if scheme == "claviger" { return true }
+            #endif
             return scheme == "otpauth" || scheme == "apple-otpauth"
         }
-        guard !otpURLs.isEmpty else { return }
+        guard !supportedURLs.isEmpty else { return }
         if let openWindowHandler {
             openWindowHandler()
         } else {
             Self.showMainWindow(openWindow: nil)
         }
         if let model = vaultModel {
-            for url in otpURLs {
+            for url in supportedURLs {
                 model.handleIncomingURL(url)
             }
         } else {
-            pendingIncomingURLs.append(contentsOf: otpURLs)
+            pendingIncomingURLs.append(contentsOf: supportedURLs)
         }
     }
 
@@ -310,7 +313,12 @@ struct ClavigerApp: App {
 
     @ViewBuilder
     private var vaultContent: some View {
+        #if CLAVIGER_FIXTURE_BUILD
         VaultWindow(model: model)
+            .preferredColorScheme(model.fixtureColorScheme)
+        #else
+        VaultWindow(model: model)
+        #endif
     }
 
     var body: some Scene {
