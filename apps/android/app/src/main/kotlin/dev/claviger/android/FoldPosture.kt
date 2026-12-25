@@ -46,8 +46,8 @@ fun resolveFoldPosture(
     )
     if (layout.posture == SpinaPosture.TABLETOP) return FoldPosture.TabletopFlex
     if (layout.sizeClass == SpinaSizeClass.COVER) return FoldPosture.CompactCover
-    if (layout.posture == SpinaPosture.BOOK) return FoldPosture.BookDual
     if (layout.sizeClass >= SpinaSizeClass.WIDE) return FoldPosture.WideTriple
+    if (layout.posture == SpinaPosture.BOOK) return FoldPosture.BookDual
     if (layout.sizeClass >= SpinaSizeClass.MEDIUM_FOLD) return FoldPosture.BookDual
     return FoldPosture.CompactCover
 }

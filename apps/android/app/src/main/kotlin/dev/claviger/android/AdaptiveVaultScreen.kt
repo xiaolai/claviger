@@ -254,8 +254,8 @@ fun AdaptiveVaultScreen(
 
     val configWidthDp = LocalConfiguration.current.screenWidthDp
     val widthDpEstimate = when {
-        windowSizeClass.isWidthAtLeastBreakpoint(ClavigerTokens.Foldable.largeMinWidthDp) ->
-            maxOf(configWidthDp, ClavigerTokens.Foldable.largeMinWidthDp)
+        configWidthDp >= ClavigerTokens.Foldable.largeMinWidthDp ->
+            configWidthDp
         windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) ->
             ClavigerTokens.Foldable.expandedMinWidthDp
         windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND) ->

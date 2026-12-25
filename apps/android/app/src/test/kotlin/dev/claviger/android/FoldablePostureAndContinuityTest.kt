@@ -268,6 +268,7 @@ class FoldablePostureAndContinuityTest {
         assertEquals(FoldPosture.WideTriple, resolveFoldPosture(widthDp = 1200, isTabletop = false, hasVerticalSeparatingHinge = false))
         assertEquals(FoldPosture.CompactCover, resolveFoldPosture(widthDp = 360, isTabletop = false, hasVerticalSeparatingHinge = true))
         assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 540, isTabletop = false, hasVerticalSeparatingHinge = true))
+        assertEquals(FoldPosture.WideTriple, resolveFoldPosture(widthDp = 1200, isTabletop = false, hasVerticalSeparatingHinge = true))
         assertEquals(SpinaDefaults.LOCK_ON_FOLD, VaultUiState().lockOnFold)
         assertEquals(SpinaDefaults.CLIPBOARD_CLEAR_SECONDS.toInt(), VaultViewModel.DEFAULT_CLIPBOARD_CLEAR_SEC)
         assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.LightColors.primary), ClavigerLightColors.totpRingActive)

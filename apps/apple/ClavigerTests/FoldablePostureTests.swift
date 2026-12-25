@@ -101,6 +101,7 @@ import Testing
     let verticalCrease = CreaseGeometry(axis: .vertical, bounds: CGRect(x: 270, y: 0, width: 0, height: 800))
     #expect(FoldableLayout.resolvePosture(size: CGSize(width: 360, height: 800), isCompactHorizontal: true, creases: [verticalCrease]) == .compactCover)
     #expect(FoldableLayout.resolvePosture(size: CGSize(width: 540, height: 800), isCompactHorizontal: true, creases: [verticalCrease]) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 1200, height: 800), isCompactHorizontal: false, creases: [verticalCrease]) == .wideTriple)
     #expect(FoldableLayout.resolvePosture(size: CGSize(width: -10, height: 800), isCompactHorizontal: false, creases: []) == .compactCover)
     let opts = PasswordOptions()
     #expect(opts.length == SpinaDefaults.passwordDefaultLength)

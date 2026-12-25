@@ -113,14 +113,14 @@ public enum FoldableLayout {
         if layout.posture == .tabletop {
             return .tabletopFlex
         }
+        if layout.sizeClass >= .wide && !isCompactHorizontal {
+            return .wideTriple
+        }
         if layout.posture == .book && layout.sizeClass >= .compact {
             return .bookDual
         }
         if isCompactHorizontal || layout.sizeClass <= .compact {
             return .compactCover
-        }
-        if layout.sizeClass >= .wide {
-            return .wideTriple
         }
         return .bookDual
     }
