@@ -51,6 +51,10 @@ public sealed partial class VaultShellPage : UserControl
         NavQuickAccess.Content = Localizer.Get("quick_access_title", "Quick Access");
         NavSync.Content = Localizer.Get("sync", "Sync");
         NavLock.Content = Localizer.Get("lock", "Lock Vault");
+        string settingsLabel = Localizer.Get("settings", "Settings");
+        NavSettings.Content = settingsLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(NavSettings, settingsLabel);
+        ToolTipService.SetToolTip(NavSettings, settingsLabel);
         string syncTip = Localizer.Get("sync", "Sync vault");
         ToolTipService.SetToolTip(ListSyncButton, syncTip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ListSyncButton, syncTip);
@@ -97,20 +101,20 @@ public sealed partial class VaultShellPage : UserControl
         if (filteredEmpty)
         {
             CountHeaderText.Text = $"0 / {_store.ItemCount}";
-            EmptyTitleText.Text = "No matching items";
-            EmptySubtitleText.Text = "No entries match your current filter or search query.";
+            EmptyTitleText.Text = Localizer.Get("empty_filter_title", "No matching items");
+            EmptySubtitleText.Text = Localizer.Get("empty_filter_subtitle", "No entries match your current filter or search query.");
             EmptyCtaButton.Content = Localizer.Get("all_items", "Show all items");
         }
         else if (vaultEmpty)
         {
             CountHeaderText.Text = $"{Localizer.Get("all_items", "All Items")} (0)";
             EmptyTitleText.Text = Localizer.Get("empty_vault_no_items", "No items yet");
-            EmptySubtitleText.Text = "Add a login or import from 1Password, Bitwarden, or CSV.";
+            EmptySubtitleText.Text = Localizer.Get("empty_vault_subtitle", "Add a login or import from 1Password, Bitwarden, or CSV.");
             EmptyCtaButton.Content = Localizer.Get("generator_title", "Open Generator");
         }
         else
         {
-            string label = _store.IsFiltered ? "Items" : Localizer.Get("all_items", "All Items");
+            string label = _store.IsFiltered ? Localizer.Get("items_label", "Items") : Localizer.Get("all_items", "All Items");
             CountHeaderText.Text = $"{label} ({_store.Items.Count})";
         }
     }
@@ -143,7 +147,7 @@ public sealed partial class VaultShellPage : UserControl
         _suppressNav = true;
         try
         {
-            if (route == "settings") NavView.SelectedItem = NavView.SettingsItem;
+            if (route == "settings") NavView.SelectedItem = NavSettings;
             else if (route == "generator") NavView.SelectedItem = NavGenerator;
         }
         finally
@@ -180,7 +184,7 @@ public sealed partial class VaultShellPage : UserControl
 
     private async void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (_store is null || args.IsSettingsInvoked) return;
+        if (_store is null) return;
         string tag = args.InvokedItemContainer?.Tag?.ToString() ?? "";
         switch (tag)
         {
@@ -199,11 +203,6 @@ public sealed partial class VaultShellPage : UserControl
     private async void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (_suppressNav || _store is null) return;
-        if (args.IsSettingsSelected)
-        {
-            await _store.NavigateAsync("settings");
-            return;
-        }
         if (args.SelectedItemContainer is not NavigationViewItem item) return;
         string tag = item.Tag?.ToString() ?? "";
         switch (tag)
@@ -218,6 +217,9 @@ public sealed partial class VaultShellPage : UserControl
                 break;
             case "route:generator":
                 await _store.NavigateAsync("generator");
+                break;
+            case "route:settings":
+                await _store.NavigateAsync("settings");
                 break;
             default:
                 if (tag.StartsWith("type:", StringComparison.Ordinal) && int.TryParse(tag[5..], out int typeId))

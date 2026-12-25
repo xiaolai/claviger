@@ -26,13 +26,26 @@ public sealed partial class LockedPage : UserControl
 
     private void ApplyLocalization()
     {
+        SubtitleText.Text = Localizer.Get("locked_subtitle", "Your vault is locked. Sign in or unlock your offline cache with master password.");
         ServerBox.Header = Localizer.Get("server_label", "Server URL");
         EmailBox.Header = Localizer.Get("email_label", "Email");
-        PasswordBox.Header = Localizer.Get("password_label", "Master password");
+        string masterPassword = Localizer.Get("password_label", "Master password");
+        PasswordBox.Header = masterPassword;
+        PasswordBox.PlaceholderText = masterPassword;
         OtpBox.Header = Localizer.Get("otp_label", "2FA code (optional)");
+        OtpBox.PlaceholderText = Localizer.Get("otp_placeholder", "6-digit code");
         RememberBox.Content = Localizer.Get("remember_offline", "Keep DPAPI-encrypted offline cache");
-        UnlockButton.Content = Localizer.Get("sign_in", "Unlock vault");
-        OfflineButton.Content = Localizer.Get("unlock_offline", "Offline cache");
+        string signInText = Localizer.Get("sign_in", "Unlock vault");
+        UnlockButton.Content = signInText;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UnlockButton, signInText);
+        string offlineText = Localizer.Get("unlock_offline", "Offline cache");
+        OfflineButton.Content = offlineText;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OfflineButton, offlineText);
+        string helloText = Localizer.Get("locked_hello_button", "Hello + password");
+        HelloButton.Content = helloText;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(HelloButton, helloText);
+        ToolTipService.SetToolTip(HelloButton, Localizer.Get("locked_hello_tooltip", "Verifies Windows Hello before decrypting the DPAPI offline cache with your master password."));
+        FooterText.Text = Localizer.Get("locked_footer", "Zero-knowledge · Protected with Windows DPAPI & ZeroMemory");
     }
 
     private void ClearInputs()

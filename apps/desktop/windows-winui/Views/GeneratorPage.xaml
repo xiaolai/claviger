@@ -3,8 +3,8 @@
     x:Class="Claviger.WinUI.Views.GeneratorPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <ScrollViewer Padding="28,24,28,28" VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="18" MaxWidth="640" HorizontalAlignment="Left">
+    <ScrollViewer Padding="24,14,24,20" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="10" MaxWidth="640" HorizontalAlignment="Left">
             <TextBlock x:Name="GenTitleText"
                        Text="Password &amp; Passphrase Generator"
                        Style="{StaticResource TitleTextBlockStyle}" />
@@ -16,7 +16,7 @@
                 <SelectorBarItem x:Name="PassphraseModeItem" Text="Passphrase" />
             </SelectorBar>
 
-            <Border Padding="20"
+            <Border Padding="14,12"
                     CornerRadius="{StaticResource OverlayCornerRadius}"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -57,12 +57,12 @@
                      Message="Estimated 131 bits of randomness" />
 
             <Border x:Name="PasswordOptionsCard"
-                    Padding="20"
+                    Padding="16,12"
                     CornerRadius="{StaticResource OverlayCornerRadius}"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
-                <StackPanel Spacing="14">
+                <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock x:Name="LengthLabel" Text="Length" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock x:Name="LengthValueText" Grid.Column="1" Text="20 characters" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -73,7 +73,7 @@
                             Value="20"
                             ValueChanged="LengthSlider_ValueChanged"
                             AutomationProperties.AutomationId="generator-length-slider" />
-                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="10" ColumnSpacing="16">
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="12">
                         <ToggleSwitch x:Name="UpperSwitch" Header="Uppercase (A-Z)" IsOn="True" Toggled="Option_Toggled" />
                         <ToggleSwitch x:Name="LowerSwitch" Grid.Column="1" Header="Lowercase (a-z)" IsOn="True" Toggled="Option_Toggled" />
                         <ToggleSwitch x:Name="DigitsSwitch" Grid.Row="1" Header="Digits (0-9)" IsOn="True" Toggled="Option_Toggled" />
@@ -84,12 +84,12 @@
 
             <Border x:Name="PassphraseOptionsCard"
                     Visibility="Collapsed"
-                    Padding="20"
+                    Padding="16,12"
                     CornerRadius="{StaticResource OverlayCornerRadius}"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
-                <StackPanel Spacing="12">
+                <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock x:Name="WordsLabel" Text="Word count" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock x:Name="WordsValueText" Grid.Column="1" Text="5 words" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

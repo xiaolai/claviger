@@ -112,8 +112,17 @@ public sealed partial class ClavigerVaultStore
     public async Task UnlockOfflineAsync(string server, string email, string password)
     {
         if (IsBusy) return;
-        long epoch = Interlocked.Read(ref _sessionEpoch);
         IsBusy = true;
+        try
+        {
+            await UnlockOfflineCoreAsync(server, email, password);
+        }
+        finally { IsBusy = false; }
+    }
+
+    private async Task UnlockOfflineCoreAsync(string server, string email, string password)
+    {
+        long epoch = Interlocked.Read(ref _sessionEpoch);
         try
         {
             var idRes = await _kernel.DispatchAsync(new JsonObject { ["op"] = "cache_id", ["server"] = server, ["email"] = email });
@@ -166,25 +175,33 @@ public sealed partial class ClavigerVaultStore
         {
             ShowNotice($"Offline unlock error: {ex.Message}", isError: true);
         }
-        finally { IsBusy = false; }
     }
 
     public async Task UnlockWithHelloAsync(string server, string email, string password)
     {
         if (IsBusy) return;
-        long epoch = Interlocked.Read(ref _sessionEpoch);
-        if (!BiometricUnlockEnabled) { ShowNotice("Windows Hello unlock is disabled in Settings.", isError: true); return; }
-        if (string.IsNullOrEmpty(password)) { ShowNotice("Enter your master password to decrypt the offline cache after Windows Hello verification.", isError: true); return; }
-        if (!await _hello.IsAvailableAsync()) { ShowNotice("Windows Hello is unavailable on this device.", isError: true); return; }
-        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
-        var (verified, error) = await _hello.VerifyForWindowAsync(OwnerHwnd, "Unlock Claviger vault");
-        if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
-        if (!verified)
+        IsBusy = true;
+        try
         {
-            ShowNotice(error ?? "Windows Hello verification failed.", isError: true);
-            return;
+            long epoch = Interlocked.Read(ref _sessionEpoch);
+            if (!BiometricUnlockEnabled) { ShowNotice("Windows Hello unlock is disabled in Settings.", isError: true); return; }
+            if (string.IsNullOrEmpty(password)) { ShowNotice("Enter your master password to decrypt the offline cache after Windows Hello verification.", isError: true); return; }
+            if (!await _hello.IsAvailableAsync()) { ShowNotice("Windows Hello is unavailable on this device.", isError: true); return; }
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
+            var (verified, error) = await _hello.VerifyForWindowAsync(OwnerHwnd, "Unlock Claviger vault");
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return;
+            if (!verified)
+            {
+                ShowNotice(error ?? "Windows Hello verification failed.", isError: true);
+                return;
+            }
+            await UnlockOfflineCoreAsync(server, email, password);
         }
-        await UnlockOfflineAsync(server, email, password);
+        catch (Exception ex)
+        {
+            ShowNotice($"Windows Hello error: {ex.Message}", isError: true);
+        }
+        finally { IsBusy = false; }
     }
 
     private async Task<(bool Ok, string? Error)> SealOfflineCacheAsync(string server, string email)

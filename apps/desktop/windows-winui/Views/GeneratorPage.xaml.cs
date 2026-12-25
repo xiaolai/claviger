@@ -26,8 +26,8 @@ public sealed partial class GeneratorPage : UserControl
         {
             OutputText.Text = string.Empty;
             EntropyBar.Severity = InfoBarSeverity.Informational;
-            EntropyBar.Title = "Cleared";
-            EntropyBar.Message = "Vault locked — generated secret wiped.";
+            EntropyBar.Title = Localizer.Get("generator_cleared_title", "Cleared");
+            EntropyBar.Message = Localizer.Get("generator_cleared_msg", "Vault locked — generated secret wiped.");
         };
         _store.LocaleChanged += ApplyLocalization;
         LengthSlider.Value = _store.PasswordLength;
@@ -48,9 +48,12 @@ public sealed partial class GeneratorPage : UserControl
         LowerSwitch.Header = Localizer.Get("generator_lowercase", "Lowercase (a-z)");
         DigitsSwitch.Header = Localizer.Get("generator_digits", "Digits (0-9)");
         SymbolsSwitch.Header = Localizer.Get("generator_symbols", "Symbols (!@#$)");
+        LengthValueText.Text = Localizer.Format("generator_chars_fmt", "%d characters", (int)Math.Round(LengthSlider.Value));
+        WordsValueText.Text = Localizer.Format("generator_words_fmt", "%d words", Math.Clamp((int)Math.Round(WordsSlider.Value), 4, 12));
         ToolTipService.SetToolTip(RegenBtn, Localizer.Get("generator_regenerate", "Regenerate"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RegenBtn, Localizer.Get("generator_regenerate", "Regenerate"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CopyBtn, Localizer.Get("generator_copy", "Copy generated secret"));
+        RefreshOutput();
     }
 
     private void Store_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -68,14 +71,18 @@ public sealed partial class GeneratorPage : UserControl
         if (string.IsNullOrEmpty(_store.GeneratedValue))
         {
             EntropyBar.Severity = InfoBarSeverity.Informational;
-            EntropyBar.Title = "No secret generated";
-            EntropyBar.Message = "Select at least one character class and regenerate.";
+            EntropyBar.Title = Localizer.Get("generator_empty_title", "No secret generated");
+            EntropyBar.Message = Localizer.Get("generator_empty_msg", "Select at least one character class and regenerate.");
             return;
         }
         int bits = _store.GeneratedEntropyBits;
         EntropyBar.Severity = bits >= 80 ? InfoBarSeverity.Success : bits >= 56 ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
-        EntropyBar.Title = bits >= 80 ? "Strong entropy" : bits >= 56 ? "Moderate entropy" : "Weak entropy";
-        EntropyBar.Message = $"Estimated {bits} bits of cryptographic randomness";
+        EntropyBar.Title = bits >= 80
+            ? Localizer.Get("generator_entropy_strong", "Strong entropy")
+            : bits >= 56
+                ? Localizer.Get("generator_entropy_moderate", "Moderate entropy")
+                : Localizer.Get("generator_entropy_weak", "Weak entropy");
+        EntropyBar.Message = Localizer.Format("generator_entropy_bits_fmt", "Estimated %d bits of cryptographic randomness", bits);
     }
 
     private async void ModeBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -91,7 +98,7 @@ public sealed partial class GeneratorPage : UserControl
     {
         if (_store is null) return;
         int val = (int)Math.Round(e.NewValue);
-        LengthValueText.Text = $"{val} characters";
+        LengthValueText.Text = Localizer.Format("generator_chars_fmt", "%d characters", val);
         _store.PasswordLength = val;
         if (!_passphraseMode) await _store.GeneratePasswordAsync();
     }
@@ -100,7 +107,7 @@ public sealed partial class GeneratorPage : UserControl
     {
         if (_store is null) return;
         int val = Math.Clamp((int)Math.Round(e.NewValue), 4, 12);
-        WordsValueText.Text = $"{val} words";
+        WordsValueText.Text = Localizer.Format("generator_words_fmt", "%d words", val);
         _store.PassphraseWords = val;
         if (_passphraseMode) await _store.GeneratePassphraseAsync();
     }

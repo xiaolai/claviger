@@ -11,8 +11,8 @@
                     Spacing="10"
                     Padding="32">
             <FontIcon Glyph="&#xE8D7;" FontSize="36" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-            <TextBlock Text="Select a vault item" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
-            <TextBlock Text="Choose an entry to inspect credentials, TOTP, passkeys, and notes."
+            <TextBlock x:Name="EmptyDetailTitleText" Text="Select a vault item" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+            <TextBlock x:Name="EmptyDetailSubtitleText" Text="Choose an entry to inspect credentials, TOTP, passkeys, and notes."
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        TextWrapping="Wrap"
@@ -179,7 +179,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <FontIcon Glyph="&#xE928;" FontSize="18" Foreground="{ThemeResource ClavigerBrushPrimary}" />
                         <StackPanel>
-                            <TextBlock Text="Passkeys" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="PasskeysLabel" Text="Passkeys" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="PasskeyCountText" Text="0 enrolled" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         </StackPanel>
                     </StackPanel>
@@ -193,7 +193,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <FontIcon Glyph="&#xE723;" FontSize="18" Foreground="{ThemeResource ClavigerBrushPrimary}" />
                         <StackPanel>
-                            <TextBlock Text="Attachments" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="AttachmentsLabel" Text="Attachments" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="AttachmentCountText" Text="0 files" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         </StackPanel>
                     </StackPanel>
