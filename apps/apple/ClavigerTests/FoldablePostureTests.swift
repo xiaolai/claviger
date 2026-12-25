@@ -1,5 +1,6 @@
 import ClavigerCore
 import CoreGraphics
+import SpinaGenerated
 import Testing
 
 @Test func foldablePostureResolvesAllFourPostures() {
@@ -18,11 +19,18 @@ import Testing
     #expect(book == .bookDual)
 
     let wide = FoldableLayout.resolvePosture(
-        size: CGSize(width: 1024, height: 768),
+        size: CGSize(width: 1200, height: 800),
         isCompactHorizontal: false,
         creases: []
     )
     #expect(wide == .wideTriple)
+
+    let expanded = FoldableLayout.resolvePosture(
+        size: CGSize(width: 1024, height: 768),
+        isCompactHorizontal: false,
+        creases: []
+    )
+    #expect(expanded == .bookDual)
 
     let horizontalCrease = CreaseGeometry(axis: .horizontal, bounds: CGRect(x: 0, y: 400, width: 720, height: 0))
     let tabletop = FoldableLayout.resolvePosture(
@@ -79,4 +87,36 @@ import Testing
     // Auto-masking secrets ALWAYS triggers on shrink to compactCover, never on unfold
     #expect(FoldableLayout.shouldMaskSecretsOnPostureChange(previous: .bookDual, current: .compactCover))
     #expect(!FoldableLayout.shouldMaskSecretsOnPostureChange(previous: .compactCover, current: .bookDual))
+}
+
+@Test func spinaGeneratedParityMatchesShippedAdaptiveAndDefaults() {
+    #expect(FoldableLayout.compactBreakpoint == CGFloat(SpinaAdaptive.tierSpec(for: .mediumFold).minWidthPt))
+    #expect(FoldableLayout.wideTripleBreakpoint == CGFloat(SpinaAdaptive.tierSpec(for: .wide).minWidthPt))
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 599, height: 800), isCompactHorizontal: false, creases: []) == .compactCover)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 600, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 839, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 840, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 1199, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 1200, height: 800), isCompactHorizontal: false, creases: []) == .wideTriple)
+    let verticalCrease = CreaseGeometry(axis: .vertical, bounds: CGRect(x: 270, y: 0, width: 0, height: 800))
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 360, height: 800), isCompactHorizontal: true, creases: [verticalCrease]) == .compactCover)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 540, height: 800), isCompactHorizontal: true, creases: [verticalCrease]) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 1200, height: 800), isCompactHorizontal: false, creases: [verticalCrease]) == .wideTriple)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: -10, height: 800), isCompactHorizontal: false, creases: []) == .compactCover)
+    let opts = PasswordOptions()
+    #expect(opts.length == SpinaDefaults.passwordDefaultLength)
+    #expect(opts.symbols == SpinaDefaults.passwordIncludeSymbols)
+    // Live C-ABI kernel resolution remains UNPROVISIONED until core/spina-kernel decouples from bitwarden/sdk-internal.
+    #expect(SpinaKernelBridge.verifyAbiVersion(1))
+    #expect(!SpinaKernelBridge.verifyAbiVersion(0))
+    #expect(!SpinaKernelBridge.verifyAbiVersion(2))
+    #expect(SpinaKernelBridge.symbols == [
+        "spina_kernel_abi_version",
+        "spina_kernel_open",
+        "spina_kernel_dispatch",
+        "spina_kernel_snapshot",
+        "spina_kernel_poll_effects",
+        "spina_kernel_close",
+        "spina_buf_free",
+    ])
 }

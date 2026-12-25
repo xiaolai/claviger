@@ -1,5 +1,9 @@
 package dev.claviger.android
 
+import com.spina.claviger.generated.ClavigerTokens as SpinaTokens
+import com.spina.claviger.generated.SpinaAdaptive
+import com.spina.claviger.generated.SpinaDefaults
+import com.spina.claviger.generated.SpinaSizeClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,6 +32,10 @@ class FoldablePostureAndContinuityTest {
             resolveFoldPosture(widthDp = 700, isTabletop = false, hasVerticalSeparatingHinge = false),
         )
         assertEquals(
+            FoldPosture.CompactCover,
+            resolveFoldPosture(widthDp = 360, isTabletop = false, hasVerticalSeparatingHinge = true),
+        )
+        assertEquals(
             FoldPosture.BookDual,
             resolveFoldPosture(widthDp = 540, isTabletop = false, hasVerticalSeparatingHinge = true),
         )
@@ -36,8 +44,12 @@ class FoldablePostureAndContinuityTest {
             resolveFoldPosture(widthDp = 700, isTabletop = true, hasVerticalSeparatingHinge = false),
         )
         assertEquals(
-            FoldPosture.WideTriple,
+            FoldPosture.BookDual,
             resolveFoldPosture(widthDp = 900, isTabletop = false, hasVerticalSeparatingHinge = false),
+        )
+        assertEquals(
+            FoldPosture.WideTriple,
+            resolveFoldPosture(widthDp = 1200, isTabletop = false, hasVerticalSeparatingHinge = false),
         )
     }
 
@@ -238,6 +250,31 @@ class FoldablePostureAndContinuityTest {
         assertEquals(32f, metrics.creaseSafeBandHeightDp, 0.01f)
         assertEquals(416f, metrics.bottomPaneTopDp, 0.01f)
         assertEquals(384f, metrics.bottomPaneHeightDp, 0.01f)
+    }
+
+    @Test
+    fun spinaGeneratedParity_matchesAdaptiveBreakpointsTokensAndDefaults() {
+        assertEquals(SpinaAdaptive.tierSpecFor(SpinaSizeClass.MEDIUM_FOLD).minWidthDp, ClavigerTokens.Foldable.mediumMinWidthDp)
+        assertEquals(SpinaAdaptive.tierSpecFor(SpinaSizeClass.EXPANDED).minWidthDp, ClavigerTokens.Foldable.expandedMinWidthDp)
+        assertEquals(SpinaAdaptive.tierSpecFor(SpinaSizeClass.WIDE).minWidthDp, ClavigerTokens.Foldable.largeMinWidthDp)
+        assertEquals(48f, ClavigerTokens.Row.minTouchTarget.value, 0.01f)
+        assertEquals(SpinaTokens.Space.md, ClavigerTokens.Spacing.md.value, 0.01f)
+        assertEquals(SpinaTokens.Space.xxl, ClavigerTokens.Spacing.xxl.value, 0.01f)
+        assertEquals(FoldPosture.CompactCover, resolveFoldPosture(widthDp = 599, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 600, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 839, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 840, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 1199, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.WideTriple, resolveFoldPosture(widthDp = 1200, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.CompactCover, resolveFoldPosture(widthDp = 360, isTabletop = false, hasVerticalSeparatingHinge = true))
+        assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 540, isTabletop = false, hasVerticalSeparatingHinge = true))
+        assertEquals(FoldPosture.WideTriple, resolveFoldPosture(widthDp = 1200, isTabletop = false, hasVerticalSeparatingHinge = true))
+        assertEquals(SpinaDefaults.LOCK_ON_FOLD, VaultUiState().lockOnFold)
+        assertEquals(SpinaDefaults.CLIPBOARD_CLEAR_SECONDS.toInt(), VaultViewModel.DEFAULT_CLIPBOARD_CLEAR_SEC)
+        assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.LightColors.primary), ClavigerLightColors.totpRingActive)
+        assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.LightColors.primary), ClavigerLightColors.bgChipSelected)
+        assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.DarkColors.primary), ClavigerDarkColors.totpRingActive)
+        assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.DarkColors.primary), ClavigerDarkColors.bgChipSelected)
     }
 
     @Test

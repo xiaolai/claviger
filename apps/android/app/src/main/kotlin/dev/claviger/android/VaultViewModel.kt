@@ -1,5 +1,7 @@
 package dev.claviger.android
 
+import com.spina.claviger.generated.SpinaDefaults
+
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -516,7 +518,7 @@ data class VaultUiState(
     val unlocked: Boolean = false,
     val keyfileReadOnly: Boolean = false,
     val posture: FoldPosture = FoldPosture.CompactCover,
-    val lockOnFold: Boolean = true,
+    val lockOnFold: Boolean = SpinaDefaults.LOCK_ON_FOLD,
     val autoLockTimeoutSeconds: Int = VaultViewModel.DEFAULT_AUTO_LOCK_TIMEOUT_SEC,
     val biometricAvailable: Boolean = false,
     val biometricEnabled: Boolean = false,
@@ -655,7 +657,7 @@ class VaultViewModel(
         const val PREF_CLIPBOARD_CLEAR_SEC = "pref_clipboard_clear_sec"
         const val PREF_AUTO_LOCK_TIMEOUT_SEC = "pref_auto_lock_timeout_sec"
         const val TABLETOP_REVEAL_TIMEOUT_SEC = 30
-        const val DEFAULT_CLIPBOARD_CLEAR_SEC = 30
+        val DEFAULT_CLIPBOARD_CLEAR_SEC: Int = SpinaDefaults.CLIPBOARD_CLEAR_SECONDS.toInt()
         const val DEFAULT_AUTO_LOCK_TIMEOUT_SEC = 0
 
         private fun defaultMonotonicClockMs(): Long = try {
@@ -673,7 +675,7 @@ class VaultViewModel(
     private var revealCountdownJob: Job? = null
     private var totpTickerJob: Job? = null
     private var clipboardClearJob: Job? = null
-    private val foldStateMachine = FoldToLockStateMachine(lockOnFold = true)
+    private val foldStateMachine = FoldToLockStateMachine(lockOnFold = SpinaDefaults.LOCK_ON_FOLD)
     private var clipboardClearCallback: (() -> Unit)? = null
     private var pendingLocalVault: PendingLocalVault? = null
     // The document picker may recreate the Activity. Retain only the encrypted file, never the password.

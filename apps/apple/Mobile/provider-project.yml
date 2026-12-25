@@ -65,6 +65,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PasswordProvider
     dependencies:
+      - target: SpinaGenerated
       - sdk: AuthenticationServices.framework
       - sdk: LocalAuthentication.framework
       - sdk: Security.framework

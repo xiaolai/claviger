@@ -10,6 +10,8 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
+  <link rel="stylesheet" href="./generated/spina-tokens.generated.css">
+  <link rel="stylesheet" href="./generated/spina-adaptive.generated.css">
   <link rel="stylesheet" href="./app.css">
   <script type="module" src="./app.js"></script>
 </head>
@@ -17,7 +19,31 @@
   <header class="top">
     <h1>Claviger</h1>
     <div class="actions">
-      <select id="header-language-select" class="lang-select" aria-label="Language" data-i18n-aria-label="header.language"></select>
+      <select id="header-language-select" class="lang-select" aria-label="Language" data-i18n-aria-label="header.language">
+        <option value="system" selected>System</option>
+        <option value="en">English</option>
+        <option value="zh-Hans">简体中文</option>
+        <option value="zh-Hant">繁體中文</option>
+        <option value="ja">日本語</option>
+        <option value="ko">한국어</option>
+        <option value="de">Deutsch</option>
+        <option value="fr">Français</option>
+        <option value="es">Español</option>
+        <option value="pt-BR">Português (Brasil)</option>
+        <option value="it">Italiano</option>
+        <option value="ru">Русский</option>
+        <option value="nl">Nederlands</option>
+        <option value="pl">Polski</option>
+        <option value="tr">Türkçe</option>
+        <option value="uk">Українська</option>
+        <option value="vi">Tiếng Việt</option>
+        <option value="id">Bahasa Indonesia</option>
+        <option value="th">ไทย</option>
+        <option value="hi">हिन्दी</option>
+        <option value="sv">Svenska</option>
+        <option value="ar">العربية</option>
+        <option value="he">עברית</option>
+      </select>
       <button type="button" id="security-settings" hidden title="Session &amp; auto-lock settings" aria-label="Session and auto-lock settings" data-i18n="header.autoLock" data-i18n-title="header.autoLockTitle" data-i18n-aria-label="header.autoLockTitle">Auto-lock</button>
       <button type="button" id="save-local-vault" hidden data-i18n="local.saveVault">Save .claviger</button>
       <button type="button" id="sync" hidden title="Sync vault now" data-i18n="header.syncNow" data-i18n-title="header.syncTitle">Sync now</button>

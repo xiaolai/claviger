@@ -1,9 +1,9 @@
 :root {
   color-scheme: light dark;
-  --claviger-accent: #175DDC;
-  --accent-fg: #ffffff;
+  --claviger-accent: var(--claviger-color-primary, #175DDC);
+  --accent-fg: var(--claviger-color-on-primary, #ffffff);
   --canvas: #f5f7fa;
-  --surface: #ffffff;
+  --surface: var(--claviger-color-background, #ffffff);
   --surface-alt: #f0f4fa;
   --text: #161d29;
   --muted: #526075;
@@ -16,7 +16,7 @@
   --warning: #b45309;
   --success: #15803d;
   --char-letter: #161d29;
-  --char-digit: #175DDC;
+  --char-digit: var(--claviger-color-primary, #175DDC);
   --char-symbol: #b45309;
   --tile-even: #f5f7fa;
   --tile-odd: #e8eef7;
@@ -29,7 +29,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --claviger-accent: #3B82F6;
+    --claviger-accent: var(--claviger-color-primary, #3B82F6);
     --accent-fg: #ffffff;
     --canvas: #0f141d;
     --surface: #171f2e;

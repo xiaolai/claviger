@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.spina.claviger.generated.ClavigerTokens as SpinaTokens
+import com.spina.claviger.generated.SpinaAdaptive
+import com.spina.claviger.generated.SpinaSizeClass
 
 /**
  * Canonical Android design tokens matching macOS ClavigerMetrics and HarmonyOS ClavigerTokens.
@@ -20,14 +23,14 @@ import androidx.compose.ui.unit.sp
  */
 object ClavigerTokens {
     object Spacing {
-        val xxs: Dp = 2.dp
-        val xs: Dp = 4.dp
-        val tight: Dp = 6.dp
-        val sm: Dp = 8.dp
-        val md: Dp = 12.dp
-        val lg: Dp = 16.dp
-        val xl: Dp = 24.dp
-        val xxl: Dp = 32.dp
+        val xxs: Dp = SpinaTokens.Space.xxs.dp
+        val xs: Dp = SpinaTokens.Space.xs.dp
+        val tight: Dp = SpinaTokens.Space.tight.dp
+        val sm: Dp = SpinaTokens.Space.sm.dp
+        val md: Dp = SpinaTokens.Space.md.dp
+        val lg: Dp = SpinaTokens.Space.lg.dp
+        val xl: Dp = SpinaTokens.Space.xl.dp
+        val xxl: Dp = SpinaTokens.Space.xxl.dp
     }
 
     object Radius {
@@ -36,7 +39,7 @@ object ClavigerTokens {
         val control: Dp = 8.dp
         val row: Dp = 14.dp
         val panel: Dp = 24.dp
-        val pill: Dp = 999.dp
+        val pill: Dp = SpinaTokens.Radius.pill.dp
     }
 
     object Stroke {
@@ -47,7 +50,7 @@ object ClavigerTokens {
 
     object Row {
         val itemMinHeight: Dp = 52.dp
-        val minTouchTarget: Dp = 48.dp
+        val minTouchTarget: Dp = SpinaAdaptive.tierSpecFor(SpinaSizeClass.COMPACT).minTouchTargetDp.dp
     }
 
     object Badge {
@@ -97,7 +100,7 @@ object ClavigerTokens {
     object Totp {
         val ringSize: Dp = 28.dp
         val ringSizeTabletop: Dp = 40.dp
-        val digitsTabletopSp: TextUnit = 28.sp
+        val digitsTabletopSp: TextUnit = SpinaTokens.FontSize.title.sp
         const val expiringThresholdSec: Int = 5
     }
 
@@ -106,9 +109,9 @@ object ClavigerTokens {
         val minVirtualCreaseGutter: Dp = 16.dp
         val thumbBarHeight: Dp = 56.dp
         const val compactMaxWidthDp: Int = 599
-        const val mediumMinWidthDp: Int = 600
-        const val expandedMinWidthDp: Int = 840
-        const val largeMinWidthDp: Int = 1200
+        val mediumMinWidthDp: Int = SpinaAdaptive.tierSpecFor(SpinaSizeClass.MEDIUM_FOLD).minWidthDp
+        val expandedMinWidthDp: Int = SpinaAdaptive.tierSpecFor(SpinaSizeClass.EXPANDED).minWidthDp
+        val largeMinWidthDp: Int = SpinaAdaptive.tierSpecFor(SpinaSizeClass.WIDE).minWidthDp
         const val extraLargeMinWidthDp: Int = 1600
     }
 
@@ -153,17 +156,17 @@ val ClavigerLightColors = ClavigerColors(
     bgSurfaceElevated = Color(0xFFF0F2F6),
     bgSidebar = Color(0xFFECEFF4),
     bgChip = Color(0xFFE7EAF0),
-    bgChipSelected = Color(0xFF1F6FEB),
+    bgChipSelected = Color(SpinaTokens.LightColors.primary),
     totpRingTrack = Color(0xFFD8DEE9),
-    totpRingActive = Color(0xFF1F6FEB),
-    totpRingExpiring = Color(0xFFD97706),
-    secretLetter = Color(0xFF111827),
+    totpRingActive = Color(SpinaTokens.LightColors.primary),
+    totpRingExpiring = Color(SpinaTokens.LightColors.warning),
+    secretLetter = Color(SpinaTokens.LightColors.onBackground),
     secretDigit = Color(0xFF1D4ED8),
-    secretSymbol = Color(0xFFD97706),
-    strengthWeak = Color(0xFFDC2626),
-    strengthFair = Color(0xFFD97706),
+    secretSymbol = Color(SpinaTokens.LightColors.warning),
+    strengthWeak = Color(SpinaTokens.LightColors.error),
+    strengthFair = Color(SpinaTokens.LightColors.warning),
     strengthGood = Color(0xFF2563EB),
-    strengthStrong = Color(0xFF16A34A),
+    strengthStrong = Color(SpinaTokens.LightColors.success),
 )
 
 val ClavigerDarkColors = ClavigerColors(
@@ -172,17 +175,17 @@ val ClavigerDarkColors = ClavigerColors(
     bgSurfaceElevated = Color(0xFF21262D),
     bgSidebar = Color(0xFF12161C),
     bgChip = Color(0xFF262C36),
-    bgChipSelected = Color(0xFF58A6FF),
+    bgChipSelected = Color(SpinaTokens.DarkColors.primary),
     totpRingTrack = Color(0xFF30363D),
-    totpRingActive = Color(0xFF58A6FF),
+    totpRingActive = Color(SpinaTokens.DarkColors.primary),
     totpRingExpiring = Color(0xFFF59E0B),
-    secretLetter = Color(0xFFF3F4F6),
+    secretLetter = Color(SpinaTokens.DarkColors.onBackground),
     secretDigit = Color(0xFF60A5FA),
     secretSymbol = Color(0xFFF59E0B),
-    strengthWeak = Color(0xFFF87171),
-    strengthFair = Color(0xFFFBBF24),
+    strengthWeak = Color(SpinaTokens.DarkColors.error),
+    strengthFair = Color(SpinaTokens.DarkColors.warning),
     strengthGood = Color(0xFF60A5FA),
-    strengthStrong = Color(0xFF4ADE80),
+    strengthStrong = Color(SpinaTokens.DarkColors.success),
 )
 
 val LocalClavigerColors = staticCompositionLocalOf { ClavigerLightColors }

@@ -1,4 +1,5 @@
 import Foundation
+import SpinaGenerated
 
 public struct PassphraseOptions: Sendable {
     public static let wordCounts = 4...12
@@ -28,10 +29,10 @@ public struct PasswordOptions: Sendable {
     public var uppercase = true
     public var lowercase = true
     public var digits = true
-    public var symbols = true
+    public var symbols = SpinaDefaults.passwordIncludeSymbols
     public var avoidAmbiguous = false
 
-    public init(length: Int = 20) { self.length = length }
+    public init(length: Int = SpinaDefaults.passwordDefaultLength) { self.length = length }
 
     public func generate() throws -> String {
         let ambiguous: Set<Character> = ["O", "0", "I", "l", "1"]

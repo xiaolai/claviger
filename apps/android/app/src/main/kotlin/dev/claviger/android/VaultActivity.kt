@@ -1,5 +1,7 @@
 package dev.claviger.android
 
+import com.spina.claviger.generated.SpinaDefaults
+
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -292,7 +294,7 @@ class VaultActivity : FragmentActivity() {
 
         val prefs = getSharedPreferences("claviger_prefs", Context.MODE_PRIVATE)
         appPrefs = prefs
-        val lockOnFold = prefs.getBoolean(VaultViewModel.PREF_LOCK_ON_FOLD, true)
+        val lockOnFold = prefs.getBoolean(VaultViewModel.PREF_LOCK_ON_FOLD, SpinaDefaults.LOCK_ON_FOLD)
         val autoLockTimeoutSec = prefs.getInt(
             VaultViewModel.PREF_AUTO_LOCK_TIMEOUT_SEC,
             VaultViewModel.DEFAULT_AUTO_LOCK_TIMEOUT_SEC,

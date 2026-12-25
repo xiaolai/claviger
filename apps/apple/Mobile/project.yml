@@ -43,6 +43,17 @@ schemes:
       targets:
         - ClavigerMobileEditorUITests
 targets:
+  SpinaGenerated:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: ../Generated
+        excludes:
+          - Localizable.xcstrings
+    settings:
+      base:
+        SKIP_INSTALL: YES
+        DEAD_CODE_STRIPPING: YES
   ClavigerMobile:
     type: application
     platform: iOS
@@ -80,6 +91,7 @@ targets:
         OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(SRCROOT)/Support/module.modulemap"
         OTHER_LDFLAGS: "$(inherited)"
     dependencies:
+      - target: SpinaGenerated
       - sdk: AuthenticationServices.framework
       - sdk: LocalAuthentication.framework
       - sdk: Security.framework

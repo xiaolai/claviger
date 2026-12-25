@@ -44,12 +44,24 @@ schemes:
     archive:
       config: Release
 targets:
+  SpinaGenerated:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Generated
+        excludes:
+          - Localizable.xcstrings
+    settings:
+      base:
+        SKIP_INSTALL: YES
+        DEAD_CODE_STRIPPING: YES
   ClavigerCore:
     type: library.static
     platform: macOS
     sources:
       - path: ClavigerCore
     dependencies:
+      - target: SpinaGenerated
       - sdk: AuthenticationServices.framework
       - sdk: LocalAuthentication.framework
       - sdk: Security.framework
@@ -80,6 +92,7 @@ targets:
           install -m 644 "${SRCROOT}/Support/icon18_safari@2x.png" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/MenuBarIcon@2x.png"
     dependencies:
       - target: ClavigerCore
+      - target: SpinaGenerated
       - target: ClavigerPasswordProvider
         embed: true
       - sdk: AuthenticationServices.framework
@@ -156,6 +169,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ProviderViewController
     dependencies:
+      - target: SpinaGenerated
       - sdk: AuthenticationServices.framework
       - sdk: LocalAuthentication.framework
       - sdk: Security.framework
