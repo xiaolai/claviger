@@ -429,7 +429,7 @@ export struct CipherDetailPage {
   private copyIconFor(fieldKey: string): Resource {
     return this.copiedFieldKey === fieldKey
       ? $r('sys.symbol.checkmark')
-      : $r('sys.symbol.doc_on_doc');
+      : $r('sys.symbol.rectangle_on_rectangle');
   }
 
   private copyTintFor(fieldKey: string): ResourceColor {
@@ -548,7 +548,7 @@ export struct CipherDetailPage {
                 SymbolIconButton({
                   darkMode: this.darkMode,
                   symbol: this.cipher.archivedDate && this.cipher.archivedDate.length > 0
-                    ? $r('sys.symbol.arrow_uturn_left')
+                    ? $r('sys.symbol.undo')
                     : $r('sys.symbol.archivebox'),
                   labelText: this.cipher.archivedDate && this.cipher.archivedDate.length > 0
                     ? 'Unarchive item'
@@ -658,7 +658,7 @@ export struct CipherDetailPage {
                 .fontColor([getClavigerColors(this.darkMode).accentPrimary])
               Text($r('app.string.detail_reprompt_title'))
                 .fontSize(ClavigerTypography.sectionTitle)
-                .fontWeight(FontWeight.SemiBold)
+                .fontWeight(FontWeight.Bold)
                 .fontColor(getClavigerColors(this.darkMode).textPrimary)
               Text($r('app.string.detail_reprompt_subtitle'))
                 .fontSize(ClavigerTypography.rowSubtitle)
@@ -742,7 +742,7 @@ export struct CipherDetailPage {
 
                 SymbolIconButton({
                   darkMode: this.darkMode,
-                  symbol: $r('sys.symbol.textformat_size'),
+                  symbol: $r('sys.symbol.textformat_size_square'),
                   labelText: 'Show password in large type',
                   onAction: () => {
                     this.runWithRepromptGuard('open large type', () => {

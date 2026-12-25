@@ -15,6 +15,7 @@ import android.view.autofill.AutofillManager
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -116,6 +117,85 @@ class VaultActivity : FragmentActivity() {
     private lateinit var appPrefs: SharedPreferences
     private val vaultClient = VaultClient(null)
     private var pendingAttachmentExport: PendingAttachmentExport? = null
+    private var debugFixtureMode by mutableStateOf(false)
+    private var debugDarkTheme by mutableStateOf<Boolean?>(null)
+    private var debugRouteDirective by mutableStateOf<DebugRouteDirective?>(null)
+    private var debugSyncConflict by mutableStateOf<DebugSyncConflictPreview?>(null)
+    private var debugAutofillPreview by mutableStateOf<DebugAutofillPreview?>(null)
+
+    private fun updateSecureFlag(intent: Intent?) {
+        val disableForDebugFixture = BuildConfig.DEBUG && DebugRouteSupport.isFixtureIntent(intent)
+        if (disableForDebugFixture) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun applyDebugRouteIfPresent(intent: Intent?): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        val directive = DebugRouteSupport.parseRouteIntent(intent) ?: return false
+        applyDebugRouteDirective(directive)
+        return true
+    }
+
+    private fun applyDebugRouteDirective(directive: DebugRouteDirective) {
+        if (!BuildConfig.DEBUG) return
+        val tokens = DebugRouteSupport.fixtureTokens(directive.fixture)
+        val isEmpty = "empty" in tokens
+        val items = DebugRouteSupport.syntheticItems(empty = isEmpty)
+        val folders = DebugRouteSupport.syntheticFolders()
+        debugFixtureMode = true
+        debugDarkTheme = directive.darkThemeOverride
+        debugRouteDirective = directive
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+
+        when (directive.route) {
+            ClavigerRoute.Locked -> {
+                debugSyncConflict = null
+                debugAutofillPreview = null
+                viewModel.applyDebugFixtureState(
+                    unlocked = false,
+                    items = emptyList(),
+                    folders = emptyList(),
+                    statusMessage = "Debug fixture: locked",
+                )
+            }
+            ClavigerRoute.Vault,
+            ClavigerRoute.ItemDetail,
+            ClavigerRoute.Generator,
+            ClavigerRoute.Settings,
+            -> {
+                debugSyncConflict = null
+                debugAutofillPreview = null
+                viewModel.applyDebugFixtureState(
+                    unlocked = true,
+                    items = items,
+                    folders = folders,
+                    selectedItemId = directive.itemId ?: items.firstOrNull()?.id,
+                )
+            }
+            ClavigerRoute.SyncConflict -> {
+                debugAutofillPreview = null
+                debugSyncConflict = DebugRouteSupport.syntheticConflictPreview()
+                viewModel.applyDebugFixtureState(
+                    unlocked = true,
+                    items = items,
+                    folders = folders,
+                    selectedItemId = items.firstOrNull()?.id,
+                )
+            }
+            ClavigerRoute.Autofill -> {
+                debugSyncConflict = null
+                debugAutofillPreview = DebugRouteSupport.syntheticAutofillPreview(directive.fixture)
+                viewModel.applyDebugFixtureState(
+                    unlocked = "locked" !in tokens,
+                    items = if ("locked" in tokens) emptyList() else items,
+                    folders = if ("locked" in tokens) emptyList() else folders,
+                )
+            }
+        }
+    }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocaleManager.wrapContext(newBase))
@@ -279,7 +359,9 @@ class VaultActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Always enforce FLAG_SECURE by default; only BuildConfig.DEBUG fixture intents clear it.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        updateSecureFlag(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val sessionOwner = WeakReference(viewModel)
             CredentialPromptActivity.unlockedVault = Supplier {
@@ -329,10 +411,19 @@ class VaultActivity : FragmentActivity() {
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
 
+        if (BuildConfig.DEBUG) {
+            applyDebugRouteIfPresent(intent)
+        }
+
         val windowInfoFlow = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
 
         setContent {
-            ClavigerTheme {
+            val effectiveDarkTheme = if (BuildConfig.DEBUG) {
+                debugDarkTheme ?: isSystemInDarkTheme()
+            } else {
+                isSystemInDarkTheme()
+            }
+            ClavigerTheme(darkTheme = effectiveDarkTheme) {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val windowLayoutInfo by windowInfoFlow.collectAsStateWithLifecycle(initialValue = null)
                 val foldingFeature = windowLayoutInfo?.displayFeatures
@@ -349,7 +440,8 @@ class VaultActivity : FragmentActivity() {
                 ) {
                     if (uiState.unlocked) {
                         biometricAutoPromptedForLock = false
-                    } else if (!biometricAutoPromptedForLock &&
+                    } else if (!(BuildConfig.DEBUG && debugFixtureMode) &&
+                        !biometricAutoPromptedForLock &&
                         uiState.biometricAvailable &&
                         uiState.effectiveBiometricEnabled &&
                         uiState.hasCachedVault &&
@@ -365,7 +457,18 @@ class VaultActivity : FragmentActivity() {
                     foldingFeature = foldingFeature,
                     onPostureChanged = viewModel::onPostureChanged,
                     onUnlock = { credentials ->
-                        authenticateAndUnlock(credentials, prefs)
+                        if (BuildConfig.DEBUG && debugFixtureMode) {
+                            applyDebugRouteDirective(
+                                DebugRouteDirective(
+                                    route = ClavigerRoute.Vault,
+                                    fixture = "populated",
+                                    darkThemeOverride = debugDarkTheme,
+                                    seq = (debugRouteDirective?.seq ?: 0L) + 1L,
+                                ),
+                            )
+                        } else {
+                            authenticateAndUnlock(credentials, prefs)
+                        }
                     },
                     onOpenLocalVault = {
                         openLocalVaultLauncher.launch(arrayOf("*/*"))
@@ -556,6 +659,36 @@ class VaultActivity : FragmentActivity() {
                     onSelectLanguage = { tag ->
                         AppLocaleManager.applyPreferredTag(this@VaultActivity, tag)
                     },
+                    debugFixtureMode = BuildConfig.DEBUG && debugFixtureMode,
+                    debugRouteDirective = if (BuildConfig.DEBUG) debugRouteDirective else null,
+                    debugSyncConflict = if (BuildConfig.DEBUG) debugSyncConflict else null,
+                    debugAutofillPreview = if (BuildConfig.DEBUG) debugAutofillPreview else null,
+                    onResolveDebugSyncConflict = {
+                        if (BuildConfig.DEBUG && debugFixtureMode) {
+                            debugSyncConflict = null
+                            applyDebugRouteDirective(
+                                DebugRouteDirective(
+                                    route = ClavigerRoute.Vault,
+                                    fixture = "populated",
+                                    darkThemeOverride = debugDarkTheme,
+                                    seq = (debugRouteDirective?.seq ?: 0L) + 1L,
+                                ),
+                            )
+                        }
+                    },
+                    onDismissDebugAutofill = {
+                        if (BuildConfig.DEBUG && debugFixtureMode) {
+                            debugAutofillPreview = null
+                            applyDebugRouteDirective(
+                                DebugRouteDirective(
+                                    route = ClavigerRoute.Vault,
+                                    fixture = "populated",
+                                    darkThemeOverride = debugDarkTheme,
+                                    seq = (debugRouteDirective?.seq ?: 0L) + 1L,
+                                ),
+                            )
+                        }
+                    },
                 )
             }
         }
@@ -631,6 +764,10 @@ class VaultActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        updateSecureFlag(intent)
+        if (BuildConfig.DEBUG && applyDebugRouteIfPresent(intent)) {
+            return
+        }
         deliverPendingAutofillSaveIfUnlocked()
     }
 

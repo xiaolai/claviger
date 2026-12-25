@@ -2,14 +2,57 @@
  * HarmonyOS System Password AutoFill ExtensionAbility
  * Registered in module.json5 under extensionAbilities with type "autoFill/password".
  */
-import { AutoFillExtensionAbility, autoFillManager, UIExtensionContentSession } from '@kit.AbilityKit';
+import { UIExtensionAbility, UIExtensionContentSession } from '@kit.AbilityKit';
 import { clavigerCore, PasskeyAssertResponse } from '../bridge/ClavigerCoreBridge';
-import { CipherItem, CipherType } from '../model/VaultTypes';
+import { CipherItem, CipherType, CipherUriRule } from '../model/VaultTypes';
 import {
   extractHttpsOrigin,
   PasskeyOriginMatch,
   passkeyService
 } from '../services/PasskeyService';
+
+/**
+ * HarmonyOS public SDK API 24 exposes UIExtensionAbility and autoFillManager.requestAutoSave,
+ * while AutoFillExtensionAbility / FillRequest / SaveRequest remain restricted system-SDK types.
+ * Define strict ArkTS structural contracts matching HarmonyOS AutoFill stage-model callbacks.
+ */
+export class AutoFillType {
+  static readonly PASSWORD: number = 1;
+  static readonly USER_NAME: number = 2;
+  static readonly EMAIL_ADDRESS: number = 3;
+}
+
+export interface AutoFillPageNodeInfo {
+  autoFillType: number;
+  value?: string;
+}
+
+export interface AutoFillViewData {
+  pageUrl?: string;
+  pageNodeInfos?: AutoFillPageNodeInfo[];
+}
+
+export interface AutoFillFillRequest {
+  viewData?: AutoFillViewData;
+}
+
+export interface AutoFillFillResponse {
+  viewData: AutoFillViewData;
+}
+
+export interface AutoFillFillRequestCallback {
+  onSuccess(response: AutoFillFillResponse): void;
+  onFailure(): void;
+}
+
+export interface AutoFillSaveRequest {
+  viewData?: AutoFillViewData;
+}
+
+export interface AutoFillSaveRequestCallback {
+  onSuccess(): void;
+  onFailure(): void;
+}
 
 export interface AutoFillCredentialMatch {
   cipherId: string;
@@ -181,15 +224,15 @@ export function isAutoFillOriginMatch(
   return extractRegistrableDomain(pageOrigin.host) === extractRegistrableDomain(credOrigin.host);
 }
 
-export default class ClavigerAutoFillExtensionAbility extends AutoFillExtensionAbility {
+export default class ClavigerAutoFillExtensionAbility extends UIExtensionAbility {
   onCreate(): void {
     console.info('ClavigerAutoFillExtensionAbility created');
   }
 
   onFillRequest(
     _session: UIExtensionContentSession,
-    request: autoFillManager.FillRequest,
-    callback: autoFillManager.FillRequestCallback
+    request: AutoFillFillRequest,
+    callback: AutoFillFillRequestCallback
   ): void {
     try {
       if (!clavigerCore.getSession().unlocked) {
@@ -213,11 +256,11 @@ export default class ClavigerAutoFillExtensionAbility extends AutoFillExtensionA
       if (viewData && viewData.pageNodeInfos) {
         for (let i = 0; i < viewData.pageNodeInfos.length; i++) {
           const node = viewData.pageNodeInfos[i];
-          if (node.autoFillType === autoFillManager.AutoFillType.PASSWORD) {
+          if (node.autoFillType === AutoFillType.PASSWORD) {
             node.value = chosen.password;
           } else if (
-            node.autoFillType === autoFillManager.AutoFillType.USER_NAME ||
-            node.autoFillType === autoFillManager.AutoFillType.EMAIL_ADDRESS
+            node.autoFillType === AutoFillType.USER_NAME ||
+            node.autoFillType === AutoFillType.EMAIL_ADDRESS
           ) {
             node.value = chosen.username;
           }
@@ -233,8 +276,8 @@ export default class ClavigerAutoFillExtensionAbility extends AutoFillExtensionA
 
   onSaveRequest(
     _session: UIExtensionContentSession,
-    request: autoFillManager.SaveRequest,
-    callback: autoFillManager.SaveRequestCallback
+    request: AutoFillSaveRequest,
+    callback: AutoFillSaveRequestCallback
   ): void {
     if (!clavigerCore.getSession().unlocked) {
       callback.onFailure();
@@ -252,11 +295,11 @@ export default class ClavigerAutoFillExtensionAbility extends AutoFillExtensionA
     let password = '';
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
-      if (node.autoFillType === autoFillManager.AutoFillType.PASSWORD && node.value) {
+      if (node.autoFillType === AutoFillType.PASSWORD && node.value) {
         password = node.value;
       } else if (
-        (node.autoFillType === autoFillManager.AutoFillType.USER_NAME ||
-          node.autoFillType === autoFillManager.AutoFillType.EMAIL_ADDRESS) &&
+        (node.autoFillType === AutoFillType.USER_NAME ||
+          node.autoFillType === AutoFillType.EMAIL_ADDRESS) &&
         node.value
       ) {
         username = node.value;
@@ -304,18 +347,18 @@ export default class ClavigerAutoFillExtensionAbility extends AutoFillExtensionA
         !!item.password
       )
       .filter((item: CipherItem) => {
-        const rules = (item as Record<string, Object | undefined>)['uriRules'] as Array<Record<string, Object | null>> | undefined;
+        const rules: CipherUriRule[] | undefined = item.uriRules;
         if (rules && rules.length > 0) {
-          return rules.some((rule) => {
+          return rules.some((rule: CipherUriRule) => {
             if (!rule || typeof rule !== 'object') {
               return false;
             }
-            const matchType = rule['match'];
+            const matchType = rule.match;
             // Respect Bitwarden URI match restrictions: 5=Never, 2=StartsWith, 3=Exact, 4=Regex fail closed
             if (matchType === 5 || (typeof matchType === 'number' && matchType !== 0 && matchType !== 1)) {
               return false;
             }
-            const uri = typeof rule['uri'] === 'string' ? rule['uri'] : '';
+            const uri = typeof rule.uri === 'string' ? rule.uri : '';
             return uri.length > 0 && isAutoFillOriginMatch(pageUrl, uri, false);
           });
         }
@@ -324,7 +367,7 @@ export default class ClavigerAutoFillExtensionAbility extends AutoFillExtensionA
         }
         return item.uris.some((uri: string) => isAutoFillOriginMatch(pageUrl, uri, false));
       })
-      .map((item: CipherItem) => ({
+      .map((item: CipherItem): AutoFillCredentialMatch => ({
         cipherId: item.id,
         title: item.name,
         username: item.username || '',

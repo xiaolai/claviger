@@ -39,6 +39,11 @@ export interface CipherCustomField {
   hidden: boolean;
 }
 
+export interface CipherUriRule {
+  uri?: string;
+  match?: number | null;
+}
+
 export interface CipherAttachment {
   id: string;
   fileName: string;
@@ -73,6 +78,7 @@ export interface CipherItem {
   password?: string;
   totpUri?: string;
   uris: string[];
+  uriRules?: CipherUriRule[];
   notes?: string;
   cardHolderName?: string;
   cardNumber?: string;
@@ -136,3 +142,7 @@ export const STORAGE_KEY_CLIPBOARD_CLEAR_SEC = 'claviger_clipboard_clear_sec';
 export const STORAGE_KEY_DARK_MODE = 'claviger_dark_mode';
 export const STORAGE_KEY_AUTO_LOCK_MIN = 'claviger_auto_lock_min';
 export const STORAGE_KEY_PREFERRED_LOCALE = 'claviger_preferred_locale';
+export const STORAGE_KEY_DEBUG_ROUTE = 'claviger_debug_route';
+export const STORAGE_KEY_DEBUG_FIXTURE = 'claviger_debug_fixture';
+export const STORAGE_KEY_DEBUG_ITEM_ID = 'claviger_debug_item_id';
+export const STORAGE_KEY_DEBUG_ROUTE_SEQ = 'claviger_debug_route_seq';

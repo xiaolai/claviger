@@ -207,7 +207,7 @@ export struct SecurityHealthPage {
         this.HealthCheckCard(
           'weak',
           $r('app.string.health_weak'),
-          $r('sys.symbol.shield_slash'),
+          $r('sys.symbol.key_shield_slash'),
           this.report.weak,
           getClavigerColors(this.darkMode).statusDanger
         )
@@ -221,7 +221,7 @@ export struct SecurityHealthPage {
         this.HealthCheckCard(
           'http',
           $r('app.string.health_http'),
-          $r('sys.symbol.globe'),
+          $r('sys.symbol.link'),
           this.report.httpOnly,
           getClavigerColors(this.darkMode).statusWarning
         )

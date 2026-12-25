@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -125,6 +126,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -140,10 +142,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -175,7 +179,7 @@ enum class VaultNavSection(val label: String, val icon: ImageVector) {
     Settings("Settings", Icons.Default.Settings),
 }
 
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun AdaptiveVaultScreen(
     uiState: VaultUiState,
@@ -245,6 +249,12 @@ fun AdaptiveVaultScreen(
     onSelectVault: (String?) -> Unit = {},
     selectedLanguageTag: String = AppLocaleManager.SYSTEM_TAG,
     onSelectLanguage: (String) -> Unit = {},
+    debugFixtureMode: Boolean = false,
+    debugRouteDirective: DebugRouteDirective? = null,
+    debugSyncConflict: DebugSyncConflictPreview? = null,
+    debugAutofillPreview: DebugAutofillPreview? = null,
+    onResolveDebugSyncConflict: () -> Unit = {},
+    onDismissDebugAutofill: () -> Unit = {},
 ) {
     val adaptiveInfo = currentWindowAdaptiveInfo()
     val windowSizeClass = adaptiveInfo.windowSizeClass
@@ -295,38 +305,75 @@ fun AdaptiveVaultScreen(
         }
     }
 
+    if (debugAutofillPreview != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { testTagsAsResourceId = true },
+        ) {
+            AutofillPreviewPane(
+                preview = debugAutofillPreview,
+                onDismiss = onDismissDebugAutofill,
+            )
+        }
+        return
+    }
+
+    if (debugSyncConflict != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { testTagsAsResourceId = true },
+        ) {
+            SyncConflictPreviewPane(
+                conflict = debugSyncConflict,
+                onKeepLocal = onResolveDebugSyncConflict,
+                onKeepRemote = onResolveDebugSyncConflict,
+                onKeepBoth = onResolveDebugSyncConflict,
+            )
+        }
+        return
+    }
+
     if (!uiState.unlocked) {
-        LockedVaultScreen(
-            posture = resolvedPosture,
-            foldingFeature = foldingFeature,
-            statusMessage = uiState.statusMessage,
-            initialServerUrl = uiState.effectiveServerUrl,
-            initialEmail = uiState.effectiveEmail,
-            cachedServerUrl = uiState.serverUrl,
-            cachedEmail = uiState.email,
-            localVaultName = uiState.effectiveLocalVaultName,
-            hasPendingLocalVault = uiState.hasPendingLocalVault,
-            pendingLocalVaultVersion = uiState.pendingLocalVaultVersion,
-            hasCachedVault = uiState.effectiveHasCachedVault,
-            canSignOutWhileLocked = canSignOutFromLockScreen(
-                hasPersistedVault = uiState.hasCachedVault,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { testTagsAsResourceId = true },
+        ) {
+            LockedVaultScreen(
+                posture = resolvedPosture,
+                foldingFeature = foldingFeature,
+                statusMessage = uiState.statusMessage,
+                initialServerUrl = uiState.effectiveServerUrl,
+                initialEmail = uiState.effectiveEmail,
                 cachedServerUrl = uiState.serverUrl,
-            ),
-            isAuthenticating = uiState.isAuthenticating,
-            authError = uiState.authError,
-            biometricReady = uiState.biometricAvailable && uiState.effectiveBiometricEnabled,
-            pinEnabled = uiState.effectivePinEnabled,
-            pinLength = uiState.pinLength,
-            pinFailedAttempts = uiState.pinFailedAttempts,
-            onUnlock = onUnlock,
-            onOpenLocalVault = onOpenLocalVault,
-            onCreateLocalVault = onCreateLocalVault,
-            onClearPendingLocalVault = onClearPendingLocalVault,
-            onUnlockWithBiometrics = onUnlockWithBiometrics,
-            onUnlockWithPin = onUnlockWithPin,
-            onClearAuthError = onClearAuthError,
-            onSignOut = onSignOut,
-        )
+                cachedEmail = uiState.email,
+                localVaultName = uiState.effectiveLocalVaultName,
+                hasPendingLocalVault = uiState.hasPendingLocalVault,
+                pendingLocalVaultVersion = uiState.pendingLocalVaultVersion,
+                hasCachedVault = uiState.effectiveHasCachedVault,
+                canSignOutWhileLocked = canSignOutFromLockScreen(
+                    hasPersistedVault = uiState.hasCachedVault,
+                    cachedServerUrl = uiState.serverUrl,
+                ),
+                isAuthenticating = uiState.isAuthenticating,
+                authError = uiState.authError,
+                biometricReady = !debugFixtureMode && uiState.biometricAvailable && uiState.effectiveBiometricEnabled,
+                pinEnabled = !debugFixtureMode && uiState.effectivePinEnabled,
+                pinLength = uiState.pinLength,
+                pinFailedAttempts = uiState.pinFailedAttempts,
+                debugFixtureMode = debugFixtureMode,
+                onUnlock = onUnlock,
+                onOpenLocalVault = onOpenLocalVault,
+                onCreateLocalVault = onCreateLocalVault,
+                onClearPendingLocalVault = onClearPendingLocalVault,
+                onUnlockWithBiometrics = onUnlockWithBiometrics,
+                onUnlockWithPin = onUnlockWithPin,
+                onClearAuthError = onClearAuthError,
+                onSignOut = onSignOut,
+            )
+        }
         return
     }
 
@@ -464,6 +511,15 @@ fun AdaptiveVaultScreen(
 
     var activeNav by remember { mutableStateOf(VaultNavSection.Vault) }
 
+    LaunchedEffect(debugRouteDirective?.seq) {
+        when (debugRouteDirective?.route) {
+            ClavigerRoute.Vault, ClavigerRoute.ItemDetail -> activeNav = VaultNavSection.Vault
+            ClavigerRoute.Generator -> activeNav = VaultNavSection.Generator
+            ClavigerRoute.Settings -> activeNav = VaultNavSection.Settings
+            else -> Unit
+        }
+    }
+
     val layoutType = if (resolvedPosture == FoldPosture.TabletopFlex) {
         NavigationSuiteType.None
     } else {
@@ -478,6 +534,7 @@ fun AdaptiveVaultScreen(
     )
 
     Scaffold(
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { outerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(outerPadding)) {
@@ -486,10 +543,16 @@ fun AdaptiveVaultScreen(
                 navigationSuiteItems = {
                     VaultNavSection.entries.forEach { dest ->
                         val navLabel = navLabels[dest] ?: dest.label
+                        val itemModifier = when (dest) {
+                            VaultNavSection.Generator -> Modifier.testTag("generator-button")
+                            VaultNavSection.Settings -> Modifier.testTag("settings-button")
+                            else -> Modifier
+                        }
                         item(
                             selected = activeNav == dest,
                             onClick = { activeNav = dest },
                             icon = { Icon(dest.icon, contentDescription = navLabel) },
+                            modifier = itemModifier,
                             label = { Text(navLabel) },
                         )
                     }
@@ -636,6 +699,24 @@ fun AdaptiveVaultScreen(
                             LaunchedEffect(uiState.extraPaneMode) {
                                 if (uiState.extraPaneMode == VaultExtraPaneMode.LargeType) {
                                     navigator.navigateTo(ListDetailPaneScaffoldRole.Extra, VaultExtraPaneMode.LargeType.name)
+                                }
+                            }
+
+                            LaunchedEffect(debugRouteDirective?.seq) {
+                                when (debugRouteDirective?.route) {
+                                    ClavigerRoute.ItemDetail -> {
+                                        val targetId = debugRouteDirective.itemId
+                                            ?: uiState.selectedItemId
+                                            ?: uiState.filteredItems.firstOrNull()?.id
+                                        if (targetId != null) {
+                                            onSelectItem(targetId)
+                                            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, targetId)
+                                        }
+                                    }
+                                    ClavigerRoute.Vault -> {
+                                        navigator.navigateTo(ListDetailPaneScaffoldRole.List)
+                                    }
+                                    else -> Unit
                                 }
                             }
 
@@ -991,6 +1072,7 @@ private fun LockedVaultScreen(
     pinFailedAttempts: Int,
     hasPendingLocalVault: Boolean = false,
     pendingLocalVaultVersion: Long = 0L,
+    debugFixtureMode: Boolean = false,
     onUnlock: (AuthCredentials) -> Unit,
     onOpenLocalVault: () -> Unit,
     onCreateLocalVault: (String) -> Unit,
@@ -1034,9 +1116,11 @@ private fun LockedVaultScreen(
 
     val isCachedUnlockView = hasCachedVault && !showSwitchAccount
     val isPinFocusMode = isCachedUnlockView && pinEnabled && !hasPendingLocalVault && !useMasterPasswordFallback
-    val canSubmit = !isAuthenticating &&
-        masterPassword.isNotEmpty() &&
-        (isCachedUnlockView || (serverUrl.isNotBlank() && email.isNotBlank()))
+    val canSubmit = debugFixtureMode || (
+        !isAuthenticating &&
+            masterPassword.isNotEmpty() &&
+            (isCachedUnlockView || (serverUrl.isNotBlank() && email.isNotBlank()))
+        )
 
     val serverHost = remember(serverUrl) {
         runCatching { URI(serverUrl.trim()).host ?: serverUrl.trim() }.getOrDefault(serverUrl.trim())
@@ -1285,7 +1369,8 @@ private fun LockedVaultScreen(
                             enabled = canSubmit,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                                .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                                .testTag("unlock-submit-button"),
                         ) {
                             if (isAuthenticating) {
                                 CircularProgressIndicator(
@@ -1480,7 +1565,8 @@ private fun LockedVaultScreen(
                                 enabled = canSubmit,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = ClavigerTokens.Row.itemMinHeight),
+                                    .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                                    .testTag("unlock-submit-button"),
                             ) {
                                 if (isAuthenticating) {
                                     CircularProgressIndicator(
@@ -2144,12 +2230,13 @@ private fun VaultListPane(
                         }
                     }
                 }
-                items(visibleItems, key = { it.id }) { item ->
+                itemsIndexed(visibleItems, key = { _, it -> it.id }) { index, item ->
                     val hitMeta = uiState.searchHitsById[item.id]
                     VaultItemRow(
                         item = item,
                         hitMeta = hitMeta,
                         selected = item.id == uiState.selectedItemId,
+                        cardTestTag = if (index == 0) "vault-first-item" else null,
                         onClick = { onSelectItem(item.id) },
                         onCopyUsername = {
                             if (item.reprompt) {
@@ -2276,6 +2363,7 @@ private fun VaultItemRow(
     item: VaultItemSummary,
     hitMeta: OmniSearchHitMeta? = null,
     selected: Boolean,
+    cardTestTag: String? = null,
     onClick: () -> Unit,
     onCopyUsername: () -> Unit,
     onCopyPassword: () -> Unit,
@@ -2342,6 +2430,7 @@ private fun VaultItemRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                .then(if (cardTestTag != null) Modifier.testTag(cardTestTag) else Modifier)
                 .clickable(onClick = onClick),
             shape = RoundedCornerShape(ClavigerTokens.Radius.row),
             colors = CardDefaults.cardColors(
@@ -7278,4 +7367,242 @@ private fun VaultImportPreviewDialog(
             }
         },
     )
+}
+
+@Composable
+private fun SyncConflictPreviewPane(
+    conflict: DebugSyncConflictPreview,
+    onKeepLocal: () -> Unit,
+    onKeepRemote: () -> Unit,
+    onKeepBoth: () -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    Scaffold { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(ClavigerTokens.Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = colors.strengthFair,
+                )
+                Text(
+                    text = "Sync Conflict",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                text = "${conflict.itemName} · ${conflict.fieldLabel}",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                color = colors.bgSurface,
+            ) {
+                Column(
+                    modifier = Modifier.padding(ClavigerTokens.Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                ) {
+                    Text(
+                        text = "Local Revision (${conflict.localUpdatedAt})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.totpRingActive,
+                    )
+                    Text(
+                        text = conflict.localValue,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                color = colors.bgSurfaceElevated,
+            ) {
+                Column(
+                    modifier = Modifier.padding(ClavigerTokens.Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                ) {
+                    Text(
+                        text = "Remote Revision (${conflict.remoteUpdatedAt})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.strengthFair,
+                    )
+                    Text(
+                        text = conflict.remoteValue,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+            Spacer(Modifier.height(ClavigerTokens.Spacing.sm))
+            Button(
+                onClick = onKeepLocal,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ClavigerTokens.Row.itemMinHeight)
+                    .testTag("conflict-keep-local-button"),
+            ) {
+                Text("Keep Local")
+            }
+            OutlinedButton(
+                onClick = onKeepRemote,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ClavigerTokens.Row.itemMinHeight),
+            ) {
+                Text("Keep Remote")
+            }
+            TextButton(
+                onClick = onKeepBoth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ClavigerTokens.Row.minTouchTarget),
+            ) {
+                Text("Duplicate Both Revisions")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutofillPreviewPane(
+    preview: DebugAutofillPreview,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalClavigerColors.current
+    Scaffold { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(ClavigerTokens.Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Key,
+                    contentDescription = null,
+                    tint = colors.totpRingActive,
+                )
+                Text(
+                    text = "AutoFill Credentials",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                color = colors.bgSurfaceElevated,
+            ) {
+                Column(modifier = Modifier.padding(ClavigerTokens.Spacing.md)) {
+                    Text(
+                        text = "Requesting Origin",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LtrData {
+                        Text(
+                            text = preview.requestingOrigin,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+            when {
+                preview.locked -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                        color = colors.bgSurface,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(ClavigerTokens.Spacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                        ) {
+                            Text("Vault is locked", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Unlock Claviger to fill credentials for this origin.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                preview.matchingItems.isEmpty() -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                        color = colors.bgSurface,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(ClavigerTokens.Spacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                        ) {
+                            Text("No matching credentials", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Save a login for ${preview.requestingOrigin} to fill it here.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    preview.matchingItems.forEach { item ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                            color = colors.bgSurface,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(ClavigerTokens.Spacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                            ) {
+                                ItemBadge(name = item.name, uri = item.uri, uris = item.uris, size = ClavigerTokens.Badge.row)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        item.username.ifBlank { item.subtitle },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ClavigerTokens.Row.itemMinHeight),
+            ) {
+                Text("Open Vault")
+            }
+        }
+    }
 }

@@ -25,6 +25,7 @@ import {
 @Component
 export struct SignInPage {
   @Prop darkMode: boolean = false;
+  @Prop debugFixtureMode: boolean = false;
   onUnlocked?: () => void;
 
   @StorageProp(STORAGE_KEY_BIOMETRIC_ENABLED) biometricHuksEnabled: boolean = false;
@@ -98,6 +99,14 @@ export struct SignInPage {
 
   private handleUnlock(): void {
     this.errorMessage = '';
+    if (this.debugFixtureMode) {
+      clavigerCore.setDemoFallbackEnabled(true);
+      unlockLocalVault('fixture-preview.claviger', 'fixture-only-pass');
+      if (this.onUnlocked) {
+        this.onUnlocked();
+      }
+      return;
+    }
     try {
       if (this.mode === 'local' && this.localAction === 'create') {
         if (!this.masterPassword || this.masterPassword.length === 0) {
@@ -504,6 +513,7 @@ export struct SignInPage {
               ? $r('app.string.signin_create_local_vault')
               : $r('app.string.signin_unlock_vault')
           )
+            .id('unlock-submit-button')
             .width('100%')
             .height(ClavigerLayout.primaryButtonHeight)
             .borderRadius(ClavigerRadius.control)

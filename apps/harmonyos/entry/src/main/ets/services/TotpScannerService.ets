@@ -71,7 +71,7 @@ export class TotpScannerService {
       return parseScannedOtpUri(manualUri);
     }
 
-    if (!context || !scanBarcode || typeof scanBarcode.startScanForResult !== 'function') {
+    if (!context || typeof scanBarcode.startScanForResult !== 'function') {
       return {
         ok: false,
         status: 'unsupported',

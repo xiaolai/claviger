@@ -261,7 +261,7 @@ class FoldPostureService {
       if (!region || !region.creaseRects || region.creaseRects.length === 0) {
         return [];
       }
-      return region.creaseRects.map((r: display.Rect) => ({
+      return region.creaseRects.map((r: display.Rect): CreaseRectVp => ({
         left: pxToVpSafe(r.left),
         top: pxToVpSafe(r.top),
         width: pxToVpSafe(r.width),

@@ -29,11 +29,21 @@ export interface LeaseTimerApi {
   now(): number;
 }
 
-const DEFAULT_TIMER_API: LeaseTimerApi = {
-  schedule: (callback: () => void, delayMs: number): number => setTimeout(callback, delayMs),
-  cancel: (timerId: number): void => clearTimeout(timerId),
-  now: (): number => Date.now()
-};
+class DefaultLeaseTimerApi implements LeaseTimerApi {
+  schedule(callback: () => void, delayMs: number): number {
+    return setTimeout(callback, delayMs);
+  }
+
+  cancel(timerId: number): void {
+    clearTimeout(timerId);
+  }
+
+  now(): number {
+    return Date.now();
+  }
+}
+
+const DEFAULT_TIMER_API: LeaseTimerApi = new DefaultLeaseTimerApi();
 
 /**
  * Verifies clipboard ownership before clearing:

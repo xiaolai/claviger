@@ -97,7 +97,7 @@ targets:
   harmony:
     platform: harmony
     posture: phone
-    app: "pro.claviger.harmony"
+    app: "pro.claviger.harmonyos"
     sourcePaths: ["apps/harmonyos"]
   web:
     platform: web
