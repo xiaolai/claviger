@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import ClavigerCore
 import Foundation
 import Observation
+import SpinaGenerated
 
 struct QuickAccessShortcut: Equatable, Sendable {
     let keyCode: UInt32
@@ -192,7 +193,7 @@ final class ClavigerPreferences {
 
     private init() {
         keepRunningInMenuBar = defaults.object(forKey: "pref.keepRunningInMenuBar") as? Bool ?? true
-        quickAccessEnabled = defaults.object(forKey: "pref.quickAccessEnabled") as? Bool ?? true
+        quickAccessEnabled = defaults.object(forKey: "pref.quickAccessEnabled") as? Bool ?? SpinaDefaults.quickAccessEnabled
         #if CLAVIGER_APP_STORE
         quickAccessAutoPaste = false
         #else
@@ -210,18 +211,18 @@ final class ClavigerPreferences {
         autoLockSeconds = defaults.object(forKey: "pref.autoLockSeconds") as? Int ?? 300
         lockOnSleep = defaults.object(forKey: "pref.lockOnSleep") as? Bool ?? true
         lockOnScreenLock = defaults.object(forKey: "pref.lockOnScreenLock") as? Bool ?? true
-        lockOnFold = defaults.object(forKey: "pref.lockOnFold") as? Bool ?? true
+        lockOnFold = defaults.object(forKey: "pref.lockOnFold") as? Bool ?? SpinaDefaults.lockOnFold
         autoPromptTouchID = defaults.object(forKey: "pref.autoPromptTouchID") as? Bool ?? false
-        clipboardClearSeconds = defaults.object(forKey: "pref.clipboardClearSeconds") as? Int ?? 30
+        clipboardClearSeconds = defaults.object(forKey: "pref.clipboardClearSeconds") as? Int ?? SpinaDefaults.clipboardClearSeconds
         revealSecretsOnHover = defaults.object(forKey: "pref.revealSecretsOnHover") as? Bool ?? true
         defaultURIMatch = defaults.object(forKey: "pref.defaultURIMatch") as? Int ?? 0
 
         let savedLen = defaults.integer(forKey: "pref.genLength")
-        genLength = (8...128).contains(savedLen) ? savedLen : 20
+        genLength = (8...128).contains(savedLen) ? savedLen : SpinaDefaults.passwordDefaultLength
         genUppercase = defaults.object(forKey: "pref.genUppercase") as? Bool ?? true
         genLowercase = defaults.object(forKey: "pref.genLowercase") as? Bool ?? true
         genDigits = defaults.object(forKey: "pref.genDigits") as? Bool ?? true
-        genSymbols = defaults.object(forKey: "pref.genSymbols") as? Bool ?? true
+        genSymbols = defaults.object(forKey: "pref.genSymbols") as? Bool ?? SpinaDefaults.passwordIncludeSymbols
         genAvoidAmbiguous = defaults.bool(forKey: "pref.genAvoidAmbiguous")
 
         let savedWords = defaults.integer(forKey: "pref.genPassphraseWords")

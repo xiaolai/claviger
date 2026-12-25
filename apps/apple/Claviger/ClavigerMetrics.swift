@@ -1,4 +1,5 @@
 import AppKit
+import SpinaGenerated
 import SwiftUI
 
 enum ClavigerMetrics {
@@ -24,14 +25,14 @@ enum ClavigerMetrics {
 
     enum Spacing {
         static let none: CGFloat = 0
-        static let xxs: CGFloat = 2
-        static let xs: CGFloat = 4
-        static let tight: CGFloat = 6
-        static let sm: CGFloat = 8
-        static let md: CGFloat = 12
-        static let lg: CGFloat = 16
-        static let xl: CGFloat = 24
-        static let xxl: CGFloat = 32
+        static let xxs: CGFloat = ClavigerTokens.Space.xxs
+        static let xs: CGFloat = ClavigerTokens.Space.xs
+        static let tight: CGFloat = ClavigerTokens.Space.tight
+        static let sm: CGFloat = ClavigerTokens.Space.sm
+        static let md: CGFloat = ClavigerTokens.Space.md
+        static let lg: CGFloat = ClavigerTokens.Space.lg
+        static let xl: CGFloat = ClavigerTokens.Space.xl
+        static let xxl: CGFloat = ClavigerTokens.Space.xxl
     }
 
     enum Inset {
@@ -45,7 +46,7 @@ enum ClavigerMetrics {
         static let card: CGFloat = 10
         static let row: CGFloat = 12
         static let panel: CGFloat = 20
-        static let pill: CGFloat = 999
+        static let pill: CGFloat = ClavigerTokens.Radius.pill
     }
 
     enum Stroke {
@@ -81,11 +82,11 @@ enum ClavigerMetrics {
         static let keycap: CGFloat = 10.5
         static let captionCompact: CGFloat = 11
         static let rowSubtitle: CGFloat = 11.5
-        static let chip: CGFloat = 12
+        static let chip: CGFloat = ClavigerTokens.FontSize.caption
         static let rowTitle: CGFloat = 13.5
         static let spotlightSearch: CGFloat = 22
-        static let largeTypeGlyph: CGFloat = 28
-        static let tabletopTOTP: CGFloat = 28
+        static let largeTypeGlyph: CGFloat = ClavigerTokens.FontSize.title
+        static let tabletopTOTP: CGFloat = ClavigerTokens.FontSize.title
 
         static let microFont = Font.system(size: micro, design: .monospaced)
         static let microSemiboldDigit = Font.system(size: micro, weight: .semibold).monospacedDigit()
@@ -140,8 +141,8 @@ enum ClavigerMetrics {
         static let creaseSafetyMargin: CGFloat = 12
         static let minVirtualCreaseGutter: CGFloat = 16
         static let thumbBarHeight: CGFloat = 56
-        static let compactBreakpoint: CGFloat = 600
-        static let wideTripleBreakpoint: CGFloat = 840
+        static let compactBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .mediumFold).minWidthPt)
+        static let wideTripleBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .expanded).minWidthPt)
         static let bookLeftMinWidth: CGFloat = 260
         static let bookRightMinWidth: CGFloat = 300
         static let actionTileMinHeight: CGFloat = 52

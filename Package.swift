@@ -17,17 +17,18 @@ let package = Package(
         .executable(name: "claviger-cli", targets: ["ClavigerCLI"]),
     ],
     targets: [
+        .target(name: "SpinaGenerated", path: "apps/apple/Generated", exclude: ["Localizable.xcstrings"]),
         .target(name: "CClavigerSDK", path: "apps/apple/Support", exclude: ["Localization"]),
-        .target(name: "ClavigerCore", dependencies: ["CClavigerSDK"], path: "apps/apple/ClavigerCore",
+        .target(name: "ClavigerCore", dependencies: ["CClavigerSDK", "SpinaGenerated"], path: "apps/apple/ClavigerCore",
                 swiftSettings: fixtureSettings + writeSettings + appStoreSettings,
                 linkerSettings: [.unsafeFlags([nativeArchive]), .linkedFramework("Security"), .linkedFramework("SystemConfiguration")]),
         .executableTarget(name: "Claviger",
-                          dependencies: ["ClavigerCore"],
+                          dependencies: ["ClavigerCore", "SpinaGenerated"],
                           path: "apps/apple", exclude: ["Support", "ClavigerCore", "ClavigerTests", "ClavigerUITests", "Mobile", "CredentialProvider", "Generated", "README.md", "project.yml"],
                           swiftSettings: fixtureSettings + writeSettings + appStoreSettings),
         .executableTarget(name: "ClavigerCLI", dependencies: ["ClavigerCore"], path: "apps/cli/Sources",
                           swiftSettings: fixtureSettings),
-        .testTarget(name: "ClavigerTests", dependencies: ["ClavigerCore"], path: "apps/apple/ClavigerTests",
+        .testTarget(name: "ClavigerTests", dependencies: ["ClavigerCore", "SpinaGenerated"], path: "apps/apple/ClavigerTests",
                     swiftSettings: fixtureSettings + writeSettings + appStoreSettings),
     ]
 )

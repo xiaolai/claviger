@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SpinaGenerated
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -77,8 +78,8 @@ public enum FoldableLayout {
     public static let creaseSafetyMargin: CGFloat = 12
     public static let minVirtualCreaseGutter: CGFloat = 16
     public static let thumbBarHeight: CGFloat = 56
-    public static let compactBreakpoint: CGFloat = 600
-    public static let wideTripleBreakpoint: CGFloat = 840
+    public static let compactBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .mediumFold).minWidthPt)
+    public static let wideTripleBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .expanded).minWidthPt)
     public static let bookLeftMinWidth: CGFloat = 260
     public static let bookRightMinWidth: CGFloat = 300
     public static let actionTileMinHeight: CGFloat = 52
@@ -96,13 +97,26 @@ public enum FoldableLayout {
         creases: [CreaseGeometry],
         deskDisplayRequested: Bool = false
     ) -> FoldPosture {
+        let spinaPosture: SpinaPosture
         if deskDisplayRequested || creases.contains(where: { $0.axis == .horizontal }) {
+            spinaPosture = .tabletop
+        } else if creases.contains(where: { $0.axis == .vertical }) {
+            spinaPosture = .book
+        } else {
+            spinaPosture = .flat
+        }
+        let layout = SpinaAdaptive.classify(
+            widthPt: size.width,
+            heightPt: size.height,
+            posture: spinaPosture
+        )
+        if layout.posture == .tabletop {
             return .tabletopFlex
         }
-        if isCompactHorizontal || size.width < compactBreakpoint {
+        if isCompactHorizontal || layout.sizeClass <= .compact {
             return .compactCover
         }
-        if size.width >= wideTripleBreakpoint {
+        if layout.sizeClass >= .expanded {
             return .wideTriple
         }
         return .bookDual

@@ -1,4 +1,5 @@
 #if os(iOS)
+import SpinaGenerated
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -6,17 +7,17 @@ import UniformTypeIdentifiers
 enum MobileMetrics {
     enum Spacing {
         static let none: CGFloat = 0
-        static let xxs: CGFloat = 2
-        static let xs: CGFloat = 4
-        static let tight: CGFloat = 6
-        static let sm: CGFloat = 8
+        static let xxs: CGFloat = ClavigerTokens.Space.xxs
+        static let xs: CGFloat = ClavigerTokens.Space.xs
+        static let tight: CGFloat = ClavigerTokens.Space.tight
+        static let sm: CGFloat = ClavigerTokens.Space.sm
         static let item: CGFloat = 10
         static let toastV: CGFloat = 10
-        static let md: CGFloat = 12
+        static let md: CGFloat = ClavigerTokens.Space.md
         static let section: CGFloat = 14
-        static let lg: CGFloat = 16
+        static let lg: CGFloat = ClavigerTokens.Space.lg
         static let screen: CGFloat = 20
-        static let xl: CGFloat = 24
+        static let xl: CGFloat = ClavigerTokens.Space.xl
         static let screenDouble: CGFloat = 40
         static let compactDetailScrollBottom: CGFloat = 88
     }
@@ -71,7 +72,7 @@ enum MobileMetrics {
         static let subtle: CGFloat = 6
         static let control: CGFloat = 10
         static let card: CGFloat = 14
-        static let pill: CGFloat = 999
+        static let pill: CGFloat = ClavigerTokens.Radius.pill
     }
 
     enum Touch {
@@ -111,7 +112,7 @@ enum MobileMetrics {
     }
 
     enum Clipboard {
-        static let defaultClearSeconds: Int = 30
+        static let defaultClearSeconds: Int = SpinaDefaults.clipboardClearSeconds
         static let clearOptions: [Int] = [15, 30, 60, 0]
         static let clearSecondsKey = "pref.mobileClipboardClearSeconds"
         static let toastDurationSeconds: Double = 2.2
@@ -127,7 +128,7 @@ enum MobileMetrics {
         static let favoriteIconSize: CGFloat = 20
         static let generatorOutputSize: CGFloat = 21
         static let detailTOTPSize: CGFloat = 24
-        static let tabletopTOTPSize: CGFloat = 28
+        static let tabletopTOTPSize: CGFloat = ClavigerTokens.FontSize.title
     }
 }
 

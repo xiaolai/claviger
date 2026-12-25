@@ -1,5 +1,6 @@
 import ClavigerCore
 import CoreGraphics
+import SpinaGenerated
 import Testing
 
 @Test func foldablePostureResolvesAllFourPostures() {
@@ -79,4 +80,19 @@ import Testing
     // Auto-masking secrets ALWAYS triggers on shrink to compactCover, never on unfold
     #expect(FoldableLayout.shouldMaskSecretsOnPostureChange(previous: .bookDual, current: .compactCover))
     #expect(!FoldableLayout.shouldMaskSecretsOnPostureChange(previous: .compactCover, current: .bookDual))
+}
+
+@Test func spinaGeneratedParityMatchesShippedAdaptiveAndDefaults() {
+    #expect(FoldableLayout.compactBreakpoint == CGFloat(SpinaAdaptive.tierSpec(for: .mediumFold).minWidthPt))
+    #expect(FoldableLayout.wideTripleBreakpoint == CGFloat(SpinaAdaptive.tierSpec(for: .expanded).minWidthPt))
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 599, height: 800), isCompactHorizontal: false, creases: []) == .compactCover)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 600, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 839, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 840, height: 800), isCompactHorizontal: false, creases: []) == .wideTriple)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: -10, height: 800), isCompactHorizontal: false, creases: []) == .compactCover)
+    let opts = PasswordOptions()
+    #expect(opts.length == SpinaDefaults.passwordDefaultLength)
+    #expect(opts.symbols == SpinaDefaults.passwordIncludeSymbols)
+    #expect(SpinaKernelBridge.verifyAbiVersion(SpinaKernelBridge.expectedAbiVersion))
+    #expect(SpinaKernelBridge.symbols.count == 7)
 }
