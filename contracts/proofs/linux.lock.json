@@ -1,7 +1,7 @@
 {
   "capabilities": {
     "I18N-22": {
-      "evidence_sha256": "9d396f5aaef59dce663127844fc4f4b73a6d14136910128d3159f8fb826e92d4",
+      "evidence_sha256": "3eaf51cdf8cfe2529f8f353f578d6ad230a6e3ab0fa3318566756b19c5ea5947",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_i18n_get_locale",
       "obligation": "required",
       "result": "pass",
@@ -9,7 +9,7 @@
       "test_sha256": null
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "9e93b55911957d3597f69d43bf588705a41b9779c9c8bdbbd1eecdf9164ee7fe",
+      "evidence_sha256": "7457013427e7f173f51c485e3438dd85296353294c21ea7229cb2f509618d60c",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_desktop_import_preview,core/claviger-import/src/onepif.rs#parse_1pif",
       "obligation": "required",
       "result": "pass",
@@ -17,7 +17,7 @@
       "test_sha256": null
     },
     "IMPORT-1PUX": {
-      "evidence_sha256": "e8553152a4f35a0e9bc3985452e657a7a899417be0157922f15cddc8945aed01",
+      "evidence_sha256": "8fac67e55078eddeb9b4fb859e6262e9be109bdc84298047f857f6ef608dedf7",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_desktop_import_preview",
       "obligation": "required",
       "result": "pass",
@@ -25,7 +25,7 @@
       "test_sha256": null
     },
     "IMPORT-BITWARDEN": {
-      "evidence_sha256": "8ee1ebc30ebb6a856b9291c04632a0dce227dcd7af337ba497bfe880b1ec394e",
+      "evidence_sha256": "c7d52eb76d043e598be17a6e601d57a29b1c9ba95245a3bd1fc0e434ab3c371c",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_desktop_import_commit",
       "obligation": "required",
       "result": "pass",
@@ -33,7 +33,7 @@
       "test_sha256": null
     },
     "IMPORT-CSV": {
-      "evidence_sha256": "8ee1ebc30ebb6a856b9291c04632a0dce227dcd7af337ba497bfe880b1ec394e",
+      "evidence_sha256": "c7d52eb76d043e598be17a6e601d57a29b1c9ba95245a3bd1fc0e434ab3c371c",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_desktop_import_commit",
       "obligation": "required",
       "result": "pass",
@@ -41,7 +41,7 @@
       "test_sha256": null
     },
     "ITEMS-ATTACH": {
-      "evidence_sha256": "3679a2166e2f3ef21c65a2b4e35a79c42c127f124cc63ab7f247b7d999e6dd95",
+      "evidence_sha256": "0a17ebb596a85de30b1cdeac0cc60fe46d8aa3037169483a14106d5b11dbbb8b",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_attachment_change",
       "obligation": "required",
       "result": "pass",
@@ -49,7 +49,7 @@
       "test_sha256": null
     },
     "ITEMS-CRUD": {
-      "evidence_sha256": "3b1db641eb2447e04a27f7471bfabea2853727d247d684c03a26de19e34d8782",
+      "evidence_sha256": "71905e15c4a10a0e6b5a207a86bf6c2cbd1fd8115e47bf923ae1f67392e4f83c",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_create",
       "obligation": "required",
       "result": "pass",
@@ -57,7 +57,7 @@
       "test_sha256": null
     },
     "ITEMS-DETAIL-ORDER": {
-      "evidence_sha256": "2cf44e6b584672769570a9a14269feb11143f214c04ef98c9122c0243f8e66be",
+      "evidence_sha256": "b895fc98e4d72ea3cd7ab12e14879e7fe32a192d38f5792aa685aa47757f4ba2",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_desktop_detail_layout",
       "obligation": "required",
       "result": "pass",
@@ -65,7 +65,7 @@
       "test_sha256": null
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "6466a38c9f77c51065c05b6e920a7d62d44f69213f713c2353326fa95b04915b",
+      "evidence_sha256": "b03c454664d8deef4f566af4e522498d15a13b8643ff768eacc7f58c13b3d4e8",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_desktop_code",
       "obligation": "required",
       "result": "pass",
@@ -73,7 +73,7 @@
       "test_sha256": null
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "4283947f00d9830ca0bff15071bd72c6ac4d8fff93f39dd5f73f72dbda84e548",
+      "evidence_sha256": "152c1c7bd43c38234895f231eab2562eeda89c5356501c2d3dcba8a4f39da47c",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_empty_trash",
       "obligation": "required",
       "result": "pass",
@@ -81,7 +81,7 @@
       "test_sha256": null
     },
     "PASSKEY-ASSERT": {
-      "evidence_sha256": "638a31ebc22729bb0c84ea826009ba889d9dc89140296e6660a2084c4f8616b3",
+      "evidence_sha256": "237a9854210c9f78dcc50951e9b08c317ee5626041a6c7a11a98aef85f41cdc3",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_passkey_assert,apps/desktop/linux/main.c#passkey_assert_submit,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_assert",
       "obligation": "required",
       "result": "pass",
@@ -89,7 +89,7 @@
       "test_sha256": null
     },
     "PASSKEY-CREATE": {
-      "evidence_sha256": "fa9d788d31ff10f4df4ade794e0d6eb3effe72b45d5bf658c5ba84a5b7e1d210",
+      "evidence_sha256": "56cdcb32142d83c32cee19ded26e4969e27da950c16bf557305659d7cf789788",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_passkey_create,apps/desktop/linux/main.c#passkey_create_submit,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_create",
       "obligation": "required",
       "result": "pass",
@@ -97,7 +97,7 @@
       "test_sha256": null
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": "803a3d2e3de1b1574962cffaefc2ea7ab28ca6f8fdf9a6977f4b34f01eac40d3",
+      "evidence_sha256": "725483ed66d9e0b3869f5efdfa3c19772c7afa04e5f0ab0aeb97dc1e9635de71",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#append_passkey_section,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_summary",
       "obligation": "required",
       "result": "pass",
@@ -105,7 +105,7 @@
       "test_sha256": null
     },
     "PLAT-APP-METADATA": {
-      "evidence_sha256": "1ac8dd04e9d95e9cfa899ffa4a07d7da0b369058bfc8041af4f1ef188737cb64",
+      "evidence_sha256": "3c809e603d5faa2ca6491d81de1ac82248dc93d734fed1e6988cd7a27c62d09b",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#CLAVIGER_AUTHOR_HANDLE",
       "obligation": "required",
       "result": "pass",
@@ -121,7 +121,7 @@
       "test_sha256": null
     },
     "PLAT-BRAND-ICONS": {
-      "evidence_sha256": "fff74e21ebc95617ac5be98746bd6bd8e5108c246dd47a55dd4100c37e2021de",
+      "evidence_sha256": "78d5e7367561f1a3dd4e2dd2ebdef68947f243d13a1dda0d31c9f867bafdccb0",
       "evidence_signature": "required|implemented|apps/desktop/include/ClavigerBrandIcons.h#claviger_brand_icon_resolve,apps/desktop/linux/main.c#append_vault_row,apps/desktop/linux/main.c#draw_brand_badge",
       "obligation": "required",
       "result": "pass",
@@ -129,7 +129,7 @@
       "test_sha256": null
     },
     "SEARCH-OMNI": {
-      "evidence_sha256": "05f6e655488ca345acc1f1fd4de75f43a62357cc14f6192530630f20acddd0c9",
+      "evidence_sha256": "5fac321f23240a1f7e7f99e299278180bae1c06d69c786c7b6a3f8eb156a4fdd",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_desktop_search",
       "obligation": "required",
       "result": "pass",
@@ -145,7 +145,7 @@
       "test_sha256": null
     },
     "SEARCH-QUICK-ACCESS": {
-      "evidence_sha256": "2e9a563a639c5cea65173ee90b1c7ac721950f52e7a55b8738fe455019d538fa",
+      "evidence_sha256": "ff7645af8fe79571a8fb121fecbfa794e14f56d04fd3dad6d8bdd8a665bc26c9",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#CLAVIGER_STR_QUICK_ACCESS_TITLE",
       "obligation": "required",
       "result": "pass",
@@ -153,7 +153,7 @@
       "test_sha256": null
     },
     "SEC-AUTOLOCK": {
-      "evidence_sha256": "a5fd2e9155dabd5d7c7476c811d46119b943359aa3e9ae74fbb3feefc17ead31",
+      "evidence_sha256": "995c425cbc5b6f561d272943d3488b849554e98aaae4d369a1de1515de7bd709",
       "evidence_signature": "required|implemented|apps/desktop/include/ClavigerAutoLock.h#claviger_autolock_is_expired,apps/desktop/linux/main.c#reset_autolock_timer,apps/desktop/linux/main.c#set_autolock_timeout",
       "obligation": "required",
       "result": "pass",
@@ -161,7 +161,7 @@
       "test_sha256": null
     },
     "SEC-CLIPBOARD-LEASE": {
-      "evidence_sha256": "be65adaf9e279171151c08c621a4e853ff1ffbf14579f0b73228e94ab859b932",
+      "evidence_sha256": "cfc3bea69eb1915fb8b3a9e367bf0340ebc09e7c9ade5d685735f8c051932d5a",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#ClipboardClearCtx",
       "obligation": "required",
       "result": "pass",
@@ -169,7 +169,7 @@
       "test_sha256": null
     },
     "SEC-GENERATOR": {
-      "evidence_sha256": "3e73092bfeb20ff443ab95e68954fd615310b262f798df06f00a7070daad66de",
+      "evidence_sha256": "249ab3fce6a45e024151236b9ad1ffdedc1369eaaa8158c894f3942fccb79c16",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#GtkGeneratorState",
       "obligation": "required",
       "result": "pass",
@@ -177,7 +177,7 @@
       "test_sha256": null
     },
     "SEC-HEALTH": {
-      "evidence_sha256": "614ea58120d51466d58ee3bf548b2d9c8ac1d2211acb659eada0f0c8e1284bef",
+      "evidence_sha256": "f0b712c5ed501f390ee1af6ebb04f3144188a2e05624eb5077f4dc9f52ad5937",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#ClavigerDesktopHealth",
       "obligation": "required",
       "result": "pass",
@@ -185,7 +185,7 @@
       "test_sha256": null
     },
     "SEC-SSH-AGENT": {
-      "evidence_sha256": "0bcfccf02bc09cfb3530f7578abd38fcb1e9da6b7559860b6a50964fd9a0b6e5",
+      "evidence_sha256": "546e51711bf568dfe93ffc9e5230424b29ddbb7c3e9edd5583352ef0ad634bd0",
       "evidence_signature": "conditional|implemented|apps/desktop/linux/main.c#VAULT_TYPE_SSH_KEY",
       "obligation": "conditional",
       "result": "pass",
@@ -193,7 +193,7 @@
       "test_sha256": null
     },
     "VAULT-BIOMETRIC-PIN": {
-      "evidence_sha256": "a463468258e4dd805ed3e8e2c7d922e35bed01e32a47319ca1063bc7e2cb80b3",
+      "evidence_sha256": "1b690cb05fe78dd3af474f3bc79368c6fc654d3079a02dd8f518b1a66d61dfc5",
       "evidence_signature": "required|implemented|apps/desktop/linux/cache.c#desktop_pin_setup,apps/desktop/linux/cache.c#desktop_pin_unlock_key,apps/desktop/linux/main.c#begin_pin_setup,apps/desktop/linux/main.c#begin_pin_unlock",
       "obligation": "required",
       "result": "pass",
@@ -201,7 +201,7 @@
       "test_sha256": null
     },
     "VAULT-LOCAL": {
-      "evidence_sha256": "278d04b9ab45f26fddcc0f35283c828c29766ca6bebb1d61b9ecf555f141befe",
+      "evidence_sha256": "d13374a2b154e131a83b2350e27add2133c487401d61ba16c78c1e7ef87f802b",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#CLAVIGER_STR_OPEN_LOCAL_VAULT",
       "obligation": "required",
       "result": "pass",
@@ -217,7 +217,7 @@
       "test_sha256": null
     },
     "VAULT-ONLINE": {
-      "evidence_sha256": "68a4459781988ef87b7506c9b836bfaa4ac0f922265dcdd43670f8a2f594f0e0",
+      "evidence_sha256": "2e143675276916dd1e0fc8ff2fa5b17358a49bbb02739d4b883daf367bec078d",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#activate",
       "obligation": "required",
       "result": "pass",
