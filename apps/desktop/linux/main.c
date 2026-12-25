@@ -18,8 +18,64 @@
 
 #define CLAVIGER_APPLICATION_ID "org.claviger.Claviger"
 static const double CLAVIGER_PI = 3.14159265358979323846;
+#if defined(CLAVIGER_DESKTOP_FIXTURE_BUILD) && !defined(CLAVIGER_FIXTURE_BUILD)
+#define CLAVIGER_FIXTURE_BUILD 1
+#endif
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
 #include "ClavigerDesktopFixture.h"
+#endif
+
+#ifdef CLAVIGER_FIXTURE_BUILD
+typedef enum {
+    CLAVIGER_ROUTE_LOCKED = 0,
+    CLAVIGER_ROUTE_VAULT,
+    CLAVIGER_ROUTE_ITEM_DETAIL,
+    CLAVIGER_ROUTE_GENERATOR,
+    CLAVIGER_ROUTE_SETTINGS,
+    CLAVIGER_ROUTE_SYNC_CONFLICT,
+    CLAVIGER_ROUTE_AUTOFILL,
+    CLAVIGER_ROUTE_COUNT
+} ClavigerRouteKind;
+
+typedef enum {
+    CLAVIGER_FX_DEFAULT = 0,
+    CLAVIGER_FX_LIGHT,
+    CLAVIGER_FX_DARK,
+    CLAVIGER_FX_LOCKED,
+    CLAVIGER_FX_POPULATED,
+    CLAVIGER_FX_EMPTY,
+    CLAVIGER_FX_CONFLICT,
+    CLAVIGER_FX_NARROW
+} ClavigerFixtureVariant;
+
+typedef struct {
+    ClavigerRouteKind route;
+    ClavigerFixtureVariant variant;
+    char item_id[64];
+} ClavigerRouteRequest;
+
+typedef struct {
+    const char *id;
+    const char *title;
+    const char *kind;
+    const char *username;
+    const char *website;
+    const char *notes;
+} ClavigerFixtureItem;
+
+static const ClavigerFixtureItem CLAVIGER_FIXTURE_ITEMS[] = {
+    {"fx-1", "GitHub \xe2\x80\x94 Personal", "Login", "octocat@example.test", "https://github.com",
+     "Synthetic fixture login item for route verification."},
+    {"fx-2", "Fastmail", "Login", "alex@example.test", "https://www.fastmail.com",
+     "Synthetic mail login fixture."},
+    {"fx-3", "AWS Console", "Login", "ops-fixture@example.test", "https://signin.aws.amazon.com",
+     "Synthetic cloud console fixture."},
+    {"fx-4", "Home Lab SSH Key", "SSH Key", "ed25519", "ssh://lab.example.test",
+     "Synthetic SSH key metadata (no key material)."},
+    {"fx-5", "Travel Card", "Card", "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2 4242", "",
+     "Synthetic card metadata fixture."},
+};
+#define CLAVIGER_FIXTURE_ITEM_COUNT G_N_ELEMENTS(CLAVIGER_FIXTURE_ITEMS)
 #endif
 
 typedef struct {
@@ -28,6 +84,8 @@ typedef struct {
     GtkWidget *health, *health_window;
     GtkWidget *import_btn, *import_dialog, *empty_import_box;
     GtkWidget *generator_btn, *export_btn, *generator_window, *export_dialog, *folder_bar;
+    GtkWidget *settings_btn, *settings_panel, *settings_title, *settings_body;
+    gboolean settings_open;
     GtkWidget *autolock_selector, *pin_setup_btn, *pin_unlock_btn, *pin_dialog, *passkey_dialog;
     GtkFileChooserNative *import_picker, *export_picker;
     int pending_export_format;
@@ -60,6 +118,18 @@ typedef struct {
     char *clipboard_secret;
     gboolean pending, smoke, offline, local_vault, keep_cache, locked;
     int smoke_result;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    gboolean fixture_route_active;
+    ClavigerRouteKind fixture_route;
+    ClavigerFixtureVariant fixture_variant;
+    int fixture_theme_override; /* 0=system, 1=light, 2=dark */
+    size_t fixture_selected_item;
+    gboolean fixture_narrow_applied;
+    gboolean fixture_populating;
+    GtkWidget *route_panel, *route_panel_title, *route_panel_body, *route_back_btn;
+    GtkWidget *conflict_bar, *conflict_keep_local_btn, *conflict_keep_remote_btn;
+    GtkWidget *fixture_vault_box, *fixture_rows, *fixture_empty_label, *fixture_detail_label;
+#endif
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     DesktopFixture *fixture;
     int cache_mode;
@@ -409,26 +479,114 @@ static void refresh_filters(App *app, const ClavigerDesktopVault *next) {
     claviger_desktop_free(old_id);
 }
 
+static void set_widget_a11y_id(GtkWidget *widget, const char *id, const char *label) {
+    if (!widget || !id) return;
+    gtk_widget_set_name(widget, id);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
+                                   GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, id, -1);
+    if (label) {
+        gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
+                                       GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    }
+}
+
+static void update_settings_panel_text(App *app) {
+    if (!app->settings_title || !app->settings_body) return;
+    gtk_label_set_text(GTK_LABEL(app->settings_title), "Settings");
+    gboolean dark = app->window && gtk_widget_has_css_class(app->window, "claviger-dark");
+    uint64_t secs = app->autolock.timeout_secs;
+    char buf[512];
+    if (secs == (uint64_t)CLAVIGER_AUTOLOCK_NEVER) {
+        g_snprintf(buf, sizeof(buf),
+                   "Version: %s\nTheme: %s\nAuto-lock: Never\nStatus: %s",
+                   CLAVIGER_VERSION_STRING, dark ? "Dark" : "Light",
+                   app->vault ? (app->offline ? "Offline snapshot" : "Unlocked") : "Locked");
+    } else {
+        g_snprintf(buf, sizeof(buf),
+                   "Version: %s\nTheme: %s\nAuto-lock: %llu min\nStatus: %s",
+                   CLAVIGER_VERSION_STRING, dark ? "Dark" : "Light",
+                   (unsigned long long)(secs / 60ULL),
+                   app->vault ? (app->offline ? "Offline snapshot" : "Unlocked") : "Locked");
+    }
+    gtk_label_set_text(GTK_LABEL(app->settings_body), buf);
+}
+
+#ifdef CLAVIGER_FIXTURE_BUILD
+static void apply_fixture_route(App *app, const ClavigerRouteRequest *req);
+#endif
+
 static void visibility(App *app) {
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (app->fixture_route_active) {
+        gboolean is_locked = app->fixture_route == CLAVIGER_ROUTE_LOCKED;
+        gboolean is_vault = app->fixture_route == CLAVIGER_ROUTE_VAULT ||
+                            app->fixture_route == CLAVIGER_ROUTE_ITEM_DETAIL;
+        gboolean is_panel = !is_locked && !is_vault;
+        gboolean is_conflict = app->fixture_route == CLAVIGER_ROUTE_SYNC_CONFLICT;
+        gtk_widget_set_visible(app->login, is_locked);
+        gtk_widget_set_visible(app->content, FALSE);
+        if (app->settings_panel) gtk_widget_set_visible(app->settings_panel, FALSE);
+        if (app->fixture_vault_box) gtk_widget_set_visible(app->fixture_vault_box, is_vault);
+        if (app->route_panel) gtk_widget_set_visible(app->route_panel, is_panel);
+        if (app->conflict_bar) gtk_widget_set_visible(app->conflict_bar, is_conflict);
+        if (app->generator_btn) {
+            gtk_widget_set_visible(app->generator_btn, !is_locked);
+            gtk_widget_set_sensitive(app->generator_btn, !is_locked);
+        }
+        if (app->settings_btn) {
+            gtk_widget_set_visible(app->settings_btn, !is_locked);
+            gtk_widget_set_sensitive(app->settings_btn, !is_locked);
+        }
+        gtk_widget_set_visible(app->lock, !is_locked);
+        gtk_widget_set_visible(app->health, FALSE);
+        gtk_widget_set_visible(app->sync, FALSE);
+        if (app->autolock_selector) gtk_widget_set_visible(app->autolock_selector, FALSE);
+        if (app->pin_setup_btn) gtk_widget_set_visible(app->pin_setup_btn, FALSE);
+        if (app->export_btn) gtk_widget_set_visible(app->export_btn, FALSE);
+        if (app->folder_bar) gtk_widget_set_visible(app->folder_bar, FALSE);
+        if (app->import_btn) gtk_widget_set_visible(app->import_btn, FALSE);
+        if (app->empty_import_box) gtk_widget_set_visible(app->empty_import_box, FALSE);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        gtk_widget_set_visible(app->create, FALSE);
+#endif
+        if (is_locked) {
+            gtk_widget_set_sensitive(app->submit, TRUE);
+            gtk_widget_set_sensitive(app->unlock, TRUE);
+            gtk_widget_remove_css_class(app->unlock, "suggested-action");
+            gtk_widget_add_css_class(app->submit, "suggested-action");
+        }
+        return;
+    }
+    if (app->fixture_vault_box) gtk_widget_set_visible(app->fixture_vault_box, FALSE);
+    if (app->route_panel) gtk_widget_set_visible(app->route_panel, FALSE);
+    if (app->conflict_bar) gtk_widget_set_visible(app->conflict_bar, FALSE);
+#endif
     gboolean active = app->vault != NULL;
+    gboolean show_settings = active && app->settings_open;
+    gboolean show_vault = active && !app->settings_open;
     gtk_widget_set_visible(app->login, !active);
-    gtk_widget_set_visible(app->content, active);
+    gtk_widget_set_visible(app->content, show_vault);
+    if (app->settings_panel) gtk_widget_set_visible(app->settings_panel, show_settings);
     gtk_widget_set_visible(app->lock, active);
-    gtk_widget_set_visible(app->health, active);
-    if (app->autolock_selector) gtk_widget_set_visible(app->autolock_selector, active);
-    if (app->pin_setup_btn) gtk_widget_set_visible(app->pin_setup_btn, active && !app->local_vault);
+    gtk_widget_set_visible(app->health, show_vault);
+    if (app->settings_btn) {
+        gtk_widget_set_visible(app->settings_btn, active);
+        gtk_widget_set_sensitive(app->settings_btn, active);
+    }
+    if (app->autolock_selector) gtk_widget_set_visible(app->autolock_selector, show_vault);
+    if (app->pin_setup_btn) gtk_widget_set_visible(app->pin_setup_btn, show_vault && !app->local_vault);
     if (app->generator_btn) gtk_widget_set_visible(app->generator_btn, active);
     if (app->export_btn) {
-        gtk_widget_set_visible(app->export_btn, active);
-        gtk_widget_set_sensitive(app->export_btn, active && !app->pending);
+        gtk_widget_set_visible(app->export_btn, show_vault);
+        gtk_widget_set_sensitive(app->export_btn, show_vault && !app->pending);
     }
     if (app->folder_bar) {
-        gtk_widget_set_visible(app->folder_bar, active && !app->offline);
-        gtk_widget_set_sensitive(app->folder_bar, active && !app->offline && !app->pending);
+        gtk_widget_set_visible(app->folder_bar, show_vault && !app->offline);
+        gtk_widget_set_sensitive(app->folder_bar, show_vault && !app->offline && !app->pending);
     }
-    gtk_widget_set_visible(app->sync, active && !app->offline);
+    gtk_widget_set_visible(app->sync, show_vault && !app->offline);
     gtk_widget_set_sensitive(app->sync, !app->pending);
-    gboolean can_import = active && claviger_desktop_can_import(app->vault);
+    gboolean can_import = show_vault && claviger_desktop_can_import(app->vault);
     if (app->import_btn) {
         gtk_widget_set_visible(app->import_btn, can_import);
         gtk_widget_set_sensitive(app->import_btn, can_import && !app->pending);
@@ -437,9 +595,11 @@ static void visibility(App *app) {
         gtk_widget_set_visible(app->empty_import_box, can_import && claviger_desktop_count(app->vault) == 0);
     }
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    gtk_widget_set_visible(app->create, claviger_desktop_can_create(app->vault));
+    gtk_widget_set_visible(app->create, show_vault && claviger_desktop_can_create(app->vault));
 #endif
-    gtk_label_set_text(GTK_LABEL(app->title), active && app->offline ? "Claviger · Offline vault" : "Claviger");
+    gtk_label_set_text(GTK_LABEL(app->title),
+                       show_settings ? "Claviger \xc2\xb7 Settings" :
+                       active && app->offline ? "Claviger \xc2\xb7 Offline vault" : "Claviger");
     if (app->locked) {
         gtk_widget_remove_css_class(app->submit, "suggested-action");
         gtk_widget_add_css_class(app->unlock, "suggested-action");
@@ -447,6 +607,29 @@ static void visibility(App *app) {
         gtk_widget_remove_css_class(app->unlock, "suggested-action");
         gtk_widget_add_css_class(app->submit, "suggested-action");
     }
+}
+
+static void show_settings_view(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    App *app = data;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (app->fixture_route_active) {
+        ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_SETTINGS, .variant = app->fixture_variant};
+        apply_fixture_route(app, &req);
+        return;
+    }
+#endif
+    if (!app->vault) return;
+    app->settings_open = !app->settings_open;
+    if (app->settings_open) update_settings_panel_text(app);
+    visibility(app);
+}
+
+static void settings_back_clicked(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    App *app = data;
+    app->settings_open = FALSE;
+    visibility(app);
 }
 
 static void hide_quick_access(App *app);
@@ -497,6 +680,13 @@ static void lock(App *app) {
     if (was_active) app->locked = TRUE;
     app->offline = FALSE;
     app->keep_cache = FALSE;
+    app->settings_open = FALSE;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    app->fixture_route_active = FALSE;
+    app->fixture_theme_override = 0;
+    app->fixture_narrow_applied = FALSE;
+    if (app->window) g_object_set_data(G_OBJECT(app->window), "claviger-theme-override", GINT_TO_POINTER(0));
+#endif
     gtk_drop_down_set_selected(GTK_DROP_DOWN(app->types), VAULT_TYPE_ALL);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     gtk_drop_down_set_selected(GTK_DROP_DOWN(app->states), 0);
@@ -946,6 +1136,9 @@ static void append_vault_row(App *app, size_t index, const char *title) {
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
     g_object_set_data(G_OBJECT(row), "claviger-title-label", label);
     g_object_set_data(G_OBJECT(row), "vault-index", GSIZE_TO_POINTER(index + 1));
+    if (gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->rows), 0) == NULL) {
+        set_widget_a11y_id(row, "vault-first-item", title);
+    }
     gtk_list_box_append(GTK_LIST_BOX(app->rows), row);
 }
 
@@ -1437,6 +1630,13 @@ static void list_scope_changed(GObject *source, GParamSpec *property, gpointer d
 
 static void begin_sign_in(GtkWidget *button, gpointer data) {
     App *app = data;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (app->fixture_route_active && button == app->submit) {
+        ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_VAULT, .variant = CLAVIGER_FX_POPULATED};
+        apply_fixture_route(app, &req);
+        return;
+    }
+#endif
     if (app->pending || app->vault) return;
     Login *login = g_new0(Login, 1);
     login->server = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->server)));
@@ -3309,9 +3509,16 @@ static void update_spina_size_class(App *app) {
 
 static void sync_spina_theme_class(GtkWidget *window) {
     if (!window) return;
-    GtkSettings *settings = gtk_settings_get_default();
+    int override = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(window), "claviger-theme-override"));
     gboolean dark = FALSE;
-    if (settings) g_object_get(settings, "gtk-application-prefer-dark-theme", &dark, NULL);
+    if (override == 1) {
+        dark = FALSE;
+    } else if (override == 2) {
+        dark = TRUE;
+    } else {
+        GtkSettings *settings = gtk_settings_get_default();
+        if (settings) g_object_get(settings, "gtk-application-prefer-dark-theme", &dark, NULL);
+    }
     if (dark) gtk_widget_add_css_class(window, "claviger-dark");
     else gtk_widget_remove_css_class(window, "claviger-dark");
 }
@@ -3659,6 +3866,13 @@ static gboolean gtk_generator_close(GtkWindow *win, gpointer data) {
 static void show_generator(GtkWidget *widget, gpointer data) {
     (void)widget;
     App *app = data;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (app->fixture_route_active) {
+        ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_GENERATOR, .variant = app->fixture_variant};
+        apply_fixture_route(app, &req);
+        return;
+    }
+#endif
     if (!app->vault || app->smoke) return;
     if (app->generator_window) { gtk_window_present(GTK_WINDOW(app->generator_window)); return; }
     GtkWidget *win = gtk_window_new();
@@ -4846,8 +5060,261 @@ static void show_about(GtkWidget *widget, gpointer data) {
         NULL);
 }
 
+#ifdef CLAVIGER_FIXTURE_BUILD
+static gboolean claviger_route_is_prefix(const char *uri) {
+    static const char prefix[] = "claviger://route/";
+    return uri && g_ascii_strncasecmp(uri, prefix, sizeof(prefix) - 1) == 0;
+}
+
+static ClavigerFixtureVariant claviger_parse_fixture_variant(const char *val) {
+    if (!val || !val[0]) return CLAVIGER_FX_DEFAULT;
+    if (!g_ascii_strcasecmp(val, "light")) return CLAVIGER_FX_LIGHT;
+    if (!g_ascii_strcasecmp(val, "dark")) return CLAVIGER_FX_DARK;
+    if (!g_ascii_strcasecmp(val, "locked")) return CLAVIGER_FX_LOCKED;
+    if (!g_ascii_strcasecmp(val, "populated")) return CLAVIGER_FX_POPULATED;
+    if (!g_ascii_strcasecmp(val, "empty")) return CLAVIGER_FX_EMPTY;
+    if (!g_ascii_strcasecmp(val, "conflict")) return CLAVIGER_FX_CONFLICT;
+    if (!g_ascii_strcasecmp(val, "narrow")) return CLAVIGER_FX_NARROW;
+    return CLAVIGER_FX_DEFAULT;
+}
+
+static gboolean claviger_parse_route_uri(const char *uri, ClavigerRouteRequest *out) {
+    if (!uri || !out || !claviger_route_is_prefix(uri)) return FALSE;
+    memset(out, 0, sizeof(*out));
+    const char *path = uri + (sizeof("claviger://route/") - 1);
+    const char *query = strchr(path, '?');
+    size_t path_len = query ? (size_t)(query - path) : strlen(path);
+    while (path_len > 0 && path[path_len - 1] == '/') --path_len;
+    char route_buf[128] = {0};
+    if (path_len == 0 || path_len >= sizeof(route_buf)) return FALSE;
+    memcpy(route_buf, path, path_len);
+    char *slash = strchr(route_buf, '/');
+    if (slash) {
+        *slash = '\0';
+        if (strcmp(route_buf, "item-detail") != 0) return FALSE;
+        const char *id = slash + 1;
+        if (id[0] && strchr(id, '/')) return FALSE;
+        if (id[0]) g_strlcpy(out->item_id, id, sizeof(out->item_id));
+    }
+    if (!strcmp(route_buf, "locked")) out->route = CLAVIGER_ROUTE_LOCKED;
+    else if (!strcmp(route_buf, "vault")) out->route = CLAVIGER_ROUTE_VAULT;
+    else if (!strcmp(route_buf, "item-detail")) out->route = CLAVIGER_ROUTE_ITEM_DETAIL;
+    else if (!strcmp(route_buf, "generator")) out->route = CLAVIGER_ROUTE_GENERATOR;
+    else if (!strcmp(route_buf, "settings")) out->route = CLAVIGER_ROUTE_SETTINGS;
+    else if (!strcmp(route_buf, "sync-conflict")) out->route = CLAVIGER_ROUTE_SYNC_CONFLICT;
+    else if (!strcmp(route_buf, "autofill")) out->route = CLAVIGER_ROUTE_AUTOFILL;
+    else return FALSE;
+    if (query) {
+        const char *p = query + 1;
+        while (*p) {
+            const char *amp = strchr(p, '&');
+            size_t seg_len = amp ? (size_t)(amp - p) : strlen(p);
+            if (seg_len > 8 && g_ascii_strncasecmp(p, "fixture=", 8) == 0) {
+                char fval[64] = {0};
+                size_t vlen = seg_len - 8;
+                if (vlen >= sizeof(fval)) vlen = sizeof(fval) - 1;
+                memcpy(fval, p + 8, vlen);
+                out->variant = claviger_parse_fixture_variant(fval);
+            }
+            if (!amp) break;
+            p = amp + 1;
+        }
+    }
+    return TRUE;
+}
+
+static size_t fixture_find_item_idx(const char *id) {
+    if (!id || !id[0]) return 0;
+    for (size_t i = 0; i < CLAVIGER_FIXTURE_ITEM_COUNT; ++i) {
+        if (!strcmp(CLAVIGER_FIXTURE_ITEMS[i].id, id)) return i;
+    }
+    return 0;
+}
+
+static void fixture_render_detail_gtk(App *app, size_t idx) {
+    if (!app->fixture_detail_label) return;
+    if (idx >= CLAVIGER_FIXTURE_ITEM_COUNT) idx = 0;
+    const ClavigerFixtureItem *item = &CLAVIGER_FIXTURE_ITEMS[idx];
+    char buf[1024];
+    g_snprintf(buf, sizeof(buf),
+               "%s\n"
+               "Type: %s\n"
+               "Username: %s\n"
+               "Website: %s\n"
+               "Password: \xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2 (fixture)\n"
+               "Authenticator code: 000 000 (fixture)\n\n"
+               "Notes:\n%s",
+               item->title, item->kind, item->username,
+               item->website[0] ? item->website : "(none)", item->notes);
+    gtk_label_set_text(GTK_LABEL(app->fixture_detail_label), buf);
+}
+
+static void fixture_populate_rows(App *app, gboolean empty) {
+    if (!app->fixture_rows) return;
+    app->fixture_populating = TRUE;
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(app->fixture_rows))) {
+        gtk_list_box_remove(GTK_LIST_BOX(app->fixture_rows), child);
+    }
+    if (app->fixture_empty_label) gtk_widget_set_visible(app->fixture_empty_label, empty);
+    gtk_widget_set_visible(app->fixture_rows, !empty);
+    if (!empty) {
+        for (size_t i = 0; i < CLAVIGER_FIXTURE_ITEM_COUNT; ++i) {
+            GtkWidget *row = gtk_list_box_row_new();
+            GtkWidget *lbl = gtk_label_new(CLAVIGER_FIXTURE_ITEMS[i].title);
+            gtk_label_set_xalign(GTK_LABEL(lbl), 0);
+            gtk_widget_set_margin_top(lbl, 6);
+            gtk_widget_set_margin_bottom(lbl, 6);
+            gtk_widget_set_margin_start(lbl, 8);
+            gtk_widget_set_margin_end(lbl, 8);
+            gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), lbl);
+            g_object_set_data(G_OBJECT(row), "fx-item-idx", GSIZE_TO_POINTER(i + 1));
+            if (i == 0) {
+                set_widget_a11y_id(row, "vault-first-item", CLAVIGER_FIXTURE_ITEMS[i].title);
+            }
+            gtk_list_box_append(GTK_LIST_BOX(app->fixture_rows), row);
+        }
+    }
+    app->fixture_populating = FALSE;
+}
+
+static void fixture_open_row_detail(App *app, GtkListBoxRow *row) {
+    if (!app->fixture_route_active || app->fixture_populating || !row) return;
+    size_t tagged = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(row), "fx-item-idx"));
+    if (!tagged) return;
+    size_t idx = tagged - 1;
+    app->fixture_route = CLAVIGER_ROUTE_ITEM_DETAIL;
+    app->fixture_selected_item = idx;
+    gtk_label_set_text(GTK_LABEL(app->title), "Claviger \xc2\xb7 Item Detail");
+    fixture_render_detail_gtk(app, idx);
+}
+
+static void on_fixture_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
+    (void)box;
+    fixture_open_row_detail(data, row);
+}
+
+static void on_fixture_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
+    (void)box;
+    fixture_open_row_detail(data, row);
+}
+
+static void on_route_back_clicked(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    App *app = data;
+    if (!app->fixture_route_active) return;
+    ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_VAULT, .variant = app->fixture_variant};
+    apply_fixture_route(app, &req);
+}
+
+static void on_conflict_resolve_clicked(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    App *app = data;
+    if (!app->fixture_route_active) return;
+    ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_VAULT, .variant = CLAVIGER_FX_POPULATED};
+    apply_fixture_route(app, &req);
+}
+
+static void apply_fixture_route(App *app, const ClavigerRouteRequest *req) {
+    if (!app || !req || !app->window) return;
+    if (app->vault) lock(app);
+    app->settings_open = FALSE;
+    app->fixture_route_active = TRUE;
+    app->fixture_route = req->route;
+    app->fixture_variant = req->variant;
+    if (req->variant == CLAVIGER_FX_DARK) app->fixture_theme_override = 2;
+    else if (req->variant == CLAVIGER_FX_LIGHT) app->fixture_theme_override = 1;
+    else app->fixture_theme_override = 0;
+    g_object_set_data(G_OBJECT(app->window), "claviger-theme-override",
+                      GINT_TO_POINTER(app->fixture_theme_override));
+    sync_spina_theme_class(app->window);
+    if (req->variant == CLAVIGER_FX_NARROW) {
+        gtk_window_set_default_size(GTK_WINDOW(app->window), 480, 720);
+        app->fixture_narrow_applied = TRUE;
+    } else if (app->fixture_narrow_applied) {
+        gtk_window_set_default_size(GTK_WINDOW(app->window), 920, 600);
+        app->fixture_narrow_applied = FALSE;
+    }
+    gtk_label_set_text(GTK_LABEL(app->status), "Synthetic fixture route (read-only)");
+    switch (req->route) {
+        case CLAVIGER_ROUTE_LOCKED:
+            gtk_label_set_text(GTK_LABEL(app->title), "Claviger");
+            gtk_label_set_text(GTK_LABEL(app->status), "");
+            break;
+        case CLAVIGER_ROUTE_VAULT:
+            gtk_label_set_text(GTK_LABEL(app->title), "Claviger \xc2\xb7 Vault");
+            fixture_populate_rows(app, req->variant == CLAVIGER_FX_EMPTY);
+            if (app->fixture_detail_label) {
+                gtk_label_set_text(GTK_LABEL(app->fixture_detail_label),
+                                   req->variant == CLAVIGER_FX_EMPTY
+                                       ? "No vault items yet (empty fixture)."
+                                       : "Select a vault item.");
+            }
+            break;
+        case CLAVIGER_ROUTE_ITEM_DETAIL:
+            app->fixture_selected_item = fixture_find_item_idx(req->item_id);
+            gtk_label_set_text(GTK_LABEL(app->title), "Claviger \xc2\xb7 Item Detail");
+            fixture_populate_rows(app, FALSE);
+            fixture_render_detail_gtk(app, app->fixture_selected_item);
+            break;
+        case CLAVIGER_ROUTE_GENERATOR:
+            gtk_label_set_text(GTK_LABEL(app->title), "Claviger \xc2\xb7 Generator");
+            gtk_label_set_text(GTK_LABEL(app->route_panel_title), "Password & Passphrase Generator");
+            gtk_label_set_text(GTK_LABEL(app->route_panel_body),
+                               "Synthetic preview (read-only):\n\n"
+                               "amber-cedar-harbor-ridge-4821\n\n"
+                               "Mode: Passphrase (5 words)\n"
+                               "Strength: Strong (fixture preview)\n"
+                               "Clipboard writes are disabled in fixture route mode.");
+            break;
+        case CLAVIGER_ROUTE_SETTINGS:
+            gtk_label_set_text(GTK_LABEL(app->title), "Claviger \xc2\xb7 Settings");
+            gtk_label_set_text(GTK_LABEL(app->route_panel_title), "Settings");
+            gtk_label_set_text(GTK_LABEL(app->route_panel_body),
+                               "Vault security, AutoFill, sync, and diagnostics (fixture).\n\n"
+                               "Auto-lock: 5 minutes\n"
+                               "Sync status: Offline synthetic fixture\n"
+                               "Theme override: Applied locally to window only\n"
+                               "Version: " CLAVIGER_VERSION_STRING);
+            break;
+        case CLAVIGER_ROUTE_SYNC_CONFLICT:
+            gtk_label_set_text(GTK_LABEL(app->title), "Claviger \xc2\xb7 Sync Conflict");
+            gtk_label_set_text(GTK_LABEL(app->route_panel_title), "Sync Conflict Resolution");
+            gtk_label_set_text(GTK_LABEL(app->route_panel_body),
+                               "Item: GitHub \xe2\x80\x94 Personal\n\n"
+                               "Local revision (Rev 42): Updated username note (synthetic).\n"
+                               "Remote revision (Rev 43): Updated website metadata (synthetic).\n\n"
+                               "Choose which copy to keep. No real vault data is modified.");
+            break;
+        case CLAVIGER_ROUTE_AUTOFILL:
+            gtk_label_set_text(GTK_LABEL(app->title), "Claviger \xc2\xb7 AutoFill");
+            gtk_label_set_text(GTK_LABEL(app->route_panel_title), "AutoFill & Credential Provider");
+            if (req->variant == CLAVIGER_FX_LOCKED) {
+                gtk_label_set_text(GTK_LABEL(app->route_panel_body),
+                                   "Vault locked \xe2\x80\x94 unlock Claviger to autofill credentials.");
+            } else if (req->variant == CLAVIGER_FX_EMPTY) {
+                gtk_label_set_text(GTK_LABEL(app->route_panel_body),
+                                   "No matching credentials for github.com (empty fixture).");
+            } else {
+                gtk_label_set_text(GTK_LABEL(app->route_panel_body),
+                                   "Matches for github.com (synthetic fixture):\n\n"
+                                   "1. GitHub \xe2\x80\x94 Personal  \xc2\xb7  octocat@example.test\n"
+                                   "2. Passkey ready  \xc2\xb7  github.com");
+            }
+            break;
+        default:
+            break;
+    }
+    visibility(app);
+}
+#endif
+
 static void activate(GtkApplication *application, gpointer data) {
     App *app = data;
+    if (app->window) {
+        gtk_window_present(GTK_WINDOW(app->window));
+        return;
+    }
     if (claviger_i18n_is_rtl(claviger_i18n_get_locale())) {
         gtk_widget_set_default_direction(GTK_TEXT_DIR_RTL);
     }
@@ -4892,9 +5359,12 @@ static void activate(GtkApplication *application, gpointer data) {
     app->create = button(top, claviger_tr(CLAVIGER_STR_NEW_ITEM), G_CALLBACK(begin_create), app);
 #endif
     app->generator_btn = button(top, claviger_tr(CLAVIGER_STR_GENERATE_PASSWORD), G_CALLBACK(show_generator), app);
+    set_widget_a11y_id(app->generator_btn, "generator-button", claviger_tr(CLAVIGER_STR_GENERATE_PASSWORD));
     app->export_btn = button(top, claviger_tr(CLAVIGER_STR_EXPORT_VAULT), G_CALLBACK(begin_export_vault), app);
     app->sync = button(top, claviger_tr(CLAVIGER_STR_SYNC), G_CALLBACK(begin_sync), app);
     app->health = button(top, claviger_tr(CLAVIGER_STR_VAULT_HEALTH), G_CALLBACK(show_health), app);
+    app->settings_btn = button(top, "Settings", G_CALLBACK(show_settings_view), app);
+    set_widget_a11y_id(app->settings_btn, "settings-button", "Settings");
     app->import_btn = button(top, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
     button(top, claviger_tr(CLAVIGER_STR_QUICK_ACCESS_TITLE), G_CALLBACK(show_quick_access_clicked), app);
     const char *autolock_labels[] = {
@@ -4925,6 +5395,7 @@ static void activate(GtkApplication *application, gpointer data) {
     GtkWidget *fields[] = {app->server, app->email, app->password, app->otp};
     for (size_t i = 0; i < G_N_ELEMENTS(fields); ++i) gtk_box_append(GTK_BOX(app->login), fields[i]);
     app->submit = button(app->login, claviger_tr(CLAVIGER_STR_SIGN_IN), G_CALLBACK(begin_sign_in), app);
+    set_widget_a11y_id(app->submit, "unlock-submit-button", claviger_tr(CLAVIGER_STR_SIGN_IN));
     gtk_widget_add_css_class(app->submit, "suggested-action");
     app->unlock = button(app->login, claviger_tr(CLAVIGER_STR_UNLOCK_OFFLINE), G_CALLBACK(begin_sign_in), app);
     app->pin_unlock_btn = button(app->login, "Unlock with PIN", G_CALLBACK(begin_pin_unlock), app);
@@ -5094,6 +5565,75 @@ static void activate(GtkApplication *application, gpointer data) {
     app->attachment_discard = button(app->attachment_actions, "Discard recovery", G_CALLBACK(begin_attachment_change), app);
 #endif
     gtk_widget_set_visible(app->attachments, FALSE);
+    app->settings_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_widget_set_vexpand(app->settings_panel, TRUE);
+    app->settings_title = gtk_label_new("Settings");
+    gtk_widget_add_css_class(app->settings_title, "title-2");
+    gtk_label_set_xalign(GTK_LABEL(app->settings_title), 0);
+    gtk_box_append(GTK_BOX(app->settings_panel), app->settings_title);
+    app->settings_body = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(app->settings_body), 0);
+    gtk_label_set_wrap(GTK_LABEL(app->settings_body), TRUE);
+    gtk_box_append(GTK_BOX(app->settings_panel), app->settings_body);
+    button(app->settings_panel, "Back to vault", G_CALLBACK(settings_back_clicked), app);
+    gtk_widget_set_visible(app->settings_panel, FALSE);
+    gtk_box_append(GTK_BOX(root), app->settings_panel);
+#ifdef CLAVIGER_FIXTURE_BUILD
+    app->fixture_vault_box = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_widget_set_vexpand(app->fixture_vault_box, TRUE);
+    GtkWidget *fx_sidebar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_size_request(fx_sidebar, 240, -1);
+    app->fixture_empty_label = gtk_label_new("No vault items yet.");
+    gtk_label_set_xalign(GTK_LABEL(app->fixture_empty_label), 0);
+    gtk_widget_set_visible(app->fixture_empty_label, FALSE);
+    gtk_box_append(GTK_BOX(fx_sidebar), app->fixture_empty_label);
+    GtkWidget *fx_scroll = gtk_scrolled_window_new();
+    gtk_widget_set_vexpand(fx_scroll, TRUE);
+    app->fixture_rows = gtk_list_box_new();
+    g_signal_connect(app->fixture_rows, "row-selected", G_CALLBACK(on_fixture_row_selected), app);
+    g_signal_connect(app->fixture_rows, "row-activated", G_CALLBACK(on_fixture_row_activated), app);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(fx_scroll), app->fixture_rows);
+    gtk_box_append(GTK_BOX(fx_sidebar), fx_scroll);
+    gtk_paned_set_start_child(GTK_PANED(app->fixture_vault_box), fx_sidebar);
+    GtkWidget *fx_detail_scroll = gtk_scrolled_window_new();
+    gtk_widget_set_vexpand(fx_detail_scroll, TRUE);
+    app->fixture_detail_label = gtk_label_new("Select a vault item.");
+    gtk_label_set_xalign(GTK_LABEL(app->fixture_detail_label), 0);
+    gtk_label_set_yalign(GTK_LABEL(app->fixture_detail_label), 0);
+    gtk_label_set_wrap(GTK_LABEL(app->fixture_detail_label), TRUE);
+    gtk_widget_set_margin_start(app->fixture_detail_label, 12);
+    gtk_widget_set_margin_end(app->fixture_detail_label, 12);
+    gtk_widget_set_margin_top(app->fixture_detail_label, 8);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(fx_detail_scroll), app->fixture_detail_label);
+    gtk_paned_set_end_child(GTK_PANED(app->fixture_vault_box), fx_detail_scroll);
+    gtk_widget_set_visible(app->fixture_vault_box, FALSE);
+    gtk_box_append(GTK_BOX(root), app->fixture_vault_box);
+
+    app->route_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_widget_set_vexpand(app->route_panel, TRUE);
+    app->route_panel_title = gtk_label_new("");
+    gtk_widget_add_css_class(app->route_panel_title, "title-2");
+    gtk_label_set_xalign(GTK_LABEL(app->route_panel_title), 0);
+    gtk_box_append(GTK_BOX(app->route_panel), app->route_panel_title);
+    app->route_panel_body = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(app->route_panel_body), 0);
+    gtk_label_set_yalign(GTK_LABEL(app->route_panel_body), 0);
+    gtk_label_set_wrap(GTK_LABEL(app->route_panel_body), TRUE);
+    gtk_widget_set_vexpand(app->route_panel_body, TRUE);
+    gtk_box_append(GTK_BOX(app->route_panel), app->route_panel_body);
+    app->conflict_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    app->conflict_keep_local_btn = button(app->conflict_bar, "Keep local copy",
+                                          G_CALLBACK(on_conflict_resolve_clicked), app);
+    set_widget_a11y_id(app->conflict_keep_local_btn, "conflict-keep-local-button", "Keep local copy");
+    gtk_widget_add_css_class(app->conflict_keep_local_btn, "suggested-action");
+    app->conflict_keep_remote_btn = button(app->conflict_bar, "Keep remote copy",
+                                           G_CALLBACK(on_conflict_resolve_clicked), app);
+    gtk_widget_set_visible(app->conflict_bar, FALSE);
+    gtk_box_append(GTK_BOX(app->route_panel), app->conflict_bar);
+    app->route_back_btn = button(app->route_panel, "Back to vault", G_CALLBACK(on_route_back_clicked), app);
+    gtk_widget_set_visible(app->route_panel, FALSE);
+    gtk_box_append(GTK_BOX(root), app->route_panel);
+#endif
     app->status = gtk_label_new("");
     gtk_label_set_xalign(GTK_LABEL(app->status), 0);
     gtk_box_append(GTK_BOX(root), app->status);
@@ -5119,9 +5659,42 @@ static void activate(GtkApplication *application, gpointer data) {
     }
 }
 
+#ifdef CLAVIGER_FIXTURE_BUILD
+static int on_command_line(GApplication *application, GApplicationCommandLine *cmdline, gpointer data) {
+    App *app = data;
+    int nargs = 0;
+    char **args = g_application_command_line_get_arguments(cmdline, &nargs);
+    int exit_code = 0;
+    if (!args || nargs == 1) {
+        g_application_activate(application);
+    } else if (nargs == 2 && strcmp(args[1], "--quick-access") == 0) {
+        g_application_activate(application);
+        show_quick_access(app);
+    } else if (nargs == 2 && claviger_route_is_prefix(args[1])) {
+        ClavigerRouteRequest req;
+        if (!claviger_parse_route_uri(args[1], &req)) {
+            g_application_command_line_printerr(cmdline, "Invalid claviger://route URI.\n");
+            exit_code = 64;
+        } else {
+            g_application_activate(application);
+            apply_fixture_route(app, &req);
+            if (app->window) gtk_window_present(GTK_WINDOW(app->window));
+        }
+    } else {
+        g_application_command_line_printerr(cmdline, "Unsupported argument.\n");
+        exit_code = 64;
+    }
+    g_strfreev(args);
+    return exit_code;
+}
+#endif
+
 int main(int argc, char **argv) {
     gboolean smoke = argc == 2 && strcmp(argv[1], "--smoke") == 0;
     gboolean quick_access = argc == 2 && strcmp(argv[1], "--quick-access") == 0;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    gboolean route_arg = argc == 2 && claviger_route_is_prefix(argv[1]);
+#endif
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     gboolean filter_cache = argc == 2 && !strcmp(argv[1], "--fixture-filter-cache");
     gboolean filter_offline = argc == 2 && !strcmp(argv[1], "--fixture-filter-offline");
@@ -5143,8 +5716,14 @@ int main(int argc, char **argv) {
     gboolean fixture = cache_mode || (argc == 2 && strcmp(argv[1], "--fixture") == 0);
     if (fixture) smoke = TRUE;
 #endif
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (argc != 1 && !smoke && !quick_access && !route_arg) return 64;
+    GApplicationFlags app_flags = smoke ? G_APPLICATION_NON_UNIQUE : G_APPLICATION_HANDLES_COMMAND_LINE;
+#else
     if (argc != 1 && !smoke && !quick_access) return 64;
-    GtkApplication *application = gtk_application_new(CLAVIGER_APPLICATION_ID, G_APPLICATION_NON_UNIQUE);
+    GApplicationFlags app_flags = G_APPLICATION_NON_UNIQUE;
+#endif
+    GtkApplication *application = gtk_application_new(CLAVIGER_APPLICATION_ID, app_flags);
     App app = {.application = application, .smoke = smoke, .start_quick_access = quick_access, .smoke_result = 1};
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     DesktopFixture marker;
@@ -5153,7 +5732,12 @@ int main(int argc, char **argv) {
     app.fixture_filters = filter_cache || filter_offline;
 #endif
     g_signal_connect(application, "activate", G_CALLBACK(activate), &app);
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (!smoke) g_signal_connect(application, "command-line", G_CALLBACK(on_command_line), &app);
+    int status = g_application_run(G_APPLICATION(application), smoke ? 1 : argc, argv);
+#else
     int status = g_application_run(G_APPLICATION(application), 1, argv);
+#endif
     cancel_clipboard_clear(&app);
     shred(app.detail_text);
     g_object_unref(application);
