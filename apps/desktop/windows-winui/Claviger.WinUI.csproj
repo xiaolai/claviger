@@ -18,7 +18,7 @@
     <EnableDefaultPriItems>false</EnableDefaultPriItems>
     <WindowsPackageType Condition="'$(WindowsPackageType)' == ''">None</WindowsPackageType>
     <WindowsAppSDKSelfContained Condition="'$(WindowsAppSDKSelfContained)' == ''">false</WindowsAppSDKSelfContained>
-    <WasdkVersion Condition="'$(WasdkVersion)' == ''">1.8.*</WasdkVersion>
+    <WasdkVersion Condition="'$(WasdkVersion)' == ''">2.7.2</WasdkVersion>
     <DefineConstants Condition="'$(ClavigerFixture)' == '1'">$(DefineConstants);CLAVIGER_FIXTURE</DefineConstants>
   </PropertyGroup>
 
