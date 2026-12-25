@@ -149,6 +149,20 @@ public sealed partial class VaultShellPage : UserControl
         {
             if (route == "settings") NavView.SelectedItem = NavSettings;
             else if (route == "generator") NavView.SelectedItem = NavGenerator;
+            else if (route is "vault" or "item-detail" && _store is not null)
+            {
+                NavView.SelectedItem = _store.FolderFilter == 1
+                    ? NavFavorites
+                    : _store.TypeFilter switch
+                    {
+                        1 => NavLogins,
+                        2 => NavNotes,
+                        3 => NavCards,
+                        4 => NavIdentities,
+                        5 => NavSsh,
+                        _ => NavAll,
+                    };
+            }
         }
         finally
         {
@@ -196,6 +210,9 @@ public sealed partial class VaultShellPage : UserControl
                 break;
             case "action:lock":
                 await _store.LockAsync();
+                break;
+            case "route:settings":
+                if (_store.Route != "settings") await _store.NavigateAsync("settings");
                 break;
         }
     }

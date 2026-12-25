@@ -42,10 +42,17 @@ public sealed partial class QuickAccessWindow : Window
         AppWindow.Resize(new SizeInt32((int)Math.Round(520 * scale), (int)Math.Round(380 * scale)));
 
         QuickList.ItemsSource = _store.Items;
+        ApplyLocalization();
+        _store.LocaleChanged += ApplyLocalization;
+        Closed += (_, _) => _store.LocaleChanged -= ApplyLocalization;
+        Activated += (_, _) => QuickSearchBox.Focus(FocusState.Programmatic);
+    }
+
+    private void ApplyLocalization()
+    {
         Title = Localizer.Get("quick_access_title", "Claviger Quick Access");
         QuickSearchBox.PlaceholderText = Localizer.Get("quick_access_hint", "Type to search, Enter to copy, Esc to close");
         FooterText.Text = Localizer.Get("quick_access_footer", "Esc to close · Protected clipboard (auto-clears)");
-        Activated += (_, _) => QuickSearchBox.Focus(FocusState.Programmatic);
     }
 
     private void UpdateCaptionColors()
