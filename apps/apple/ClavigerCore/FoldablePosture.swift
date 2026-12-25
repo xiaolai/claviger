@@ -79,7 +79,7 @@ public enum FoldableLayout {
     public static let minVirtualCreaseGutter: CGFloat = 16
     public static let thumbBarHeight: CGFloat = 56
     public static let compactBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .mediumFold).minWidthPt)
-    public static let wideTripleBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .expanded).minWidthPt)
+    public static let wideTripleBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .wide).minWidthPt)
     public static let bookLeftMinWidth: CGFloat = 260
     public static let bookRightMinWidth: CGFloat = 300
     public static let actionTileMinHeight: CGFloat = 52
@@ -113,10 +113,13 @@ public enum FoldableLayout {
         if layout.posture == .tabletop {
             return .tabletopFlex
         }
+        if layout.posture == .book && layout.sizeClass >= .compact {
+            return .bookDual
+        }
         if isCompactHorizontal || layout.sizeClass <= .compact {
             return .compactCover
         }
-        if layout.sizeClass >= .expanded {
+        if layout.sizeClass >= .wide {
             return .wideTriple
         }
         return .bookDual

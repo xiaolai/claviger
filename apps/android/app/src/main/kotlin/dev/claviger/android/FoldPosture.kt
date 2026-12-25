@@ -45,10 +45,10 @@ fun resolveFoldPosture(
         posture = spinaPosture,
     )
     if (layout.posture == SpinaPosture.TABLETOP) return FoldPosture.TabletopFlex
-    if (layout.sizeClass.tierIndex >= SpinaSizeClass.EXPANDED.tierIndex) return FoldPosture.WideTriple
-    if (layout.sizeClass.tierIndex >= SpinaSizeClass.MEDIUM_FOLD.tierIndex || hasVerticalSeparatingHinge) {
-        return FoldPosture.BookDual
-    }
+    if (layout.sizeClass == SpinaSizeClass.COVER) return FoldPosture.CompactCover
+    if (layout.posture == SpinaPosture.BOOK) return FoldPosture.BookDual
+    if (layout.sizeClass >= SpinaSizeClass.WIDE) return FoldPosture.WideTriple
+    if (layout.sizeClass >= SpinaSizeClass.MEDIUM_FOLD) return FoldPosture.BookDual
     return FoldPosture.CompactCover
 }
 

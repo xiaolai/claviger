@@ -252,12 +252,15 @@ fun AdaptiveVaultScreen(
     val haptic = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val configWidthDp = LocalConfiguration.current.screenWidthDp
     val widthDpEstimate = when {
+        windowSizeClass.isWidthAtLeastBreakpoint(ClavigerTokens.Foldable.largeMinWidthDp) ->
+            maxOf(configWidthDp, ClavigerTokens.Foldable.largeMinWidthDp)
         windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) ->
             ClavigerTokens.Foldable.expandedMinWidthDp
         windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND) ->
             ClavigerTokens.Foldable.mediumMinWidthDp
-        else -> ClavigerTokens.Foldable.compactMaxWidthDp
+        else -> configWidthDp.coerceAtMost(ClavigerTokens.Foldable.compactMaxWidthDp)
     }
     val hasVerticalSeparatingHinge = foldingFeature != null &&
         foldingFeature.orientation == FoldingFeature.Orientation.VERTICAL &&

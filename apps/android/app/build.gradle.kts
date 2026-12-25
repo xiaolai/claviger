@@ -140,6 +140,12 @@ tasks.withType<JavaCompile>().configureEach {
     exclude("**/VaultActivity.java")
 }
 
+// Keep SpinaKernelBridge.generated.kt on disk for `spina gen --check`, but do not compile
+// its 7 unimplemented external JNI stubs until Phase 3B wires the Android native bridge.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    exclude("**/SpinaKernelBridge.generated.kt")
+}
+
 dependencies {
     implementation(libs.zxing.core)
 

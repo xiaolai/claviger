@@ -19,11 +19,18 @@ import Testing
     #expect(book == .bookDual)
 
     let wide = FoldableLayout.resolvePosture(
-        size: CGSize(width: 1024, height: 768),
+        size: CGSize(width: 1200, height: 800),
         isCompactHorizontal: false,
         creases: []
     )
     #expect(wide == .wideTriple)
+
+    let expanded = FoldableLayout.resolvePosture(
+        size: CGSize(width: 1024, height: 768),
+        isCompactHorizontal: false,
+        creases: []
+    )
+    #expect(expanded == .bookDual)
 
     let horizontalCrease = CreaseGeometry(axis: .horizontal, bounds: CGRect(x: 0, y: 400, width: 720, height: 0))
     let tabletop = FoldableLayout.resolvePosture(
@@ -84,11 +91,16 @@ import Testing
 
 @Test func spinaGeneratedParityMatchesShippedAdaptiveAndDefaults() {
     #expect(FoldableLayout.compactBreakpoint == CGFloat(SpinaAdaptive.tierSpec(for: .mediumFold).minWidthPt))
-    #expect(FoldableLayout.wideTripleBreakpoint == CGFloat(SpinaAdaptive.tierSpec(for: .expanded).minWidthPt))
+    #expect(FoldableLayout.wideTripleBreakpoint == CGFloat(SpinaAdaptive.tierSpec(for: .wide).minWidthPt))
     #expect(FoldableLayout.resolvePosture(size: CGSize(width: 599, height: 800), isCompactHorizontal: false, creases: []) == .compactCover)
     #expect(FoldableLayout.resolvePosture(size: CGSize(width: 600, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
     #expect(FoldableLayout.resolvePosture(size: CGSize(width: 839, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
-    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 840, height: 800), isCompactHorizontal: false, creases: []) == .wideTriple)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 840, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 1199, height: 800), isCompactHorizontal: false, creases: []) == .bookDual)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 1200, height: 800), isCompactHorizontal: false, creases: []) == .wideTriple)
+    let verticalCrease = CreaseGeometry(axis: .vertical, bounds: CGRect(x: 270, y: 0, width: 0, height: 800))
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 360, height: 800), isCompactHorizontal: true, creases: [verticalCrease]) == .compactCover)
+    #expect(FoldableLayout.resolvePosture(size: CGSize(width: 540, height: 800), isCompactHorizontal: true, creases: [verticalCrease]) == .bookDual)
     #expect(FoldableLayout.resolvePosture(size: CGSize(width: -10, height: 800), isCompactHorizontal: false, creases: []) == .compactCover)
     let opts = PasswordOptions()
     #expect(opts.length == SpinaDefaults.passwordDefaultLength)

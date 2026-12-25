@@ -142,7 +142,7 @@ enum ClavigerMetrics {
         static let minVirtualCreaseGutter: CGFloat = 16
         static let thumbBarHeight: CGFloat = 56
         static let compactBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .mediumFold).minWidthPt)
-        static let wideTripleBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .expanded).minWidthPt)
+        static let wideTripleBreakpoint: CGFloat = CGFloat(SpinaAdaptive.tierSpec(for: .wide).minWidthPt)
         static let bookLeftMinWidth: CGFloat = 260
         static let bookRightMinWidth: CGFloat = 300
         static let actionTileMinHeight: CGFloat = 52
