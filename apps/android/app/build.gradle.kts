@@ -92,7 +92,7 @@ android {
         getByName("main") {
             manifest.srcFile("../AndroidManifest.xml")
             res.srcDirs("../res")
-            java.srcDirs("../src", "src/main/kotlin")
+            java.srcDirs("../src", "../generated", "src/main/kotlin")
             jniLibs.srcDir(generatedJniLibsDir)
         }
         getByName("test") {

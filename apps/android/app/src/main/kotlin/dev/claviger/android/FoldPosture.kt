@@ -1,5 +1,9 @@
 package dev.claviger.android
 
+import com.spina.claviger.generated.SpinaAdaptive
+import com.spina.claviger.generated.SpinaPosture
+import com.spina.claviger.generated.SpinaSizeClass
+
 /**
  * Four canonical Claviger mobile postures derived strictly from WindowSizeClass
  * and standardized Jetpack WindowManager / Material 3 Adaptive Posture telemetry.
@@ -30,9 +34,19 @@ fun resolveFoldPosture(
     isTabletop: Boolean,
     hasVerticalSeparatingHinge: Boolean,
 ): FoldPosture {
-    if (isTabletop) return FoldPosture.TabletopFlex
-    if (widthDp >= ClavigerTokens.Foldable.expandedMinWidthDp) return FoldPosture.WideTriple
-    if (widthDp >= ClavigerTokens.Foldable.mediumMinWidthDp || hasVerticalSeparatingHinge) {
+    val spinaPosture = when {
+        isTabletop -> SpinaPosture.TABLETOP
+        hasVerticalSeparatingHinge -> SpinaPosture.BOOK
+        else -> SpinaPosture.FLAT
+    }
+    val layout = SpinaAdaptive.classify(
+        widthDp = widthDp.toDouble(),
+        heightDp = SpinaAdaptive.COMPACT_HEIGHT_MAX_DP,
+        posture = spinaPosture,
+    )
+    if (layout.posture == SpinaPosture.TABLETOP) return FoldPosture.TabletopFlex
+    if (layout.sizeClass.tierIndex >= SpinaSizeClass.EXPANDED.tierIndex) return FoldPosture.WideTriple
+    if (layout.sizeClass.tierIndex >= SpinaSizeClass.MEDIUM_FOLD.tierIndex || hasVerticalSeparatingHinge) {
         return FoldPosture.BookDual
     }
     return FoldPosture.CompactCover

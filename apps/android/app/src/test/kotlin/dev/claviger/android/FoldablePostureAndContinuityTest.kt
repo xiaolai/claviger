@@ -1,5 +1,9 @@
 package dev.claviger.android
 
+import com.spina.claviger.generated.ClavigerTokens as SpinaTokens
+import com.spina.claviger.generated.SpinaAdaptive
+import com.spina.claviger.generated.SpinaDefaults
+import com.spina.claviger.generated.SpinaSizeClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -238,6 +242,22 @@ class FoldablePostureAndContinuityTest {
         assertEquals(32f, metrics.creaseSafeBandHeightDp, 0.01f)
         assertEquals(416f, metrics.bottomPaneTopDp, 0.01f)
         assertEquals(384f, metrics.bottomPaneHeightDp, 0.01f)
+    }
+
+    @Test
+    fun spinaGeneratedParity_matchesAdaptiveBreakpointsTokensAndDefaults() {
+        assertEquals(600, ClavigerTokens.Foldable.mediumMinWidthDp)
+        assertEquals(840, ClavigerTokens.Foldable.expandedMinWidthDp)
+        assertEquals(48f, ClavigerTokens.Row.minTouchTarget.value, 0.01f)
+        assertEquals(FoldPosture.CompactCover, resolveFoldPosture(widthDp = 599, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 600, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 839, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(FoldPosture.WideTriple, resolveFoldPosture(widthDp = 840, isTabletop = false, hasVerticalSeparatingHinge = false))
+        assertEquals(SpinaDefaults.LOCK_ON_FOLD, VaultUiState().lockOnFold)
+        assertEquals(SpinaDefaults.CLIPBOARD_CLEAR_SECONDS.toInt(), VaultViewModel.DEFAULT_CLIPBOARD_CLEAR_SEC)
+        assertEquals(SpinaAdaptive.tierSpecFor(SpinaSizeClass.WIDE).paneCount, 3)
+        assertEquals(SpinaTokens.LightColors.primary, 0xFF175DDCL)
+        assertEquals(SpinaTokens.DarkColors.primary, 0xFF3B82F6L)
     }
 
     @Test
