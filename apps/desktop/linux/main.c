@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef CLAVIGER_HAVE_EMBEDDED_SPINA_CSS
+#include "spina_css_embedded.h"
+#endif
 #include "ClavigerAutoLock.h"
 #include "ClavigerBrandIcons.h"
 #include "ClavigerDesktop.h"
@@ -3233,26 +3236,145 @@ done:
 }
 #endif
 
-G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+static void on_spina_css_parse_error(GtkCssProvider *provider, GtkCssSection *section, GError *error, gpointer data) {
+    (void)provider;
+    (void)section;
+    const char *name = data ? (const char *)data : "spina-css";
+    g_warning("CSS parse error in %s: %s", name, error ? error->message : "unknown");
+}
+
+static void load_spina_css_provider(GdkDisplay *display, const char *name, const char *embedded, const char *disk_rel) {
+    GtkCssProvider *provider = gtk_css_provider_new();
+    g_signal_connect(provider, "parsing-error", G_CALLBACK(on_spina_css_parse_error), (gpointer)name);
+    gboolean loaded = FALSE;
+    if (embedded && *embedded) {
+        gtk_css_provider_load_from_string(provider, embedded);
+        loaded = TRUE;
+    } else if (disk_rel) {
+        char *exe = g_file_read_link("/proc/self/exe", NULL);
+        char *candidates[3] = {NULL, NULL, NULL};
+        if (exe) {
+            char *dir = g_path_get_dirname(exe);
+            candidates[0] = g_build_filename(dir, "generated", disk_rel, NULL);
+            candidates[1] = g_build_filename(dir, "..", "share", "claviger", "generated", disk_rel, NULL);
+            g_free(dir);
+            g_free(exe);
+        }
+        candidates[2] = g_build_filename("apps", "desktop", "linux", "generated", disk_rel, NULL);
+        for (size_t i = 0; i < 3; ++i) {
+            if (!candidates[i] || !g_file_test(candidates[i], G_FILE_TEST_IS_REGULAR)) continue;
+            gtk_css_provider_load_from_path(provider, candidates[i]);
+            loaded = TRUE;
+            break;
+        }
+        for (size_t i = 0; i < 3; ++i) g_free(candidates[i]);
+    }
+    if (loaded) {
+        gtk_style_context_add_provider_for_display(
+            display, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION - 1);
+    } else {
+        g_warning("Missing Spina generated stylesheet: %s", name);
+    }
+    g_object_unref(provider);
+}
+
+static const char *spina_size_class_for_width(int width) {
+    if (width < 375) return "spina-size-cover";
+    if (width < 600) return "spina-size-compact";
+    if (width < 840) return "spina-size-medium-fold";
+    if (width < 1200) return "spina-size-expanded";
+    return "spina-size-wide";
+}
+
+static void update_spina_size_class(App *app) {
+    if (!app || !app->window) return;
+    int width = gtk_widget_get_width(GTK_WIDGET(app->window));
+    if (width <= 0) {
+        int height = 0;
+        gtk_window_get_default_size(GTK_WINDOW(app->window), &width, &height);
+    }
+    const char *target = spina_size_class_for_width(width);
+    if (gtk_widget_has_css_class(app->window, target)) return;
+    static const char *const kClasses[5] = {
+        "spina-size-cover",
+        "spina-size-compact",
+        "spina-size-medium-fold",
+        "spina-size-expanded",
+        "spina-size-wide",
+    };
+    for (size_t i = 0; i < 5; ++i) {
+        gtk_widget_remove_css_class(app->window, kClasses[i]);
+    }
+    gtk_widget_add_css_class(app->window, target);
+}
+
+static void sync_spina_theme_class(GtkWidget *window) {
+    if (!window) return;
+    GtkSettings *settings = gtk_settings_get_default();
+    gboolean dark = FALSE;
+    if (settings) g_object_get(settings, "gtk-application-prefer-dark-theme", &dark, NULL);
+    if (dark) gtk_widget_add_css_class(window, "claviger-dark");
+    else gtk_widget_remove_css_class(window, "claviger-dark");
+}
+
+static void on_window_width_notify(GObject *obj, GParamSpec *pspec, gpointer data) {
+    (void)obj;
+    (void)pspec;
+    update_spina_size_class(data);
+}
+
+static void on_surface_width_notify(GObject *obj, GParamSpec *pspec, gpointer data) {
+    (void)obj;
+    (void)pspec;
+    GtkWidget *window = GTK_WIDGET(data);
+    App *app = g_object_get_data(G_OBJECT(window), "claviger-app");
+    if (app) update_spina_size_class(app);
+}
+
+static void on_window_realized_spina(GtkWidget *widget, gpointer data) {
+    App *app = data;
+    g_object_set_data(G_OBJECT(widget), "claviger-app", app);
+    GtkNative *native = gtk_widget_get_native(widget);
+    if (native) {
+        GdkSurface *surface = gtk_native_get_surface(native);
+        if (surface) {
+            g_signal_connect_object(surface, "notify::width", G_CALLBACK(on_surface_width_notify), widget, 0);
+        }
+    }
+    update_spina_size_class(app);
+}
+
+static void on_dark_theme_notify(GObject *obj, GParamSpec *pspec, gpointer data) {
+    (void)obj;
+    (void)pspec;
+    sync_spina_theme_class(GTK_WIDGET(data));
+}
+
 static void install_css(void) {
     GdkDisplay *display = gdk_display_get_default();
     if (!display) return;
+#ifdef CLAVIGER_HAVE_EMBEDDED_SPINA_CSS
+    load_spina_css_provider(display, "spina-tokens.generated.css", SPINA_TOKENS_CSS, NULL);
+    load_spina_css_provider(display, "spina-adaptive.generated.css", SPINA_ADAPTIVE_CSS, NULL);
+#else
+    load_spina_css_provider(display, "spina-tokens.generated.css", NULL, "spina-tokens.generated.css");
+    load_spina_css_provider(display, "spina-adaptive.generated.css", NULL, "spina-adaptive.generated.css");
+#endif
     GtkCssProvider *provider = gtk_css_provider_new();
-    gtk_css_provider_load_from_data(provider,
-        ".claviger-detail-list { padding: 8px 12px; }"
-        ".claviger-detail-row { padding: 10px 12px; }"
+    g_signal_connect(provider, "parsing-error", G_CALLBACK(on_spina_css_parse_error), (gpointer)"claviger-app.css");
+    gtk_css_provider_load_from_string(provider,
+        ".claviger-detail-list { padding: var(--claviger-space-sm, 8px) var(--claviger-space-md, 12px); }"
+        ".claviger-detail-row { padding: 10px var(--claviger-space-md, 12px); }"
         ".claviger-detail-key { font-size: 11px; font-weight: 600; opacity: 0.7; }"
-        ".claviger-detail-value { font-size: 14px; }"
+        ".claviger-detail-value { font-size: var(--claviger-font-size-body, 14px); }"
         ".claviger-mono { font-family: monospace; }"
-        ".claviger-totp { font-family: monospace; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 2px; }"
-        ".claviger-qa-window { border: 1px solid alpha(currentColor, 0.22); border-radius: 12px; }"
-        ".claviger-qa-hint { font-size: 11px; opacity: 0.72; }",
-        -1);
+        ".claviger-totp { font-family: monospace; font-size: var(--claviger-font-size-subtitle, 20px); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 2px; }"
+        ".claviger-qa-window { border: 1px solid alpha(currentColor, 0.22); border-radius: var(--claviger-radius-sheet, 12px); }"
+        ".claviger-qa-hint { font-size: 11px; opacity: 0.72; }");
     gtk_style_context_add_provider_for_display(
         display, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
 }
-G_GNUC_END_IGNORE_DEPRECATIONS
 
 static void copy_qa_secret_to_clipboard(App *app, const char *value, const char *label) {
     if (!app || !value || !*value || !app->window) return;
@@ -4733,6 +4855,15 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_window_set_title(GTK_WINDOW(app->window), claviger_tr(CLAVIGER_STR_APP_TITLE));
     gtk_window_set_icon_name(GTK_WINDOW(app->window), CLAVIGER_APPLICATION_ID);
     gtk_window_set_default_size(GTK_WINDOW(app->window), 920, 600);
+    gtk_widget_add_css_class(app->window, "spina-posture-flat");
+    update_spina_size_class(app);
+    sync_spina_theme_class(app->window);
+    g_signal_connect(app->window, "notify::default-width", G_CALLBACK(on_window_width_notify), app);
+    g_signal_connect(app->window, "realize", G_CALLBACK(on_window_realized_spina), app);
+    GtkSettings *theme_settings = gtk_settings_get_default();
+    if (theme_settings) {
+        g_signal_connect_object(theme_settings, "notify::gtk-application-prefer-dark-theme", G_CALLBACK(on_dark_theme_notify), app->window, 0);
+    }
     g_signal_connect(app->window, "close-request", G_CALLBACK(close_requested), app);
     GtkEventController *main_keys = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(main_keys, GTK_PHASE_CAPTURE);
