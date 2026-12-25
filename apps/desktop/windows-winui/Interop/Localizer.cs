@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Windows.ApplicationModel.Resources;
 
 namespace Claviger.WinUI.Interop;
@@ -9,11 +10,22 @@ namespace Claviger.WinUI.Interop;
 public static class Localizer
 {
     private static readonly object Sync = new();
+    private static readonly Regex CFormatToken = new("%(?:d|s)", RegexOptions.Compiled);
     private static ResourceManager? _manager;
     private static ResourceContext? _context;
     private static string _locale = "en-US";
 
     public static string CurrentLocale => _locale;
+
+    public static string Format(string key, string fallback, params object[] args)
+    {
+        string template = Get(key, fallback);
+        if (args.Length == 0) return template;
+        string escaped = template.Replace("{", "{{").Replace("}", "}}");
+        int idx = 0;
+        string dotNetTemplate = CFormatToken.Replace(escaped, _ => idx < args.Length ? $"{{{idx++}}}" : string.Empty);
+        return string.Format(System.Globalization.CultureInfo.CurrentCulture, dotNetTemplate, args);
+    }
 
     public static void SetLocale(string locale)
     {

@@ -44,7 +44,46 @@ public sealed partial class SettingsPage : UserControl
 
     private void ApplyLocalization()
     {
-        LanguageCard.Header = Localizer.Get("language_label", "Language (22 locales)");
+        string appTitle = Localizer.Get("app_title", "Claviger");
+        string settingsTitle = Localizer.Get("settings", "Settings");
+        SettingsCrumb.ItemsSource = new[] { appTitle, settingsTitle };
+        SettingsTitleText.Text = settingsTitle;
+        SecurityHeader.Text = Localizer.Get("settings_security", "Security");
+        AutoLockCard.Header = Localizer.Get("settings_autolock_header", "Vault auto-lock timeout");
+        AutoLockCard.Description = Localizer.Get("settings_autolock_desc", "Lock vault automatically after inactivity (minutes).");
+        AutoLockMin5.Content = Localizer.Format("settings_minutes_fmt", "%d minutes", 5);
+        AutoLockMin15.Content = Localizer.Format("settings_minutes_fmt", "%d minutes", 15);
+        AutoLockMin60.Content = Localizer.Format("settings_minutes_fmt", "%d minutes", 60);
+        AutoLockNever.Content = Localizer.Get("settings_never", "Never");
+        ClipboardCard.Header = Localizer.Get("settings_clipboard_header", "Clipboard auto-clear");
+        ClipboardCard.Description = Localizer.Get("settings_clipboard_desc", "Exclude secrets from Clipboard History & Cloud Sync and clear automatically.");
+        ClipSec15.Content = Localizer.Format("settings_seconds_fmt", "%d seconds", 15);
+        ClipSec30.Content = Localizer.Format("settings_seconds_fmt", "%d seconds", 30);
+        ClipSec60.Content = Localizer.Format("settings_seconds_fmt", "%d seconds", 60);
+        ClipSec120.Content = Localizer.Format("settings_seconds_fmt", "%d seconds", 120);
+        UnlockExpander.Header = Localizer.Get("settings_unlock_header", "Unlock methods");
+        UnlockExpander.Description = Localizer.Get("settings_unlock_desc", "Configure Windows Hello and local PIN unlock backed by DPAPI.");
+        HelloCard.Header = Localizer.Get("settings_hello_header", "Windows Hello unlock");
+        HelloCard.Description = Localizer.Get("settings_hello_desc", "Require biometric or PIN consent before decrypting offline cache with master password.");
+        PinCard.Header = Localizer.Get("settings_pin_header", "Local PIN unlock");
+        PinCard.Description = Localizer.Get("settings_pin_desc", "600k PBKDF2-HMAC-SHA256 + AES-256-GCM key wrapping (5-attempt wipe).");
+        CaptureCard.Header = Localizer.Get("settings_capture_header", "Screen-capture protection");
+        CaptureCard.Description = Localizer.Get("settings_capture_desc", "Apply WDA_EXCLUDEFROMCAPTURE to hide vault windows from screenshots.");
+        AppearanceHeader.Text = Localizer.Get("settings_appearance_lang", "Appearance & Language");
+        ThemeCard.Header = Localizer.Get("settings_theme_header", "App theme");
+        ThemeCard.Description = Localizer.Get("settings_theme_desc", "Follows Windows 11 Light, Dark, and High Contrast themes automatically.");
+        ThemeSystem.Content = Localizer.Get("settings_theme_system", "System");
+        ThemeLight.Content = Localizer.Get("settings_theme_light", "Light");
+        ThemeDark.Content = Localizer.Get("settings_theme_dark", "Dark");
+        LanguageCard.Header = Localizer.Get("language_label", "Language");
+        LanguageCard.Description = Localizer.Get("settings_lang_desc", "Includes RTL layout mirroring for Arabic and Hebrew.");
+        DensityCard.Header = Localizer.Get("settings_density_header", "Compact list density");
+        DensityCard.Description = Localizer.Get("settings_density_desc", "Show tighter row spacing on wide desktop monitors.");
+        IntegrationsHeader.Text = Localizer.Get("settings_integrations", "Integrations");
+        QuickAccessCard.Header = Localizer.Get("settings_quickaccess_header", "Quick Access panel");
+        QuickAccessCard.Description = Localizer.Get("settings_quickaccess_desc", "Compact Acrylic lookup window with instant copy and Esc dismiss.");
+        SshCard.Header = Localizer.Get("settings_ssh_header", "SSH agent");
+        SshCard.Description = Localizer.Get("settings_ssh_desc", "Serve Ed25519 SSH keys from the unlocked vault.");
     }
 
     /// <summary>

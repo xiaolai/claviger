@@ -46,7 +46,8 @@
             </ListView.ItemTemplate>
         </ListView>
 
-        <TextBlock Grid.Row="2"
+        <TextBlock x:Name="FooterText"
+                   Grid.Row="2"
                    Text="Esc to close · Protected clipboard (auto-clears)"
                    Style="{StaticResource CaptionTextBlockStyle}"
                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"

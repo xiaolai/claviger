@@ -8,7 +8,7 @@
     <NavigationView x:Name="NavView"
                     IsBackButtonVisible="Collapsed"
                     IsPaneToggleButtonVisible="False"
-                    IsSettingsVisible="True"
+                    IsSettingsVisible="False"
                     PaneDisplayMode="Left"
                     OpenPaneLength="220"
                     SelectionChanged="NavView_SelectionChanged"
@@ -52,6 +52,9 @@
             </NavigationViewItem>
             <NavigationViewItem x:Name="NavLock" Content="Lock Vault" Tag="action:lock" SelectsOnInvoked="False" AutomationProperties.AutomationId="nav-lock">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE72E;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Name="NavSettings" Content="Settings" Tag="route:settings" AutomationProperties.AutomationId="SettingsItem">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
         </NavigationView.FooterMenuItems>
 

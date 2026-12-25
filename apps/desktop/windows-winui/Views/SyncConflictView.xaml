@@ -16,13 +16,13 @@
         <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="16">
             <Border Padding="14" CornerRadius="{StaticResource OverlayCornerRadius}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <StackPanel>
-                    <TextBlock Text="Local revision (this PC)" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Name="LocalRevHeader" Text="Local revision (this PC)" Style="{StaticResource BodyStrongTextBlockStyle}" />
                     <TextBlock x:Name="LocalRevText" Text="" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </Border>
             <Border Grid.Column="1" Padding="14" CornerRadius="{StaticResource OverlayCornerRadius}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <StackPanel>
-                    <TextBlock Text="Remote revision (server)" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Name="RemoteRevHeader" Text="Remote revision (server)" Style="{StaticResource BodyStrongTextBlockStyle}" />
                     <TextBlock x:Name="RemoteRevText" Text="" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </Border>
@@ -30,9 +30,9 @@
 
         <Grid Grid.Row="2" RowDefinitions="Auto,*">
             <Grid Grid.Row="0" ColumnDefinitions="160,*,*" ColumnSpacing="12" Padding="12,8" Background="{ThemeResource ControlFillColorDefaultBrush}" CornerRadius="4">
-                <TextBlock Text="Field" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock Grid.Column="1" Text="Local" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock Grid.Column="2" Text="Remote" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="FieldColHeader" Text="Field" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="LocalColHeader" Grid.Column="1" Text="Local" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="RemoteColHeader" Grid.Column="2" Text="Remote" Style="{StaticResource BodyStrongTextBlockStyle}" />
             </Grid>
             <ListView x:Name="ConflictList" Grid.Row="1" SelectionMode="None" AutomationProperties.AutomationId="conflict-diff-list">
                 <ListView.ItemContainerStyle>
@@ -54,13 +54,16 @@
         </Grid>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-            <Button Content="Keep both (duplicate)"
+            <Button x:Name="DuplicateBtn"
+                    Content="Keep both (duplicate)"
                     Click="Duplicate_Click"
                     AutomationProperties.AutomationId="conflict-duplicate-button" />
-            <Button Content="Keep remote"
+            <Button x:Name="KeepRemoteBtn"
+                    Content="Keep remote"
                     Click="KeepRemote_Click"
                     AutomationProperties.AutomationId="conflict-keep-remote-button" />
-            <Button Content="Keep local"
+            <Button x:Name="KeepLocalBtn"
+                    Content="Keep local"
                     Style="{StaticResource AccentButtonStyle}"
                     Click="KeepLocal_Click"
                     AutomationProperties.AutomationId="conflict-keep-local-button" />

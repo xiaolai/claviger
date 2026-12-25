@@ -65,6 +65,8 @@ public sealed partial class ItemDetailPane : UserControl
             TotpRing.Value = 0;
             NotesText.Text = "";
             RevealToggle.IsChecked = false;
+            EmptyDetailTitleText.Text = Localizer.Get("select_item_title", "Select a vault item");
+            EmptyDetailSubtitleText.Text = Localizer.Get("select_item_subtitle", "Choose an entry to inspect credentials, TOTP, passkeys, and notes.");
             EmptyDetailPanel.Visibility = Visibility.Visible;
             DetailScroll.Visibility = Visibility.Collapsed;
             return;
@@ -83,18 +85,21 @@ public sealed partial class ItemDetailPane : UserControl
         TotpCodeText.Text = _store.TotpCode;
         TotpSecondsText.Text = _store.TotpRemainingSeconds.ToString();
         TotpRing.Value = Math.Clamp(_store.TotpProgress * 100.0, 0, 100);
-        PasskeyCountText.Text = item.PasskeyCount == 1 ? "1 enrolled" : $"{item.PasskeyCount} enrolled";
-        AttachmentCountText.Text = item.AttachmentCount == 1 ? "1 file" : $"{item.AttachmentCount} files";
-        NotesText.Text = string.IsNullOrWhiteSpace(item.Notes) ? "No notes recorded." : item.Notes;
+        PasskeysLabel.Text = Localizer.Get("passkeys_label", "Passkeys");
+        AttachmentsLabel.Text = Localizer.Get("attachments_label", "Attachments");
+        PasskeyCountText.Text = Localizer.Format("enrolled_count_fmt", "%d enrolled", item.PasskeyCount);
+        AttachmentCountText.Text = item.AttachmentCount == 1
+            ? Localizer.Get("files_count_one", "1 file")
+            : Localizer.Format("files_count_fmt", "%d files", item.AttachmentCount);
+        NotesText.Text = string.IsNullOrWhiteSpace(item.Notes) ? Localizer.Get("no_notes_recorded", "No notes recorded.") : item.Notes;
 
         string copyUser = Localizer.Get("copy_username", "Copy username");
         string copyPass = Localizer.Get("copy_password", "Copy password");
         string copyTotp = Localizer.Get("copy_code", "Copy authenticator code");
         string revealLbl = _store.IsSecretRevealed ? Localizer.Get("hide", "Hide") : Localizer.Get("reveal", "Reveal");
         UsernameLabel.Text = Localizer.Get("username_label", "Username");
-        // Note: desktop `password_label` means "Master password" and `totp_label` means "Authenticator secret (TOTP)".
-        PasswordLabel.Text = "Password";
-        TotpLabel.Text = "One-time code (TOTP)";
+        PasswordLabel.Text = Localizer.Get("item_password_label", "Password");
+        TotpLabel.Text = Localizer.Get("item_totp_label", "One-time code (TOTP)");
         NotesLabel.Text = Localizer.Get("notes_label", "Notes");
         ToolTipService.SetToolTip(RevealToggle, revealLbl);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RevealToggle, revealLbl);
