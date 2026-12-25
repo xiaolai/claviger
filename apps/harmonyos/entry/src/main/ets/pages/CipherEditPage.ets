@@ -502,7 +502,7 @@ export struct CipherEditPage {
 
             Row({ space: ClavigerSpacing.xs }) {
               TextInput({ placeholder: 'Security Code (CVV)', text: this.cardCode })
-                .type(this.showCardCode ? InputType.Number : InputType.NumberPassword)
+                .type(this.showCardCode ? InputType.Number : InputType.NUMBER_PASSWORD)
                 .maxLength(4)
                 .layoutWeight(1)
                 .backgroundColor(getClavigerColors(this.darkMode).bgInput)

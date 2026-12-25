@@ -554,6 +554,7 @@ export struct VaultListPage {
         }, (f: VaultFolder) => f.id)
 
         Button($r('app.string.tab_generator'))
+          .id('generator-button')
           .width('100%')
           .height(ClavigerLayout.controlHeight)
           .borderRadius(ClavigerRadius.control)
@@ -700,6 +701,7 @@ export struct VaultListPage {
             this.showHealthPane = false;
           }
         })
+        .id('settings-button')
       }
     }
     .width('100%')
@@ -774,7 +776,7 @@ export struct VaultListPage {
       }
     } else {
       List({ space: ClavigerSpacing.xs }) {
-        ForEach(this.filteredCiphers(), (item: CipherItem) => {
+        ForEach(this.filteredCiphers(), (item: CipherItem, index: number) => {
           ListItem() {
             Row({ space: ClavigerSpacing.md }) {
               ItemBadge({
@@ -832,6 +834,7 @@ export struct VaultListPage {
               width: ClavigerStroke.hairline,
               color: getClavigerColors(this.darkMode).borderHairline
             })
+            .id(index === 0 ? 'vault-first-item' : item.id)
             .onClick(() => {
               this.selectedCipherId = item.id;
               this.editingCipher = null;

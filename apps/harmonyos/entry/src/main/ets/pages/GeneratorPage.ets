@@ -464,7 +464,7 @@ export struct GeneratorPage {
                   .layoutWeight(1)
                 SymbolIconButton({
                   darkMode: this.darkMode,
-                  symbol: $r('sys.symbol.doc_on_doc'),
+                  symbol: $r('sys.symbol.rectangle_on_rectangle'),
                   labelText: 'Copy history entry',
                   onAction: () => {
                     copySecretWithFeedback('Password', entry.value, this.clipboardClearSec);

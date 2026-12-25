@@ -576,6 +576,7 @@ const mockVaultItems = [
 let autoFillUnlocked = true;
 const savedAutoFillItems = [];
 const autoFillMod = loadArkTsModule('entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets', {
+  UIExtensionAbility: class {},
   AutoFillExtensionAbility: class {},
   autoFillManager: mockAutoFillManager,
   CipherType: { Login: 1, Card: 2, SecureNote: 3, Identity: 4 },

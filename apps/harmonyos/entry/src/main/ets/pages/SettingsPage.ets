@@ -590,7 +590,7 @@ export struct SettingsPage {
                 })
               Row({ space: ClavigerSpacing.sm }) {
                 TextInput({ placeholder: `Enter ${this.pinLength}-digit PIN`, text: this.enrollPinValue })
-                  .type(InputType.NumberPassword)
+                  .type(InputType.NUMBER_PASSWORD)
                   .maxLength(this.pinLength)
                   .layoutWeight(1)
                   .backgroundColor(getClavigerColors(this.darkMode).bgInput)

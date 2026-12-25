@@ -1,7 +1,14 @@
+import BuildProfile from 'BuildProfile';
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { clavigerCore, ClavigerNativeModule } from '../bridge/ClavigerCoreBridge';
-import { STORAGE_KEY_DARK_MODE } from '../model/VaultTypes';
+import {
+  STORAGE_KEY_DARK_MODE,
+  STORAGE_KEY_DEBUG_FIXTURE,
+  STORAGE_KEY_DEBUG_ITEM_ID,
+  STORAGE_KEY_DEBUG_ROUTE,
+  STORAGE_KEY_DEBUG_ROUTE_SEQ
+} from '../model/VaultTypes';
 import { autoLockService } from '../services/AutoLockService';
 import { biometricAuthService } from '../services/BiometricAuthService';
 import { clipboardLeaseService } from '../services/ClipboardLeaseService';
@@ -9,12 +16,67 @@ import { foldPostureService } from '../services/FoldPostureService';
 import { pinUnlockService } from '../services/PinUnlockService';
 
 export default class EntryAbility extends UIAbility {
+  private mainWindowRef: window.Window | null = null;
+  private debugFixtureActive: boolean = false;
+
   private enforceVaultLock(): void {
     clipboardLeaseService.clearOnLock().catch(() => {
       // Ignore previewer pasteboard errors on vault lock.
     });
     clavigerCore.lockVault();
     foldPostureService.requestForceLock();
+  }
+
+  /**
+   * Parses claviger://route/<route>[/<id>]?fixture=... Wants strictly in BuildProfile.DEBUG builds.
+   * Release builds always ignore deep-link route/fixture hooks and keep privacy mode ON.
+   */
+  private handleDebugRouteWant(want: Want | undefined): boolean {
+    if (!BuildProfile.DEBUG || !want || !want.uri) {
+      return false;
+    }
+    const rawUri = want.uri.trim();
+    const prefix = 'claviger://route/';
+    if (!rawUri.toLowerCase().startsWith(prefix)) {
+      return false;
+    }
+    const remainder = rawUri.slice(prefix.length);
+    const queryIdx = remainder.indexOf('?');
+    const pathPart = queryIdx >= 0 ? remainder.slice(0, queryIdx) : remainder;
+    const queryPart = queryIdx >= 0 ? remainder.slice(queryIdx + 1) : '';
+    const segments = pathPart.split('/').filter((seg: string) => seg.trim().length > 0);
+    if (segments.length === 0) {
+      return false;
+    }
+    const route = segments[0].toLowerCase();
+    const itemId = segments.length > 1 ? segments[1] : '';
+    let fixture = '';
+    if (queryPart.length > 0) {
+      const pairs = queryPart.split('&');
+      for (let i = 0; i < pairs.length; i++) {
+        const kv = pairs[i].split('=');
+        if (kv.length >= 2 && kv[0].toLowerCase() === 'fixture') {
+          fixture = kv.slice(1).join('=').toLowerCase();
+        }
+      }
+    }
+    this.debugFixtureActive = true;
+    const seq = (AppStorage.get<number>(STORAGE_KEY_DEBUG_ROUTE_SEQ) ?? 0) + 1;
+    AppStorage.setOrCreate<string>(STORAGE_KEY_DEBUG_ROUTE, route);
+    AppStorage.setOrCreate<string>(STORAGE_KEY_DEBUG_FIXTURE, fixture);
+    AppStorage.setOrCreate<string>(STORAGE_KEY_DEBUG_ITEM_ID, itemId);
+    AppStorage.setOrCreate<number>(STORAGE_KEY_DEBUG_ROUTE_SEQ, seq);
+    if (fixture.indexOf('dark') >= 0) {
+      AppStorage.setOrCreate<boolean>(STORAGE_KEY_DARK_MODE, true);
+    } else if (fixture.indexOf('light') >= 0) {
+      AppStorage.setOrCreate<boolean>(STORAGE_KEY_DARK_MODE, false);
+    }
+    if (this.mainWindowRef !== null) {
+      this.mainWindowRef.setWindowPrivacyMode(false).catch(() => {
+        // Ignore previewer privacy mode errors in debug fixture mode.
+      });
+    }
+    return true;
   }
 
   private tryAttachNativeCore(): void {
@@ -29,12 +91,15 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+  onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     this.tryAttachNativeCore();
     foldPostureService.initStorageDefaults();
     biometricAuthService.initStorageDefaults();
     pinUnlockService.initStorageDefaults();
     autoLockService.initStorageDefaults();
+    if (BuildProfile.DEBUG) {
+      this.handleDebugRouteWant(want);
+    }
     try {
       const isSystemDark =
         this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
@@ -43,6 +108,12 @@ export default class EntryAbility extends UIAbility {
       }
     } catch {
       // Previewer fallback when ability configuration is unavailable.
+    }
+  }
+
+  onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    if (BuildProfile.DEBUG) {
+      this.handleDebugRouteWant(want);
     }
   }
 
@@ -61,9 +132,16 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     try {
       const mainWindow = windowStage.getMainWindowSync();
-      mainWindow.setWindowPrivacyMode(true).catch((err: Error) => {
-        console.warn(`Claviger setWindowPrivacyMode failed: ${JSON.stringify(err)}`);
-      });
+      this.mainWindowRef = mainWindow;
+      if (BuildProfile.DEBUG && this.debugFixtureActive) {
+        mainWindow.setWindowPrivacyMode(false).catch(() => {
+          // Ignore previewer privacy mode errors in debug fixture mode.
+        });
+      } else {
+        mainWindow.setWindowPrivacyMode(true).catch((err: Error) => {
+          console.warn(`Claviger setWindowPrivacyMode failed: ${JSON.stringify(err)}`);
+        });
+      }
     } catch (err) {
       console.warn(`Claviger getMainWindowSync unavailable: ${JSON.stringify(err)}`);
     }

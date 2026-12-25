@@ -189,7 +189,7 @@ export struct ItemBadge {
       return $r('sys.symbol.doc_plaintext');
     }
     if (this.itemType === CipherType.Identity) {
-      return $r('sys.symbol.person_crop_circle');
+      return $r('sys.symbol.person_crop_circle_fill');
     }
     return null;
   }
@@ -243,7 +243,7 @@ export struct ItemBadge {
 @Component
 export struct SymbolIconButton {
   @Prop darkMode: boolean = false;
-  @Prop symbol: Resource = $r('sys.symbol.doc_on_doc');
+  @Prop symbol: Resource = $r('sys.symbol.rectangle_on_rectangle');
   @Prop iconSize: number = ClavigerIconSize.md;
   @Prop targetSize: number = ClavigerLayout.minTouchTarget;
   @Prop tintColor?: ResourceColor = undefined;
@@ -426,7 +426,7 @@ export struct LargeTypeSheet {
 
           SymbolIconButton({
             darkMode: this.darkMode,
-            symbol: $r('sys.symbol.doc_on_doc'),
+            symbol: $r('sys.symbol.rectangle_on_rectangle'),
             labelText: 'Copy secret',
             onAction: () => {
               if (this.onCopy) {

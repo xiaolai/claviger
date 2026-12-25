@@ -2032,6 +2032,73 @@ class VaultViewModel(
         }
     }
 
+    /**
+     * Debug-only synthetic state loader for Faber route/fixture captures.
+     * Strictly no-op in release builds; never touches VaultStore or real unlock keys.
+     */
+    internal fun applyDebugFixtureState(
+        unlocked: Boolean,
+        items: List<VaultItemSummary>,
+        folders: List<VaultFolderSummary>,
+        selectedItemId: String? = null,
+        statusMessage: String? = null,
+    ) {
+        if (!BuildConfig.DEBUG) return
+        cancelRevealCountdown()
+        cancelTotpTicker()
+        session?.close()
+        session = null
+        nativeSearchHandle?.close()
+        nativeSearchHandle = null
+        sessionEpoch += 1L
+        activeUnlockKey?.fill(0)
+        activeUnlockKey = null
+        _uiState.update { state ->
+            val resolvedSelectedId = if (unlocked) {
+                selectedItemId?.takeIf { id -> items.any { it.id == id } }
+                    ?: items.firstOrNull()?.id
+            } else {
+                null
+            }
+            state.copy(
+                unlocked = unlocked,
+                keyfileReadOnly = true,
+                serverUrl = if (unlocked) "https://fixture.invalid" else "https://fixture.invalid",
+                email = if (unlocked) "fixture@example.com" else "fixture@example.com",
+                hasCachedVault = true,
+                hasPendingLocalVault = false,
+                isAuthenticating = false,
+                isSyncing = false,
+                isMutating = false,
+                authError = null,
+                items = items,
+                folders = folders,
+                collections = emptyList(),
+                selectedFolderId = null,
+                selectedCollectionId = null,
+                selectedItemId = resolvedSelectedId,
+                query = "",
+                activeCategory = VaultCategory.All,
+                favoritesOnly = false,
+                revealedSecrets = emptyMap(),
+                editDraft = null,
+                extraPaneMode = VaultExtraPaneMode.None,
+                statusMessage = statusMessage,
+                vaultRevision = state.vaultRevision + 1L,
+                filteredItems = computeFilteredVaultItems(
+                    items = items,
+                    query = "",
+                    activeCategory = VaultCategory.All,
+                    favoritesOnly = false,
+                    selectedFolderId = null,
+                    selectedCollectionId = null,
+                    folders = folders,
+                    collections = emptyList(),
+                ),
+            )
+        }
+    }
+
     fun lock(reason: String? = null, clearClipboard: Boolean = true) {
         cancelRevealCountdown()
         cancelTotpTicker()

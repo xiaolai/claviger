@@ -117,9 +117,11 @@ export class ClavigerSpacing {
 
 export class ClavigerRadius {
   static readonly keycap: number = 5;
+  static readonly sm: number = 6;
   static readonly subtle: number = 6;
   static readonly control: number = 8;
   static readonly row: number = 14;
+  static readonly card: number = 14;
   static readonly panel: number = 24;
   static readonly pill: number = 999;
 }
@@ -147,6 +149,7 @@ export class ClavigerOpacity {
 export class ClavigerTypography {
   static readonly micro: number = 10;
   static readonly captionCompact: number = 11;
+  static readonly caption: number = 12;
   static readonly rowSubtitle: number = 12;
   static readonly chip: number = 12;
   static readonly rowTitle: number = 14;
@@ -163,6 +166,7 @@ export class ClavigerIconSize {
   static readonly sm: number = 16;
   static readonly md: number = 18;
   static readonly lg: number = 22;
+  static readonly xl: number = 28;
   static readonly hero: number = 28;
 }
 
