@@ -8,7 +8,10 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <commdlg.h>
+#include <oleauto.h>
 #include <shellapi.h>
+#include <uiautomationcore.h>
+#include <uiautomationcoreapi.h>
 #include <stdio.h>
 #include <wtsapi32.h>
 #include <stdint.h>
@@ -23,6 +26,9 @@
 #include "ClavigerMetadata.h"
 #include "ClavigerQuickAccess.h"
 #include "resource.h"
+#if defined(CLAVIGER_DESKTOP_FIXTURE_BUILD) && !defined(CLAVIGER_FIXTURE_BUILD)
+#define CLAVIGER_FIXTURE_BUILD 1
+#endif
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
 #include <dlgs.h>
 #include "ClavigerDesktopFixture.h"
@@ -37,8 +43,68 @@ enum { SIGN_IN = 101, LOCK, SEARCH, ITEMS, REVEAL, CODE, COPY_PASSWORD, COPY_COD
        OPEN_GENERATOR, OPEN_EXPORT, OPEN_FOLDERS, FOLDER_CMD_NEW, FOLDER_CMD_RENAME, FOLDER_CMD_DELETE,
        QA_SEARCH, QA_LIST, QA_COPY_USER, QA_COPY_PASS, QA_COPY_TOTP, QA_PASTE,
        PIN_SETUP, PIN_UNLOCK, PASSKEY_CREATE_BTN, PASSKEY_ASSERT_BTN, AUTOLOCK_SELECT,
+       SETTINGS_BTN, ROUTE_BACK_BTN,
+#ifdef CLAVIGER_FIXTURE_BUILD
+       CONFLICT_KEEP_LOCAL, CONFLICT_KEEP_REMOTE,
+       FIXTURE_ITEM_BASE, FIXTURE_ITEM_1, FIXTURE_ITEM_2, FIXTURE_ITEM_3, FIXTURE_ITEM_4,
+#endif
        WM_VAULT_OPEN = WM_APP + 8, WM_ATTACHMENT_READY, WM_VAULT_SYNCED, WM_ITEM_CREATED, WM_ATTACHMENT_CHANGED,
        WM_IMPORT_PREVIEW_READY, WM_IMPORT_COMMIT_READY };
+
+#ifdef CLAVIGER_FIXTURE_BUILD
+#define CLAVIGER_COPYDATA_ROUTE 0x434C5652UL
+
+typedef enum {
+    CLAVIGER_ROUTE_LOCKED = 0,
+    CLAVIGER_ROUTE_VAULT,
+    CLAVIGER_ROUTE_ITEM_DETAIL,
+    CLAVIGER_ROUTE_GENERATOR,
+    CLAVIGER_ROUTE_SETTINGS,
+    CLAVIGER_ROUTE_SYNC_CONFLICT,
+    CLAVIGER_ROUTE_AUTOFILL,
+    CLAVIGER_ROUTE_COUNT
+} ClavigerRouteKind;
+
+typedef enum {
+    CLAVIGER_FX_DEFAULT = 0,
+    CLAVIGER_FX_LIGHT,
+    CLAVIGER_FX_DARK,
+    CLAVIGER_FX_LOCKED,
+    CLAVIGER_FX_POPULATED,
+    CLAVIGER_FX_EMPTY,
+    CLAVIGER_FX_CONFLICT,
+    CLAVIGER_FX_NARROW
+} ClavigerFixtureVariant;
+
+typedef struct {
+    ClavigerRouteKind route;
+    ClavigerFixtureVariant variant;
+    wchar_t item_id[64];
+} ClavigerRouteRequest;
+
+typedef struct {
+    const wchar_t *id;
+    const wchar_t *title;
+    const wchar_t *kind;
+    const wchar_t *username;
+    const wchar_t *website;
+    const wchar_t *notes;
+} ClavigerFixtureItem;
+
+static const ClavigerFixtureItem CLAVIGER_FIXTURE_ITEMS[] = {
+    {L"fx-1", L"GitHub \u2014 Personal", L"Login", L"octocat@example.test", L"https://github.com",
+     L"Synthetic fixture login item for route verification."},
+    {L"fx-2", L"Fastmail", L"Login", L"alex@example.test", L"https://www.fastmail.com",
+     L"Synthetic mail login fixture."},
+    {L"fx-3", L"AWS Console", L"Login", L"ops-fixture@example.test", L"https://signin.aws.amazon.com",
+     L"Synthetic cloud console fixture."},
+    {L"fx-4", L"Home Lab SSH Key", L"SSH Key", L"ed25519", L"ssh://lab.example.test",
+     L"Synthetic SSH key metadata (no key material)."},
+    {L"fx-5", L"Travel Card", L"Card", L"\u2022\u2022\u2022\u2022 4242", L"",
+     L"Synthetic card metadata fixture."},
+};
+#define CLAVIGER_FIXTURE_ITEM_COUNT ((size_t)(sizeof(CLAVIGER_FIXTURE_ITEMS) / sizeof(CLAVIGER_FIXTURE_ITEMS[0])))
+#endif
 enum { TIMER_IDLE = 1, TIMER_HIDE_VALUES = 2, TIMER_CLIPBOARD_CLEAR = 3, TIMER_CLIPBOARD_RESTORE = 4, TIMER_AUTO_LOCK = 5 };
 enum { HOTKEY_QUICK_ACCESS = 1 };
 extern int desktop_cache_exists(const char *server, const char *email);
@@ -75,12 +141,25 @@ typedef struct {
     HWND search, filter, types, list, detail, proof, reveal, code, copy_password, copy_code, lock, sync, about;
     HWND health, health_dialog;
     HWND import_btn, import_dialog, empty_import_cta;
-    HWND generator_btn, export_btn, folder_btn;
+    HWND generator_btn, export_btn, folder_btn, settings_btn;
+    HWND route_panel_title, route_panel_body, route_back_btn;
+    BOOL settings_open;
     HWND attachment_label, attachment_names, attachment_save;
     HWND qa_window, qa_search, qa_list, qa_hint, qa_prev_foreground;
     wchar_t *clipboard_secret;
     wchar_t *clipboard_prior;
     ClavigerQuickAccessState qa;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    BOOL fixture_route_active;
+    ClavigerRouteKind fixture_route;
+    ClavigerFixtureVariant fixture_variant;
+    int fixture_theme_override; /* 0=system, 1=light, 2=dark */
+    BOOL fixture_narrow_applied;
+    size_t fixture_selected_item;
+    HWND fixture_empty_label;
+    HWND fixture_item_btns[CLAVIGER_FIXTURE_ITEM_COUNT];
+    HWND conflict_keep_local_btn, conflict_keep_remote_btn;
+#endif
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     HWND states, change_state, trash_item, perm_delete, empty_trash;
     HWND edit_button, edit_kind, edit_label, edit_value, edit_password, edit_folder, edit_save, edit_cancel;
@@ -194,6 +273,169 @@ static void cue(HWND field, const wchar_t *value) {
     SendMessageW(field, EM_SETCUEBANNER, TRUE, (LPARAM)value);
 }
 
+/* Lightweight UIA property override provider so Win32 controls expose stable
+   AutomationId and localized Name values without replacing native patterns. */
+enum {
+    CLAVIGER_UIA_NAME_PROP = 30005,
+    CLAVIGER_UIA_AUTOMATION_ID_PROP = 30011
+};
+#define CLAVIGER_UIA_E_NOT_AVAILABLE ((HRESULT)0x80040201L)
+
+static const GUID CLAVIGER_IID_IUnknown =
+    {0x00000000UL, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID CLAVIGER_IID_IRawElementProviderSimple =
+    {0xd6dd68d1UL, 0x86fd, 0x4332, {0x86, 0x66, 0x9a, 0xbe, 0xde, 0xa2, 0xd2, 0x4c}};
+
+typedef LRESULT (WINAPI *ClavigerUiaReturnFn)(HWND, WPARAM, LPARAM, IRawElementProviderSimple *);
+typedef HRESULT (WINAPI *ClavigerUiaHostFn)(HWND, IRawElementProviderSimple **);
+typedef BSTR (WINAPI *ClavigerSysAllocStringFn)(const OLECHAR *);
+
+static ClavigerUiaReturnFn claviger_uia_return_fn(void) {
+    static ClavigerUiaReturnFn fn = NULL;
+    static BOOL attempted = FALSE;
+    if (!attempted) {
+        attempted = TRUE;
+        HMODULE mod = LoadLibraryW(L"uiautomationcore.dll");
+        if (mod) fn = (ClavigerUiaReturnFn)(void *)GetProcAddress(mod, "UiaReturnRawElementProvider");
+    }
+    return fn;
+}
+
+static ClavigerUiaHostFn claviger_uia_host_fn(void) {
+    static ClavigerUiaHostFn fn = NULL;
+    static BOOL attempted = FALSE;
+    if (!attempted) {
+        attempted = TRUE;
+        HMODULE mod = LoadLibraryW(L"uiautomationcore.dll");
+        if (mod) fn = (ClavigerUiaHostFn)(void *)GetProcAddress(mod, "UiaHostProviderFromHwnd");
+    }
+    return fn;
+}
+
+static ClavigerSysAllocStringFn claviger_sys_alloc_string_fn(void) {
+    static ClavigerSysAllocStringFn fn = NULL;
+    static BOOL attempted = FALSE;
+    if (!attempted) {
+        attempted = TRUE;
+        HMODULE mod = LoadLibraryW(L"oleaut32.dll");
+        if (mod) fn = (ClavigerSysAllocStringFn)(void *)GetProcAddress(mod, "SysAllocString");
+    }
+    return fn;
+}
+
+typedef struct {
+    IRawElementProviderSimple iface;
+    LONG ref_count;
+    HWND hwnd;
+    wchar_t automation_id[64];
+    wchar_t name[128];
+} ClavigerA11yProvider;
+
+static HRESULT STDMETHODCALLTYPE claviger_a11y_qi(IRawElementProviderSimple *self, REFIID riid, void **out) {
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (IsEqualGUID(riid, &CLAVIGER_IID_IUnknown) ||
+        IsEqualGUID(riid, &CLAVIGER_IID_IRawElementProviderSimple)) {
+        *out = self;
+        self->lpVtbl->AddRef(self);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE claviger_a11y_addref(IRawElementProviderSimple *self) {
+    ClavigerA11yProvider *p = (ClavigerA11yProvider *)self;
+    return (ULONG)InterlockedIncrement(&p->ref_count);
+}
+
+static ULONG STDMETHODCALLTYPE claviger_a11y_release(IRawElementProviderSimple *self) {
+    ClavigerA11yProvider *p = (ClavigerA11yProvider *)self;
+    LONG remaining = InterlockedDecrement(&p->ref_count);
+    if (remaining == 0) free(p);
+    return (ULONG)remaining;
+}
+
+static HRESULT STDMETHODCALLTYPE claviger_a11y_options(IRawElementProviderSimple *self, enum ProviderOptions *out) {
+    (void)self;
+    if (!out) return E_POINTER;
+    *out = (enum ProviderOptions)(ProviderOptions_ServerSideProvider | ProviderOptions_OverrideProvider);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE claviger_a11y_pattern(IRawElementProviderSimple *self, PATTERNID id, IUnknown **out) {
+    (void)self;
+    (void)id;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE claviger_a11y_property(IRawElementProviderSimple *self, PROPERTYID id, VARIANT *out) {
+    ClavigerA11yProvider *p = (ClavigerA11yProvider *)self;
+    if (!out) return E_POINTER;
+    out->vt = VT_EMPTY;
+    const wchar_t *value = NULL;
+    if (id == CLAVIGER_UIA_AUTOMATION_ID_PROP && p->automation_id[0]) value = p->automation_id;
+    else if (id == CLAVIGER_UIA_NAME_PROP && p->name[0]) value = p->name;
+    if (!value) return S_OK;
+    ClavigerSysAllocStringFn alloc = claviger_sys_alloc_string_fn();
+    if (!alloc) return S_OK;
+    BSTR bstr = alloc(value);
+    if (!bstr) return E_OUTOFMEMORY;
+    out->vt = VT_BSTR;
+    out->bstrVal = bstr;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE claviger_a11y_host(IRawElementProviderSimple *self, IRawElementProviderSimple **out) {
+    ClavigerA11yProvider *p = (ClavigerA11yProvider *)self;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!p->hwnd) return CLAVIGER_UIA_E_NOT_AVAILABLE;
+    ClavigerUiaHostFn host = claviger_uia_host_fn();
+    if (!host) return E_NOTIMPL;
+    return host(p->hwnd, out);
+}
+
+static const IRawElementProviderSimpleVtbl CLAVIGER_A11Y_VTBL = {
+    claviger_a11y_qi,
+    claviger_a11y_addref,
+    claviger_a11y_release,
+    claviger_a11y_options,
+    claviger_a11y_pattern,
+    claviger_a11y_property,
+    claviger_a11y_host,
+};
+
+static LRESULT CALLBACK claviger_a11y_subclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                               UINT_PTR subclass_id, DWORD_PTR ref_data) {
+    ClavigerA11yProvider *p = (ClavigerA11yProvider *)ref_data;
+    if (msg == WM_GETOBJECT && (LONG)lp == (LONG)UiaRootObjectId && p) {
+        ClavigerUiaReturnFn ret = claviger_uia_return_fn();
+        if (ret) return ret(hwnd, wp, lp, &p->iface);
+    }
+    if (msg == WM_NCDESTROY && p) {
+        p->hwnd = NULL;
+        RemoveWindowSubclass(hwnd, claviger_a11y_subclass, subclass_id);
+        p->iface.lpVtbl->Release(&p->iface);
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+static void claviger_a11y_attach(HWND hwnd, const wchar_t *automation_id, const wchar_t *name) {
+    if (!hwnd) return;
+    ClavigerA11yProvider *p = calloc(1, sizeof(*p));
+    if (!p) return;
+    p->iface.lpVtbl = (IRawElementProviderSimpleVtbl *)&CLAVIGER_A11Y_VTBL;
+    p->ref_count = 1;
+    p->hwnd = hwnd;
+    if (automation_id) wcsncpy(p->automation_id, automation_id, ARRAYSIZE(p->automation_id) - 1);
+    if (name) wcsncpy(p->name, name, ARRAYSIZE(p->name) - 1);
+    if (!SetWindowSubclass(hwnd, claviger_a11y_subclass, 1, (DWORD_PTR)p)) {
+        free(p);
+    }
+}
+
 static void move(HWND field, int x, int y, int width, int height) {
     MoveWindow(field, x, y, width, height, TRUE);
 }
@@ -204,17 +446,31 @@ static void layout(App *app) {
     int width = client.right - 44;
     int height = client.bottom;
     int form_width = width < 460 ? width : 460;
+    if (form_width < 200) form_width = width > 200 ? width : 200;
     int left = (client.right - form_width) / 2;
-    move(app->heading, 22, 16, width - 380, 34);
+    int heading_w = width - 486;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    move(app->heading, 22, 16, width - 560, 34);
-    move(app->create_button, client.right - 566, 18, 92, 31);
+    heading_w = width - 570;
+    move(app->create_button, client.right - 570, 18, 78, 31);
 #endif
-    move(app->generator_btn, client.right - 468, 18, 86, 31);
-    move(app->export_btn, client.right - 376, 18, 86, 31);
-    move(app->sync, client.right - 284, 18, 86, 31);
-    move(app->lock, client.right - 192, 18, 92, 31);
+    if (heading_w < 80) heading_w = 80;
+    move(app->heading, 22, 16, heading_w, 34);
+    move(app->generator_btn, client.right - 486, 18, 78, 31);
+    move(app->export_btn, client.right - 402, 18, 68, 31);
+    move(app->sync, client.right - 328, 18, 68, 31);
+    move(app->settings_btn, client.right - 254, 18, 74, 31);
+    move(app->lock, client.right - 174, 18, 76, 31);
     move(app->about, client.right - 92, 18, 70, 31);
+    move(app->route_panel_title, 22, 70, width, 30);
+    move(app->route_panel_body, 22, 110, width, height > 230 ? height - 224 : 80);
+    move(app->route_back_btn, 22, height - 96, 150, 34);
+#ifdef CLAVIGER_FIXTURE_BUILD
+    move(app->conflict_keep_local_btn, 22, height - 96, 170, 34);
+    move(app->conflict_keep_remote_btn, 202, height - 96, 170, 34);
+    if (app->fixture_route_active && app->fixture_route == CLAVIGER_ROUTE_SYNC_CONFLICT) {
+        move(app->route_back_btn, 382, height - 96, 150, 34);
+    }
+#endif
     move(app->server_label, left, 72, form_width, 20);
     move(app->server, left, 94, form_width, 30);
     move(app->email_label, left, 134, form_width, 20);
@@ -261,6 +517,23 @@ static void layout(App *app) {
     move(app->import_btn, 22, filter_top + 150, sidebar, 30);
     move(app->list, 22, list_top, sidebar, height - list_top - 54);
     move(app->empty_import_cta, 34, list_top + 16, sidebar - 24, 34);
+#ifdef CLAVIGER_FIXTURE_BUILD
+    {
+        int fx_sidebar = client.right < 600 ? (width / 2) : sidebar;
+        int fx_detail_left = 34 + fx_sidebar;
+        int fx_detail_w = width - fx_sidebar - 12;
+        int fx_top = 110;
+        move(app->fixture_empty_label, 22, fx_top + 8, fx_sidebar, 60);
+        for (size_t i = 0; i < CLAVIGER_FIXTURE_ITEM_COUNT; ++i) {
+            move(app->fixture_item_btns[i], 22, fx_top + (int)i * 42, fx_sidebar, 38);
+        }
+        if (app->fixture_route_active &&
+            (app->fixture_route == CLAVIGER_ROUTE_VAULT || app->fixture_route == CLAVIGER_ROUTE_ITEM_DETAIL)) {
+            move(app->search, 22, 70, fx_sidebar, 30);
+            move(app->detail, fx_detail_left, 70, fx_detail_w, height > 150 ? height - 130 : 80);
+        }
+    }
+#endif
     BOOL attachments = (GetWindowLongPtrW(app->attachment_save, GWL_STYLE) & WS_VISIBLE) != 0;
     int detail_height = height - (attachments ? 291 : 252) - action_space;
     int pk_top = height - (attachments ? 214 : 175) - action_space;
@@ -429,36 +702,144 @@ static void update_offline_controls(App *app) {
     EnableWindow(app->pin_unlock_btn, has_pin);
 }
 
+static void update_settings_panel_text(App *app) {
+    wchar_t buf[512];
+    const wchar_t *theme = app->dark_mode ? L"Dark" : L"Light";
+    unsigned long long mins = app->autolock.timeout_secs == (uint64_t)CLAVIGER_AUTOLOCK_NEVER
+        ? 0ULL : (unsigned long long)(app->autolock.timeout_secs / 60ULL);
+    if (mins == 0ULL) {
+        _snwprintf(buf, ARRAYSIZE(buf),
+                   L"Version: %s\r\nTheme: %s\r\nAuto-lock: Never\r\nStatus: %s",
+                   CLAVIGER_VERSION_WIDE, theme,
+                   app->vault ? (app->offline ? L"Offline snapshot" : L"Unlocked") : L"Locked");
+    } else {
+        _snwprintf(buf, ARRAYSIZE(buf),
+                   L"Version: %s\r\nTheme: %s\r\nAuto-lock: %llu min\r\nStatus: %s",
+                   CLAVIGER_VERSION_WIDE, theme, mins,
+                   app->vault ? (app->offline ? L"Offline snapshot" : L"Unlocked") : L"Locked");
+    }
+    SetWindowTextW(app->route_panel_title, L"Settings");
+    SetWindowTextW(app->route_panel_body, buf);
+}
+
+static void visibility(App *app);
+
+static void open_settings_panel(App *app) {
+    app->settings_open = !app->settings_open;
+    if (app->settings_open) update_settings_panel_text(app);
+    visibility(app);
+}
+
 static void visibility(App *app) {
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (app->fixture_route_active) {
+        BOOL is_locked = app->fixture_route == CLAVIGER_ROUTE_LOCKED;
+        BOOL is_vault = app->fixture_route == CLAVIGER_ROUTE_VAULT || app->fixture_route == CLAVIGER_ROUTE_ITEM_DETAIL;
+        BOOL is_panel = !is_locked && !is_vault;
+        BOOL is_empty = app->fixture_variant == CLAVIGER_FX_EMPTY;
+        BOOL is_conflict = app->fixture_route == CLAVIGER_ROUTE_SYNC_CONFLICT;
+        HWND signed_out[] = {app->server_label, app->server, app->email_label, app->email,
+                             app->password_label, app->password, app->otp_label, app->otp,
+                             app->submit, app->remember, app->unlock, app->pin_unlock_btn, app->forget,
+                             app->local_create, app->local_open};
+        HWND signed_in[] = {app->search, app->filter, app->folder_btn, app->types, app->list, app->detail, app->proof, app->reveal, app->code,
+                            app->copy_password, app->copy_code, app->lock, app->health, app->generator_btn, app->export_btn,
+                            app->settings_btn, app->autolock_combo, app->pin_setup_btn, app->passkey_create_btn, app->passkey_assert_btn};
+        for (size_t i = 0; i < ARRAYSIZE(signed_out); ++i)
+            ShowWindow(signed_out[i], is_locked ? SW_SHOW : SW_HIDE);
+        for (size_t i = 0; i < ARRAYSIZE(signed_in); ++i)
+            ShowWindow(signed_in[i], SW_HIDE);
+        ShowWindow(app->sync, SW_HIDE);
+        ShowWindow(app->import_btn, SW_HIDE);
+        ShowWindow(app->empty_import_cta, SW_HIDE);
+        ShowWindow(app->attachment_label, SW_HIDE);
+        ShowWindow(app->attachment_names, SW_HIDE);
+        ShowWindow(app->attachment_save, SW_HIDE);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        ShowWindow(app->states, SW_HIDE);
+        ShowWindow(app->create_button, SW_HIDE);
+        ShowWindow(app->change_state, SW_HIDE);
+        ShowWindow(app->trash_item, SW_HIDE);
+        ShowWindow(app->perm_delete, SW_HIDE);
+        ShowWindow(app->empty_trash, SW_HIDE);
+        ShowWindow(app->attachment_add, SW_HIDE);
+        ShowWindow(app->attachment_remove, SW_HIDE);
+        ShowWindow(app->attachment_retry, SW_HIDE);
+        ShowWindow(app->attachment_discard, SW_HIDE);
+        edit_controls(app, FALSE);
+#endif
+        ShowWindow(app->about, SW_SHOW);
+        if (!is_locked) {
+            ShowWindow(app->generator_btn, SW_SHOW);
+            ShowWindow(app->settings_btn, SW_SHOW);
+            ShowWindow(app->lock, SW_SHOW);
+            EnableWindow(app->generator_btn, TRUE);
+            EnableWindow(app->settings_btn, TRUE);
+            EnableWindow(app->lock, TRUE);
+        }
+        ShowWindow(app->search, is_vault ? SW_SHOW : SW_HIDE);
+        ShowWindow(app->detail, is_vault ? SW_SHOW : SW_HIDE);
+        ShowWindow(app->fixture_empty_label, is_vault && is_empty ? SW_SHOW : SW_HIDE);
+        for (size_t i = 0; i < CLAVIGER_FIXTURE_ITEM_COUNT; ++i)
+            ShowWindow(app->fixture_item_btns[i], is_vault && !is_empty ? SW_SHOW : SW_HIDE);
+        ShowWindow(app->route_panel_title, is_panel ? SW_SHOW : SW_HIDE);
+        ShowWindow(app->route_panel_body, is_panel ? SW_SHOW : SW_HIDE);
+        ShowWindow(app->route_back_btn, is_panel ? SW_SHOW : SW_HIDE);
+        ShowWindow(app->conflict_keep_local_btn, is_conflict ? SW_SHOW : SW_HIDE);
+        ShowWindow(app->conflict_keep_remote_btn, is_conflict ? SW_SHOW : SW_HIDE);
+        if (is_locked) {
+            EnableWindow(app->submit, TRUE);
+            EnableWindow(app->unlock, TRUE);
+            EnableWindow(app->forget, FALSE);
+            EnableWindow(app->pin_unlock_btn, FALSE);
+        }
+        layout(app);
+        return;
+    }
+    ShowWindow(app->fixture_empty_label, SW_HIDE);
+    for (size_t i = 0; i < CLAVIGER_FIXTURE_ITEM_COUNT; ++i)
+        ShowWindow(app->fixture_item_btns[i], SW_HIDE);
+    ShowWindow(app->conflict_keep_local_btn, SW_HIDE);
+    ShowWindow(app->conflict_keep_remote_btn, SW_HIDE);
+#endif
     BOOL active = app->vault != NULL;
+    BOOL show_settings = active && app->settings_open;
+    BOOL show_vault = active && !app->settings_open;
     HWND signed_out[] = {app->server_label, app->server, app->email_label, app->email,
                          app->password_label, app->password, app->otp_label, app->otp,
                          app->submit, app->remember, app->unlock, app->pin_unlock_btn, app->forget,
                          app->local_create, app->local_open};
     HWND signed_in[] = {app->search, app->filter, app->folder_btn, app->types, app->list, app->detail, app->proof, app->reveal, app->code,
-                        app->copy_password, app->copy_code, app->lock, app->health, app->generator_btn, app->export_btn,
+                        app->copy_password, app->copy_code, app->health, app->export_btn,
                         app->autolock_combo, app->pin_setup_btn, app->passkey_create_btn, app->passkey_assert_btn};
     for (size_t i = 0; i < sizeof(signed_out) / sizeof(signed_out[0]); ++i)
         ShowWindow(signed_out[i], active ? SW_HIDE : SW_SHOW);
     for (size_t i = 0; i < sizeof(signed_in) / sizeof(signed_in[0]); ++i)
-        ShowWindow(signed_in[i], active ? SW_SHOW : SW_HIDE);
-    ShowWindow(app->sync, active && !app->offline ? SW_SHOW : SW_HIDE);
+        ShowWindow(signed_in[i], show_vault ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->generator_btn, active ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->settings_btn, active ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->lock, active ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->route_panel_title, show_settings ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->route_panel_body, show_settings ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->route_back_btn, show_settings ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->sync, show_vault && !app->offline ? SW_SHOW : SW_HIDE);
     ShowWindow(app->about, SW_SHOW);
     EnableWindow(app->sync, !app->pending);
+    EnableWindow(app->settings_btn, active);
     EnableWindow(app->folder_btn, active && !app->offline && !app->pending);
     EnableWindow(app->export_btn, active && !app->pending);
     EnableWindow(app->pin_setup_btn, active && !app->pending);
-    BOOL can_import = active && claviger_desktop_can_import(app->vault);
+    BOOL can_import = show_vault && claviger_desktop_can_import(app->vault);
     ShowWindow(app->import_btn, can_import ? SW_SHOW : SW_HIDE);
     EnableWindow(app->import_btn, can_import && !app->pending);
     ShowWindow(app->empty_import_cta, can_import && claviger_desktop_count(app->vault) == 0 ? SW_SHOW : SW_HIDE);
     EnableWindow(app->empty_import_cta, can_import && !app->pending);
     layout(app);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    ShowWindow(app->states, active ? SW_SHOW : SW_HIDE);
-    ShowWindow(app->create_button, claviger_desktop_can_create(app->vault) ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->states, show_vault ? SW_SHOW : SW_HIDE);
+    ShowWindow(app->create_button, show_vault && claviger_desktop_can_create(app->vault) ? SW_SHOW : SW_HIDE);
     EnableWindow(app->create_button, !app->pending);
-    if (!active) {
+    if (!show_vault) {
         ShowWindow(app->change_state, SW_HIDE);
         ShowWindow(app->trash_item, SW_HIDE);
         ShowWindow(app->perm_delete, SW_HIDE);
@@ -466,12 +847,14 @@ static void visibility(App *app) {
         edit_controls(app, FALSE);
     }
 #endif
-    SetWindowTextW(app->heading, active ? (app->offline ? L"Claviger  ·  Offline vault" : L"Claviger  ·  Vault") :
-                                        L"Claviger  ·  Sign in");
+    SetWindowTextW(app->heading, show_settings ? L"Claviger  \u00b7  Settings" :
+                                 active ? (app->offline ? L"Claviger  \u00b7  Offline vault" : L"Claviger  \u00b7  Vault") :
+                                          L"Claviger  \u00b7  Sign in");
     if (!active) update_offline_controls(app);
 }
 
 static void hide_quick_access(App *app);
+static void apply_windows_theme(App *app);
 
 static void lock(App *app) {
     ++app->generation;
@@ -505,6 +888,16 @@ static void lock(App *app) {
     app->offline = FALSE;
     app->local_vault = FALSE;
     app->keep_cache = FALSE;
+    app->settings_open = FALSE;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    {
+        BOOL had_override = app->fixture_theme_override != 0;
+        app->fixture_route_active = FALSE;
+        app->fixture_theme_override = 0;
+        app->fixture_narrow_applied = FALSE;
+        if (had_override && app->window) apply_windows_theme(app);
+    }
+#endif
     SendMessageW(app->types, CB_SETCURSEL, VAULT_TYPE_ALL, 0);
     KillTimer(app->window, 2);
     SetWindowTextW(app->detail, L"");
@@ -965,7 +1358,18 @@ static DWORD WINAPI sign_in(void *input) {
     return 0;
 }
 
+#ifdef CLAVIGER_FIXTURE_BUILD
+static void apply_fixture_route(App *app, const ClavigerRouteRequest *req);
+#endif
+
 static void begin_sign_in(App *app, BOOL offline) {
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (app->fixture_route_active) {
+        ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_VAULT, .variant = CLAVIGER_FX_POPULATED};
+        apply_fixture_route(app, &req);
+        return;
+    }
+#endif
     if (app->pending || app->vault) return;
     Login *job = calloc(1, sizeof(*job));
     if (!job) return;
@@ -2042,6 +2446,13 @@ static INT_PTR CALLBACK generator_dialog_proc(HWND dialog, UINT message, WPARAM 
 }
 
 static void show_generator(App *app) {
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (app->fixture_route_active) {
+        ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_GENERATOR, .variant = app->fixture_variant};
+        apply_fixture_route(app, &req);
+        return;
+    }
+#endif
     if (!app->vault || app->smoke) return;
     struct { DLGTEMPLATE tmpl; WORD menu, cls, title; } mem_tmpl;
     ZeroMemory(&mem_tmpl, sizeof(mem_tmpl));
@@ -4027,6 +4438,10 @@ static BOOL detect_windows_dark_mode(void) {
 
 static void apply_windows_theme(App *app) {
     app->dark_mode = detect_windows_dark_mode();
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (app->fixture_theme_override == 1) app->dark_mode = FALSE;
+    else if (app->fixture_theme_override == 2) app->dark_mode = TRUE;
+#endif
     if (app->bg_brush) { DeleteObject(app->bg_brush); app->bg_brush = NULL; }
     if (app->input_brush) { DeleteObject(app->input_brush); app->input_brush = NULL; }
     app->bg_brush = CreateSolidBrush(app->dark_mode ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW));
@@ -4047,6 +4462,184 @@ static void apply_windows_theme(App *app) {
     InvalidateRect(app->window, NULL, TRUE);
 }
 
+#ifdef CLAVIGER_FIXTURE_BUILD
+static BOOL claviger_route_is_prefix_w(const wchar_t *uri) {
+    static const wchar_t prefix[] = L"claviger://route/";
+    return uri && _wcsnicmp(uri, prefix, ARRAYSIZE(prefix) - 1) == 0;
+}
+
+static ClavigerFixtureVariant claviger_parse_fixture_variant_w(const wchar_t *val) {
+    if (!val || !val[0]) return CLAVIGER_FX_DEFAULT;
+    if (!_wcsicmp(val, L"light")) return CLAVIGER_FX_LIGHT;
+    if (!_wcsicmp(val, L"dark")) return CLAVIGER_FX_DARK;
+    if (!_wcsicmp(val, L"locked")) return CLAVIGER_FX_LOCKED;
+    if (!_wcsicmp(val, L"populated")) return CLAVIGER_FX_POPULATED;
+    if (!_wcsicmp(val, L"empty")) return CLAVIGER_FX_EMPTY;
+    if (!_wcsicmp(val, L"conflict")) return CLAVIGER_FX_CONFLICT;
+    if (!_wcsicmp(val, L"narrow")) return CLAVIGER_FX_NARROW;
+    return CLAVIGER_FX_DEFAULT;
+}
+
+static BOOL claviger_parse_route_uri_w(const wchar_t *uri, ClavigerRouteRequest *out) {
+    if (!uri || !out || !claviger_route_is_prefix_w(uri)) return FALSE;
+    ZeroMemory(out, sizeof(*out));
+    const wchar_t *path = uri + (ARRAYSIZE(L"claviger://route/") - 1);
+    const wchar_t *query = wcschr(path, L'?');
+    size_t path_len = query ? (size_t)(query - path) : wcslen(path);
+    while (path_len > 0 && path[path_len - 1] == L'/') --path_len;
+    wchar_t route_buf[128] = {0};
+    if (path_len == 0 || path_len >= ARRAYSIZE(route_buf)) return FALSE;
+    wcsncpy(route_buf, path, path_len);
+    wchar_t *slash = wcschr(route_buf, L'/');
+    if (slash) {
+        *slash = L'\0';
+        if (wcscmp(route_buf, L"item-detail") != 0) return FALSE;
+        const wchar_t *id = slash + 1;
+        if (id[0] && !wcschr(id, L'/')) wcsncpy(out->item_id, id, ARRAYSIZE(out->item_id) - 1);
+        else if (id[0]) return FALSE;
+    }
+    if (!wcscmp(route_buf, L"locked")) out->route = CLAVIGER_ROUTE_LOCKED;
+    else if (!wcscmp(route_buf, L"vault")) out->route = CLAVIGER_ROUTE_VAULT;
+    else if (!wcscmp(route_buf, L"item-detail")) out->route = CLAVIGER_ROUTE_ITEM_DETAIL;
+    else if (!wcscmp(route_buf, L"generator")) out->route = CLAVIGER_ROUTE_GENERATOR;
+    else if (!wcscmp(route_buf, L"settings")) out->route = CLAVIGER_ROUTE_SETTINGS;
+    else if (!wcscmp(route_buf, L"sync-conflict")) out->route = CLAVIGER_ROUTE_SYNC_CONFLICT;
+    else if (!wcscmp(route_buf, L"autofill")) out->route = CLAVIGER_ROUTE_AUTOFILL;
+    else return FALSE;
+    if (query) {
+        const wchar_t *p = query + 1;
+        while (*p) {
+            const wchar_t *amp = wcschr(p, L'&');
+            size_t seg_len = amp ? (size_t)(amp - p) : wcslen(p);
+            if (seg_len > 8 && !_wcsnicmp(p, L"fixture=", 8)) {
+                wchar_t fval[64] = {0};
+                size_t vlen = seg_len - 8;
+                if (vlen >= ARRAYSIZE(fval)) vlen = ARRAYSIZE(fval) - 1;
+                wcsncpy(fval, p + 8, vlen);
+                out->variant = claviger_parse_fixture_variant_w(fval);
+            }
+            if (!amp) break;
+            p = amp + 1;
+        }
+    }
+    return TRUE;
+}
+
+static size_t fixture_find_item(const wchar_t *id) {
+    if (!id || !id[0]) return 0;
+    for (size_t i = 0; i < CLAVIGER_FIXTURE_ITEM_COUNT; ++i) {
+        if (!wcscmp(CLAVIGER_FIXTURE_ITEMS[i].id, id)) return i;
+    }
+    return 0;
+}
+
+static void fixture_render_detail(App *app, size_t idx) {
+    if (idx >= CLAVIGER_FIXTURE_ITEM_COUNT) idx = 0;
+    const ClavigerFixtureItem *item = &CLAVIGER_FIXTURE_ITEMS[idx];
+    wchar_t buf[1024];
+    _snwprintf(buf, ARRAYSIZE(buf),
+               L"%s\r\n"
+               L"Type: %s\r\n"
+               L"Username: %s\r\n"
+               L"Website: %s\r\n"
+               L"Password: \u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022 (fixture)\r\n"
+               L"Authenticator code: 000 000 (fixture)\r\n\r\n"
+               L"Notes:\r\n%s",
+               item->title, item->kind, item->username,
+               item->website[0] ? item->website : L"(none)", item->notes);
+    SetWindowTextW(app->detail, buf);
+}
+
+static void apply_fixture_route(App *app, const ClavigerRouteRequest *req) {
+    if (!app || !req) return;
+    if (app->vault) lock(app);
+    app->settings_open = FALSE;
+    app->fixture_route_active = TRUE;
+    app->fixture_route = req->route;
+    app->fixture_variant = req->variant;
+    if (req->variant == CLAVIGER_FX_DARK) app->fixture_theme_override = 2;
+    else if (req->variant == CLAVIGER_FX_LIGHT) app->fixture_theme_override = 1;
+    else app->fixture_theme_override = 0;
+    apply_windows_theme(app);
+    if (req->variant == CLAVIGER_FX_NARROW) {
+        SetWindowPos(app->window, NULL, 0, 0, 480, 720, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        app->fixture_narrow_applied = TRUE;
+    } else if (app->fixture_narrow_applied) {
+        SetWindowPos(app->window, NULL, 0, 0, 920, 600, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        app->fixture_narrow_applied = FALSE;
+    }
+    SetWindowTextW(app->status, L"Synthetic fixture route (read-only)");
+    switch (req->route) {
+        case CLAVIGER_ROUTE_LOCKED:
+            SetWindowTextW(app->heading, L"Claviger  \u00b7  Sign in");
+            SetWindowTextW(app->status, L"");
+            break;
+        case CLAVIGER_ROUTE_VAULT:
+            SetWindowTextW(app->heading, L"Claviger  \u00b7  Vault");
+            if (req->variant == CLAVIGER_FX_EMPTY) {
+                SetWindowTextW(app->detail, L"No vault items yet (empty fixture).");
+            } else {
+                SetWindowTextW(app->detail, L"Select a vault item.");
+            }
+            break;
+        case CLAVIGER_ROUTE_ITEM_DETAIL:
+            app->fixture_selected_item = fixture_find_item(req->item_id);
+            SetWindowTextW(app->heading, L"Claviger  \u00b7  Item Detail");
+            fixture_render_detail(app, app->fixture_selected_item);
+            break;
+        case CLAVIGER_ROUTE_GENERATOR:
+            SetWindowTextW(app->heading, L"Claviger  \u00b7  Generator");
+            SetWindowTextW(app->route_panel_title, L"Password & Passphrase Generator");
+            SetWindowTextW(app->route_panel_body,
+                           L"Synthetic preview (read-only):\r\n\r\n"
+                           L"amber-cedar-harbor-ridge-4821\r\n\r\n"
+                           L"Mode: Passphrase (5 words)\r\n"
+                           L"Strength: Strong (fixture preview)\r\n"
+                           L"Clipboard writes are disabled in fixture route mode.");
+            break;
+        case CLAVIGER_ROUTE_SETTINGS:
+            SetWindowTextW(app->heading, L"Claviger  \u00b7  Settings");
+            SetWindowTextW(app->route_panel_title, L"Settings");
+            SetWindowTextW(app->route_panel_body,
+                           L"Vault security, AutoFill, sync, and diagnostics (fixture).\r\n\r\n"
+                           L"Auto-lock: 5 minutes\r\n"
+                           L"Sync status: Offline synthetic fixture\r\n"
+                           L"Theme override: Applied locally to window only\r\n"
+                           L"Version: " CLAVIGER_VERSION_WIDE);
+            break;
+        case CLAVIGER_ROUTE_SYNC_CONFLICT:
+            SetWindowTextW(app->heading, L"Claviger  \u00b7  Sync Conflict");
+            SetWindowTextW(app->route_panel_title, L"Sync Conflict Resolution");
+            SetWindowTextW(app->route_panel_body,
+                           L"Item: GitHub \u2014 Personal\r\n\r\n"
+                           L"Local revision (Rev 42): Updated username note (synthetic).\r\n"
+                           L"Remote revision (Rev 43): Updated website metadata (synthetic).\r\n\r\n"
+                           L"Choose which copy to keep. No real vault data is modified.");
+            break;
+        case CLAVIGER_ROUTE_AUTOFILL:
+            SetWindowTextW(app->heading, L"Claviger  \u00b7  AutoFill");
+            SetWindowTextW(app->route_panel_title, L"AutoFill & Credential Provider");
+            if (req->variant == CLAVIGER_FX_LOCKED) {
+                SetWindowTextW(app->route_panel_body,
+                               L"Vault locked \u2014 unlock Claviger to autofill credentials.");
+            } else if (req->variant == CLAVIGER_FX_EMPTY) {
+                SetWindowTextW(app->route_panel_body,
+                               L"No matching credentials for github.com (empty fixture).");
+            } else {
+                SetWindowTextW(app->route_panel_body,
+                               L"Matches for github.com (synthetic fixture):\r\n\r\n"
+                               L"1. GitHub \u2014 Personal  \u00b7  octocat@example.test\r\n"
+                               L"2. Passkey ready  \u00b7  github.com");
+            }
+            break;
+        default:
+            break;
+    }
+    visibility(app);
+    InvalidateRect(app->window, NULL, TRUE);
+}
+#endif
+
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     App *app = (App *)GetWindowLongPtrW(window, GWLP_USERDATA);
     if (message == WM_NCCREATE) {
@@ -4066,19 +4659,24 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->heading = control(app, L"STATIC", L"", WS_VISIBLE, 0);
             SendMessageW(app->heading, WM_SETFONT, (WPARAM)app->title_font, TRUE);
             app->server_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_SERVER_LABEL), 0, 0);
-            app->email_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_EMAIL_LABEL), 0, 0);
-            app->password_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL), 0, 0);
-            app->otp_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_OTP_LABEL), 0, 0);
             SendMessageW(app->server_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
-            SendMessageW(app->email_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
-            SendMessageW(app->password_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
-            SendMessageW(app->otp_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
             app->server = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, SERVER_FIELD);
+            claviger_a11y_attach(app->server, L"server-url-input", claviger_tr_w(CLAVIGER_STR_SERVER_LABEL));
+            app->email_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_EMAIL_LABEL), 0, 0);
+            SendMessageW(app->email_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
             app->email = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, EMAIL_FIELD);
+            claviger_a11y_attach(app->email, L"email-input", claviger_tr_w(CLAVIGER_STR_EMAIL_LABEL));
+            app->password_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL), 0, 0);
+            SendMessageW(app->password_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
             app->password = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 0);
+            claviger_a11y_attach(app->password, L"master-password-input", claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL));
+            app->otp_label = control(app, L"STATIC", claviger_tr_w(CLAVIGER_STR_OTP_LABEL), 0, 0);
+            SendMessageW(app->otp_label, WM_SETFONT, (WPARAM)app->label_font, TRUE);
             app->otp = control(app, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_NUMBER, 0);
+            claviger_a11y_attach(app->otp, L"otp-code-input", claviger_tr_w(CLAVIGER_STR_OTP_LABEL));
             SendMessageW(app->otp, EM_SETLIMITTEXT, 6, 0);
             app->submit = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_SIGN_IN), WS_TABSTOP | BS_DEFPUSHBUTTON, SIGN_IN);
+            claviger_a11y_attach(app->submit, L"unlock-submit-button", claviger_tr_w(CLAVIGER_STR_SIGN_IN));
             app->unlock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_UNLOCK_OFFLINE), WS_TABSTOP, UNLOCK_OFFLINE);
             app->pin_unlock_btn = control(app, L"BUTTON", L"Unlock with PIN", WS_TABSTOP, PIN_UNLOCK);
             app->remember = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_REMEMBER_OFFLINE), WS_TABSTOP | BS_AUTOCHECKBOX, 0);
@@ -4087,6 +4685,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->local_open = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_OPEN_LOCAL_VAULT), WS_TABSTOP, OPEN_LOCAL_VAULT);
             app->status = control(app, L"STATIC", L"", WS_VISIBLE, 0);
             app->search = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER, SEARCH);
+            claviger_a11y_attach(app->search, L"vault-search-input", claviger_tr_w(CLAVIGER_STR_SEARCH_PLACEHOLDER));
             app->filter = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_FILTER);
             app->folder_btn = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_FOLDERS), WS_TABSTOP, OPEN_FOLDERS);
             app->types = control(app, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, VAULT_TYPE);
@@ -4147,6 +4746,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             app->passkey_create_btn = control(app, L"BUTTON", L"Create passkey", WS_TABSTOP, PASSKEY_CREATE_BTN);
             app->passkey_assert_btn = control(app, L"BUTTON", L"Assert passkey", WS_TABSTOP, PASSKEY_ASSERT_BTN);
             app->proof = control(app, L"EDIT", L"", WS_TABSTOP | WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 0);
+            claviger_a11y_attach(app->proof, L"vault-proof-input", claviger_tr_w(CLAVIGER_STR_PASSWORD_LABEL));
             app->reveal = control(app, L"BUTTON", L"Reveal values", WS_TABSTOP, REVEAL);
             app->code = control(app, L"BUTTON", L"Verification code", WS_TABSTOP, CODE);
             app->copy_password = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_COPY_PASSWORD), WS_TABSTOP, COPY_PASSWORD);
@@ -4166,7 +4766,28 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
 #endif
             app->sync = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_SYNC), WS_TABSTOP, SYNC);
             app->generator_btn = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_GENERATE_PASSWORD), WS_TABSTOP, OPEN_GENERATOR);
+            claviger_a11y_attach(app->generator_btn, L"generator-button", claviger_tr_w(CLAVIGER_STR_GENERATE_PASSWORD));
             app->export_btn = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_EXPORT_VAULT), WS_TABSTOP, OPEN_EXPORT);
+            app->settings_btn = control(app, L"BUTTON", L"Settings", WS_TABSTOP, SETTINGS_BTN);
+            claviger_a11y_attach(app->settings_btn, L"settings-button", L"Settings");
+            app->route_panel_title = control(app, L"STATIC", L"", 0, 0);
+            SendMessageW(app->route_panel_title, WM_SETFONT, (WPARAM)app->title_font, TRUE);
+            app->route_panel_body = control(app, L"EDIT", L"", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 0);
+            app->route_back_btn = control(app, L"BUTTON", L"Back to vault", WS_TABSTOP, ROUTE_BACK_BTN);
+#ifdef CLAVIGER_FIXTURE_BUILD
+            app->fixture_empty_label = control(app, L"STATIC", L"No vault items yet.", 0, 0);
+            for (size_t i = 0; i < CLAVIGER_FIXTURE_ITEM_COUNT; ++i) {
+                app->fixture_item_btns[i] = control(app, L"BUTTON", CLAVIGER_FIXTURE_ITEMS[i].title,
+                                                    WS_TABSTOP | BS_LEFT, (int)(FIXTURE_ITEM_BASE + i));
+                if (i == 0) {
+                    claviger_a11y_attach(app->fixture_item_btns[i], L"vault-first-item",
+                                         CLAVIGER_FIXTURE_ITEMS[i].title);
+                }
+            }
+            app->conflict_keep_local_btn = control(app, L"BUTTON", L"Keep local copy", WS_TABSTOP, CONFLICT_KEEP_LOCAL);
+            claviger_a11y_attach(app->conflict_keep_local_btn, L"conflict-keep-local-button", L"Keep local copy");
+            app->conflict_keep_remote_btn = control(app, L"BUTTON", L"Keep remote copy", WS_TABSTOP, CONFLICT_KEEP_REMOTE);
+#endif
             app->lock = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_LOCK), WS_TABSTOP, LOCK);
             app->about = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_ABOUT), WS_TABSTOP, ABOUT_APP);
             app->health = control(app, L"BUTTON", claviger_tr_w(CLAVIGER_STR_VAULT_HEALTH), WS_TABSTOP, OPEN_HEALTH);
@@ -4205,12 +4826,39 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             }
             break;
         case WM_GETMINMAXINFO:
+#ifdef CLAVIGER_FIXTURE_BUILD
+            if (app->fixture_route_active && app->fixture_variant == CLAVIGER_FX_NARROW) {
+                ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){420, 440};
+                return 0;
+            }
+#endif
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
             ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){720, 520};
 #else
             ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){660, 440};
 #endif
             return 0;
+#ifdef CLAVIGER_FIXTURE_BUILD
+        case WM_COPYDATA: {
+            const COPYDATASTRUCT *cds = (const COPYDATASTRUCT *)lparam;
+            if (!cds || cds->dwData != CLAVIGER_COPYDATA_ROUTE || !cds->lpData ||
+                cds->cbData < sizeof(wchar_t) || cds->cbData > 2048 * sizeof(wchar_t) ||
+                (cds->cbData % sizeof(wchar_t)) != 0) {
+                return FALSE;
+            }
+            wchar_t uri[2049];
+            ZeroMemory(uri, sizeof(uri));
+            memcpy(uri, cds->lpData, cds->cbData);
+            uri[2048] = L'\0';
+            ClavigerRouteRequest req;
+            if (!claviger_parse_route_uri_w(uri, &req)) return FALSE;
+            if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
+            else ShowWindow(window, SW_SHOW);
+            SetForegroundWindow(window);
+            apply_fixture_route(app, &req);
+            return TRUE;
+        }
+#endif
         case WM_SETTINGCHANGE:
             if (lparam && wcscmp((const wchar_t *)lparam, L"ImmersiveColorSet") == 0) {
                 apply_windows_theme(app);
@@ -4327,6 +4975,50 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                 case OPEN_HEALTH: show_health(app); return 0;
                 case OPEN_IMPORT: begin_import_vault(app); return 0;
                 case OPEN_GENERATOR: show_generator(app); return 0;
+                case SETTINGS_BTN:
+#ifdef CLAVIGER_FIXTURE_BUILD
+                    if (app->fixture_route_active) {
+                        ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_SETTINGS, .variant = app->fixture_variant};
+                        apply_fixture_route(app, &req);
+                        return 0;
+                    }
+#endif
+                    open_settings_panel(app);
+                    return 0;
+                case ROUTE_BACK_BTN:
+#ifdef CLAVIGER_FIXTURE_BUILD
+                    if (app->fixture_route_active) {
+                        ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_VAULT, .variant = app->fixture_variant};
+                        apply_fixture_route(app, &req);
+                        return 0;
+                    }
+#endif
+                    app->settings_open = FALSE;
+                    visibility(app);
+                    return 0;
+#ifdef CLAVIGER_FIXTURE_BUILD
+                case CONFLICT_KEEP_LOCAL:
+                case CONFLICT_KEEP_REMOTE:
+                    if (app->fixture_route_active) {
+                        ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_VAULT, .variant = CLAVIGER_FX_POPULATED};
+                        apply_fixture_route(app, &req);
+                    }
+                    return 0;
+                case FIXTURE_ITEM_BASE:
+                case FIXTURE_ITEM_1:
+                case FIXTURE_ITEM_2:
+                case FIXTURE_ITEM_3:
+                case FIXTURE_ITEM_4:
+                    if (app->fixture_route_active) {
+                        size_t idx = (size_t)(LOWORD(wparam) - FIXTURE_ITEM_BASE);
+                        if (idx < CLAVIGER_FIXTURE_ITEM_COUNT) {
+                            ClavigerRouteRequest req = {.route = CLAVIGER_ROUTE_ITEM_DETAIL, .variant = app->fixture_variant};
+                            wcsncpy(req.item_id, CLAVIGER_FIXTURE_ITEMS[idx].id, ARRAYSIZE(req.item_id) - 1);
+                            apply_fixture_route(app, &req);
+                        }
+                    }
+                    return 0;
+#endif
                 case OPEN_EXPORT: begin_export_vault(app); return 0;
                 case OPEN_FOLDERS: show_folder_menu(app); return 0;
                 case FOLDER_CMD_NEW: begin_folder_op(app, 1); return 0;
@@ -5014,6 +5706,33 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     int count = 0;
     wchar_t **flags = CommandLineToArgvW(GetCommandLineW(), &count);
     BOOL smoke = flags && count == 2 && wcscmp(flags[1], L"--smoke") == 0;
+#ifdef CLAVIGER_FIXTURE_BUILD
+    BOOL has_route_arg = flags && count == 2 && claviger_route_is_prefix_w(flags[1]);
+    ClavigerRouteRequest initial_route;
+    ZeroMemory(&initial_route, sizeof(initial_route));
+    BOOL initial_route_valid = FALSE;
+    if (has_route_arg) {
+        initial_route_valid = claviger_parse_route_uri_w(flags[1], &initial_route);
+        if (!initial_route_valid) {
+            fputs("Invalid claviger://route URI.\n", stderr);
+            LocalFree(flags);
+            return 64;
+        }
+        HWND existing = FindWindowW(L"ClavigerVaultWindow", NULL);
+        if (existing) {
+            COPYDATASTRUCT cds;
+            cds.dwData = CLAVIGER_COPYDATA_ROUTE;
+            cds.cbData = (DWORD)((wcslen(flags[1]) + 1) * sizeof(wchar_t));
+            cds.lpData = flags[1];
+            DWORD_PTR result = 0;
+            LRESULT sent = SendMessageTimeoutW(existing, WM_COPYDATA, 0, (LPARAM)&cds,
+                                               SMTO_ABORTIFHUNG | SMTO_NORMAL, 5000, &result);
+            SetForegroundWindow(existing);
+            LocalFree(flags);
+            return (sent && result == TRUE) ? 0 : 1;
+        }
+    }
+#endif
 #ifdef CLAVIGER_DESKTOP_FIXTURE_BUILD
     BOOL filter_cache = flags && count == 2 && !wcscmp(flags[1], L"--fixture-filter-cache");
     BOOL filter_offline = flags && count == 2 && !wcscmp(flags[1], L"--fixture-filter-offline");
@@ -5094,6 +5813,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
         return healthy ? 0 : 1;
     }
     ShowWindow(window, display);
+#ifdef CLAVIGER_FIXTURE_BUILD
+    if (initial_route_valid) {
+        apply_fixture_route(&app, &initial_route);
+        UpdateWindow(window);
+    }
+#endif
     MSG message = {0};
     while (GetMessageW(&message, NULL, 0, 0) > 0) {
         if (app.qa_window && IsWindowVisible(app.qa_window) &&

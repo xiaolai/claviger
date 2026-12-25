@@ -14,7 +14,7 @@ usage() {
 }
 while [[ $# -gt 1 ]]; do
   case "$1" in
-    --fixture) mode=desktop-fixture; flags=(-DCLAVIGER_DESKTOP_FIXTURE_BUILD); shift ;;
+    --fixture) mode=desktop-fixture; flags=(-DCLAVIGER_DESKTOP_FIXTURE_BUILD -DCLAVIGER_FIXTURE_BUILD); shift ;;
     --version) version=$2; shift 2 ;;
     *) usage ;;
   esac
