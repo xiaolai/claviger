@@ -80,6 +80,12 @@ http {
             gzip_vary on;
             try_files $uri =404;
         }
+        location ~ ^/generated/spina-(tokens|adaptive)\.generated\.css$ {
+            gzip on;
+            gzip_types text/css;
+            gzip_vary on;
+            try_files $uri =404;
+        }
         location ~ ^/locales/[a-zA-Z0-9_-]+\.json$ {
             gzip on;
             gzip_types application/json;

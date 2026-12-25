@@ -46,6 +46,8 @@ LOCAL_INPUTS = (
     "apps/desktop/include/ClavigerDesktopCache.h",
     "apps/desktop/include/ClavigerDesktopFixture.h",
     "apps/desktop/linux/cache.c",
+    "apps/desktop/linux/generated/spina-adaptive.generated.css",
+    "apps/desktop/linux/generated/spina-tokens.generated.css",
     "apps/desktop/linux/main.c",
     "apps/desktop/windows/Claviger.rc",
     "apps/desktop/windows/Claviger.ico",
@@ -75,7 +77,7 @@ MACOS_INPUTS = (
 )
 MACOS_SOURCE_DIRECTORIES = (
     "apps/apple/Claviger", "apps/apple/ClavigerCore", "apps/apple/ClavigerTests",
-    "apps/apple/CredentialProvider", "apps/apple/Support", "apps/cli/Sources",
+    "apps/apple/CredentialProvider", "apps/apple/Generated", "apps/apple/Support", "apps/cli/Sources",
 )
 APPLE_ICON_INPUTS = (
     "apps/apple/Support/Claviger.icon/icon.json",
@@ -102,6 +104,7 @@ MOBILE_SOURCE_DIRECTORIES = {
     "apps/android/src": {".java"},
     "apps/android/tests": {".java"},
     "apps/apple/ClavigerCore": {".swift"},
+    "apps/apple/Generated": {".swift"},
     "apps/apple/Mobile": {".swift"},
     "docs/third-party-notices/android-cargo": {"", ".json"},
 }
@@ -113,6 +116,8 @@ WEB_INPUTS = (
     "apps/web/app.css",
     "apps/web/app.js",
     "apps/web/attachment-recovery.js",
+    "apps/web/generated/spina-adaptive.generated.css",
+    "apps/web/generated/spina-tokens.generated.css",
     "apps/web/index.html",
     "apps/web/nginx.conf.in",
     "apps/web/render-nginx.py",

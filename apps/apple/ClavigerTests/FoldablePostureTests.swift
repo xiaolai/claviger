@@ -93,6 +93,17 @@ import Testing
     let opts = PasswordOptions()
     #expect(opts.length == SpinaDefaults.passwordDefaultLength)
     #expect(opts.symbols == SpinaDefaults.passwordIncludeSymbols)
-    #expect(SpinaKernelBridge.verifyAbiVersion(SpinaKernelBridge.expectedAbiVersion))
-    #expect(SpinaKernelBridge.symbols.count == 7)
+    // Live C-ABI kernel resolution remains UNPROVISIONED until core/spina-kernel decouples from bitwarden/sdk-internal.
+    #expect(SpinaKernelBridge.verifyAbiVersion(1))
+    #expect(!SpinaKernelBridge.verifyAbiVersion(0))
+    #expect(!SpinaKernelBridge.verifyAbiVersion(2))
+    #expect(SpinaKernelBridge.symbols == [
+        "spina_kernel_abi_version",
+        "spina_kernel_open",
+        "spina_kernel_dispatch",
+        "spina_kernel_snapshot",
+        "spina_kernel_poll_effects",
+        "spina_kernel_close",
+        "spina_buf_free",
+    ])
 }

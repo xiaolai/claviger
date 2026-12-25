@@ -246,18 +246,23 @@ class FoldablePostureAndContinuityTest {
 
     @Test
     fun spinaGeneratedParity_matchesAdaptiveBreakpointsTokensAndDefaults() {
-        assertEquals(600, ClavigerTokens.Foldable.mediumMinWidthDp)
-        assertEquals(840, ClavigerTokens.Foldable.expandedMinWidthDp)
+        assertEquals(SpinaAdaptive.tierSpecFor(SpinaSizeClass.MEDIUM_FOLD).minWidthDp, ClavigerTokens.Foldable.mediumMinWidthDp)
+        assertEquals(SpinaAdaptive.tierSpecFor(SpinaSizeClass.EXPANDED).minWidthDp, ClavigerTokens.Foldable.expandedMinWidthDp)
+        assertEquals(SpinaAdaptive.tierSpecFor(SpinaSizeClass.WIDE).minWidthDp, ClavigerTokens.Foldable.largeMinWidthDp)
         assertEquals(48f, ClavigerTokens.Row.minTouchTarget.value, 0.01f)
+        assertEquals(SpinaTokens.Space.md, ClavigerTokens.Spacing.md.value, 0.01f)
+        assertEquals(SpinaTokens.Space.xxl, ClavigerTokens.Spacing.xxl.value, 0.01f)
         assertEquals(FoldPosture.CompactCover, resolveFoldPosture(widthDp = 599, isTabletop = false, hasVerticalSeparatingHinge = false))
         assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 600, isTabletop = false, hasVerticalSeparatingHinge = false))
         assertEquals(FoldPosture.BookDual, resolveFoldPosture(widthDp = 839, isTabletop = false, hasVerticalSeparatingHinge = false))
+        // Note: shipped Claviger maps 840+ to WideTriple; contracts/adaptive.json wide(3-pane) starts at 1200 (tracked for Octavian CTO).
         assertEquals(FoldPosture.WideTriple, resolveFoldPosture(widthDp = 840, isTabletop = false, hasVerticalSeparatingHinge = false))
         assertEquals(SpinaDefaults.LOCK_ON_FOLD, VaultUiState().lockOnFold)
         assertEquals(SpinaDefaults.CLIPBOARD_CLEAR_SECONDS.toInt(), VaultViewModel.DEFAULT_CLIPBOARD_CLEAR_SEC)
-        assertEquals(SpinaAdaptive.tierSpecFor(SpinaSizeClass.WIDE).paneCount, 3)
-        assertEquals(SpinaTokens.LightColors.primary, 0xFF175DDCL)
-        assertEquals(SpinaTokens.DarkColors.primary, 0xFF3B82F6L)
+        assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.LightColors.primary), ClavigerLightColors.totpRingActive)
+        assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.LightColors.primary), ClavigerLightColors.bgChipSelected)
+        assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.DarkColors.primary), ClavigerDarkColors.totpRingActive)
+        assertEquals(androidx.compose.ui.graphics.Color(SpinaTokens.DarkColors.primary), ClavigerDarkColors.bgChipSelected)
     }
 
     @Test

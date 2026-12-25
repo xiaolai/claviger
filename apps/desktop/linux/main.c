@@ -3252,7 +3252,7 @@ static void load_spina_css_provider(GdkDisplay *display, const char *name, const
         loaded = TRUE;
     } else if (disk_rel) {
         char *exe = g_file_read_link("/proc/self/exe", NULL);
-        char *candidates[3] = {NULL, NULL, NULL};
+        char *candidates[2] = {NULL, NULL};
         if (exe) {
             char *dir = g_path_get_dirname(exe);
             candidates[0] = g_build_filename(dir, "generated", disk_rel, NULL);
@@ -3260,14 +3260,13 @@ static void load_spina_css_provider(GdkDisplay *display, const char *name, const
             g_free(dir);
             g_free(exe);
         }
-        candidates[2] = g_build_filename("apps", "desktop", "linux", "generated", disk_rel, NULL);
-        for (size_t i = 0; i < 3; ++i) {
+        for (size_t i = 0; i < 2; ++i) {
             if (!candidates[i] || !g_file_test(candidates[i], G_FILE_TEST_IS_REGULAR)) continue;
             gtk_css_provider_load_from_path(provider, candidates[i]);
             loaded = TRUE;
             break;
         }
-        for (size_t i = 0; i < 3; ++i) g_free(candidates[i]);
+        for (size_t i = 0; i < 2; ++i) g_free(candidates[i]);
     }
     if (loaded) {
         gtk_style_context_add_provider_for_display(
@@ -3353,23 +3352,26 @@ static void on_dark_theme_notify(GObject *obj, GParamSpec *pspec, gpointer data)
 static void install_css(void) {
     GdkDisplay *display = gdk_display_get_default();
     if (!display) return;
+    /* GTK CSS custom properties (:root / var()) require GTK >= 4.16; Ubuntu 24.04 ships 4.14. */
+    if (gtk_check_version(4, 16, 0) == NULL) {
 #ifdef CLAVIGER_HAVE_EMBEDDED_SPINA_CSS
-    load_spina_css_provider(display, "spina-tokens.generated.css", SPINA_TOKENS_CSS, NULL);
-    load_spina_css_provider(display, "spina-adaptive.generated.css", SPINA_ADAPTIVE_CSS, NULL);
+        load_spina_css_provider(display, "spina-tokens.generated.css", SPINA_TOKENS_CSS, NULL);
+        load_spina_css_provider(display, "spina-adaptive.generated.css", SPINA_ADAPTIVE_CSS, NULL);
 #else
-    load_spina_css_provider(display, "spina-tokens.generated.css", NULL, "spina-tokens.generated.css");
-    load_spina_css_provider(display, "spina-adaptive.generated.css", NULL, "spina-adaptive.generated.css");
+        load_spina_css_provider(display, "spina-tokens.generated.css", NULL, "spina-tokens.generated.css");
+        load_spina_css_provider(display, "spina-adaptive.generated.css", NULL, "spina-adaptive.generated.css");
 #endif
+    }
     GtkCssProvider *provider = gtk_css_provider_new();
     g_signal_connect(provider, "parsing-error", G_CALLBACK(on_spina_css_parse_error), (gpointer)"claviger-app.css");
     gtk_css_provider_load_from_string(provider,
-        ".claviger-detail-list { padding: var(--claviger-space-sm, 8px) var(--claviger-space-md, 12px); }"
-        ".claviger-detail-row { padding: 10px var(--claviger-space-md, 12px); }"
+        ".claviger-detail-list { padding: 8px 12px; }"
+        ".claviger-detail-row { padding: 10px 12px; }"
         ".claviger-detail-key { font-size: 11px; font-weight: 600; opacity: 0.7; }"
-        ".claviger-detail-value { font-size: var(--claviger-font-size-body, 14px); }"
+        ".claviger-detail-value { font-size: 14px; }"
         ".claviger-mono { font-family: monospace; }"
-        ".claviger-totp { font-family: monospace; font-size: var(--claviger-font-size-subtitle, 20px); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 2px; }"
-        ".claviger-qa-window { border: 1px solid alpha(currentColor, 0.22); border-radius: var(--claviger-radius-sheet, 12px); }"
+        ".claviger-totp { font-family: monospace; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 2px; }"
+        ".claviger-qa-window { border: 1px solid alpha(currentColor, 0.22); border-radius: 12px; }"
         ".claviger-qa-hint { font-size: 11px; opacity: 0.72; }");
     gtk_style_context_add_provider_for_display(
         display, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);

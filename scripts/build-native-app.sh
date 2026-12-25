@@ -123,7 +123,7 @@ if [ -z "${1:-}" ] && [ "${CLAVIGER_SKIP_APPEX:-0}" != "1" ]; then
     if command -v xcodegen >/dev/null 2>&1 && command -v xcodebuild >/dev/null 2>&1; then
         appex_work=$(mktemp -d "${TMPDIR:-/tmp}/claviger-appex.XXXXXXXX")
         trap 'rm -rf -- "$appex_work"' EXIT
-        for area in CredentialProvider ClavigerCore Support; do
+        for area in CredentialProvider ClavigerCore Generated Support; do
             cp -R "$root/apps/apple/$area" "$appex_work/"
         done
         appex_proj="$appex_work/CredentialProvider"
