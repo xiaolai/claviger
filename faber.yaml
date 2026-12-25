@@ -47,7 +47,7 @@ targets:
   macos:
     platform: macos
     posture: desktop
-    app: "pro.claviger.app"
+    app: "pro.claviger.macos"
     sourcePaths: ["apps/apple/Claviger", "apps/apple/ClavigerCore", "apps/apple/CredentialProvider"]
     viewport: [1280, 840]
     build:
