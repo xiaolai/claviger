@@ -23,7 +23,7 @@ let package = Package(
                 linkerSettings: [.unsafeFlags([nativeArchive]), .linkedFramework("Security"), .linkedFramework("SystemConfiguration")]),
         .executableTarget(name: "Claviger",
                           dependencies: ["ClavigerCore"],
-                          path: "apps/apple", exclude: ["Support", "ClavigerCore", "ClavigerTests", "ClavigerUITests", "Mobile", "CredentialProvider", "README.md", "project.yml"],
+                          path: "apps/apple", exclude: ["Support", "ClavigerCore", "ClavigerTests", "ClavigerUITests", "Mobile", "CredentialProvider", "Generated", "README.md", "project.yml"],
                           swiftSettings: fixtureSettings + writeSettings + appStoreSettings),
         .executableTarget(name: "ClavigerCLI", dependencies: ["ClavigerCore"], path: "apps/cli/Sources",
                           swiftSettings: fixtureSettings),
