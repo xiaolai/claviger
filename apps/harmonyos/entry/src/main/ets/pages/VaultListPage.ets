@@ -163,14 +163,17 @@ export struct VaultListPage {
 
   private onJumpCipherChanged(): void {
     if (this.jumpCipherId && this.jumpCipherId.length > 0) {
+      if (this.editingCipher !== null) {
+        // Preserve any active draft editor (same or different item) until saved or cancelled.
+        if (this.editingCipher.id !== this.jumpCipherId) {
+          showClavigerToast('Save or cancel your current edit before opening another item');
+        }
+        return;
+      }
       this.selectedCategory = 'all';
       this.selectedFolderId = '';
       this.searchQuery = '';
       this.selectedCipherId = this.jumpCipherId;
-      // Preserve an active draft editor when re-selecting the same item (e.g. from Security Health).
-      if (this.editingCipher === null || this.editingCipher.id !== this.jumpCipherId) {
-        this.editingCipher = null;
-      }
       this.showSettings = false;
       this.showGeneratorPane = false;
       this.showHealthPane = false;

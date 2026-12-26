@@ -1277,6 +1277,7 @@ let draftRegressionOk = false;
 let draftRegressionDetail = 'missing extracted handler';
 if (clearFn && onClearSeqFn && onJumpFn && bottomTabClickBody && tabsOnChangeBody && healthSelectBody) {
   const clearedTimers = [];
+  const toasts = [];
   const harnessSrc = stripTypeScriptTypes(`
     ${clearFn}
     ${onClearSeqFn}
@@ -1305,8 +1306,16 @@ if (clearFn && onClearSeqFn && onJumpFn && bottomTabClickBody && tabsOnChangeBod
       };
       const parent = {
         pendingCipherJump: false,
-        vaultResetSeq: 0,
         activeTabIndex: 0,
+        _vaultResetSeq: 0,
+        get vaultResetSeq() { return this._vaultResetSeq; },
+        set vaultResetSeq(v) {
+          const prev = this._vaultResetSeq;
+          this._vaultResetSeq = v;
+          if (v !== prev) {
+            child.onClearSelectionSeq();
+          }
+        },
         _jumpCipherId: '',
         get jumpCipherId() { return this._jumpCipherId; },
         set jumpCipherId(v) {
@@ -1346,11 +1355,11 @@ if (clearFn && onClearSeqFn && onJumpFn && bottomTabClickBody && tabsOnChangeBod
       parent.clickTab(2);
       const survivedLeaveToHealth = parent.jumpCipherId === '' && child.editingCipher !== null && child.editingCipher.name === 'Draft Edit';
 
-      // 4. Tap Vault tab directly -> draft still survives
+      // 4. Tap Vault tab directly -> draft still survives (vaultResetSeq unchanged)
       parent.clickTab(0);
       const survivedVaultTap = child.editingCipher !== null && child.editingCipher.name === 'Draft Edit';
 
-      // 5. Switch to Health tab and re-select item-A -> jump watcher fires, draft survives
+      // 5. Switch to Health tab and re-select item-A -> jump watcher fires, draft survives without toast
       parent.clickTab(2);
       parent.selectFromHealth({ id: 'item-A' });
       const survivedSameItemReselect =
@@ -1359,21 +1368,21 @@ if (clearFn && onClearSeqFn && onJumpFn && bottomTabClickBody && tabsOnChangeBod
         child.editingCipher !== null &&
         child.editingCipher.name === 'Draft Edit';
 
-      // 6. Select a different item-B from Health -> switches selection and drops item-A draft
+      // 6. Select a different item-B from Health -> draft survives and user is notified
       parent.clickTab(2);
       parent.selectFromHealth({ id: 'item-B' });
-      const switchedToB =
-        parent.jumpCipherId === 'item-B' &&
-        child.selectedCipherId === 'item-B' &&
-        child.editingCipher === null;
+      const preservedOnDifferentItem =
+        child.selectedCipherId === 'item-A' &&
+        child.editingCipher !== null &&
+        child.editingCipher.id === 'item-A' &&
+        child.editingCipher.name === 'Draft Edit';
 
-      // 7. Explicit reset clears selection, pending reprompt action, and reveal timer
-      child.editingCipher = { id: 'item-B', name: 'Reset Me' };
+      // 7. Explicit parent vaultResetSeq increment propagates to child and clears draft, reprompt, and timer
       child.showRepromptDialog = true;
-      child.pendingRepromptCipherId = 'item-B';
+      child.pendingRepromptCipherId = 'item-A';
       child.pendingProtectedAction = () => {};
       child.revealTimerId = 42;
-      child.onClearSelectionSeq();
+      parent.vaultResetSeq += 1;
       const resetClean =
         child.selectedCipherId === '' &&
         child.editingCipher === null &&
@@ -1382,25 +1391,27 @@ if (clearFn && onClearSeqFn && onJumpFn && bottomTabClickBody && tabsOnChangeBod
         child.pendingProtectedAction === null &&
         child.revealTimerId === -1;
 
-      return { openedA, survivedLeaveToHealth, survivedVaultTap, survivedSameItemReselect, switchedToB, resetClean };
+      return { openedA, survivedLeaveToHealth, survivedVaultTap, survivedSameItemReselect, preservedOnDifferentItem, resetClean };
     }
     run();
   `, { mode: 'strip' });
   const res = vm.runInNewContext(harnessSrc, {
-    clearTimeout: (id) => clearedTimers.push(id)
+    clearTimeout: (id) => clearedTimers.push(id),
+    showClavigerToast: (msg) => toasts.push(msg)
   });
   draftRegressionOk =
     res.openedA &&
     res.survivedLeaveToHealth &&
     res.survivedVaultTap &&
     res.survivedSameItemReselect &&
-    res.switchedToB &&
+    res.preservedOnDifferentItem &&
     res.resetClean &&
+    toasts.length === 1 &&
     clearedTimers.includes(42);
-  draftRegressionDetail = JSON.stringify({ ...res, clearedTimers });
+  draftRegressionDetail = JSON.stringify({ ...res, toasts, clearedTimers });
 }
 check(
-  'VaultListPage preserves unsaved editor draft on jumpCipherId clear and same-item Health re-entry',
+  'VaultListPage preserves unsaved editor draft on jumpCipherId clear and Health jumps while vaultResetSeq resets cleanly',
   draftRegressionOk,
   draftRegressionDetail
 );
