@@ -116,8 +116,18 @@ public static class ImportFlowHelper
             IsPrimaryButtonEnabled = preview.Total > 0,
         };
 
-        var outcome = await dialog.ShowAsync();
-        if (outcome == ContentDialogResult.Primary && preview.Total > 0)
+        void HideOnLock() => dialog.Hide();
+        store.SessionCleared += HideOnLock;
+        ContentDialogResult outcome;
+        try
+        {
+            outcome = await dialog.ShowAsync();
+        }
+        finally
+        {
+            store.SessionCleared -= HideOnLock;
+        }
+        if (outcome == ContentDialogResult.Primary && preview.Total > 0 && !store.IsLocked)
         {
             await store.CommitImportAsync(file.Path, "auto", skipCheck.IsChecked ?? true);
         }

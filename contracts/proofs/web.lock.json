@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "b1ee7b0ba7d7b8224d99ab17c248976426a5d5b0a62de99f2a88eab783ca3606",
+      "evidence_sha256": "0007371b689d69c6924c35991125d9dc591535164163f9a701e0902dffc5c736",
       "evidence_signature": "required|verified|apps/web/app.js#bulkMoveFolder,apps/web/app.js#selectedCipherIds",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "e40ed29c1d60ddf02c78bb90e6baf6f9d311b201f45e3141b1f9e32a6431013e"
+      "test_sha256": "8afcfca4a069223abcafc6abd318d54fe81bb113b58800ce761b2c057eac80e2"
     },
     "I18N-22": {
       "evidence_sha256": "b2021d36c61a9bb1c535b0ee6a2614ff3b7204195ab951bb4961514e4c381ddb",
@@ -14,7 +14,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "40250d3f39e8aee699dc512a69eb61216b9ec098d4710d75461b58e6288a9626"
+      "test_sha256": "97066a51a94eb80d2ef8917850d4fde3e475881a08643cb6eefd88f966bfd939"
     },
     "IMPORT-1PIF": {
       "evidence_sha256": "570d73f98622d65352ac7b83279c3254bb483a70a6889b51219fb89acc713d07",
@@ -22,10 +22,10 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "ff3104e791834fb14da977a5d7733bef361f1decfc3676bc0a2b4771731e2c1f"
+      "test_sha256": "2eb5949a72a14f42af2ec8e83dd6d79e461648bf0c0d7b7c6a77f54317ad0c5a"
     },
     "IMPORT-1PUX": {
-      "evidence_sha256": "e09c9fc77b30a1b05307370a3c95cd01abf47815b9635d5e14b4361fb806cb00",
+      "evidence_sha256": "c44bdb59257c17c341547d9dade51ae5c0d97f3581bb4040264e84e16573a397",
       "evidence_signature": "required|implemented|apps/web/app.js#runImportPreviewOnBuffer,core/web-crypto/src/lib.rs#import_preview",
       "obligation": "required",
       "result": "pass",
@@ -33,7 +33,7 @@
       "test_sha256": null
     },
     "IMPORT-BITWARDEN": {
-      "evidence_sha256": "bc72d7f03fd0e88c62a76151f13ca706b98b3d80a061a5a6daeaa2d8886efe47",
+      "evidence_sha256": "734dc9a92e7fc60dc3af3c9332060549a6abd801b777340b9b8bfd24b9519d2b",
       "evidence_signature": "required|implemented|apps/web/app.js#commitWebImport,core/web-crypto/src/lib.rs#prepare_import",
       "obligation": "required",
       "result": "pass",
@@ -41,7 +41,7 @@
       "test_sha256": null
     },
     "IMPORT-CSV": {
-      "evidence_sha256": "3ba87dd68ff5f806c3cb25c1f07bae31026f9824445091296a5368d42aaa073c",
+      "evidence_sha256": "e420877c58eaf1aa9215d43e124ca822a9ca07512783bc0f69922702a13b96a5",
       "evidence_signature": "required|implemented|apps/web/app.js#openImportDialog",
       "obligation": "required",
       "result": "pass",
@@ -49,7 +49,7 @@
       "test_sha256": null
     },
     "ITEMS-ATTACH": {
-      "evidence_sha256": "c5c8ac3fe84482c3d18b9e9e0be958c0fc34bbf41df3330f684f8094dc9090e9",
+      "evidence_sha256": "6ff31cd1ba17b263c5cdc2a3421b83679ee94570a76e7f183387f06792c8b2e6",
       "evidence_signature": "required|implemented|apps/web/app.js#changeAttachment,apps/web/attachment-recovery.js#retainAttachmentRecovery",
       "obligation": "required",
       "result": "pass",
@@ -57,23 +57,23 @@
       "test_sha256": null
     },
     "ITEMS-CRUD": {
-      "evidence_sha256": "e7e4a963d2d83340cb9ba1a2b9c5e70cc9aace3bbfec6899552786960684a557",
+      "evidence_sha256": "678b922036110d2520754b4e15759b18190faf073e925d61cf1877c6fb1f7042",
       "evidence_signature": "required|verified|apps/web/app.js#toStandardCipherCreatePayload,core/web-crypto/src/lib.rs#encrypt_create",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "99443d5ed10a42997c4d37eebd70f1be7fbf55361d749d8a2058a0edbf1d609a"
+      "test_sha256": "cb038eaa186d6fea0095ba5c8465252829d6dca9dde9b96db10ead5e1ba6e4b6"
     },
     "ITEMS-DETAIL-ORDER": {
-      "evidence_sha256": "570779413a7fe6e112f337397438881b15ea960a4458a09258c6e983cca96163",
+      "evidence_sha256": "8fcd62bb132264630d50eb045e445c64489b4079f8d24efcd2cd911dd68b2724",
       "evidence_signature": "required|verified|apps/web/app.js#partitionDetailFields",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "40250d3f39e8aee699dc512a69eb61216b9ec098d4710d75461b58e6288a9626"
+      "test_sha256": "97066a51a94eb80d2ef8917850d4fde3e475881a08643cb6eefd88f966bfd939"
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "42d92ef5a13e6e95fc443c9bea159384cac8dffc7e3401240e4b0c4954b5c9d0",
+      "evidence_sha256": "ac34775b7474b9e2dc33bab8949b07dc3ddbfafb3dce66322911e0efe312f60c",
       "evidence_signature": "required|implemented|apps/web/app.js#formatTotpCode",
       "obligation": "required",
       "result": "pass",
@@ -81,7 +81,7 @@
       "test_sha256": null
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "d836f0568b30071793c668c29496cd70dd3e7de661521348f9dbe96ddc6fbd7a",
+      "evidence_sha256": "7b607afe589d61f72c4cc0156bbb2a54691c5497cb9132e2edf2434f23289e95",
       "evidence_signature": "required|implemented|apps/web/app.js#changeLifecycle,core/web-crypto/src/lib.rs#apply_lifecycle",
       "obligation": "required",
       "result": "pass",
@@ -105,7 +105,7 @@
       "test_sha256": null
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": "6d5d39659caacfdce4319460b9c01161f50496759db6462df7ff79d5bb7e743c",
+      "evidence_sha256": "cafc1ee318ef2b74af08f196427c389c4dba1df95002982302458d379ae31a4c",
       "evidence_signature": "required|implemented|apps/web/app.js#renderDetail",
       "obligation": "required",
       "result": "pass",
@@ -118,7 +118,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "40250d3f39e8aee699dc512a69eb61216b9ec098d4710d75461b58e6288a9626"
+      "test_sha256": "97066a51a94eb80d2ef8917850d4fde3e475881a08643cb6eefd88f966bfd939"
     },
     "PLAT-AUTOFILL": {
       "evidence_sha256": null,
@@ -137,7 +137,7 @@
       "test_sha256": "a18097bc45b360150039e9c88c3bb14568323f54124de0eb9e928151c958ee2c"
     },
     "SEARCH-OMNI": {
-      "evidence_sha256": "c0bce89f40f3078a076888ac33309e5aed7bf40f06688bfd9a8e9b06e3ce3af0",
+      "evidence_sha256": "b26b697273088426e3fe68709e4289c517758797a26b2b2b653ade55049819c9",
       "evidence_signature": "required|implemented|apps/web/app.js#appendWebHighlighted",
       "obligation": "required",
       "result": "pass",
@@ -161,7 +161,7 @@
       "test_sha256": null
     },
     "SEC-AUTOLOCK": {
-      "evidence_sha256": "37e1b4a619a7c95917487f3cc0a5464deec2441bf3877b20b3634240a366b8f4",
+      "evidence_sha256": "dc083308818dae11d89ca5411ecdca20d6f221b84d2e2927235d7f133da64d93",
       "evidence_signature": "required|implemented|apps/web/app.js#lock",
       "obligation": "required",
       "result": "pass",
@@ -169,7 +169,7 @@
       "test_sha256": null
     },
     "SEC-CLIPBOARD-LEASE": {
-      "evidence_sha256": "9785735455e3e298dc7e7119d31901ecdfcccbf73c962472a0f827c9837812b8",
+      "evidence_sha256": "d54729ad72a99e7eedd7a36e0547ac76543c6965001280243b60b1606c5448ef",
       "evidence_signature": "required|implemented|apps/web/app.js#scheduleClipboardClear",
       "obligation": "required",
       "result": "pass",
@@ -177,7 +177,7 @@
       "test_sha256": null
     },
     "SEC-GENERATOR": {
-      "evidence_sha256": "3eaf9f6ef1ac113ad4042d4c36e168256ef47acf2db3c4f59432aa6d1c3a3082",
+      "evidence_sha256": "adf9b4b99d8d24be116c9c183cc977e61a4f1e0af884eae89330e90ee8496980",
       "evidence_signature": "required|implemented|apps/web/app.js#generateCandidate",
       "obligation": "required",
       "result": "pass",
@@ -185,12 +185,12 @@
       "test_sha256": null
     },
     "SEC-HEALTH": {
-      "evidence_sha256": "870a1d045cb39fa27edbd17a0af413149ba44142d8edb8d24d814fca4e8c04e0",
+      "evidence_sha256": "7b9ff5eb18d88e91f26b8eb0f49853c01067a9b7bcb76fa349676313b4488357",
       "evidence_signature": "required|verified|apps/web/app.js#analyzeWatchtowerLite",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "6b6446dd76c20d0232f9db4287f99c185610ac0eb8eec427bdf8c638b703d089"
+      "test_sha256": "5cc931ed055c120df320fb95d8101ef990e4863e1b62fda8b6081556187e770d"
     },
     "SEC-SSH-AGENT": {
       "evidence_sha256": null,
@@ -214,7 +214,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "b77571edf254eed66b59b098ad114a7bf07d21fd5aed9f78bf2febacd2d8d28e"
+      "test_sha256": "9a395b752250a1998e7943307f6b329762904dfcf7b5a3253c8f0d7745e22200"
     },
     "VAULT-OFFLINE-CACHE": {
       "evidence_sha256": null,
@@ -225,12 +225,12 @@
       "test_sha256": null
     },
     "VAULT-ONLINE": {
-      "evidence_sha256": "ddeaf813797876cf293049389fc2d2e16e3c834eb2cea570685fb8c637b008f1",
+      "evidence_sha256": "23e33d3a58ef1ebb03cb0de9155d4cd46fa62b8908ee4da393584d793e25891d",
       "evidence_signature": "required|verified|apps/web/app.js#applyStandardCipherEdit",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "40250d3f39e8aee699dc512a69eb61216b9ec098d4710d75461b58e6288a9626"
+      "test_sha256": "97066a51a94eb80d2ef8917850d4fde3e475881a08643cb6eefd88f966bfd939"
     }
   },
   "schema_version": 1,

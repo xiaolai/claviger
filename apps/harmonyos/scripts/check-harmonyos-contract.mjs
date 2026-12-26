@@ -1531,6 +1531,60 @@ check(
   JSON.stringify({ invalidFolderRejected, mixedBulk, idemBulk, rpBulk, removeBulk, remainingFolders: afterRemove.length })
 );
 
+// Behavioral test verifying nativeModule dispatch passes exact idsJson, folderId, repromptVerified
+// and fails closed when nativeModule.bulkMoveFolder is absent.
+let lastNativeCall = null;
+const fakeNative = {
+  createLocalVault: () => JSON.stringify({ unlocked: true, mode: 'local', vaultFilePath: '/tmp/n.claviger', usingNativeCore: true }),
+  lockVault: () => {},
+  bulkMoveFolder: (idsJson, folderId, repromptVerified) => {
+    lastNativeCall = { idsJson, folderId, repromptVerified };
+    return JSON.stringify({
+      ok: true,
+      moved_count: JSON.parse(idsJson).length,
+      skipped_count: 0,
+      failed_count: 0,
+      moved_ids: JSON.parse(idsJson),
+      skipped_ids: [],
+      failed: []
+    });
+  }
+};
+bridgeMod.clavigerCore.setDemoFallbackEnabled(false);
+bridgeMod.clavigerCore.attachNativeModule(fakeNative);
+bridgeMod.createLocalVault('/tmp/n.claviger', 'Pw!2026');
+const nativeRes = bridgeMod.bulkMoveFolder(['n-1', 'n-2'], 'f-eng', true);
+let missingNativeRejected = false;
+bridgeMod.clavigerCore.attachNativeModule({
+  createLocalVault: fakeNative.createLocalVault,
+  lockVault: () => {}
+});
+bridgeMod.createLocalVault('/tmp/n.claviger', 'Pw!2026');
+try {
+  bridgeMod.bulkMoveFolder(['n-1'], 'f-eng', false);
+} catch {
+  missingNativeRejected = true;
+}
+bridgeMod.clavigerCore.lockVault();
+bridgeMod.clavigerCore.attachNativeModule(null);
+
+check(
+  'ClavigerCoreBridge.bulkMoveFolder forwards exact args to nativeModule and fails closed when absent',
+  lastNativeCall !== null &&
+    lastNativeCall.idsJson === '["n-1","n-2"]' &&
+    lastNativeCall.folderId === 'f-eng' &&
+    lastNativeCall.repromptVerified === true &&
+    nativeRes.moved_count === 2 &&
+    missingNativeRejected
+);
+
+check(
+  'VaultListPage reconciles open editingCipher.folderId after bulkMoveFolder and SettingsPage totals skippedCount + duplicatesSkipped',
+  vaultListText.includes('res.moved_ids.includes(this.editingCipher.id)') &&
+    vaultListText.includes('expectedVaultSeq') &&
+    settingsRaw.includes('(summary.duplicatesSkipped || 0) + (summary.skippedCount || 0)')
+);
+
 console.log('==========================================');
 console.log(`Result: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

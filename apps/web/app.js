@@ -204,6 +204,8 @@ let selectionAnchorId = null;
 let multiSelectActive = false;
 let visibleItemIds = [];
 let bulkMoveBusy = false;
+let localSaveInFlight = false;
+let dragSessionToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let request;
 let idle;
 let autoLockMs = 5 * 60 * 1000;
@@ -778,6 +780,9 @@ function lock() {
   multiSelectActive = false;
   visibleItemIds = [];
   bulkMoveBusy = false;
+  localSaveInFlight = false;
+  dragSessionToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  closeRowContextMenu();
   if (bulkActionBar) bulkActionBar.hidden = true;
   if (folderList) {
     folderList.replaceChildren();
@@ -1411,14 +1416,18 @@ function resolveSelectAllIds(orderedIds = []) {
   };
 }
 
-function parseDragCipherIds(rawPayload) {
+function parseDragCipherIds(rawPayload, expectedSession = null) {
   if (typeof rawPayload !== "string" || !rawPayload.trim()) return [];
   try {
     const parsed = JSON.parse(rawPayload);
-    if (!Array.isArray(parsed)) return [];
+    // Reject bare arrays and cross-session / cross-tab drag payloads fail-closed.
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+    if (expectedSession !== null && parsed.session !== expectedSession) return [];
+    const list = parsed.ids;
+    if (!Array.isArray(list)) return [];
     const seen = new Set();
     const out = [];
-    for (const entry of parsed) {
+    for (const entry of list) {
       if (typeof entry !== "string") continue;
       const trimmed = entry.trim();
       if (!trimmed || seen.has(trimmed)) continue;
@@ -1902,6 +1911,7 @@ function activateLocalVaultSession(bundle, password, fileHandle = null) {
     stamp: bundle.securityStamp,
     local: true,
   };
+  dragSessionToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
   newItem.hidden = false;
   if (importVaultButton) {
     importVaultButton.hidden = !(typeof openVault?.import_preview === "function");
@@ -2077,26 +2087,34 @@ localOpenSubmit?.addEventListener("click", async () => {
 });
 
 saveLocalVaultButton?.addEventListener("click", async () => {
-  if (!localVaultState || !openVault) return;
+  if (!localVaultState || !openVault || localSaveInFlight || bulkMoveBusy) return;
+  localSaveInFlight = true;
   saveLocalVaultButton.disabled = true;
+  const localStateRef = localVaultState;
+  const generation = lockGeneration;
   try {
     const sealed = await sealLocalVaultEnvelope({
-      payload: localVaultState.payload,
-      envelopeKeyBytes: localVaultState.envelopeKeyBytes,
-      kdf: localVaultState.kdf,
-      rawSaltB64: localVaultState.rawSaltB64,
-      hasKeyfile: localVaultState.hasKeyfile,
+      payload: localStateRef.payload,
+      envelopeKeyBytes: localStateRef.envelopeKeyBytes,
+      kdf: localStateRef.kdf,
+      rawSaltB64: localStateRef.rawSaltB64,
+      hasKeyfile: localStateRef.hasKeyfile,
     });
-    localVaultState.fileHandle = await persistLocalVaultBytes(
+    if (generation !== lockGeneration || localVaultState !== localStateRef) return;
+    localStateRef.fileHandle = await persistLocalVaultBytes(
       sealed,
-      localVaultState.fileName,
-      localVaultState.fileHandle,
+      localStateRef.fileName,
+      localStateRef.fileHandle,
     );
-    syncStatus.textContent = t("local.savedStatus", { name: localVaultState.fileName });
+    localStateRef.dirty = false;
+    syncStatus.textContent = t("local.savedStatus", { name: localStateRef.fileName });
   } catch (error) {
-    syncStatus.textContent = error instanceof Error ? error.message : "Could not save local vault.";
+    if (generation === lockGeneration) {
+      syncStatus.textContent = error instanceof Error ? error.message : "Could not save local vault.";
+    }
   } finally {
-    saveLocalVaultButton.disabled = false;
+    localSaveInFlight = false;
+    if (saveLocalVaultButton) saveLocalVaultButton.disabled = bulkMoveBusy;
   }
 });
 
@@ -2470,7 +2488,7 @@ function renderSidebarFolders() {
       chip.classList.remove("is-drop-target");
       if (!canBulkMove()) return;
       const raw = e.dataTransfer?.getData(CLAVIGER_DRAG_CIPHER_MIME) ?? "";
-      const ids = parseDragCipherIds(raw);
+      const ids = parseDragCipherIds(raw, dragSessionToken);
       if (!ids.length) return;
       e.preventDefault();
       void bulkMoveFolder(ids, folder.id);
@@ -2657,29 +2675,58 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
       });
 
       if (result.moved_count > 0) {
-        const sealed = await sealLocalVaultEnvelope({
-          payload: nextPayload,
-          envelopeKeyBytes: localStateRef.envelopeKeyBytes,
-          kdf: localStateRef.kdf,
-          rawSaltB64: localStateRef.rawSaltB64,
-          hasKeyfile: localStateRef.hasKeyfile,
-        });
-        if (generation !== lockGeneration || localVaultState !== localStateRef || openVault !== openVaultRef) {
+        if (localSaveInFlight) {
+          syncStatus.textContent = "A local save is already in progress. Try again after it finishes.";
           return null;
         }
-        if (localStateRef.fileHandle) {
-          const savedHandle = await persistLocalVaultBytes(sealed, localStateRef.fileName, localStateRef.fileHandle);
+        localSaveInFlight = true;
+        if (saveLocalVaultButton) saveLocalVaultButton.disabled = true;
+        let persistedToHandle = false;
+        try {
+          const sealed = await sealLocalVaultEnvelope({
+            payload: nextPayload,
+            envelopeKeyBytes: localStateRef.envelopeKeyBytes,
+            kdf: localStateRef.kdf,
+            rawSaltB64: localStateRef.rawSaltB64,
+            hasKeyfile: localStateRef.hasKeyfile,
+          });
           if (generation !== lockGeneration || localVaultState !== localStateRef || openVault !== openVaultRef) {
             return null;
           }
-          if (savedHandle) localStateRef.fileHandle = savedHandle;
+          if (localStateRef.fileHandle) {
+            const savedHandle = await persistLocalVaultBytes(sealed, localStateRef.fileName, localStateRef.fileHandle);
+            if (generation !== lockGeneration || localVaultState !== localStateRef || openVault !== openVaultRef) {
+              return null;
+            }
+            if (savedHandle) {
+              localStateRef.fileHandle = savedHandle;
+              persistedToHandle = true;
+            }
+          }
+        } catch (err) {
+          if (generation === lockGeneration) {
+            syncStatus.textContent = err instanceof Error ? err.message : "Could not persist local vault changes.";
+          }
+          return null;
+        } finally {
+          localSaveInFlight = false;
+          if (saveLocalVaultButton) saveLocalVaultButton.disabled = false;
         }
         localStateRef.payload = nextPayload;
+        localStateRef.dirty = !persistedToHandle;
         openVault.refresh(JSON.stringify({
           ciphers: localStateRef.payload.ciphers,
           folders: localStateRef.payload.folders ?? [],
         }));
         updateVaultProjection();
+        const current = renderRows();
+        if (current) renderDetail(current);
+        renderBulkActionBar();
+        const baseSummary = formatBulkMoveSummary(result, t);
+        syncStatus.textContent = persistedToHandle
+          ? baseSummary
+          : `${baseSummary} · Unsaved — click Save .claviger to persist.`;
+        return result;
       }
 
       const current = renderRows();
@@ -2778,7 +2825,10 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
           if (standardMode) {
             const putPayload = applyStandardCipherEdit(cipherObj, encrypted);
             savedCipher = await call("standard-put", controller.signal, { ...session, item: id, body: JSON.stringify(putPayload) });
-            if (!savedCipher || wire(savedCipher, "id") !== id) {
+            const savedFolder = typeof wire(savedCipher, "folderId") === "string" && wire(savedCipher, "folderId").length > 0
+              ? wire(savedCipher, "folderId")
+              : null;
+            if (!savedCipher || wire(savedCipher, "id") !== id || savedFolder !== normalizedTarget) {
               failed.push({ id, code: "unconfirmed_save" });
               continue;
             }
@@ -2807,7 +2857,9 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
           moved_ids.push(id);
         } catch (err) {
           if (err?.status === 401) {
-            failed.push({ id, code: "unauthorized" });
+            for (const remainingId of pendingIds.slice(idx)) {
+              failed.push({ id: remainingId, code: "unauthorized" });
+            }
             break;
           }
           const code = err?.status === 409 || err?.status === 412 || err?.status === 428
@@ -2842,6 +2894,7 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
     return result;
   } finally {
     bulkMoveBusy = false;
+    if (!vault.hidden) renderRows();
     renderBulkActionBar();
   }
 }
@@ -2849,6 +2902,7 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
 bulkSelectAllButton?.addEventListener("click", selectAllVisibleItems);
 bulkClearSelectionButton?.addEventListener("click", clearMultiSelect);
 bulkMoveFolderButton?.addEventListener("click", (e) => {
+  e.stopPropagation();
   if (!canBulkMove() || !selectedCipherIds.size) return;
   const rect = bulkMoveFolderButton.getBoundingClientRect();
   showRowContextMenu(
@@ -3022,7 +3076,10 @@ function renderRows() {
           ? [...selectedCipherIds]
           : [item.id];
         e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData(CLAVIGER_DRAG_CIPHER_MIME, JSON.stringify(dragIds));
+        e.dataTransfer.setData(
+          CLAVIGER_DRAG_CIPHER_MIME,
+          JSON.stringify({ session: dragSessionToken, ids: dragIds }),
+        );
         const badgeEl = document.createElement("div");
         badgeEl.className = "bulk-drag-badge";
         badgeEl.textContent = dragIds.length > 1

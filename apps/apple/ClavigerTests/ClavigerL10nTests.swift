@@ -181,7 +181,7 @@ struct ClavigerL10nTests {
         #expect(missingPlurals.isEmpty, "Missing L10nPlural keys in en.lproj/Localizable.stringsdict: \(missingPlurals)")
     }
 
-    @Test func allTwentyTwoLocalesInclude1PIFAndBulkMoveKeys() {
+    @Test func allTwentyTwoLocalesInclude1PIFAndBulkMoveKeys() throws {
         let onePifKeys = [
             "import.subtitle.supported",
             "import.drop.panel_message",
@@ -196,24 +196,34 @@ struct ClavigerL10nTests {
             "bulk.remove_from_folder",
             "bulk.select_all",
         ]
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let locDir = repoRoot.appendingPathComponent("Support/Localization")
         for lang in ClavigerLanguage.supportedLocales {
+            let stringsURL = locDir.appendingPathComponent("\(lang.rawValue).lproj/Localizable.strings")
+            let rawDict = try #require(NSDictionary(contentsOf: stringsURL) as? [String: String],
+                                       "Missing Localizable.strings for \(lang.rawValue) at \(stringsURL.path)")
             for key in onePifKeys {
-                let value = ClavigerL10n.string(key, language: lang)
-                #expect(value != key, "Unresolved \(key) for \(lang.rawValue)")
+                let value = try #require(rawDict[key], "Missing key \(key) in \(lang.rawValue).lproj")
                 #expect(value.contains(".1pif"), "Missing .1pif in \(key) for \(lang.rawValue): \(value)")
             }
             for key in bulkKeys {
-                let value = ClavigerL10n.string(key, language: lang)
-                #expect(!value.isEmpty && value != key, "Unresolved \(key) for \(lang.rawValue)")
+                let value = try #require(rawDict[key], "Missing key \(key) in \(lang.rawValue).lproj")
+                #expect(!value.isEmpty, "Empty value for \(key) in \(lang.rawValue).lproj")
             }
-            let warn = ClavigerL10n.format("import.warnings_count_fmt", language: lang, arguments: [3])
-            #expect(warn.contains("3") && warn != "import.warnings_count_fmt", "Bad import.warnings_count_fmt for \(lang.rawValue)")
-            let selected = ClavigerL10n.format("bulk.selected_count_fmt", language: lang, arguments: [7])
-            #expect(selected.contains("7") && selected != "bulk.selected_count_fmt", "Bad bulk.selected_count_fmt for \(lang.rawValue)")
-            let moved = ClavigerL10n.format("bulk.moved_result_fmt", language: lang, arguments: [5])
-            #expect(moved.contains("5") && moved != "bulk.moved_result_fmt", "Bad bulk.moved_result_fmt for \(lang.rawValue)")
-            let partial = ClavigerL10n.format("bulk.moved_partial_fmt", language: lang, arguments: [4, 2, 1])
-            #expect(partial.contains("4") && partial.contains("2") && partial.contains("1"), "Bad bulk.moved_partial_fmt for \(lang.rawValue): \(partial)")
+            let warnTpl = try #require(rawDict["import.warnings_count_fmt"], "Missing import.warnings_count_fmt in \(lang.rawValue)")
+            let warn = String(format: warnTpl, 3)
+            #expect(warn.contains("3"), "Bad import.warnings_count_fmt for \(lang.rawValue): \(warnTpl)")
+            let selectedTpl = try #require(rawDict["bulk.selected_count_fmt"], "Missing bulk.selected_count_fmt in \(lang.rawValue)")
+            let selected = String(format: selectedTpl, 7)
+            #expect(selected.contains("7"), "Bad bulk.selected_count_fmt for \(lang.rawValue): \(selectedTpl)")
+            let movedTpl = try #require(rawDict["bulk.moved_result_fmt"], "Missing bulk.moved_result_fmt in \(lang.rawValue)")
+            let moved = String(format: movedTpl, 5)
+            #expect(moved.contains("5"), "Bad bulk.moved_result_fmt for \(lang.rawValue): \(movedTpl)")
+            let partialTpl = try #require(rawDict["bulk.moved_partial_fmt"], "Missing bulk.moved_partial_fmt in \(lang.rawValue)")
+            let partial = String(format: partialTpl, 4, 2, 1)
+            #expect(partial.contains("4") && partial.contains("2") && partial.contains("1"), "Bad bulk.moved_partial_fmt for \(lang.rawValue): \(partialTpl)")
         }
     }
 }

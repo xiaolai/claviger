@@ -418,9 +418,10 @@ export struct SettingsPage {
         this.importSkipDuplicates
       );
       this.clearStagedImport();
+      const totalSkipped = (summary.duplicatesSkipped || 0) + (summary.skippedCount || 0);
       this.importStatusMessage = summary.warnings && summary.warnings.length > 0
-        ? `Imported ${summary.importedCount} items, ${summary.foldersAdded} folders (${summary.duplicatesSkipped} skipped, ${summary.warnings.length} warnings).`
-        : `Imported ${summary.importedCount} items, ${summary.foldersAdded} folders (${summary.duplicatesSkipped} skipped).`;
+        ? `Imported ${summary.importedCount} items, ${summary.foldersAdded} folders (${totalSkipped} skipped, ${summary.warnings.length} warnings).`
+        : `Imported ${summary.importedCount} items, ${summary.foldersAdded} folders (${totalSkipped} skipped).`;
       if (this.onImported) {
         this.onImported();
       }

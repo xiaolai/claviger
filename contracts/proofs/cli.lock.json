@@ -25,7 +25,7 @@
       "test_sha256": "58e05ea78892f02890aa09e990bc025e07c9f51a4313b84fa080912e193ea76d"
     },
     "IMPORT-1PUX": {
-      "evidence_sha256": "06ef5441411f90655d530b95dd70f9dc4adfd999a4dbecaae85de80668329ff9",
+      "evidence_sha256": "2bbb7c9054cbeb54cf871a7ed0ea453ec9878b6eaca3bc38f357066af4c10d66",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
       "obligation": "required",
       "result": "pass",
@@ -33,7 +33,7 @@
       "test_sha256": "74eb593475cbdf88a9d34548bded979f0108726c7d0ae5468d5c4ca116823c45"
     },
     "IMPORT-BITWARDEN": {
-      "evidence_sha256": "06ef5441411f90655d530b95dd70f9dc4adfd999a4dbecaae85de80668329ff9",
+      "evidence_sha256": "2bbb7c9054cbeb54cf871a7ed0ea453ec9878b6eaca3bc38f357066af4c10d66",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
       "obligation": "required",
       "result": "pass",
@@ -41,7 +41,7 @@
       "test_sha256": "ff0c236d663518ac147d9d84fc90c14728471e62d79f12dd831c192a8badea46"
     },
     "IMPORT-CSV": {
-      "evidence_sha256": "06ef5441411f90655d530b95dd70f9dc4adfd999a4dbecaae85de80668329ff9",
+      "evidence_sha256": "2bbb7c9054cbeb54cf871a7ed0ea453ec9878b6eaca3bc38f357066af4c10d66",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#apply_import_to_payload",
       "obligation": "required",
       "result": "pass",
@@ -73,7 +73,7 @@
       "test_sha256": null
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "b99986aa622e91392df833c6b747573717897389033dbc724bb53823c440acbc",
+      "evidence_sha256": "186582c4bfbc89f3c1814da38c99c44fab6537c5448fb9f135b0dc096b6e9e1d",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#cli_totp",
       "obligation": "required",
       "result": "pass",
@@ -201,20 +201,20 @@
       "test_sha256": "fcc1f9c1ebc70e8627172486543a52ae87646a479f835b194fdd13bbdb528656"
     },
     "VAULT-BIOMETRIC-PIN": {
-      "evidence_sha256": "cf8d0894ca8d24571e6cd759b52464f0a555f71ac228c6a94fe60509b2bc31fb",
+      "evidence_sha256": "11a115cb153e350025f05f9b4cfb961963058b6335b10ffc34532439fa28946c",
       "evidence_signature": "conditional|verified|core/portable-cli/src/local_vault.rs#candidate_socket_paths",
       "obligation": "conditional",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "dd7d2c3067cfd3e79d03b32f30a3908133fb416f5dfd592a08a497cedf547edf"
+      "test_sha256": "d402c23e3d4b74ac22a3cc8ab43455c66864d755d00963de7ac7a67950d509e3"
     },
     "VAULT-LOCAL": {
-      "evidence_sha256": "f71b4d274e5ac354361aa54dcbbda91952ab4de0aedac11c69fbaa08c68813b1",
+      "evidence_sha256": "45d6a130cf83f3d877c1d97fd67f2737421c2419a4b0eb1168a5ec2e95ccd919",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#LocalVaultContext",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "dd7d2c3067cfd3e79d03b32f30a3908133fb416f5dfd592a08a497cedf547edf"
+      "test_sha256": "d402c23e3d4b74ac22a3cc8ab43455c66864d755d00963de7ac7a67950d509e3"
     },
     "VAULT-OFFLINE-CACHE": {
       "evidence_sha256": "da9216a7d63854fa3f65084e47326e6f88846a53b529336de480076b5475de59",
@@ -230,7 +230,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "6d9f2f3d775b5056abe72203ceb5a2649168758bae3bc23a86073a819d6dcd1b"
+      "test_sha256": "ab63322166083da14342a09296959ba4befab920fa6a700dcf97138e0eb57941"
     }
   },
   "schema_version": 1,

@@ -925,18 +925,32 @@ private final class MobileSession {
         pending = true
         alert = nil
         let version = generation
+        let authEpoch = sessionAuthRevision
         defer { if version == generation { pending = false } }
-        let outcome = try await core.bulkMoveFolder(ids, to: folderID, passwordProof: passwordProof)
-        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
-        vault = outcome.presentation
-        scheduleCredentialIndexing(for: outcome.presentation)
-        let message = BulkMoveFeedback.message(for: outcome.result)
-        if outcome.needsSync {
-            alert = PilotError.editSavedNeedsSync.localizedDescription
-        } else {
-            alert = message
+        do {
+            let outcome = try await core.bulkMoveFolder(ids, to: folderID, passwordProof: passwordProof)
+            guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+            vault = outcome.presentation
+            scheduleCredentialIndexing(for: outcome.presentation)
+            let message = BulkMoveFeedback.message(for: outcome.result)
+            if outcome.needsSync {
+                alert = PilotError.editSavedNeedsSync.localizedDescription
+            } else {
+                alert = message
+            }
+            return outcome.result
+        } catch {
+            let pilot = error as? PilotError
+            if pilot == .reauthenticate || pilot == .unsupportedPolicy {
+                await cleanupAfterForcedSignOut(
+                    expectedGeneration: version,
+                    authEpoch: authEpoch,
+                    performLogOut: true,
+                    failureAlert: error.localizedDescription
+                )
+            }
+            throw error
         }
-        return outcome.result
     }
     #endif
 
@@ -1262,6 +1276,7 @@ private final class MobileSession {
         }
         #endif
         backgroundLockTracker.reset()
+        BulkItemDragRegistry.shared.invalidate()
         generation += 1
         lockGeneration &+= 1
         let version = generation
@@ -1790,20 +1805,32 @@ private struct MobileVault: View {
             isVaultStale: vault.stale
         )
         let willMove = eval.movableItems.filter { $0.folderID != folderID }
-        guard !willMove.isEmpty else { return }
+        let allIDs = items.map(\.id)
+        guard !willMove.isEmpty else {
+            if !allIDs.isEmpty {
+                Task { @MainActor in
+                    do {
+                        _ = try await model.bulkMoveFolder(allIDs, to: folderID)
+                    } catch {
+                        model.alert = (error as? PilotError)?.errorDescription ?? L10n("common.generic_error")
+                    }
+                }
+            }
+            return
+        }
         if willMove.contains(where: \.reprompt) {
             bulkRepromptPassword = ""
             bulkRepromptError = nil
             bulkRepromptSubmitting = false
             bulkRepromptTarget = MobileBulkRepromptTarget(
-                ids: willMove.map(\.id),
+                ids: allIDs,
                 folderID: folderID
             )
             return
         }
         Task { @MainActor in
             do {
-                _ = try await model.bulkMoveFolder(willMove.map(\.id), to: folderID)
+                _ = try await model.bulkMoveFolder(allIDs, to: folderID)
                 selectedItemIDs = []
                 editMode = .inactive
             } catch {
@@ -2422,11 +2449,20 @@ private struct MobileVault: View {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     #if CLAVIGER_WRITE_BUILD
                     if editMode.isEditing {
-                        vaultItemRow(item)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .tag(item.id)
-                            .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                        if useNavigationLinks {
+                            vaultItemRow(item)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .tag(item.id)
+                                .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                        } else {
+                            vaultItemRow(item)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .tag(item.id)
+                                .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                                .draggable(BulkItemDragRegistry.shared.register(mobileDragRefs(for: item)))
+                        }
                     } else if useNavigationLinks {
                         NavigationLink(value: item) {
                             vaultItemRow(item)
@@ -2863,7 +2899,7 @@ private struct MobileVault: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 #if CLAVIGER_WRITE_BUILD
-                if model.vault?.stale == false && !filteredItems.isEmpty && (!isCompact || path.isEmpty) {
+                if editMode.isEditing || (model.vault?.stale == false && !filteredItems.isEmpty && (!isCompact || path.isEmpty)) {
                     EditButton()
                         .accessibilityIdentifier("MobileBulkSelectToggle")
                         .disabled(model.pending)

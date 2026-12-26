@@ -1478,8 +1478,22 @@ class VaultViewModel(
         }
     }
 
-    fun applySelectionAfterBulkMove(remainingFailedIds: Set<String>) {
+    fun applySelectionAfterBulkMove(
+        remainingFailedIds: Set<String>,
+        expectedEpoch: Long? = null,
+        submittedSelection: Set<String>? = null,
+    ) {
+        if (expectedEpoch != null && !isSessionEpochCurrent(expectedEpoch)) {
+            return
+        }
         _uiState.update { state ->
+            if (!state.unlocked) {
+                return@update state.copy(isSelectionMode = false, selectedItemIds = emptySet())
+            }
+            // Do not overwrite selection if the user cleared or changed it while the batch was in flight.
+            if (submittedSelection != null && state.selectedItemIds != submittedSelection) {
+                return@update state
+            }
             if (remainingFailedIds.isEmpty()) {
                 state.copy(
                     isSelectionMode = false,

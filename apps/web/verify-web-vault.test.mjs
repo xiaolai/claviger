@@ -565,8 +565,10 @@ test('Multi-select click, range select, Select All, drag payload parsing, and at
   const all = helpers.resolveSelectAllIds(ordered);
   assert.deepEqual([...all.selectedIds], ordered);
   assert.equal(all.multiSelectActive, true);
-  assert.deepEqual([...helpers.parseDragCipherIds('["c1","c2","c1"," "]')], ['c1', 'c2']);
-  assert.deepEqual([...helpers.parseDragCipherIds('not-json')], []);
+  assert.deepEqual([...helpers.parseDragCipherIds(JSON.stringify({ session: 's1', ids: ['c1', 'c2', 'c1', ' '] }), 's1')], ['c1', 'c2']);
+  assert.deepEqual([...helpers.parseDragCipherIds(JSON.stringify({ session: 'other', ids: ['c1'] }), 's1')], []);
+  assert.deepEqual([...helpers.parseDragCipherIds('["c1","c2"]', 's1')], []);
+  assert.deepEqual([...helpers.parseDragCipherIds('not-json', 's1')], []);
 
   // Atomic local bulk_move_folder matches Wave 1 contract invariants
   const basePayload = {
@@ -965,10 +967,23 @@ function createWebAppBehavioralHarness() {
     import_preview(bytes, format) {
       if (format !== 'auto' && format !== '1pif') throw new Error('unsupported_format');
       const parsed = parseTest1Pif(bytes);
-      const existingNames = new Set(this._ciphers.map((c) => c.name));
+      const dedupKey = (kind, name, username, uri) => `${kind}|${(name || '').trim().toLowerCase()}|${(username || '').trim().toLowerCase()}|${(uri || '').trim().toLowerCase()}`;
+      const existingKeys = new Set(this._ciphers.map((c) => dedupKey(
+        c.type ?? 1,
+        c.name,
+        c.login?.username || '',
+        c.login?.uris?.[0]?.uri || '',
+      )));
       let dupCount = 0;
       const sampleItems = parsed.records.map((r) => {
-        const isDuplicate = existingNames.has(r.title);
+        const isCard = r.typeName === 'wallet.financial.CreditCard';
+        const kind = isCard ? 3 : 1;
+        const isDuplicate = existingKeys.has(dedupKey(
+          kind,
+          r.title,
+          r.secureContents?.username || '',
+          r.location || '',
+        ));
         if (isDuplicate) dupCount += 1;
         return { name: r.title, subtitle: r.location || '', isDuplicate };
       });
@@ -981,11 +996,13 @@ function createWebAppBehavioralHarness() {
         sshKey: 0,
       };
       return JSON.stringify({
-        format: '1Password (.1pif)',
+        format: '1pif',
         counts,
         folderCount: parsed.folders.length,
         duplicateCount: dupCount,
-        skippedCount: parsed.warnings.filter((w) => w.code === 'skipped_trashed_item').length,
+        skippedCount: parsed.warnings.filter((w) =>
+          w.code === 'skipped_trashed_item' || w.code === 'malformed_1pif_line'
+        ).length,
         sampleItems,
         warnings: parsed.warnings,
       });
@@ -993,15 +1010,27 @@ function createWebAppBehavioralHarness() {
     prepare_import(bytes, format, skipDuplicates) {
       if (format !== 'auto' && format !== '1pif') throw new Error('unsupported_format');
       const parsed = parseTest1Pif(bytes);
-      const existingNames = new Set(this._ciphers.map((c) => c.name));
+      const dedupKey = (kind, name, username, uri) => `${kind}|${(name || '').trim().toLowerCase()}|${(username || '').trim().toLowerCase()}|${(uri || '').trim().toLowerCase()}`;
+      const existingKeys = new Set(this._ciphers.map((c) => dedupKey(
+        c.type ?? 1,
+        c.name,
+        c.login?.username || '',
+        c.login?.uris?.[0]?.uri || '',
+      )));
       let duplicatesSkipped = 0;
       const ciphersToCreate = [];
       for (const r of parsed.records) {
-        if (skipDuplicates && existingNames.has(r.title)) {
+        const isCard = r.typeName === 'wallet.financial.CreditCard';
+        const kind = isCard ? 3 : 1;
+        if (skipDuplicates && existingKeys.has(dedupKey(
+          kind,
+          r.title,
+          r.secureContents?.username || '',
+          r.location || '',
+        ))) {
           duplicatesSkipped += 1;
           continue;
         }
-        const isCard = r.typeName === 'wallet.financial.CreditCard';
         ciphersToCreate.push(isCard ? {
           type: 3,
           name: r.title,
@@ -1216,7 +1245,10 @@ test('Web Vault DOM behavioral flow: multi-select, bulk bar, context menu Move/R
     setDragImage: () => {},
   };
   rowButtons()[0].dispatchEvent({ type: 'dragstart', dataTransfer: dt });
-  assert.deepEqual(JSON.parse(dragMap.get('application/x-claviger-cipher-ids')), [c1, c2, c3]);
+  const parsedDrag = JSON.parse(dragMap.get('application/x-claviger-cipher-ids'));
+  assert.equal(typeof parsedDrag.session, 'string');
+  assert.ok(parsedDrag.session.length > 0);
+  assert.deepEqual(parsedDrag.ids, [c1, c2, c3]);
 
   const folderChips = h.byId.get('vault-folder-list').children;
   const workChip = folderChips.find((c) => c.dataset.folderId === fWork);
@@ -1234,11 +1266,23 @@ test('Web Vault DOM behavioral flow: multi-select, bulk bar, context menu Move/R
     assert.ok(pred(), msg);
   };
 
-  // Wait for async seal + persist
+  // Wait for async seal + persist and reopen envelope to verify every folder assignment persisted.
   await waitUntil(
     () => sealedDiskBytes instanceof Uint8Array && h.getState().localPayload.ciphers.every((c) => c.folderId === fWork),
     'Bulk move must seal & persist local .claviger bytes',
   );
+  const reopenedBulk = await h.lv.openLocalVaultBundle({
+    rawBytes: sealedDiskBytes,
+    fileName: 'BulkTest.claviger',
+    password: 'BulkMaster!2026',
+    deriveKeysFn: () => JSON.stringify({ envelopeKey: h.lv.bytesToBase64(envKey) }),
+  });
+  assert.ok(
+    reopenedBulk.payload.ciphers.every((c) => c.folderId === fWork),
+    'Reopened sealed .claviger vault must contain moved folderId on every cipher',
+  );
+  // Rows must remain draggable after bulk move completes!
+  assert.equal(rowButtons()[0].draggable, true, 'Rows must stay draggable after bulk move completes');
   assert.equal(h.byId.get('sync-status').textContent, 'Moved 3 items');
 
   // 5. Context menu "Move to Folder" -> "Personal" and "Remove from Folder"
@@ -1295,7 +1339,7 @@ test('IMPORT-1PIF behavioral flow: preview, warnings, duplicate handling, and co
     name: 'Existing Site',
     folderId: null,
     organizationId: null,
-    login: { username: 'u0', password: 'p0', uris: [] },
+    login: { username: 'u1', password: 'p1', uris: [{ uri: 'https://existing.example' }] },
   });
 
   h.activateLocalVault({
@@ -1359,13 +1403,13 @@ test('IMPORT-1PIF behavioral flow: preview, warnings, duplicate handling, and co
     arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
   });
 
-  // 1. Preview assertions
+  // 1. Preview assertions (UI contract matches Rust ImportFormat::OnePif serialization '1pif' and skippedCount)
   assert.equal(h.byId.get('import-preview').hidden, false);
-  assert.equal(h.byId.get('import-detected-format').textContent, '1Password (.1pif)');
+  assert.equal(h.byId.get('import-detected-format').textContent, '1pif');
   assert.equal(h.byId.get('import-stat-total').textContent, '3');
   assert.equal(h.byId.get('import-stat-folders').textContent, '1');
   assert.equal(h.byId.get('import-stat-duplicates').textContent, '1');
-  assert.equal(h.byId.get('import-stat-skipped').textContent, '1');
+  assert.equal(h.byId.get('import-stat-skipped').textContent, '2');
   assert.equal(h.byId.get('import-confirm').textContent, 'Import (2)');
   assert.equal(h.byId.get('import-confirm').disabled, false);
 

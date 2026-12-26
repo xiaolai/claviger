@@ -2368,6 +2368,7 @@
         "web": {
           "obligation": "required",
           "status": "verified",
+          "rationale": "UI preview/warnings/commit flow verified by verify-web-vault.test.mjs (aligned to format '1pif' and skippedCount); real .1pif parsing verified in core/claviger-import.",
           "anchors": [
             {
               "file": "apps/web/index.html",
@@ -2382,12 +2383,17 @@
             {
               "file": "apps/web/verify-web-vault.test.mjs",
               "symbol": "IMPORT-1PIF"
+            },
+            {
+              "file": "core/claviger-import/src/onepif.rs",
+              "symbol": "parses_1pif_all_types_folders_totp_tags_trashed_attachments_and_malformed"
             }
           ]
         },
         "windows": {
           "obligation": "required",
           "status": "verified",
+          "rationale": "Backend import_commit verified in spina-kernel; WinUI model/warning decoding verified in ImportAndBulkTests (full WinUI XAML build requires Windows SDK host; legacy Win32 C17 frozen per Decision #405).",
           "anchors": [
             {
               "file": "core/spina-kernel/src/lib.rs",
@@ -2414,6 +2420,10 @@
             {
               "file": "apps/desktop/windows-winui/Tests/ImportAndBulkTests.cs",
               "symbol": "ParsesOnePifImportPreviewWithWarnings"
+            },
+            {
+              "file": "core/spina-kernel/src/lib.rs",
+              "symbol": "spina_kernel_import_commit_and_bulk_move_folder_roundtrip"
             }
           ]
         },
@@ -4237,7 +4247,7 @@
         "windows": {
           "obligation": "required",
           "status": "verified",
-          "rationale": "Implemented in WinUI 3 via spina-kernel bulk_move_folder; legacy Win32 C17 frozen per Decision #405.",
+          "rationale": "Backend bulk_move_folder (with reprompt guard) verified in spina-kernel; WinUI helper/model contracts verified in ImportAndBulkTests (full WinUI XAML build requires Windows SDK host; legacy Win32 C17 frozen per Decision #405).",
           "anchors": [
             {
               "file": "apps/desktop/windows-winui/State/ClavigerVaultStore.BulkAndImport.cs",
@@ -4255,7 +4265,11 @@
           "test_anchors": [
             {
               "file": "apps/desktop/windows-winui/Tests/ImportAndBulkTests.cs",
-              "symbol": "ParsesBulkMoveResultAndImportCommitSummary"
+              "symbol": "BulkSelectionHelperNormalizesAndRoundTripsIds"
+            },
+            {
+              "file": "core/spina-kernel/src/lib.rs",
+              "symbol": "spina_kernel_import_commit_and_bulk_move_folder_roundtrip"
             }
           ]
         },

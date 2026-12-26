@@ -819,11 +819,13 @@ public enum BulkMoveFeedback {
     }
 }
 
-/// In-memory nonce registry for intra-app drag-and-drop so item identifiers never leak to external drop targets.
+/// In-memory nonce registry for intra-app drag-and-drop bound to the active unlocked session
+/// so item identifiers never leak externally and stale tokens cannot resolve after lock or vault switch.
 @MainActor
 public final class BulkItemDragRegistry {
     public static let shared = BulkItemDragRegistry()
-    private var payloads = [UUID: [WorkspaceItemRef]]()
+    private var activeSessionID = UUID()
+    private var payloads = [UUID: (sessionID: UUID, refs: [WorkspaceItemRef])]()
 
     private init() {}
 
@@ -832,14 +834,21 @@ public final class BulkItemDragRegistry {
             payloads.removeAll(keepingCapacity: true)
         }
         let token = UUID()
-        payloads[token] = refs
+        payloads[token] = (sessionID: activeSessionID, refs: refs)
         return token.uuidString
     }
 
     public func consume(_ rawToken: String) -> [WorkspaceItemRef]? {
-        guard let token = UUID(uuidString: rawToken.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+        guard let token = UUID(uuidString: rawToken.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let entry = payloads.removeValue(forKey: token),
+              entry.sessionID == activeSessionID else {
             return nil
         }
-        return payloads.removeValue(forKey: token)
+        return entry.refs
+    }
+
+    public func invalidate() {
+        payloads.removeAll(keepingCapacity: false)
+        activeSessionID = UUID()
     }
 }

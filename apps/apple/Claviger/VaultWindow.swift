@@ -1687,19 +1687,25 @@ struct VaultWindow: View {
             return
         }
         let willMove = eval.movableItems.filter { $0.folderID != folderID }
-        guard !willMove.isEmpty, !model.isVaultStale(vaultID: eval.targetVaultID) else { return }
+        guard !willMove.isEmpty, !model.isVaultStale(vaultID: eval.targetVaultID) else {
+            if !items.isEmpty && !model.isVaultStale(vaultID: eval.targetVaultID) {
+                model.performBulkMove(refs: items.map(\.workspaceKey), to: folderID)
+            }
+            return
+        }
+        let allRefs = items.map(\.workspaceKey)
         if willMove.contains(where: \.reprompt) {
             bulkRepromptPassword = ""
             bulkRepromptError = nil
             bulkRepromptSubmitting = false
             bulkRepromptTarget = BulkRepromptTarget(
-                refs: willMove.map(\.workspaceKey),
+                refs: allRefs,
                 folderID: folderID,
                 count: willMove.count
             )
             return
         }
-        model.performBulkMove(refs: willMove.map(\.workspaceKey), to: folderID)
+        model.performBulkMove(refs: allRefs, to: folderID)
     }
 
     private var bulkSelectionActionBar: some View {

@@ -137,6 +137,9 @@ struct BulkMoveTests {
         #expect(BulkItemDragRegistry.shared.consume("not-a-uuid") == nil)
         #expect(BulkItemDragRegistry.shared.consume(token) == [ref])
         #expect(BulkItemDragRegistry.shared.consume(token) == nil)
+        let staleToken = BulkItemDragRegistry.shared.register([ref])
+        BulkItemDragRegistry.shared.invalidate()
+        #expect(BulkItemDragRegistry.shared.consume(staleToken) == nil)
     }
 
     @Test func appleSourceContractsEnforceNativeMultiSelectAndFolderPicker() throws {
@@ -248,7 +251,7 @@ struct BulkMoveTests {
         #expect(protOutcome.result.movedCount == 1)
         #expect(protOutcome.presentation.items.first { $0.id == protectedItem.id }?.folderID == folderA.id)
 
-        // Remove from folder clears folderId atomically
+        // Remove from folder clears folderId atomically — require every item exists and persist across reopen.
         let removeOutcome = try await session.bulkMoveFolder(
             [one.id, two.id, protectedItem.id],
             to: nil,
@@ -257,7 +260,17 @@ struct BulkMoveTests {
         #expect(removeOutcome.result.ok == true)
         #expect(removeOutcome.result.movedCount == 3)
         for itemID in [one.id, two.id, protectedItem.id] {
-            #expect(removeOutcome.presentation.items.first { $0.id == itemID }?.folderID == nil)
+            let found = try #require(removeOutcome.presentation.items.first { $0.id == itemID })
+            #expect(found.folderID == nil)
+        }
+
+        // Reopen vault from disk in a fresh VaultSession to verify durable persistence.
+        let reopenedSession = VaultSession(stateDirectory: dir.appendingPathComponent("state-reopen"))
+        let reopened = try await reopenedSession.openLocalVault(at: vaultFile, password: masterPassword)
+        #expect(reopened.items.count == 3)
+        for itemID in [one.id, two.id, protectedItem.id] {
+            let found = try #require(reopened.items.first { $0.id == itemID })
+            #expect(found.folderID == nil)
         }
     }
     #endif

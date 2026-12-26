@@ -267,6 +267,7 @@ public sealed partial class ClavigerVaultStore
         }
         finally
         {
+            RotateDragSessionToken();
             ClearClipboardIfOwned();
             SessionCleared?.Invoke();
         }

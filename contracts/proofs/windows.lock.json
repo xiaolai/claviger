@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "167bdeda2038301352d3e3a61311749ce049523389f0ae23bb17dde4082ee1f1",
+      "evidence_sha256": "e160e21e75c6511654f42437c7c799371cbc2734290aae496d9c97c9733a8c2e",
       "evidence_signature": "required|verified|apps/desktop/windows-winui/State/ClavigerVaultStore.BulkAndImport.cs#BulkMoveFolderAsync,apps/desktop/windows-winui/Views/VaultShellPage.xaml.cs#BulkMoveFlyout_Opening,core/spina-kernel/src/lib.rs#bulk_move_folder",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "ef290cc6aaf3cf4b0309ff9fc3f7dc670bd3a44e85d96338d359da9d9fdf4cb9"
+      "test_sha256": "729d7a937d1b09ed169197dff849c699f8085e4c806ab1ae1e4abb0fef54606c"
     },
     "I18N-22": {
       "evidence_sha256": "a29a94bdd042d2ad2a4ad6793ea301f163e0e6ec1cdedebdd34f21ababe14df3",
@@ -17,12 +17,12 @@
       "test_sha256": null
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "2f11cf3847f169488b63d431942fd243fe625483d1f62fe11397ecf39d5621de",
+      "evidence_sha256": "67846be650a2306085d36e829a468bee9950275527f3f1b694d96cae2b50778f",
       "evidence_signature": "required|verified|apps/desktop/windows-winui/State/ImportModels.cs#ImportPreviewResult,apps/desktop/windows-winui/Views/ImportFlowHelper.cs#ImportFlowHelper,apps/desktop/windows/main.c#claviger_desktop_import_preview,core/claviger-import/src/onepif.rs#parse_1pif,core/spina-kernel/src/lib.rs#import_commit",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "ab64e4a85f164a2448e1975b56b944f577d133d24a7b6b62f448114f84060a90"
+      "test_sha256": "aa194854c0f10e03ac93dec2858af0cac974023e6534e652ce5b04c6eab22846"
     },
     "IMPORT-1PUX": {
       "evidence_sha256": "397c590d8fd3ed7f8282c4114a6971024fe65103bdd5ed1e2dfdc3a3198ffa13",
@@ -89,7 +89,7 @@
       "test_sha256": null
     },
     "PASSKEY-ASSERT": {
-      "evidence_sha256": "cdcd6de0836a3954ad6bb5974605072f035f514de67b44c6db481c7fbd9c1c4a",
+      "evidence_sha256": "7659b8fe224592f6d5310ec9fa3f43ff3b9f8fb591a2b68f9697184a96a8011f",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_passkey_assert,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_assert",
       "obligation": "required",
       "result": "pass",
@@ -97,7 +97,7 @@
       "test_sha256": null
     },
     "PASSKEY-CREATE": {
-      "evidence_sha256": "d85de025d755fa57c97ccd52d191a893f0082f5af2357333ca8fec1a4a98a34a",
+      "evidence_sha256": "a03b85fc5282fb96ddd1199b51a830eae06ed295d00d37d8fc2d921ee07993f8",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_passkey_create,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_create",
       "obligation": "required",
       "result": "pass",
@@ -105,7 +105,7 @@
       "test_sha256": null
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": "f1ebb8bd558aa81d69090f92619d4ec83b221c130ce75a90dda8407a0f8afb87",
+      "evidence_sha256": "98f50e3598dee12a13f104af14d8bb1a819013dd363f01b2d5295455370ce2e9",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#set_detail_with_passkeys,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_summary",
       "obligation": "required",
       "result": "pass",

@@ -1988,6 +1988,7 @@ final class VaultModel {
         }
         #endif
         guard phase == .open || pending || syncing else { return }
+        BulkItemDragRegistry.shared.invalidate()
         let next: Phase = phase == .signedOut ? .signedOut : .locked
         resetPresentation(next: next)
         clearAutoFillIdentities()

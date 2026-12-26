@@ -164,6 +164,8 @@ public sealed partial class ClavigerVaultStore : ObservableObject
     public event Action? SessionCleared;
     public event Action? LocaleChanged;
     public event Action? FoldersChanged;
+    public string DragSessionToken { get; private set; } = Guid.NewGuid().ToString("N");
+    public void RotateDragSessionToken() => DragSessionToken = Guid.NewGuid().ToString("N");
     public IntPtr OwnerHwnd { get; set; }
     public Microsoft.UI.Dispatching.DispatcherQueue? UiDispatcher { get; set; }
 

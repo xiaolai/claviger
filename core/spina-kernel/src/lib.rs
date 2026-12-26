@@ -741,26 +741,33 @@ impl KernelState {
                     let s = el.as_str().ok_or((1, "ids must contain only strings".into()))?;
                     ids.push(s.to_string());
                 }
-                let folder_c = match cmd.get("folder_id") {
+                let target_folder = match cmd.get("folder_id") {
                     None | Some(Value::Null) => None,
                     Some(v) => {
                         let s = v.as_str().ok_or((1, "folder_id must be string or null".into()))?;
                         let trimmed = s.trim();
-                        if trimmed.is_empty() { None } else { Some(to_cstr(trimmed)?) }
+                        if trimmed.is_empty() { None } else { Some(trimmed) }
+                    }
+                };
+                // Never auto-supply cached unlock password for reprompt-protected items; require fresh user proof.
+                let user_proof: Option<Zeroizing<String>> = match cmd.get("password") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => {
+                        let s = v.as_str().ok_or((1, "password must be string or null".into()))?;
+                        if s.is_empty() { None } else { Some(Zeroizing::new(s.to_string())) }
                     }
                 };
                 let pw = self.session_password.as_ref().ok_or((5, "missing session password".into()))?;
-                let pw_c = to_cstr(pw.as_str())?;
                 let ids_json = serde_json::to_string(&ids).map_err(|_| (1, "failed encoding ids".into()))?;
-                let ids_c = to_cstr(&ids_json)?;
                 let mut result_ptr: *mut c_char = ptr::null_mut();
                 let mut status: c_int = 0;
                 let next = unsafe {
-                    desktop::claviger_desktop_bulk_move_folder(
+                    desktop::spina_bulk_move_folder(
                         self.vault,
-                        ids_c.as_ptr(),
-                        folder_c.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
-                        pw_c.as_ptr(),
+                        &ids_json,
+                        target_folder,
+                        pw.as_str(),
+                        user_proof.as_deref().map(String::as_str),
                         &mut result_ptr,
                         &mut status,
                     )
@@ -1097,7 +1104,8 @@ mod tests {
             b"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
 Work,0,login,Service A,,,0,https://a.example,alice,SynthPwA!1,\n\
 ,0,login,Service B,,,0,https://b.example,bob,SynthPwB!2,\n\
-,0,login,Service C,,,0,https://c.example,carol,SynthPwC!3,\n",
+,0,login,Service C,,,0,https://c.example,carol,SynthPwC!3,\n\
+,0,login,Protected D,,,1,https://d.example,dave,SynthPwD!4,\n",
         )
         .unwrap();
 
@@ -1124,7 +1132,7 @@ Work,0,login,Service A,,,0,https://a.example,alice,SynthPwA!1,\n\
             "format": "auto",
         }));
         assert_eq!(rc_prev, 0, "import_preview failed: {prev_res}");
-        assert_eq!(prev_res["preview"]["counts"]["total"], 3);
+        assert_eq!(prev_res["preview"]["counts"]["total"], 4);
 
         let (rc_imp, imp_res) = call_dispatch(handle, &json!({
             "op": "import_commit",
@@ -1133,38 +1141,67 @@ Work,0,login,Service A,,,0,https://a.example,alice,SynthPwA!1,\n\
             "skip_duplicates": true,
         }));
         assert_eq!(rc_imp, 0, "import_commit failed: {imp_res}");
-        assert_eq!(imp_res["summary"]["importedCount"], 3);
+        assert_eq!(imp_res["summary"]["importedCount"], 4);
         let items = imp_res["snapshot"]["items"].as_array().unwrap();
-        assert_eq!(items.len(), 3);
+        assert_eq!(items.len(), 4);
         let ids: Vec<String> = items.iter().map(|it| it["id"].as_str().unwrap().to_string()).collect();
         assert!(ids.iter().all(|id| !id.is_empty()));
+        let protected_id = items.iter().find(|it| it["title"] == "Protected D").unwrap()["id"].as_str().unwrap().to_string();
         let folder_id = imp_res["snapshot"]["folders"][0]["id"].as_str().unwrap().to_string();
 
         // Bad payload validation fails closed
         assert_ne!(call_dispatch(handle, &json!({ "op": "bulk_move_folder", "ids": "bad" })).0, 0);
         assert_ne!(call_dispatch(handle, &json!({ "op": "bulk_move_folder", "ids": ids, "folder_id": "missing-folder" })).0, 0);
 
-        // Move all 3 into Work folder (1 already in Work skipped)
+        // Without fresh user password proof, non-reprompt items move and Protected D fails closed with reprompt_required.
         let (rc_move, mv_res) = call_dispatch(handle, &json!({
             "op": "bulk_move_folder",
             "ids": ids,
             "folder_id": folder_id,
         }));
         assert_eq!(rc_move, 0, "bulk_move_folder failed: {mv_res}");
-        assert_eq!(mv_res["result"]["ok"], true);
+        assert_eq!(mv_res["result"]["ok"], false);
         assert_eq!(mv_res["result"]["moved_count"], 2);
         assert_eq!(mv_res["result"]["skipped_count"], 1);
-        assert_eq!(mv_res["result"]["failed_count"], 0);
-        assert!(mv_res["snapshot"]["items"].as_array().unwrap().iter().all(|it| it["folder"] == "Work"));
+        assert_eq!(mv_res["result"]["failed_count"], 1);
+        assert_eq!(mv_res["result"]["failed"][0]["id"], protected_id);
+        assert_eq!(mv_res["result"]["failed"][0]["code"], "reprompt_required");
+        assert_eq!(
+            mv_res["snapshot"]["items"].as_array().unwrap().iter().find(|it| it["id"] == protected_id).unwrap()["folder"],
+            ""
+        );
 
-        // Remove all 3 from folder (folder_id null)
+        // Wrong fresh password proof fails closed with ERR_COMMAND (3) and code 5 (Protected).
+        let (rc_wrong_pw, wrong_pw_res) = call_dispatch(handle, &json!({
+            "op": "bulk_move_folder",
+            "ids": [protected_id],
+            "folder_id": folder_id,
+            "password": "WrongPassword!999",
+        }));
+        assert_eq!(rc_wrong_pw, ffi::ERR_COMMAND);
+        assert_eq!(wrong_pw_res["code"], 5);
+
+        // Correct fresh password proof moves Protected D.
+        let (rc_rp_ok, rp_res) = call_dispatch(handle, &json!({
+            "op": "bulk_move_folder",
+            "ids": [protected_id],
+            "folder_id": folder_id,
+            "password": "SpinaBulkMaster!2026",
+        }));
+        assert_eq!(rc_rp_ok, 0, "bulk_move_folder reprompt failed: {rp_res}");
+        assert_eq!(rp_res["result"]["ok"], true);
+        assert_eq!(rp_res["result"]["moved_count"], 1);
+        assert!(rp_res["snapshot"]["items"].as_array().unwrap().iter().all(|it| it["folder"] == "Work"));
+
+        // Remove all 4 from folder (folder_id null) with fresh password proof
         let (rc_rm, rm_res) = call_dispatch(handle, &json!({
             "op": "bulk_move_folder",
             "ids": ids,
             "folder_id": Value::Null,
+            "password": "SpinaBulkMaster!2026",
         }));
         assert_eq!(rc_rm, 0, "bulk remove failed: {rm_res}");
-        assert_eq!(rm_res["result"]["moved_count"], 3);
+        assert_eq!(rm_res["result"]["moved_count"], 4);
         assert!(rm_res["snapshot"]["items"].as_array().unwrap().iter().all(|it| it["folder"] == ""));
 
         unsafe { ffi::spina_kernel_close(handle) };

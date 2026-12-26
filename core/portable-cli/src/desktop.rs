@@ -482,8 +482,9 @@ pub unsafe extern "C" fn claviger_desktop_bulk_move_folder(
             .enable_all()
             .build()
             .map_err(|_| Failure::Network)?;
-        let (updated, move_result) =
-            runtime.block_on(vault.change_desktop_bulk_move_folder(&ids, target_folder, password))?;
+        let (updated, move_result) = runtime.block_on(
+            vault.change_desktop_bulk_move_folder(&ids, target_folder, password, true),
+        )?;
         let move_json = serde_json::to_string(&move_result).map_err(|_| Failure::Schema)?;
         Ok((updated, move_json))
     }));
@@ -2084,6 +2085,63 @@ pub unsafe extern "C" fn claviger_desktop_pin_open(
         key_out.copy_from_slice(plain);
         1
     })
+}
+
+/// Spina-kernel bulk move wrapper enforcing fresh reprompt verification:
+/// - `user_proof == None`: allows moving non-reprompt active personal items; reprompt items fail with `reprompt_required`.
+/// - `user_proof == Some(pw)`: verifies `pw` against the vault verifier (wrong password fails closed with status 5).
+#[cfg(feature = "edit")]
+pub unsafe fn spina_bulk_move_folder(
+    vault: *const ConnectedVault,
+    ids_json: &str,
+    folder_id: Option<&str>,
+    session_password: &str,
+    user_proof: Option<&str>,
+    result_json_out: *mut *mut c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if !result_json_out.is_null() {
+        unsafe { *result_json_out = ptr::null_mut() };
+    }
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let ids: Vec<String> = serde_json::from_str(ids_json).map_err(|_| Failure::Input)?;
+        let target_folder = folder_id.map(str::trim).filter(|s| !s.is_empty());
+        let allow_reprompt = match user_proof.filter(|s| !s.is_empty()) {
+            Some(pw) => {
+                if !vault.verify_mutation_proof(pw) {
+                    return Err(Failure::Protected);
+                }
+                true
+            }
+            None => false,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        let (updated, move_result) = runtime.block_on(vault.change_desktop_bulk_move_folder(
+            &ids,
+            target_folder,
+            session_password,
+            allow_reprompt,
+        ))?;
+        let move_json = serde_json::to_string(&move_result).map_err(|_| Failure::Schema)?;
+        Ok((updated, move_json))
+    }));
+    match result {
+        Ok(Ok((updated, move_json))) => {
+            if !result_json_out.is_null() {
+                unsafe { *result_json_out = text(move_json) };
+            }
+            publish(Ok(Ok(updated)), result_status)
+        }
+        Ok(Err(err)) => publish(Ok(Err(err)), result_status),
+        Err(panic_payload) => publish(Err(panic_payload), result_status),
+    }
 }
 
 /// Strictly non-secret item metadata extracted directly from structured vault fields

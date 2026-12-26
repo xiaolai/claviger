@@ -1937,7 +1937,7 @@ private fun VaultListPane(
                                 ) {
                                     Icon(
                                         Icons.Outlined.Checklist,
-                                        contentDescription = stringResource(R.string.bulk_select_all),
+                                        contentDescription = "Select items",
                                     )
                                 }
                             }
@@ -2024,7 +2024,7 @@ private fun VaultListPane(
                             ) {
                                 Icon(
                                     Icons.Outlined.Checklist,
-                                    contentDescription = stringResource(R.string.bulk_select_all),
+                                    contentDescription = "Select items",
                                 )
                             }
                         }

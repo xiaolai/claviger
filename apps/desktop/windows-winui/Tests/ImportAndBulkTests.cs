@@ -124,5 +124,31 @@ public sealed class ImportAndBulkTests
         Assert.Equal(normalized, BulkSelectionHelper.DeserializeIds(payload));
         Assert.Empty(BulkSelectionHelper.DeserializeIds("not-json"));
         Assert.Empty(BulkSelectionHelper.DeserializeIds(""));
+
+        // Session-scoped drag payloads reject cross-session drops and bare arrays.
+        string sessionScoped = BulkSelectionHelper.SerializeIdsForSession(raw, "sess-1");
+        Assert.Equal(normalized, BulkSelectionHelper.DeserializeIdsForSession(sessionScoped, "sess-1"));
+        Assert.Empty(BulkSelectionHelper.DeserializeIdsForSession(sessionScoped, "sess-2"));
+        Assert.Empty(BulkSelectionHelper.DeserializeIdsForSession(payload, "sess-1"));
+    }
+
+    [Fact]
+    public void BulkMoveResultParsesNeedsSyncFlag()
+    {
+        var parsed = BulkMoveResult.FromJson(JsonNode.Parse("""
+            {
+              "ok": false,
+              "moved_count": 1,
+              "skipped_count": 0,
+              "failed_count": 1,
+              "needs_sync": true,
+              "moved_ids": ["m1"],
+              "skipped_ids": []
+            }
+            """) as JsonObject);
+        Assert.False(parsed.Ok);
+        Assert.True(parsed.NeedsSync);
+        Assert.Equal(1, parsed.MovedCount);
+        Assert.Equal(1, parsed.FailedCount);
     }
 }

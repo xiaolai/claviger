@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "9c2d9eb52e2c6c6098c14ddb780cca02f754469267c7e1d87ab8f0c9e2a01fe1",
+      "evidence_sha256": "dc19a491df71da9f5d49f5d0e1c9c2a9bc88bde15a696a721fc7bd6def49962e",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#bulk_move_folder,core/portable-cli/src/desktop.rs#claviger_desktop_bulk_move_folder,core/portable-cli/src/local_vault.rs#local_bulk_move_folder,core/spina-kernel/src/lib.rs#bulk_move_folder",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "89e693ec68d912ff5b377949a0a9f5e0cf9fe0fec3361bb91f55f3ddcf78d4cb"
+      "test_sha256": "15948dea096f7da2a7b94c6ca2718ca9f4d6a3ad701919e5502b7ef996399c40"
     },
     "I18N-22": {
       "evidence_sha256": null,
@@ -73,7 +73,7 @@
       "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "a162ee6ff766b9145600088cb3ef22f2bfecb25cb9c8c1ac974388785a2d78be",
+      "evidence_sha256": "3df107eab84f925bd815e90c4649bd70e74da33351b9671e7d92ceeb647918e2",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#generate_totp,core/portable-cli/src/desktop.rs#claviger_desktop_code",
       "obligation": "required",
       "result": "pass",
@@ -81,7 +81,7 @@
       "test_sha256": "c93466cbdf397c461d24582c9f442ed5bf666422e4e1c8397765177864dd1b75"
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "ba3e8950b3f3eebf8d03578dc1fb743237ea1323befee67efe35aced397493bc",
+      "evidence_sha256": "c5a86a95d5503803d5487a2882fccaab25ca4207dacdb2ed62c93e44e7df8704",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#empty_trash,core/portable-cli/src/desktop.rs#claviger_desktop_change_lifecycle",
       "obligation": "required",
       "result": "pass",
@@ -209,7 +209,7 @@
       "test_sha256": null
     },
     "VAULT-LOCAL": {
-      "evidence_sha256": "95e493eb0642e644078d56f660546a87d356300b51038f8cec91f241cfddf93d",
+      "evidence_sha256": "c9c7cf271efbb64d5e22f5e7a52164ea7985f6a245e55d6c6159199cd42783fc",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#create_local_vault",
       "obligation": "required",
       "result": "pass",

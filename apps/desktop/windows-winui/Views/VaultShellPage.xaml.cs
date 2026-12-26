@@ -552,7 +552,12 @@ public sealed partial class VaultShellPage : UserControl
             return;
         }
         e.Data.RequestedOperation = DataPackageOperation.Move;
-        e.Data.SetData(BulkSelectionHelper.DragCipherIdsFormat, BulkSelectionHelper.SerializeIds(ids));
+        if (_store is null)
+        {
+            e.Cancel = true;
+            return;
+        }
+        e.Data.SetData(BulkSelectionHelper.DragCipherIdsFormat, BulkSelectionHelper.SerializeIdsForSession(ids, _store.DragSessionToken));
     }
 
     private void FolderNavItem_DragOver(object sender, DragEventArgs e)
@@ -597,7 +602,7 @@ public sealed partial class VaultShellPage : UserControl
         {
             return;
         }
-        var ids = BulkSelectionHelper.DeserializeIds(rawPayload);
+        var ids = BulkSelectionHelper.DeserializeIdsForSession(rawPayload, _store.DragSessionToken);
         if (ids.Count == 0) return;
         bool ok = await _store.BulkMoveFolderAsync(ids, folder.Id);
         if (ok)

@@ -3234,13 +3234,18 @@ public actor VaultSession {
             )
             try checked(operation)
             finish(operation)
-            if result.movedCount > 0 {
+            do {
+                // Always refresh local vault presentation even on 0-move no-ops so concurrent disk edits surface.
                 let refreshed = try await sync()
                 _ok = true
                 return BulkMoveOutcome(result: result, presentation: refreshed)
+            } catch PilotError.reauthenticate {
+                throw PilotError.reauthenticate
+            } catch {
+                try checked(operation)
+                _ok = true
+                return BulkMoveOutcome(result: result, presentation: try presentation(), needsSync: true)
             }
-            _ok = true
-            return BulkMoveOutcome(result: result, presentation: try presentation())
         }
 
         // Remote Vaultwarden (or injected test transport): bounded per-item revision-safe runner.
@@ -3318,6 +3323,44 @@ public actor VaultSession {
                 throw PilotError.reauthenticate
             }
 
+            // Revalidate ownership, lifecycle, edit permission, target folder, and reprompt against the FRESH snapshot.
+            if let freshRecord = try? base.record() {
+                func nonEmptyString(_ raw: Any?) -> Bool {
+                    guard let s = raw as? String else { return false }
+                    return !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+                let freshOrg = nonEmptyString(freshRecord["organizationId"] ?? freshRecord["OrganizationId"])
+                let freshCols = ((freshRecord["collectionIds"] ?? freshRecord["CollectionIds"]) as? [Any])?.isEmpty == false
+                let freshArchived = nonEmptyString(freshRecord["archivedDate"] ?? freshRecord["ArchivedDate"])
+                let freshDeleted = nonEmptyString(freshRecord["deletedDate"] ?? freshRecord["DeletedDate"])
+                if freshOrg || freshCols || freshArchived || freshDeleted {
+                    skippedIDs.append(key)
+                    continue
+                }
+                if let editFlag = (freshRecord["edit"] ?? freshRecord["Edit"]) as? Bool, !editFlag {
+                    failed.append(BulkMoveFailure(id: key, code: "edit_unsupported"))
+                    continue
+                }
+                let freshFolderRaw = (freshRecord["folderId"] ?? freshRecord["FolderId"]) as? String
+                let freshFolderNorm = freshFolderRaw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                if (freshFolderNorm?.isEmpty == false ? freshFolderNorm : nil) == targetFolderString {
+                    skippedIDs.append(key)
+                    continue
+                }
+                let freshReprompt: Bool
+                if let b = (freshRecord["reprompt"] ?? freshRecord["Reprompt"]) as? Bool {
+                    freshReprompt = b
+                } else if let n = (freshRecord["reprompt"] ?? freshRecord["Reprompt"]) as? NSNumber {
+                    freshReprompt = n.intValue != 0
+                } else {
+                    freshReprompt = false
+                }
+                if freshReprompt && !allowReprompt {
+                    failed.append(BulkMoveFailure(id: key, code: "reprompt_required"))
+                    continue
+                }
+            }
+
             let encrypted: ConditionalItemEditChange
             do {
                 encrypted = try NativeSDK.encryptEdit(.folder(folderID), snapshot: base, key: active.key)
@@ -3389,14 +3432,28 @@ public actor VaultSession {
                     failed.append(BulkMoveFailure(id: key, code: "invalid_item"))
                     continue
                 }
-                let status: Int
+                func folderMatchesTarget(_ record: [String: Any]) -> Bool {
+                    let raw = (record["folderId"] ?? record["FolderId"]) as? String
+                    let norm = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                    return (norm?.isEmpty == false ? norm : nil) == targetFolderString
+                }
+                let putOutcome: (Data, Int)
                 do {
-                    (_, status) = try await transport.send(.putStandardCipher(id, body), token: token, allowItemEdit: true)
+                    putOutcome = try await transport.send(.putStandardCipher(id, body), token: token, allowItemEdit: true)
                 } catch {
-                    failed.append(BulkMoveFailure(id: key, code: "network"))
+                    try checked(operation)
+                    // Reconcile uncertain standard PUT via GET without retrying the mutation.
+                    if let reconciled = try? await readStandardCipher(id, using: transport, token: token, keyID: expectedKeyID),
+                       let rec = try? reconciled.record(),
+                       folderMatchesTarget(rec) {
+                        movedIDs.append(key)
+                    } else {
+                        failed.append(BulkMoveFailure(id: key, code: "edit_uncertain"))
+                    }
                     continue
                 }
                 try checked(operation)
+                let (respData, status) = putOutcome
                 if let error = Self.standardCipherPutError(forStatus: status) {
                     if error == .reauthenticate {
                         if !movedIDs.isEmpty && revision == operation {
@@ -3414,7 +3471,12 @@ public actor VaultSession {
                     failed.append(BulkMoveFailure(id: key, code: code))
                     continue
                 }
-                movedIDs.append(key)
+                if let saved = (try? JSONSerialization.jsonObject(with: respData)) as? [String: Any],
+                   folderMatchesTarget(saved) {
+                    movedIDs.append(key)
+                } else {
+                    failed.append(BulkMoveFailure(id: key, code: "edit_uncertain"))
+                }
             }
         }
 

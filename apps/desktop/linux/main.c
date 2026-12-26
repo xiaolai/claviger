@@ -1464,20 +1464,22 @@ static void sync_finished(GObject *source, GAsyncResult *result, gpointer data) 
                 "The vault session ended. Sign in again.");
         }
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-        else if (sync->action || sync->edit_field) {
-            const char *message = "Could not change the item.";
+        else if (sync->action || sync->edit_field || sync->bulk_move) {
+            const char *message = sync->bulk_move ? "Could not move selected items." : "Could not change the item.";
             switch (sync->status) {
                 case 5: message = "Enter the master password to confirm this change."; break;
-                case 1: message = "Enter a shorter title or note."; break;
+                case 1: message = sync->bulk_move ? "Select valid items and a valid folder." : "Enter a shorter title or note."; break;
                 case LIFECYCLE_UNAVAILABLE:
-                    message = sync->edit_field ? "This item or server does not support editing." :
-                                                "This item or server does not support lifecycle changes.";
+                    message = sync->bulk_move ? "Bulk move is unavailable for these items or server." :
+                              sync->edit_field ? "This item or server does not support editing." :
+                                                 "This item or server does not support lifecycle changes.";
                     break;
                 case LIFECYCLE_CONFLICT: message = "The item changed. Sync the vault before trying again."; break;
                 case LIFECYCLE_UNCERTAIN: message = "The result is uncertain. Sync the vault before trying again."; break;
                 case LIFECYCLE_SYNC_NEEDED:
-                    message = sync->edit_field ? "Item saved. Sync the vault to refresh this view." :
-                                                "Item moved. Sync the vault to refresh this view.";
+                    message = sync->bulk_move ? "Items moved. Sync the vault to refresh this view." :
+                              sync->edit_field ? "Item saved. Sync the vault to refresh this view." :
+                                                 "Item moved. Sync the vault to refresh this view.";
                     break;
             }
             if (sync->status >= LIFECYCLE_CONFLICT) app->writes_need_sync = TRUE;
@@ -1513,9 +1515,19 @@ static void sync_finished(GObject *source, GAsyncResult *result, gpointer data) 
         int moved = sync->bulk_result_json ? gtk_json_extract_int(sync->bulk_result_json, "moved_count") : 0;
         int skipped = sync->bulk_result_json ? gtk_json_extract_int(sync->bulk_result_json, "skipped_count") : 0;
         int failed = sync->bulk_result_json ? gtk_json_extract_int(sync->bulk_result_json, "failed_count") : 0;
+        gboolean needs_sync = sync->bulk_result_json &&
+            strstr(sync->bulk_result_json, "\"needs_sync\":true") != NULL;
+        if (needs_sync) {
+            app->writes_need_sync = TRUE;
+        }
         char *msg = (skipped == 0 && failed == 0)
             ? g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVED_RESULT_FMT), moved)
             : g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVED_PARTIAL_FMT), moved, skipped, failed);
+        if (needs_sync) {
+            char *with_sync = g_strdup_printf("%s · Sync required.", msg);
+            g_free(msg);
+            msg = with_sync;
+        }
         gtk_label_set_text(GTK_LABEL(app->status), msg);
         g_free(msg);
     } else if (sync->empty_trash) {
@@ -4520,6 +4532,13 @@ static void update_bulk_bar(App *app) {
         gtk_widget_set_visible(app->bulk_bar, FALSE);
         return;
     }
+    size_t movable_count = 0;
+    char *ids_json = collect_selected_item_ids_json(app, &movable_count);
+    g_free(ids_json);
+    if (movable_count == 0) {
+        gtk_widget_set_visible(app->bulk_bar, FALSE);
+        return;
+    }
     GList *selected = gtk_list_box_get_selected_rows(GTK_LIST_BOX(app->rows));
     guint n = g_list_length(selected);
     g_list_free(selected);
@@ -4727,6 +4746,10 @@ static void on_bulk_proof_submit(GtkWidget *btn, gpointer data) {
 static void request_bulk_move(App *app, const char *ids_json, const char *folder_id) {
     if (!app || !app->vault || app->offline || app->pending || !ids_json || !ids_json[0]) return;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    if (app->writes_need_sync) {
+        gtk_label_set_text(GTK_LABEL(app->status), "Sync the vault before moving items.");
+        return;
+    }
     char *proof = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
     gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
     if (proof && proof[0]) {
@@ -4838,6 +4861,7 @@ static void on_row_right_click(GtkGestureClick *gesture, int n_press, double x, 
         gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
         gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
         app->bulk_syncing = FALSE;
+        clear_edit(app);
         update_bulk_bar(app);
         describe(app);
     }
@@ -4860,7 +4884,9 @@ static GdkContentProvider *on_row_drag_prepare(GtkDragSource *source, double x, 
         gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
         gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
         app->bulk_syncing = FALSE;
+        clear_edit(app);
         update_bulk_bar(app);
+        describe(app);
     }
     size_t count = 0;
     char *ids_json = collect_selected_item_ids_json(app, &count);
@@ -4946,31 +4972,60 @@ typedef struct {
     App *app;
     GdkDrop *drop;
     char *folder_id;
-    gchar buf[65536];
+    GByteArray *accum;
+    gchar chunk[65536];
 } FolderDropReadCtx;
+
+static const size_t CLAVIGER_MAX_DROP_JSON_BYTES = 4u * 1024u * 1024u;
+
+static void finish_folder_drop_ctx(FolderDropReadCtx *rctx) {
+    if (rctx->accum) g_byte_array_unref(rctx->accum);
+    g_object_unref(rctx->drop);
+    g_free(rctx->folder_id);
+    g_free(rctx);
+}
 
 static void on_folder_drop_stream_read(GObject *source, GAsyncResult *res, gpointer data) {
     FolderDropReadCtx *rctx = data;
     GInputStream *stream = G_INPUT_STREAM(source);
     GError *err = NULL;
     gssize n = g_input_stream_read_finish(stream, res, &err);
-    if (err) g_error_free(err);
+    if (err) {
+        g_error_free(err);
+        g_input_stream_close(stream, NULL, NULL);
+        g_object_unref(stream);
+        gdk_drop_finish(rctx->drop, 0);
+        finish_folder_drop_ctx(rctx);
+        return;
+    }
+    if (n > 0) {
+        if ((size_t)rctx->accum->len + (size_t)n > CLAVIGER_MAX_DROP_JSON_BYTES) {
+            g_input_stream_close(stream, NULL, NULL);
+            g_object_unref(stream);
+            gdk_drop_finish(rctx->drop, 0);
+            finish_folder_drop_ctx(rctx);
+            return;
+        }
+        g_byte_array_append(rctx->accum, (const guint8 *)rctx->chunk, (guint)n);
+        g_input_stream_read_async(stream, rctx->chunk, sizeof(rctx->chunk), G_PRIORITY_DEFAULT, NULL,
+                                  on_folder_drop_stream_read, rctx);
+        return;
+    }
     g_input_stream_close(stream, NULL, NULL);
     g_object_unref(stream);
 
-    if (n > 0 && (size_t)n < sizeof(rctx->buf)) {
-        rctx->buf[n] = '\0';
+    guint8 nul = 0;
+    g_byte_array_append(rctx->accum, &nul, 1);
+    const char *payload = (const char *)rctx->accum->data;
+    // Enforce same-instance single-vault ownership: reject drops that do not match this window's active drag payload.
+    if (rctx->accum->len > 1 && rctx->app->drag_ids_json && rctx->app->drag_ids_json[0] &&
+        strcmp(payload, rctx->app->drag_ids_json) == 0) {
         gdk_drop_finish(rctx->drop, GDK_ACTION_MOVE);
-        request_bulk_move(rctx->app, rctx->buf, rctx->folder_id);
-    } else if (rctx->app->drag_ids_json && rctx->app->drag_ids_json[0]) {
-        gdk_drop_finish(rctx->drop, GDK_ACTION_MOVE);
-        request_bulk_move(rctx->app, rctx->app->drag_ids_json, rctx->folder_id);
+        request_bulk_move(rctx->app, payload, rctx->folder_id);
     } else {
         gdk_drop_finish(rctx->drop, 0);
     }
-    g_object_unref(rctx->drop);
-    g_free(rctx->folder_id);
-    g_free(rctx);
+    finish_folder_drop_ctx(rctx);
 }
 
 static void on_folder_drop_ready(GObject *source, GAsyncResult *res, gpointer data) {
@@ -4980,18 +5035,12 @@ static void on_folder_drop_ready(GObject *source, GAsyncResult *res, gpointer da
     GInputStream *stream = gdk_drop_read_finish(GDK_DROP(source), res, &mime, &err);
     if (err) g_error_free(err);
     if (!stream) {
-        if (rctx->app->drag_ids_json && rctx->app->drag_ids_json[0]) {
-            gdk_drop_finish(rctx->drop, GDK_ACTION_MOVE);
-            request_bulk_move(rctx->app, rctx->app->drag_ids_json, rctx->folder_id);
-        } else {
-            gdk_drop_finish(rctx->drop, 0);
-        }
-        g_object_unref(rctx->drop);
-        g_free(rctx->folder_id);
-        g_free(rctx);
+        gdk_drop_finish(rctx->drop, 0);
+        finish_folder_drop_ctx(rctx);
         return;
     }
-    g_input_stream_read_async(stream, rctx->buf, sizeof(rctx->buf) - 1, G_PRIORITY_DEFAULT, NULL,
+    rctx->accum = g_byte_array_new();
+    g_input_stream_read_async(stream, rctx->chunk, sizeof(rctx->chunk), G_PRIORITY_DEFAULT, NULL,
                               on_folder_drop_stream_read, rctx);
 }
 
@@ -5052,8 +5101,8 @@ static void refresh_folder_nav(App *app, const ClavigerDesktopVault *next) {
                               click_ctx, free_folder_nav_ctx, 0);
 
         GdkContentFormats *formats = gdk_content_formats_new(mimes, 1);
+        /* gtk_drop_target_async_new takes ownership of formats; do NOT unref it. */
         GtkDropTargetAsync *drop = gtk_drop_target_async_new(formats, GDK_ACTION_MOVE);
-        gdk_content_formats_unref(formats);
         FolderNavCtx *drop_ctx = g_new0(FolderNavCtx, 1);
         drop_ctx->app = app;
         drop_ctx->folder_index = i;
@@ -5197,8 +5246,13 @@ static int claviger_linux_test_1pif_and_warnings(void) {
     for (size_t wi = 0; wi < warn_shown; ++wi) {
         printf("  warning[%zu]: %s\n", wi, warnings[wi]);
     }
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     printf("PASS: Linux IMPORT-1PIF preview warnings (%zu), commit (%d items), item_id, and bulk_move_folder verified.\n",
            warn_total, imported);
+#else
+    printf("PASS: Linux IMPORT-1PIF preview warnings (%zu), commit (%d items), and item_id verified (bulk_move_folder skipped in read-only build).\n",
+           warn_total, imported);
+#endif
     rc = 0;
 
 cleanup:

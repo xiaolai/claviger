@@ -36,6 +36,11 @@ struct Snapshot {
     edit_receipt: bool,
 }
 
+enum ReadOutcome {
+    Ready(Snapshot),
+    Unsupported,
+}
+
 pub(super) struct Access {
     endpoint: Endpoint,
     authorization: Zeroizing<String>,
@@ -173,20 +178,27 @@ impl Access {
         })
     }
 
-    async fn read(&self) -> Result<Snapshot, Failure> {
+    async fn read_or_unsupported(&self) -> Result<ReadOutcome, Failure> {
         let response = self
             .request(Method::GET)
             .send()
             .await
             .map_err(|_| Failure::Network)?;
         match response.status() {
-            StatusCode::OK => self.parse(response).await,
+            StatusCode::OK => self.parse(response).await.map(ReadOutcome::Ready),
             StatusCode::UNAUTHORIZED => Err(Failure::Credentials),
-            StatusCode::FORBIDDEN
-            | StatusCode::NOT_FOUND
+            StatusCode::NOT_FOUND
             | StatusCode::METHOD_NOT_ALLOWED
-            | StatusCode::NOT_IMPLEMENTED => Err(Failure::EditUnavailable),
+            | StatusCode::NOT_IMPLEMENTED => Ok(ReadOutcome::Unsupported),
+            StatusCode::FORBIDDEN => Err(Failure::EditUnavailable),
             _ => Err(Failure::Network),
+        }
+    }
+
+    async fn read(&self) -> Result<Snapshot, Failure> {
+        match self.read_or_unsupported().await? {
+            ReadOutcome::Ready(s) => Ok(s),
+            ReadOutcome::Unsupported => Err(Failure::EditUnavailable),
         }
     }
 
@@ -543,17 +555,26 @@ impl ConnectedVault {
             .map_err(|_| Failure::LifecycleSyncNeeded)
     }
 
+    pub(crate) fn verify_mutation_proof(&self, proof: &str) -> bool {
+        self.authorize_mutation(Some(proof)).is_ok()
+    }
+
     pub(crate) async fn change_desktop_bulk_move_folder(
         &self,
         ids: &[String],
         folder_id: Option<&str>,
         proof: &str,
+        allow_reprompt: bool,
     ) -> Result<(Self, crate::local_vault::BulkMoveResult), Failure> {
         use crate::local_vault::{BulkMoveFailure, BulkMoveResult};
+        use claviger_native_sdk::claviger_policy::{
+            StandardCipherPutOptions, StandardCipherPutStatusKind,
+            build_standard_cipher_put_payload, classify_standard_cipher_put_status,
+        };
         if let Some(ctx) = self.local_context.as_ref() {
             self.authorize_mutation(Some(proof))?;
             let (projection, verifier, next_ctx, result) =
-                crate::local_vault::local_bulk_move_folder(ctx, ids, folder_id, true)?;
+                crate::local_vault::local_bulk_move_folder(ctx, ids, folder_id, allow_reprompt)?;
             return Ok((Self::from_local_parts(projection, verifier, next_ctx), result));
         }
         use std::sync::atomic::Ordering;
@@ -602,12 +623,38 @@ impl ConnectedVault {
             None => EditChange::RemoveFolder,
         };
 
+        let is_cipher_reprompt = |cipher: &Value| -> bool {
+            match field(cipher, "reprompt").ok() {
+                Some(Value::Bool(b)) => *b,
+                Some(Value::Number(n)) => n.as_u64().unwrap_or(0) != 0,
+                _ => false,
+            }
+        };
+        let is_cipher_inactive_or_shared = |cipher: &Value| -> bool {
+            let is_inactive = field(cipher, "archivedDate").is_ok_and(|v| !v.is_null() && v.as_str() != Some(""))
+                || field(cipher, "deletedDate").is_ok_and(|v| !v.is_null() && v.as_str() != Some(""));
+            let has_org = field(cipher, "organizationId").is_ok_and(|v| !v.is_null() && v.as_str() != Some(""));
+            let has_col = field(cipher, "collectionIds")
+                .ok()
+                .and_then(Value::as_array)
+                .is_some_and(|cols| !cols.is_empty());
+            is_inactive || has_org || has_col
+        };
+        let folder_matches_target = |cipher: &Value| -> bool {
+            let cur = field(cipher, "folderId")
+                .ok()
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty());
+            cur == target_folder
+        };
+
         let auth = session.tokens.lock().await.access.clone();
         let mut seen: HashSet<String> = HashSet::new();
         let mut moved_ids: Vec<String> = Vec::new();
         let mut skipped_ids: Vec<String> = Vec::new();
         let mut failed: Vec<BulkMoveFailure> = Vec::new();
         let mut auth_revoked = false;
+        let mut use_standard_api = false;
 
         for raw_id in ids {
             let id = raw_id.trim();
@@ -627,18 +674,10 @@ impl ConnectedVault {
                 continue;
             };
 
-            let is_inactive = field(original, "archivedDate").is_ok_and(|v| !v.is_null())
-                || field(original, "deletedDate").is_ok_and(|v| !v.is_null());
-            let has_org = field(original, "organizationId").is_ok_and(|v| !v.is_null());
-            let has_col = field(original, "collectionIds")
-                .ok()
-                .and_then(Value::as_array)
-                .is_some_and(|cols| !cols.is_empty());
-            if is_inactive || has_org || has_col {
+            if is_cipher_inactive_or_shared(original) {
                 skipped_ids.push(id.to_owned());
                 continue;
             }
-
             if !editable(original).unwrap_or(false) {
                 failed.push(BulkMoveFailure {
                     id: id.to_owned(),
@@ -646,13 +685,15 @@ impl ConnectedVault {
                 });
                 continue;
             }
-
-            let current_folder = field(original, "folderId")
-                .ok()
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
-            if current_folder == target_folder {
+            if folder_matches_target(original) {
                 skipped_ids.push(id.to_owned());
+                continue;
+            }
+            if is_cipher_reprompt(original) && !allow_reprompt {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "reprompt_required".to_owned(),
+                });
                 continue;
             }
 
@@ -668,26 +709,152 @@ impl ConnectedVault {
                 continue;
             }
 
-            let access = match Access::with_folders(
-                session.endpoint.clone(),
-                auth.clone(),
-                session.vault_key.clone(),
-                session.user_key_id.clone(),
-                folders,
-                uuid,
-            ) {
-                Ok(a) => a,
-                Err(_) => {
+            let conditional_snapshot = if !use_standard_api {
+                let access = match Access::with_folders(
+                    session.endpoint.clone(),
+                    auth.clone(),
+                    session.vault_key.clone(),
+                    session.user_key_id.clone(),
+                    folders,
+                    uuid,
+                ) {
+                    Ok(a) => a,
+                    Err(_) => {
+                        failed.push(BulkMoveFailure {
+                            id: id.to_owned(),
+                            code: "edit_unavailable".to_owned(),
+                        });
+                        continue;
+                    }
+                };
+                match access.read_or_unsupported().await {
+                    Ok(ReadOutcome::Ready(s)) => Some((access, s)),
+                    Ok(ReadOutcome::Unsupported) => {
+                        use_standard_api = true;
+                        None
+                    }
+                    Err(Failure::Credentials) => {
+                        auth_revoked = true;
+                        failed.push(BulkMoveFailure {
+                            id: id.to_owned(),
+                            code: "unauthorized".to_owned(),
+                        });
+                        continue;
+                    }
+                    Err(Failure::EditUnavailable) => {
+                        failed.push(BulkMoveFailure {
+                            id: id.to_owned(),
+                            code: "edit_unavailable".to_owned(),
+                        });
+                        continue;
+                    }
+                    Err(_) => {
+                        failed.push(BulkMoveFailure {
+                            id: id.to_owned(),
+                            code: "network".to_owned(),
+                        });
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+
+            if let Some((access, snapshot)) = conditional_snapshot {
+                // Revalidate eligibility, ownership, and reprompt against the FRESH snapshot.
+                if is_cipher_inactive_or_shared(&snapshot.cipher) {
+                    skipped_ids.push(id.to_owned());
+                    continue;
+                }
+                if !editable(&snapshot.cipher).unwrap_or(false) {
                     failed.push(BulkMoveFailure {
                         id: id.to_owned(),
                         code: "edit_unavailable".to_owned(),
                     });
                     continue;
                 }
-            };
-            let snapshot = match access.read().await {
-                Ok(s) => s,
-                Err(Failure::Credentials) => {
+                if folder_matches_target(&snapshot.cipher) {
+                    skipped_ids.push(id.to_owned());
+                    continue;
+                }
+                if is_cipher_reprompt(&snapshot.cipher) && !allow_reprompt {
+                    failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "reprompt_required".to_owned(),
+                    });
+                    continue;
+                }
+                let mut conflict = false;
+                for key in [
+                    "revisionDate",
+                    "name",
+                    "notes",
+                    "key",
+                    "folderId",
+                    "favorite",
+                ] {
+                    if field(original, key).ok() != field(&snapshot.cipher, key).ok() {
+                        conflict = true;
+                        break;
+                    }
+                }
+                if conflict {
+                    failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "revision_conflict".to_owned(),
+                    });
+                    continue;
+                }
+
+                match access.apply(snapshot, &change, allowed).await {
+                    Ok(_) => moved_ids.push(id.to_owned()),
+                    Err(Failure::EditConflict) => failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "revision_conflict".to_owned(),
+                    }),
+                    Err(Failure::EditUnavailable) => failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "edit_unavailable".to_owned(),
+                    }),
+                    Err(Failure::Credentials) => {
+                        auth_revoked = true;
+                        failed.push(BulkMoveFailure {
+                            id: id.to_owned(),
+                            code: "unauthorized".to_owned(),
+                        });
+                    }
+                    Err(Failure::EditUncertain) => failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "edit_uncertain".to_owned(),
+                    }),
+                    Err(_) => failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "network".to_owned(),
+                    }),
+                }
+                continue;
+            }
+
+            // Standard Vaultwarden/Bitwarden fallback: GET /api/ciphers/{id} -> revalidate -> PUT /api/ciphers/{id}.
+            let route = format!("/api/ciphers/{uuid}");
+            let get_resp = session
+                .endpoint
+                .common(session.endpoint.client.get(session.endpoint.url(&route)))
+                .bearer_auth(auth.as_str())
+                .send()
+                .await;
+            let fresh_cipher = match get_resp {
+                Ok(r) if r.status() == StatusCode::OK => match body(r).await {
+                    Ok(v) => v,
+                    Err(_) => {
+                        failed.push(BulkMoveFailure {
+                            id: id.to_owned(),
+                            code: "invalid_item".to_owned(),
+                        });
+                        continue;
+                    }
+                },
+                Ok(r) if r.status() == StatusCode::UNAUTHORIZED => {
                     auth_revoked = true;
                     failed.push(BulkMoveFailure {
                         id: id.to_owned(),
@@ -695,14 +862,14 @@ impl ConnectedVault {
                     });
                     continue;
                 }
-                Err(Failure::EditUnavailable) => {
+                Ok(r) if matches!(r.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) => {
                     failed.push(BulkMoveFailure {
                         id: id.to_owned(),
                         code: "edit_unavailable".to_owned(),
                     });
                     continue;
                 }
-                Err(_) => {
+                _ => {
                     failed.push(BulkMoveFailure {
                         id: id.to_owned(),
                         code: "network".to_owned(),
@@ -711,16 +878,31 @@ impl ConnectedVault {
                 }
             };
 
+            if is_cipher_inactive_or_shared(&fresh_cipher) {
+                skipped_ids.push(id.to_owned());
+                continue;
+            }
+            if !editable(&fresh_cipher).unwrap_or(false) {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "edit_unavailable".to_owned(),
+                });
+                continue;
+            }
+            if folder_matches_target(&fresh_cipher) {
+                skipped_ids.push(id.to_owned());
+                continue;
+            }
+            if is_cipher_reprompt(&fresh_cipher) && !allow_reprompt {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "reprompt_required".to_owned(),
+                });
+                continue;
+            }
             let mut conflict = false;
-            for key in [
-                "revisionDate",
-                "name",
-                "notes",
-                "key",
-                "folderId",
-                "favorite",
-            ] {
-                if field(original, key).ok() != field(&snapshot.cipher, key).ok() {
+            for key in ["revisionDate", "name", "notes", "key", "folderId", "favorite"] {
+                if field(original, key).ok() != field(&fresh_cipher, key).ok() {
                     conflict = true;
                     break;
                 }
@@ -733,35 +915,126 @@ impl ConnectedVault {
                 continue;
             }
 
-            match access.apply(snapshot, &change, allowed).await {
-                Ok(_) => moved_ids.push(id.to_owned()),
-                Err(Failure::EditConflict) => failed.push(BulkMoveFailure {
-                    id: id.to_owned(),
-                    code: "revision_conflict".to_owned(),
-                }),
-                Err(Failure::EditUnavailable) => failed.push(BulkMoveFailure {
-                    id: id.to_owned(),
-                    code: "edit_unavailable".to_owned(),
-                }),
-                Err(Failure::Credentials) => {
-                    auth_revoked = true;
+            let target_json = match target_folder {
+                Some(fid) => Value::String(fid.to_owned()),
+                None => Value::Null,
+            };
+            let put_opts = StandardCipherPutOptions {
+                encrypted_for: Some(session.user_id.to_string()),
+                encrypted_by_key_id: session.user_key_id.clone(),
+                expected_cipher_id: Some(id.to_owned()),
+                require_encrypted_for: true,
+            };
+            let payload = match build_standard_cipher_put_payload(
+                &fresh_cipher,
+                Some(&json!({ "folderId": target_json })),
+                &put_opts,
+            ) {
+                Ok(p) => p,
+                Err(err) => {
                     failed.push(BulkMoveFailure {
                         id: id.to_owned(),
-                        code: "unauthorized".to_owned(),
+                        code: err.as_code().to_owned(),
                     });
+                    continue;
                 }
-                Err(Failure::EditUncertain) => failed.push(BulkMoveFailure {
+            };
+            if !allowed() {
+                failed.push(BulkMoveFailure {
                     id: id.to_owned(),
-                    code: "edit_uncertain".to_owned(),
-                }),
-                Err(_) => failed.push(BulkMoveFailure {
-                    id: id.to_owned(),
-                    code: "network".to_owned(),
-                }),
+                    code: "edit_unavailable".to_owned(),
+                });
+                continue;
+            }
+            let put_resp = session
+                .endpoint
+                .common(session.endpoint.client.put(session.endpoint.url(&route)))
+                .bearer_auth(auth.as_str())
+                .json(&payload)
+                .send()
+                .await;
+            match put_resp {
+                Ok(r) => {
+                    let code = r.status().as_u16();
+                    match classify_standard_cipher_put_status(code) {
+                        StandardCipherPutStatusKind::Ok => {
+                            let confirmed = body(r)
+                                .await
+                                .ok()
+                                .is_some_and(|saved| folder_matches_target(&saved));
+                            if confirmed {
+                                moved_ids.push(id.to_owned());
+                            } else {
+                                failed.push(BulkMoveFailure {
+                                    id: id.to_owned(),
+                                    code: "edit_uncertain".to_owned(),
+                                });
+                            }
+                        }
+                        StandardCipherPutStatusKind::Reauthenticate => {
+                            auth_revoked = true;
+                            failed.push(BulkMoveFailure {
+                                id: id.to_owned(),
+                                code: "unauthorized".to_owned(),
+                            });
+                        }
+                        StandardCipherPutStatusKind::EditConflict => {
+                            failed.push(BulkMoveFailure {
+                                id: id.to_owned(),
+                                code: "revision_conflict".to_owned(),
+                            });
+                        }
+                        StandardCipherPutStatusKind::CreateRejected => {
+                            failed.push(BulkMoveFailure {
+                                id: id.to_owned(),
+                                code: "create_rejected".to_owned(),
+                            });
+                        }
+                        StandardCipherPutStatusKind::Network => {
+                            if code == 403 || code == 404 {
+                                failed.push(BulkMoveFailure {
+                                    id: id.to_owned(),
+                                    code: "edit_unavailable".to_owned(),
+                                });
+                            } else {
+                                failed.push(BulkMoveFailure {
+                                    id: id.to_owned(),
+                                    code: "network".to_owned(),
+                                });
+                            }
+                        }
+                    }
+                }
+                Err(_) => {
+                    // Reconcile uncertain write via GET without retrying the PUT.
+                    let reconciled = session
+                        .endpoint
+                        .common(session.endpoint.client.get(session.endpoint.url(&route)))
+                        .bearer_auth(auth.as_str())
+                        .send()
+                        .await
+                        .ok()
+                        .filter(|r| r.status() == StatusCode::OK);
+                    let moved_now = match reconciled {
+                        Some(r) => body(r)
+                            .await
+                            .ok()
+                            .is_some_and(|saved| folder_matches_target(&saved)),
+                        None => false,
+                    };
+                    if moved_now {
+                        moved_ids.push(id.to_owned());
+                    } else {
+                        failed.push(BulkMoveFailure {
+                            id: id.to_owned(),
+                            code: "edit_uncertain".to_owned(),
+                        });
+                    }
+                }
             }
         }
 
-        let result = BulkMoveResult {
+        let mut result = BulkMoveResult {
             ok: failed.is_empty(),
             moved_count: moved_ids.len(),
             skipped_count: skipped_ids.len(),
@@ -769,13 +1042,17 @@ impl ConnectedVault {
             moved_ids,
             skipped_ids,
             failed,
+            needs_sync: false,
         };
         if result.moved_count > 0 {
-            let refreshed = current
-                .sync_desktop()
-                .await
-                .map_err(|_| Failure::LifecycleSyncNeeded)?;
-            Ok((refreshed, result))
+            match current.sync_desktop().await {
+                Ok(refreshed) => Ok((refreshed, result)),
+                Err(_) => {
+                    // Preserve confirmed partial/full move results instead of discarding them.
+                    result.needs_sync = true;
+                    Ok((current, result))
+                }
+            }
         } else {
             Ok((current, result))
         }

@@ -125,6 +125,7 @@ public sealed class BulkMoveResult
     public int MovedCount { get; init; }
     public int SkippedCount { get; init; }
     public int FailedCount { get; init; }
+    public bool NeedsSync { get; init; }
     public IReadOnlyList<string> MovedIds { get; init; } = [];
     public IReadOnlyList<string> SkippedIds { get; init; } = [];
 
@@ -139,6 +140,7 @@ public sealed class BulkMoveResult
             MovedCount = ReadInt(json["moved_count"]),
             SkippedCount = ReadInt(json["skipped_count"]),
             FailedCount = ReadInt(json["failed_count"]),
+            NeedsSync = json["needs_sync"] is JsonValue nv && nv.TryGetValue<bool>(out bool nb) && nb,
             MovedIds = moved,
             SkippedIds = skipped,
         };
@@ -182,6 +184,9 @@ public static class BulkSelectionHelper
     public static string SerializeIds(IEnumerable<string?> rawIds) =>
         JsonSerializer.Serialize(NormalizeIds(rawIds));
 
+    public static string SerializeIdsForSession(IEnumerable<string?> rawIds, string sessionToken) =>
+        JsonSerializer.Serialize(new { session = sessionToken, ids = NormalizeIds(rawIds) });
+
     public static IReadOnlyList<string> DeserializeIds(string? payload)
     {
         if (string.IsNullOrWhiteSpace(payload)) return [];
@@ -189,6 +194,36 @@ public static class BulkSelectionHelper
         {
             var parsed = JsonSerializer.Deserialize<List<string>>(payload);
             return parsed is null ? [] : NormalizeIds(parsed);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    public static IReadOnlyList<string> DeserializeIdsForSession(string? payload, string expectedSession)
+    {
+        if (string.IsNullOrWhiteSpace(payload) || string.IsNullOrWhiteSpace(expectedSession)) return [];
+        try
+        {
+            using var doc = JsonDocument.Parse(payload);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return [];
+            if (!doc.RootElement.TryGetProperty("session", out var sess) ||
+                sess.ValueKind != JsonValueKind.String ||
+                !string.Equals(sess.GetString(), expectedSession, StringComparison.Ordinal))
+            {
+                return [];
+            }
+            if (!doc.RootElement.TryGetProperty("ids", out var idsEl) || idsEl.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+            var items = new List<string>();
+            foreach (var el in idsEl.EnumerateArray())
+            {
+                if (el.ValueKind == JsonValueKind.String) items.Add(el.GetString() ?? "");
+            }
+            return NormalizeIds(items);
         }
         catch (JsonException)
         {

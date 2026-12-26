@@ -556,7 +556,7 @@ internal object LocalVaultMutationSupport {
                 continue
             }
 
-            if (VaultClient.field(obj, "edit") == false || VaultClient.field(obj, "viewPassword") == false) {
+            if (VaultClient.field(obj, "edit") != true || VaultClient.field(obj, "viewPassword") != true) {
                 failed.add(BulkMoveFailure(id = id, code = "edit_unavailable"))
                 continue
             }

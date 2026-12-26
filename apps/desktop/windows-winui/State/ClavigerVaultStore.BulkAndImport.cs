@@ -1,10 +1,14 @@
 using System.Text.Json.Nodes;
+using Claviger.WinUI.Interop;
 
 namespace Claviger.WinUI.State;
 
 public sealed partial class ClavigerVaultStore
 {
-    public async Task<bool> BulkMoveFolderAsync(IReadOnlyList<string> rawIds, string? folderId)
+    public async Task<bool> BulkMoveFolderAsync(
+        IReadOnlyList<string> rawIds,
+        string? folderId,
+        string? masterPasswordProof = null)
     {
         if (IsLocked || IsBusy) return false;
         var ids = BulkSelectionHelper.NormalizeIds(rawIds);
@@ -22,6 +26,10 @@ public sealed partial class ClavigerVaultStore
                 ["ids"] = idsArray,
                 ["folder_id"] = string.IsNullOrWhiteSpace(folderId) ? null : JsonValue.Create(folderId.Trim()),
             };
+            if (!string.IsNullOrEmpty(masterPasswordProof))
+            {
+                cmd["password"] = masterPasswordProof;
+            }
             var res = await _kernel.DispatchAsync(cmd);
             if (epoch != Interlocked.Read(ref _sessionEpoch)) return false;
             if (res["ok"]?.GetValue<bool>() != true)
@@ -29,6 +37,10 @@ public sealed partial class ClavigerVaultStore
                 ShowNotice(res["error"]?.GetValue<string>() ?? "Bulk move failed.", isError: true);
                 return false;
             }
+            // Clear any revealed secret and TOTP state before ApplySnapshot shifts selection.
+            RevealedSecret = "";
+            IsSecretRevealed = false;
+            ClearTotpState();
             if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
             var result = BulkMoveResult.FromJson(res["result"] as JsonObject);
             if (result.SkippedCount == 0 && result.FailedCount == 0)
@@ -46,7 +58,7 @@ public sealed partial class ClavigerVaultStore
                         result.FailedCount),
                     isError: result.FailedCount > 0 && result.MovedCount == 0);
             }
-            return true;
+            return result.Ok && !result.NeedsSync;
         }
         catch (Exception ex)
         {
@@ -117,6 +129,10 @@ public sealed partial class ClavigerVaultStore
                 ShowNotice(Localizer.Format("import_failed", "Import failed: %s", err), isError: true);
                 return false;
             }
+            // Clear any revealed secret and TOTP state before ApplySnapshot shifts selection.
+            RevealedSecret = "";
+            IsSecretRevealed = false;
+            ClearTotpState();
             if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
             var summary = ImportCommitSummary.FromJson(res["summary"] as JsonObject);
             ShowNotice(Localizer.Format(

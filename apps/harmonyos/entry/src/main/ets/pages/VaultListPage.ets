@@ -571,16 +571,34 @@ export struct VaultListPage {
   }
 
   private commitBulkMove(targetFolderId: string | null, repromptVerified: boolean): void {
-    try {
-      const idsCopy = this.selectedIds.slice();
-      const res = bulkMoveFolder(idsCopy, targetFolderId, repromptVerified);
-      this.refreshCiphers();
-      this.exitSelectionMode();
-      showClavigerToast(this.formatBulkMoveMessage(res));
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      showClavigerToast(msg);
-    }
+    const idsCopy = this.selectedIds.slice();
+    const expectedVaultSeq = this.vaultResetSeq;
+    // Defer execution off the synchronous tap handler frame and reconcile any open editor draft.
+    Promise.resolve().then(() => {
+      if (this.vaultResetSeq !== expectedVaultSeq) {
+        return;
+      }
+      try {
+        const res = bulkMoveFolder(idsCopy, targetFolderId, repromptVerified);
+        if (this.vaultResetSeq !== expectedVaultSeq) {
+          return;
+        }
+        if (this.editingCipher !== null && res.moved_ids.includes(this.editingCipher.id)) {
+          this.editingCipher = {
+            ...this.editingCipher,
+            folderId: targetFolderId !== null && targetFolderId.trim().length > 0
+              ? targetFolderId.trim()
+              : undefined
+          };
+        }
+        this.refreshCiphers();
+        this.exitSelectionMode();
+        showClavigerToast(this.formatBulkMoveMessage(res));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showClavigerToast(msg);
+      }
+    });
   }
 
   private handleBulkMoveRequest(targetFolderId: string | null): void {

@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "59b5fa4a1e43659e80c2f1555acc55cce902f57523edd71044b395823661514e",
+      "evidence_sha256": "05e42d658f0b840a052f9bfb0ea61aa056f7a108d35116e7667841f4d2a25085",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt#BulkMoveFolderBottomSheet,apps/android/app/src/main/kotlin/dev/claviger/android/LocalVaultMutationSupport.kt#bulkMoveFolderInSnapshot",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "c16b75848fe5d4adc7c41e8f67630f6641d69134e4415ba923f2120db792595d"
+      "test_sha256": "e288d3472ce52dc33575638711c9a725d4d5ee8c57a72b74965b778fdc76103f"
     },
     "I18N-22": {
       "evidence_sha256": "bfafc3e3d216a18bcc91921cf1ea413d027905d5dd1cc84387437bc044df4e7c",
@@ -17,7 +17,7 @@
       "test_sha256": "ea353e05d51ba7225dff7763156f6c5c3b819cd3841a2583b2f0a32dab1b52c4"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "27e1ebbc730c6c37e873ecff875ad3fb89918e35faa03adb247794dcc332e5e3",
+      "evidence_sha256": "dae4f7f4ac896f0e7aab751e743a96699985b9340ac77b14a91222b6eb28e60a",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt#VaultImportPreviewDialog,core/claviger-import/src/onepif.rs#parse_1pif",
       "obligation": "required",
       "result": "pass",
@@ -33,7 +33,7 @@
       "test_sha256": "1834a84a5bbd94b391739d081d736431fff3cd182098a90e331d8e9acc718b0b"
     },
     "IMPORT-BITWARDEN": {
-      "evidence_sha256": "4adda58202b550fd54a165a4496fbac30d815dbddcced7b8e60237e42d37364a",
+      "evidence_sha256": "3175df2a3b18f625043efcf3b40789443475a63347b3ba8d3ace7e9be01371e7",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultActivity.kt#importVaultDataLauncher",
       "obligation": "required",
       "result": "pass",
@@ -57,7 +57,7 @@
       "test_sha256": "9c6fd8276450cbca07a09d95d46edc61faf9eac28f0f0408e842c7a19ef52db0"
     },
     "ITEMS-CRUD": {
-      "evidence_sha256": "6fa4096849102aeb5a4377d1226ae86f6307a4e3f7cc9d53c81093869a6a960c",
+      "evidence_sha256": "8b94bfcaca2d2faf9c950b9ea10a7d674dfabdc1eddb57242d4d2ebeb35343e1",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt#CreateItemRequest",
       "obligation": "required",
       "result": "pass",
@@ -65,7 +65,7 @@
       "test_sha256": "6f892de55c7e9d3b36d5b12aa6af71925843dddd8295a3402bd5e39145622dc5"
     },
     "ITEMS-DETAIL-ORDER": {
-      "evidence_sha256": "46454f97935b7b9bf95e4af0bca1ed1b23ff7f260f1661420d1b5f10471f32f8",
+      "evidence_sha256": "0fc9d3399c0f09522802d7d5b468c722be472dd3cf731a6f5ecdc04746091a47",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt#AdaptiveVaultScreen",
       "obligation": "required",
       "result": "pass",
@@ -81,7 +81,7 @@
       "test_sha256": "a7213cbd4693e00bd7a4e6e7d79846a5a0c3d242018f134820f622ae37961b0a"
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "1ea1f5315132fdef0462a76ad3bbf4f4e0e03e3402b213ad1aa6dc58576e672f",
+      "evidence_sha256": "e9cd9af4472a2887697b8dfa3239c730798b61a6e776b075857ba65f7eda1539",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt#ItemLifecycleAction",
       "obligation": "required",
       "result": "pass",
@@ -137,7 +137,7 @@
       "test_sha256": "4f941dfb21bfa8e92ea659618f707e31cfdb251f53a63168000245fad73ac2cd"
     },
     "SEARCH-OMNI": {
-      "evidence_sha256": "8d83ca9fa9bec786221c77ed0d4930150d51f3bc74bce7044f24177c5b81903b",
+      "evidence_sha256": "7a6a320e04b952d7cb6126ce4c9002c6647b5a33cd7133a2defed00fa94753aa",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt#OmniSearchHitMeta",
       "obligation": "required",
       "result": "pass",
@@ -161,7 +161,7 @@
       "test_sha256": null
     },
     "SEC-AUTOLOCK": {
-      "evidence_sha256": "c8645fdf40158434f24d7c8209b5417228ead7d50243c056bf6348d0914b31a6",
+      "evidence_sha256": "288574bc9bdd25816417d6e9b385704b59c1ad21f3a2dd822a16237a272ac76d",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/VaultViewModel.kt#AutoLockTimeout",
       "obligation": "required",
       "result": "pass",

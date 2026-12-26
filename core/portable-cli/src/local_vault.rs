@@ -1401,6 +1401,8 @@ pub struct BulkMoveResult {
     pub moved_ids: Vec<String>,
     pub skipped_ids: Vec<String>,
     pub failed: Vec<BulkMoveFailure>,
+    #[serde(default)]
+    pub needs_sync: bool,
 }
 
 #[cfg(all(feature = "desktop", feature = "edit"))]
@@ -1571,6 +1573,7 @@ pub(crate) fn local_bulk_move_folder(
         moved_ids,
         skipped_ids,
         failed,
+        needs_sync: false,
     };
     Ok((new_projection, verifier, next_ctx, result))
 }

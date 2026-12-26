@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "5d1ea2036efee6a13a73965ff4b4b73beb483b3c59c17f6943717df2d0fc4826",
+      "evidence_sha256": "944b9fc2e7982dda9628a7f0353d317640f7142c0471e6ff47b8a9d7800e5c34",
       "evidence_signature": "required|verified|apps/apple/Claviger/VaultWindow.swift#workspaceSelections,apps/apple/ClavigerCore/VaultSession.swift#bulkMoveFolder",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "8cb4bb19b76fd4f857c018dbf690ab6110ff546b0fb9bd226770f09aa6002446"
+      "test_sha256": "551aae987788f02e1b62b3d5f3a19cbf23551249281b8fdc48669a31ee6a47b5"
     },
     "I18N-22": {
       "evidence_sha256": "daad382968c8731b9cf6526b66a702cad8ff37aa9169614e97d2459b4ac8d45c",
@@ -14,7 +14,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "e96ec255d453f51328a6a2d28e887134739e1462f0e6593bfd62b4d9319bfac7"
+      "test_sha256": "663c99edd77bc35e85bb75ff028f5865996e2b96d35188d254468a926fd3d654"
     },
     "IMPORT-1PIF": {
       "evidence_sha256": "005d648ed8cf0a184e7ef28a9e69d34ff27d276cb53f9030bef73db6c8d3d7c7",
@@ -225,7 +225,7 @@
       "test_sha256": "e734e338192c2fce830e02d44e305515457d6df6235ce26dbf120d421a432537"
     },
     "VAULT-ONLINE": {
-      "evidence_sha256": "bcfdcc8c33dc8d8c1f52b0b9745adc3baf3c58565b6161492992831ae6a0aeb1",
+      "evidence_sha256": "f784a1476208b8da048d7eea0cc2170eeb4197b514e148853a38df3239e2e2ff",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultSession.swift#OpenVault",
       "obligation": "required",
       "result": "pass",

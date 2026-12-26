@@ -87,6 +87,8 @@ class BulkMoveFolderTest {
                 makeCipher("i-col", collectionIds = listOf("col-1")),
                 makeCipher("i-noedit", edit = false),
                 makeCipher("i-noview", viewPassword = false),
+                makeCipher("i-missing-edit").apply { remove("edit") },
+                makeCipher("i-missing-view").apply { remove("viewPassword") },
                 makeCipher("i-reprompt", reprompt = 1),
             ),
         )
@@ -135,6 +137,8 @@ class BulkMoveFolderTest {
             "i-col",
             "i-noedit",
             "i-noview",
+            "i-missing-edit",
+            "i-missing-view",
             "i-reprompt",
         )
         val movedOutcome = LocalVaultMutationSupport.bulkMoveFolderInSnapshot(
@@ -153,11 +157,13 @@ class BulkMoveFolderTest {
             setOf(
                 BulkMoveFailure("i-noedit", "edit_unavailable"),
                 BulkMoveFailure("i-noview", "edit_unavailable"),
+                BulkMoveFailure("i-missing-edit", "edit_unavailable"),
+                BulkMoveFailure("i-missing-view", "edit_unavailable"),
                 BulkMoveFailure("i-reprompt", "reprompt_required"),
             ),
             res.failed.toSet(),
         )
-        assertEquals(3, res.failedCount)
+        assertEquals(5, res.failedCount)
         assertEquals(workFolderId, cipherFolderById(movedOutcome.snapshot, "i-active-1"))
         assertEquals(workFolderId, cipherFolderById(movedOutcome.snapshot, "i-active-2"))
         assertEquals("2026-12-26T00:00:00Z", cipherRevisionById(movedOutcome.snapshot, "i-active-1"))

@@ -2401,9 +2401,52 @@ class VaultActivity : FragmentActivity() {
         val contentVersion: Long?,
         val syncedLocalVaultRevision: Long?,
         val authError: String? = null,
+        val needsSync: Boolean = false,
     )
 
     private fun bulkMoveItemsToFolder(itemIds: List<String>, targetFolderId: String?) {
+        val state = viewModel.uiState.value
+        val dedupLower = itemIds.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
+        val hasProtectedMovable = state.items.any { item ->
+            dedupLower.contains(item.id.lowercase(Locale.ROOT)) &&
+                item.reprompt &&
+                item.lifecycleState == "active" &&
+                item.collectionIds.isEmpty()
+        }
+        if (hasProtectedMovable) {
+            val epoch = viewModel.currentSessionEpoch()
+            val input = android.widget.EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                hint = getString(R.string.master_password_label)
+            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.bulk_move_to_folder)
+                .setView(input)
+                .setNegativeButton(R.string.cancel) { dialog, _ ->
+                    input.text?.clear()
+                    dialog.dismiss()
+                }
+                .setPositiveButton(R.string.bulk_move_to_folder) { _, _ ->
+                    val entered = input.text?.toString().orEmpty()
+                    input.text?.clear()
+                    if (viewModel.isSessionEpochCurrent(epoch) && entered.isNotEmpty()) {
+                        executeBulkMoveItemsToFolder(itemIds, targetFolderId, entered)
+                    }
+                }
+                .setOnCancelListener {
+                    input.text?.clear()
+                }
+                .show()
+            return
+        }
+        executeBulkMoveItemsToFolder(itemIds, targetFolderId, null)
+    }
+
+    private fun executeBulkMoveItemsToFolder(
+        itemIds: List<String>,
+        targetFolderId: String?,
+        masterPasswordProof: String?,
+    ) {
         val session = viewModel.activeClientSession()
         if (session == null) {
             viewModel.setStatusMessage("Unlock your vault before moving items.")
@@ -2454,6 +2497,7 @@ class VaultActivity : FragmentActivity() {
         }
 
         val epoch = viewModel.currentSessionEpoch()
+        val submittedSelection = state.selectedItemIds
         val lockGen = AutofillSessionCache.currentLockGeneration()
         val snapshotItemsById = state.items.associateBy { it.id.lowercase(Locale.ROOT) }
         viewModel.setMutating(true)
@@ -2462,6 +2506,13 @@ class VaultActivity : FragmentActivity() {
                 val outcome = withContext(Dispatchers.IO) {
                     synchronized(vaultMutationLock) {
                         if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        val verifiedProof = if (!masterPasswordProof.isNullOrEmpty()) {
+                            VaultClient.verifyMasterPassword(session.snapshot, masterPasswordProof)
+                            masterPasswordProof
+                        } else {
+                            null
+                        }
+                        val allowReprompt = verifiedProof != null
                         if (isLocal) {
                             var moveResult: BulkMoveResult? = null
                             var refreshed: JSONObject? = null
@@ -2477,7 +2528,7 @@ class VaultActivity : FragmentActivity() {
                                     snapshot = latest,
                                     ids = dedupIds,
                                     targetFolderId = normalizedFolderId,
-                                    allowReprompt = false,
+                                    allowReprompt = allowReprompt,
                                 )
                                 if (preview.result.movedCount == 0) {
                                     moveResult = preview.result
@@ -2487,7 +2538,7 @@ class VaultActivity : FragmentActivity() {
                                             snapshot = fresh,
                                             ids = dedupIds,
                                             targetFolderId = normalizedFolderId,
-                                            allowReprompt = false,
+                                            allowReprompt = allowReprompt,
                                         )
                                         moveResult = applied.result
                                         applied.snapshot
@@ -2524,7 +2575,9 @@ class VaultActivity : FragmentActivity() {
                             val skippedIds = mutableListOf<String>()
                             val failed = mutableListOf<BulkMoveFailure>()
                             var authError: String? = null
+                            var needsSync = false
                             val change = VaultClient.EditChange.folder(targetFolderUuid)
+                            val proofString = verifiedProof.orEmpty()
 
                             for ((idx, id) in dedupIds.withIndex()) {
                                 if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
@@ -2543,7 +2596,7 @@ class VaultActivity : FragmentActivity() {
                                     skippedIds.add(id)
                                     continue
                                 }
-                                if (item.reprompt) {
+                                if (item.reprompt && !allowReprompt) {
                                     failed.add(BulkMoveFailure(id = id, code = "reprompt_required"))
                                     continue
                                 }
@@ -2553,9 +2606,12 @@ class VaultActivity : FragmentActivity() {
                                     continue
                                 }
                                 try {
-                                    val prepared = vaultClient.prepareEdit(session, uuid, "")
-                                    vaultClient.saveEdit(session, prepared, change, "") {
+                                    val prepared = vaultClient.prepareEdit(session, uuid, proofString)
+                                    val editSynced = vaultClient.saveEdit(session, prepared, change, proofString) {
                                         viewModel.isSessionEpochCurrent(epoch)
+                                    }
+                                    if (!editSynced) {
+                                        needsSync = true
                                     }
                                     movedIds.add(id)
                                 } catch (_: VaultClient.EditConflict) {
@@ -2589,35 +2645,55 @@ class VaultActivity : FragmentActivity() {
                                     contentVersion = null,
                                     syncedLocalVaultRevision = null,
                                     authError = authError,
+                                    needsSync = needsSync,
                                 )
                             } else {
-                                val nextVault = runCatching { vaultClient.refresh(session) }.getOrElse { session.vault }
-                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
-                                session.vault = nextVault
-                                val parsed = parseVaultProjection(nextVault)
-                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
-                                val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
-                                    ?: return@synchronized null
-                                saveSnapshotIfCurrent(epoch, session.snapshot)
-                                BulkMoveExecutionOutcome(
-                                    result = finalResult,
-                                    projection = parsed,
-                                    contentVersion = contentVer,
-                                    syncedLocalVaultRevision = null,
-                                    authError = authError,
-                                )
+                                val refreshResult = runCatching { vaultClient.refresh(session) }
+                                val nextVault = refreshResult.getOrNull()
+                                if (nextVault == null) {
+                                    needsSync = true
+                                    val err = refreshResult.exceptionOrNull()
+                                    if (err is SecurityException && authError == null) {
+                                        authError = err.message?.takeIf { it.isNotBlank() } ?: "Sign in again to refresh moved items."
+                                    }
+                                    BulkMoveExecutionOutcome(
+                                        result = finalResult,
+                                        projection = null,
+                                        contentVersion = null,
+                                        syncedLocalVaultRevision = null,
+                                        authError = authError,
+                                        needsSync = true,
+                                    )
+                                } else {
+                                    if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                    session.vault = nextVault
+                                    val parsed = parseVaultProjection(nextVault)
+                                    if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                    val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                                        ?: return@synchronized null
+                                    saveSnapshotIfCurrent(epoch, session.snapshot)
+                                    BulkMoveExecutionOutcome(
+                                        result = finalResult,
+                                        projection = parsed,
+                                        contentVersion = contentVer,
+                                        syncedLocalVaultRevision = null,
+                                        authError = authError,
+                                        needsSync = needsSync,
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                if (outcome != null) {
+                if (outcome != null && viewModel.isSessionEpochCurrent(epoch)) {
                     val res = outcome.result
                     val summary = if (res.skippedCount == 0 && res.failedCount == 0) {
                         getString(R.string.bulk_moved_result_fmt, res.movedCount)
                     } else {
                         getString(R.string.bulk_moved_partial_fmt, res.movedCount, res.skippedCount, res.failedCount)
                     }
-                    val statusMsg = outcome.authError?.let { "$it · $summary" } ?: summary
+                    val syncNote = if (outcome.needsSync) " · Sync required to refresh moved items." else ""
+                    val statusMsg = (outcome.authError?.let { "$it · $summary" } ?: summary) + syncNote
                     if (outcome.projection != null && outcome.contentVersion != null) {
                         viewModel.replaceItems(
                             newItems = outcome.projection.items,
@@ -2632,7 +2708,11 @@ class VaultActivity : FragmentActivity() {
                         viewModel.setMutating(false)
                         viewModel.setStatusMessage(statusMsg)
                     }
-                    viewModel.applySelectionAfterBulkMove(res.failed.map { it.id }.toSet())
+                    viewModel.applySelectionAfterBulkMove(
+                        remainingFailedIds = res.failed.map { it.id }.toSet(),
+                        expectedEpoch = epoch,
+                        submittedSelection = submittedSelection,
+                    )
                     refreshLocalVaultFromStoreIfStale()
                 } else if (viewModel.isSessionEpochCurrent(epoch)) {
                     viewModel.setMutating(false)
