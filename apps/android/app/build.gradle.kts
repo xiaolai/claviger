@@ -16,8 +16,8 @@ android {
         applicationId = "pro.claviger.android"
         minSdk = 28
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.0.7"
+        versionCode = 12
+        versionName = "1.0.8"
 
         val gitSha = runCatching {
             val proc = ProcessBuilder("git", "-C", repoRoot.absolutePath, "rev-parse", "--short", "HEAD")

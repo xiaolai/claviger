@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ClavigerBuildInfo {
-    public static let fallbackVersion = "1.0.7"
+    public static let fallbackVersion = "1.0.8"
     public static let fallbackBuildNumber = "1"
     public static let authorHandle = "@xiaolai"
     public static let authorURLString = "https://lixiaolai.com"

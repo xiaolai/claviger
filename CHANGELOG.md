@@ -2,6 +2,20 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.8] - 2026-12-26
+
+### Highlights
+- **Spina Cross-Platform Alignment (`spina-align`):**
+  - Onboarded Claviger onto `spina` contracts, 22-locale i18n, and adaptive layout specs (`wide` 3-pane at `>= 1200`, `expanded` 2-pane at `840–1199`, vertical-hinge avoidance) across Apple (`SpinaGenerated`), Android (`SpinaAdaptive`/`SpinaTokens`/`SpinaDefaults`), Linux GTK4, and Web, plus updated parity proof lockfiles.
+- **Windows WinUI 3 Preview (`WindowsAppSDK 2.7.2`) & Win32 Accessibility:**
+  - Added the pure-native WinUI 3 Fluent 2 preview shell backed by `core/spina-kernel` (`cabi-bytes` v1), upgraded `Microsoft.WindowsAppSDK` from `1.8.*` to `2.7.2`, restored nav selection after Settings Back, refreshed QuickAccess locale live, and fitted the `800×600` window across 22 locales.
+  - Fixed Win32 Edit control labels and UIA accessibility identifiers across frozen Win32 desktop views.
+- **HarmonyOS NEXT ArkTS Fixes & Draft Preservation:**
+  - Resolved 52 ArkTS compiler/type errors, added contract button `.id`s, reset vault re-entry/reprompt state cleanly, and preserved active editor drafts when clearing stale `jumpCipherId` or jumping across items from Health (with regression test coverage).
+- **macOS, Linux & Web Reliability:**
+  - Added interactive accessibility IDs on macOS, unique button accessibility labels on Linux GTK4, and Web SPA route/asset alignment (including static locale options and Spina token/adaptive CSS).
+  - Note: all `claviger://` route and fixture hooks added for multi-platform verification are strictly debug/fixture-gated and stripped from Release and App Store builds.
+
 ## [1.0.7] - 2026-12-23
 
 ### Highlights

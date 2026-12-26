@@ -4,7 +4,7 @@ Memorize one passphrase. Generate a unique random password for every other accou
 
 This is a strategy for everyday accounts and for people who run their own domains, keys, and backups. It is not a product tour. Claviger is one way to carry it out. Any manager that generates random passwords, binds them to the real domain, and lets you keep an encrypted copy you control can follow the same plan.
 
-Claviger v1.0.7. The same text is published at <https://claviger.pro/guide>.
+Claviger v1.0.8. The same text is published at <https://claviger.pro/guide>.
 
 ## 1. Why human memory and clever patterns fail
 

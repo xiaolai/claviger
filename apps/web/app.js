@@ -48,7 +48,7 @@ const revealOnHoverCheckbox = document.querySelector("#reveal-on-hover");
 const headerLanguageSelect = document.querySelector("#header-language-select");
 const securityLanguageSelect = document.querySelector("#security-language-select");
 const appVersionLabel = document.querySelector("#app-version");
-const APP_VERSION = "1.0.7";
+const APP_VERSION = "1.0.8";
 const APP_METADATA = Object.freeze({
   version: APP_VERSION,
   author: "@xiaolai",
