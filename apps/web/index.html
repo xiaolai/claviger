@@ -147,6 +147,7 @@
         <input id="search" type="search" autocomplete="off">
         <div class="vault-filters">
           <label><span data-i18n="vault.folder">Folder</span> <select id="vault-folder"></select></label>
+          <div id="vault-folder-list" class="vault-folder-list" role="group" aria-label="Folders" data-i18n-aria-label="vault.folder" hidden></div>
           <label><span data-i18n="vault.itemType">Item type</span>
             <select id="vault-kind">
               <option value="" data-i18n="vault.typeAll">All types</option>
@@ -173,6 +174,19 @@
             <button id="attachment-discard" type="button" data-i18n="vault.discardRecovery">Discard recovery</button>
           </div>
         </section>
+        <div id="bulk-action-bar" class="bulk-action-bar" role="toolbar" aria-label="Bulk selection actions" hidden>
+          <div class="bulk-action-summary">
+            <span id="bulk-selected-count" class="bulk-selected-count"></span>
+            <div class="bulk-action-links">
+              <button id="bulk-select-all" type="button" class="text-btn" data-i18n="bulk.selectAll">Select All</button>
+              <button id="bulk-clear-selection" type="button" class="text-btn" data-i18n="bulk.clearSelection">Clear Selection</button>
+            </div>
+          </div>
+          <div class="bulk-action-buttons">
+            <button id="bulk-move-folder" type="button" class="primary-btn" data-i18n="bulk.moveToFolder">Move to Folder</button>
+            <button id="bulk-remove-folder" type="button" data-i18n="bulk.removeFromFolder">Remove from Folder</button>
+          </div>
+        </div>
         <ul id="items" aria-label="Vault items"></ul>
       </aside>
       <article id="detail" aria-label="Item details">

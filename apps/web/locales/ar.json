@@ -130,7 +130,7 @@
   "vault.import": "استيراد بيانات الخزنة",
   "vault.emptyNoItems": "لا توجد عناصر",
   "import.title": "استيراد بيانات الخزنة",
-  "import.subtitleSupported": "يدعم ملفات 1Password ‏(.1pux)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple.",
+  "import.subtitleSupported": "يدعم ملفات 1Password ‏(.1pux, .1pif)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple.",
   "import.previewTitle": "معاينة الاستيراد",
   "import.formatSource": "تنسيق الملف المصدر",
   "import.formatAuto": "اكتشاف التنسيق تلقائيًا",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "الملف المحدد فارغ.",
   "import.errorEncryptedUnsupported": "لا يمكن استيراد ملفات JSON المشفّرة من Bitwarden هنا. صدّر ملف JSON غير مشفّر أو افتح ملف خزنة بتنسيق .claviger.",
   "import.errorNoItems": "لا يحتوي الملف المحدد على عناصر خزنة قابلة للاستيراد.",
-  "import.errorUnsupported": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.",
+  "import.errorUnsupported": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux, .1pif)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.",
   "security.revealOnHover": "إظهار كلمات المرور عند التمرير",
   "item.cueClickToCopy": "انقر للنسخ",
   "item.cueVerifyToCopy": "انقر للتحقق والنسخ",
@@ -160,5 +160,14 @@
   "item.contextReveal": "إظهار",
   "item.contextHide": "إخفاء",
   "item.contextLargeType": "عرض بخط كبير",
-  "item.contextOpenUrl": "فتح الرابط"
+  "item.contextOpenUrl": "فتح الرابط",
+  "bulk.selectedCount": "تم تحديد {count}",
+  "bulk.selectAll": "تحديد الكل",
+  "bulk.clearSelection": "مسح التحديد",
+  "bulk.moveToFolder": "نقل إلى مجلد",
+  "bulk.removeFromFolder": "إزالة من المجلد",
+  "bulk.movedResult": "تم نقل {moved} عنصرًا",
+  "bulk.movedPartial": "تم نقل {moved} عنصرًا ({skipped} تم تخطيها، {failed} فشل)",
+  "bulk.crossVaultBlocked": "حدّد عناصر من خزنة واحدة لنقلها إلى مجلد.",
+  "bulk.noFolders": "لا توجد مجلدات بعد. أنشئ مجلدًا أولًا."
 }

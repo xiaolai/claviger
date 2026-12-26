@@ -362,9 +362,114 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   transition: background-color 120ms ease-out;
 }
 #items button:hover { background: var(--hover); }
-#items button[aria-current="true"] {
+#items button[aria-current="true"],
+#items button.is-multi-selected {
   background: var(--selected);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+#items button.is-multi-selected {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+#items button.is-dragging {
+  opacity: .55;
+}
+.vault-folder-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin: -.35rem 0 .75rem;
+}
+.vault-folder-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  max-width: 100%;
+  padding: .28rem .58rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: .8rem;
+  font-weight: 550;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.vault-folder-chip:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+.vault-folder-chip.is-active {
+  background: var(--selected);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.vault-folder-chip.is-drop-target {
+  background: var(--selected);
+  color: var(--accent);
+  border: 2px dashed var(--accent);
+}
+.vault-folder-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 12rem;
+}
+.bulk-action-bar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+  margin: .5rem 0;
+  padding: .55rem .65rem;
+  border-radius: .65rem;
+  border: 1px solid var(--accent);
+  background: var(--surface-alt);
+  box-shadow: var(--menu-shadow);
+}
+.bulk-action-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.bulk-selected-count {
+  font-size: .84rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.bulk-action-links {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+.bulk-action-links .text-btn {
+  font-size: .8rem;
+  padding: .15rem .35rem;
+}
+.bulk-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.bulk-action-buttons button {
+  flex: 1 1 auto;
+  font-size: .84rem;
+  padding: .38rem .6rem;
+}
+.bulk-drag-badge {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  padding: .35rem .7rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: .82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .vault-item-row {
   display: flex;
@@ -548,11 +653,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .generator-history-item.is-copyable:hover,
 .generator-history-item.is-copyable:focus-visible {
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  outline: none;
 }
 .detail-row.is-copyable:focus-visible,
 .totp-row.is-copyable:focus-visible,
 .generator-history-item.is-copyable:focus-visible {
+  outline: none;
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .detail-row + .detail-row { border-top: 1px solid var(--line); }
@@ -644,7 +749,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .claviger-context-menu {
   position: fixed;
   z-index: 2000;
-  min-width: 11.5rem;
+  min-width: 12rem;
   padding: .3rem;
   border-radius: .65rem;
   border: 1px solid var(--line);
@@ -654,20 +759,51 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   flex-direction: column;
   gap: .1rem;
 }
+.claviger-context-menu-item-wrap {
+  position: relative;
+}
 .claviger-context-menu button {
   all: unset;
   box-sizing: border-box;
   width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
   padding: .42rem .65rem;
   border-radius: .42rem;
   font-size: .85rem;
   color: var(--text);
   cursor: pointer;
 }
-.claviger-context-menu button:hover,
-.claviger-context-menu button:focus-visible {
+.claviger-context-menu button:hover:not(:disabled),
+.claviger-context-menu button:focus-visible:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
+}
+.claviger-context-menu button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+.claviger-context-menu-sep {
+  height: 1px;
+  background: var(--line);
+  margin: .2rem .25rem;
+}
+.claviger-context-submenu {
+  position: fixed;
+  z-index: 2010;
+  min-width: 11rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: .3rem;
+  border-radius: .65rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .18);
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
 }
 .field-link {
   color: var(--accent);
@@ -1100,7 +1236,7 @@ body:has(dialog[open]) .sign-in { visibility: hidden; }
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .icon-btn, #items button, .strength-fill, .totp-ring-progress { transition: none; }
+  .icon-btn, #items button, .vault-folder-chip, .strength-fill, .totp-ring-progress { transition: none; }
 }
 /* Strict LTR pinning for technical secrets, TOTP codes, URLs, and keys in RTL locales */
 input[type="password"],

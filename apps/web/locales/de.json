@@ -130,7 +130,7 @@
   "vault.import": "Tresordaten importieren",
   "vault.emptyNoItems": "Keine Objekte",
   "import.title": "Tresordaten importieren",
-  "import.subtitleSupported": "Unterstützt 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV und Apple-Passwörter CSV.",
+  "import.subtitleSupported": "Unterstützt 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV und Apple-Passwörter CSV.",
   "import.previewTitle": "Importvorschau",
   "import.formatSource": "Quellformat",
   "import.formatAuto": "Format automatisch erkennen",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Die ausgewählte Datei ist leer.",
   "import.errorEncryptedUnsupported": "Verschlüsselte Bitwarden-JSON-Exporte werden hier nicht unterstützt. Exportiere unverschlüsseltes JSON oder öffne eine .claviger-Datei.",
   "import.errorNoItems": "Keine importierbaren Tresor-Objekte in der ausgewählten Datei gefunden.",
-  "import.errorUnsupported": "Importformat nicht erkannt. Wähle 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV.",
+  "import.errorUnsupported": "Importformat nicht erkannt. Wähle 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV.",
   "security.revealOnHover": "Passwörter beim Überfahren anzeigen",
   "item.cueClickToCopy": "Zum Kopieren klicken",
   "item.cueVerifyToCopy": "Zum Bestätigen & Kopieren klicken",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Anzeigen",
   "item.contextHide": "Ausblenden",
   "item.contextLargeType": "In Großschrift anzeigen",
-  "item.contextOpenUrl": "URL öffnen"
+  "item.contextOpenUrl": "URL öffnen",
+  "bulk.selectedCount": "{count} ausgewählt",
+  "bulk.selectAll": "Alle auswählen",
+  "bulk.clearSelection": "Auswahl aufheben",
+  "bulk.moveToFolder": "In Ordner verschieben",
+  "bulk.removeFromFolder": "Aus Ordner entfernen",
+  "bulk.movedResult": "{moved} Einträge verschoben",
+  "bulk.movedPartial": "{moved} Einträge verschoben ({skipped} übersprungen, {failed} fehlgeschlagen)",
+  "bulk.crossVaultBlocked": "Wähle Einträge aus einem einzelnen Tresor, um sie in einen Ordner zu verschieben.",
+  "bulk.noFolders": "Noch keine Ordner vorhanden. Erstelle zuerst einen Ordner."
 }

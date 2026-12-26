@@ -130,7 +130,7 @@
   "vault.import": "Importer des données de coffre",
   "vault.emptyNoItems": "Aucun élément",
   "import.title": "Importer des données de coffre",
-  "import.subtitleSupported": "Prend en charge 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV.",
+  "import.subtitleSupported": "Prend en charge 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV.",
   "import.previewTitle": "Aperçu de l’importation",
   "import.formatSource": "Format source",
   "import.formatAuto": "Détection automatique",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Le fichier sélectionné est vide.",
   "import.errorEncryptedUnsupported": "Les exports Bitwarden JSON chiffrés ne sont pas pris en charge ici. Exportez en JSON non chiffré ou ouvrez un fichier .claviger.",
   "import.errorNoItems": "Aucun élément importable trouvé dans le fichier sélectionné.",
-  "import.errorUnsupported": "Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.",
+  "import.errorUnsupported": "Format d’importation non reconnu. Choisissez 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.",
   "security.revealOnHover": "Afficher les mots de passe au survol",
   "item.cueClickToCopy": "Cliquer pour copier",
   "item.cueVerifyToCopy": "Cliquer pour vérifier et copier",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Afficher",
   "item.contextHide": "Masquer",
   "item.contextLargeType": "Afficher en gros caractères",
-  "item.contextOpenUrl": "Ouvrir l’URL"
+  "item.contextOpenUrl": "Ouvrir l’URL",
+  "bulk.selectedCount": "{count} sélectionnés",
+  "bulk.selectAll": "Tout sélectionner",
+  "bulk.clearSelection": "Effacer la sélection",
+  "bulk.moveToFolder": "Déplacer vers un dossier",
+  "bulk.removeFromFolder": "Retirer du dossier",
+  "bulk.movedResult": "{moved} éléments déplacés",
+  "bulk.movedPartial": "{moved} éléments déplacés ({skipped} ignorés, {failed} échecs)",
+  "bulk.crossVaultBlocked": "Sélectionnez des éléments d’un seul coffre pour les déplacer vers un dossier.",
+  "bulk.noFolders": "Aucun dossier pour l’instant. Créez d’abord un dossier."
 }

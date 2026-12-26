@@ -86,8 +86,15 @@ const syncStatus = document.querySelector("#sync-status");
 const search = document.querySelector("#search");
 // A page opened during rollout can still have the previous HTML.
 const folderFilter = document.querySelector("#vault-folder") ?? document.createElement("select");
+const folderList = document.querySelector("#vault-folder-list");
 const kindFilter = document.querySelector("#vault-kind") ?? document.createElement("select");
 const favoritesFilter = document.querySelector("#vault-favorites") ?? document.createElement("input");
+const bulkActionBar = document.querySelector("#bulk-action-bar");
+const bulkSelectedCount = document.querySelector("#bulk-selected-count");
+const bulkSelectAllButton = document.querySelector("#bulk-select-all");
+const bulkClearSelectionButton = document.querySelector("#bulk-clear-selection");
+const bulkMoveFolderButton = document.querySelector("#bulk-move-folder");
+const bulkRemoveFolderButton = document.querySelector("#bulk-remove-folder");
 const rows = document.querySelector("#items");
 const detail = document.querySelector("#detail");
 const health = document.querySelector("#health");
@@ -192,6 +199,11 @@ let pendingImportPreview = null;
 let importBusy = false;
 let summaries = [];
 let selected;
+let selectedCipherIds = new Set();
+let selectionAnchorId = null;
+let multiSelectActive = false;
+let visibleItemIds = [];
+let bulkMoveBusy = false;
 let request;
 let idle;
 let autoLockMs = 5 * 60 * 1000;
@@ -248,6 +260,9 @@ const ICON_PATHS = {
     ["path", { d: "M15 3h6v6" }],
     ["path", { d: "M10 14 21 3" }],
     ["path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }],
+  ],
+  folder: [
+    ["path", { d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" }],
   ],
 };
 
@@ -468,11 +483,24 @@ dismissExtensionBanner?.addEventListener("click", () => {
 let revealOnHover = true;
 const activeHoverResetters = new Set();
 let activeContextMenu = null;
+let activeSubmenu = null;
 
 function closeRowContextMenu() {
+  if (activeSubmenu) {
+    activeSubmenu.remove();
+    activeSubmenu = null;
+  }
   if (!activeContextMenu) return;
   activeContextMenu.remove();
   activeContextMenu = null;
+}
+
+function clampMenuPosition(el, x, y) {
+  const rect = el.getBoundingClientRect();
+  const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+  const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+  el.style.left = `${Math.min(Math.max(8, x), maxX)}px`;
+  el.style.top = `${Math.min(Math.max(8, y), maxY)}px`;
 }
 
 function showRowContextMenu(clientX, clientY, items) {
@@ -481,24 +509,97 @@ function showRowContextMenu(clientX, clientY, items) {
   const menu = document.createElement("div");
   menu.className = "claviger-context-menu";
   menu.setAttribute("role", "menu");
+
+  const closeSubmenu = () => {
+    if (activeSubmenu) {
+      activeSubmenu.remove();
+      activeSubmenu = null;
+    }
+    menu.querySelectorAll('[aria-expanded="true"]').forEach((el) => el.setAttribute("aria-expanded", "false"));
+  };
+
+  const openSubmenuFor = (anchorBtn, subItems) => {
+    closeSubmenu();
+    if (!Array.isArray(subItems) || !subItems.length) return;
+    anchorBtn.setAttribute("aria-expanded", "true");
+    const sub = document.createElement("div");
+    sub.className = "claviger-context-submenu";
+    sub.setAttribute("role", "menu");
+    for (const subItem of subItems) {
+      if (subItem.type === "separator") {
+        const sep = document.createElement("div");
+        sep.className = "claviger-context-menu-sep";
+        sep.setAttribute("role", "separator");
+        sub.append(sep);
+        continue;
+      }
+      const sBtn = document.createElement("button");
+      sBtn.type = "button";
+      sBtn.setAttribute("role", "menuitem");
+      sBtn.textContent = subItem.label;
+      if (subItem.disabled) sBtn.disabled = true;
+      sBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (subItem.disabled) return;
+        closeRowContextMenu();
+        subItem.action?.();
+      });
+      sub.append(sBtn);
+    }
+    document.body.append(sub);
+    const parentRect = anchorBtn.getBoundingClientRect();
+    const subRect = sub.getBoundingClientRect();
+    const isRtl = document.documentElement.dir === "rtl";
+    let subX = isRtl ? parentRect.left - subRect.width - 4 : parentRect.right + 4;
+    if (subX + subRect.width > window.innerWidth - 8) {
+      subX = parentRect.left - subRect.width - 4;
+    }
+    if (subX < 8) subX = 8;
+    clampMenuPosition(sub, subX, parentRect.top);
+    activeSubmenu = sub;
+  };
+
   for (const item of items) {
+    if (item.type === "separator") {
+      const sep = document.createElement("div");
+      sep.className = "claviger-context-menu-sep";
+      sep.setAttribute("role", "separator");
+      menu.append(sep);
+      continue;
+    }
     const btn = document.createElement("button");
     btn.type = "button";
     btn.setAttribute("role", "menuitem");
-    btn.textContent = item.label;
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeRowContextMenu();
-      item.action();
-    });
+    if (item.disabled) btn.disabled = true;
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = item.label;
+    btn.append(labelSpan);
+    if (Array.isArray(item.submenu)) {
+      btn.setAttribute("aria-haspopup", "menu");
+      btn.setAttribute("aria-expanded", "false");
+      const arrow = document.createElement("span");
+      arrow.textContent = "▸";
+      arrow.setAttribute("aria-hidden", "true");
+      btn.append(arrow);
+      btn.addEventListener("pointerenter", () => openSubmenuFor(btn, item.submenu));
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (btn.getAttribute("aria-expanded") === "true") closeSubmenu();
+        else openSubmenuFor(btn, item.submenu);
+      });
+    } else {
+      btn.addEventListener("pointerenter", closeSubmenu);
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (item.disabled) return;
+        closeRowContextMenu();
+        item.action?.();
+      });
+    }
     menu.append(btn);
   }
   document.body.append(menu);
-  const rect = menu.getBoundingClientRect();
-  const maxX = Math.max(8, window.innerWidth - rect.width - 8);
-  const maxY = Math.max(8, window.innerHeight - rect.height - 8);
-  menu.style.left = `${Math.min(Math.max(8, clientX), maxX)}px`;
-  menu.style.top = `${Math.min(Math.max(8, clientY), maxY)}px`;
+  clampMenuPosition(menu, clientX, clientY);
   activeContextMenu = menu;
 }
 
@@ -511,10 +612,28 @@ function resetAllHoverReveals() {
 
 window.addEventListener("blur", resetAllHoverReveals);
 document.addEventListener("click", (e) => {
+  if (activeSubmenu && activeSubmenu.contains(e.target)) return;
   if (activeContextMenu && !activeContextMenu.contains(e.target)) closeRowContextMenu();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeRowContextMenu();
+  if (e.key === "Escape") {
+    if (activeContextMenu) {
+      closeRowContextMenu();
+      return;
+    }
+    if (multiSelectActive) {
+      clearMultiSelect();
+    }
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a") {
+    if (vault.hidden || document.querySelector("dialog[open]")) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable) return;
+    if (!visibleItemIds.length) return;
+    e.preventDefault();
+    selectAllVisibleItems();
+  }
 });
 
 try {
@@ -654,6 +773,16 @@ function lock() {
   if (localClearKeyfileButton) localClearKeyfileButton.hidden = true;
   if (saveLocalVaultButton) saveLocalVaultButton.hidden = true;
   summaries = [];
+  selectedCipherIds.clear();
+  selectionAnchorId = null;
+  multiSelectActive = false;
+  visibleItemIds = [];
+  bulkMoveBusy = false;
+  if (bulkActionBar) bulkActionBar.hidden = true;
+  if (folderList) {
+    folderList.replaceChildren();
+    folderList.hidden = true;
+  }
   rows.replaceChildren();
   clearItemSelection();
   resetFilters();
@@ -1217,6 +1346,194 @@ function buildWebRoutePath(route, itemId = null) {
     return `/route/item-detail/${encodeURIComponent(itemId)}`;
   }
   return `/route/${route}`;
+}
+
+const CLAVIGER_DRAG_CIPHER_MIME = "application/x-claviger-cipher-ids";
+
+function resolveMultiSelectClick({
+  orderedIds = [],
+  selectedIds = new Set(),
+  anchorId = null,
+  clickedId,
+  toggleModifier = false,
+  rangeModifier = false,
+}) {
+  const ordered = Array.isArray(orderedIds) ? orderedIds.filter((id) => typeof id === "string" && id.length > 0) : [];
+  if (typeof clickedId !== "string" || !clickedId) {
+    return { selectedIds: new Set(), anchorId: null, multiSelectActive: false, primaryId: null };
+  }
+  if (rangeModifier) {
+    const anchor = anchorId && ordered.includes(anchorId) ? anchorId : clickedId;
+    const startIdx = ordered.indexOf(anchor);
+    const endIdx = ordered.indexOf(clickedId);
+    if (startIdx !== -1 && endIdx !== -1) {
+      const lo = Math.min(startIdx, endIdx);
+      const hi = Math.max(startIdx, endIdx);
+      const next = new Set(ordered.slice(lo, hi + 1));
+      return {
+        selectedIds: next,
+        anchorId: anchor,
+        multiSelectActive: next.size > 1,
+        primaryId: clickedId,
+      };
+    }
+    const next = new Set([clickedId]);
+    return { selectedIds: next, anchorId: clickedId, multiSelectActive: false, primaryId: clickedId };
+  }
+  if (toggleModifier) {
+    const next = new Set(selectedIds instanceof Set ? selectedIds : Array.from(selectedIds || []));
+    if (next.has(clickedId)) next.delete(clickedId);
+    else next.add(clickedId);
+    const nextArr = [...next];
+    const nextAnchor = next.has(clickedId) ? clickedId : (nextArr.length ? nextArr[nextArr.length - 1] : null);
+    const primaryId = next.has(clickedId) ? clickedId : (nextArr.length ? nextArr[0] : null);
+    return {
+      selectedIds: next,
+      anchorId: nextAnchor,
+      multiSelectActive: next.size > 0,
+      primaryId,
+    };
+  }
+  return {
+    selectedIds: new Set([clickedId]),
+    anchorId: clickedId,
+    multiSelectActive: false,
+    primaryId: clickedId,
+  };
+}
+
+function resolveSelectAllIds(orderedIds = []) {
+  const ordered = Array.isArray(orderedIds) ? orderedIds.filter((id) => typeof id === "string" && id.length > 0) : [];
+  return {
+    selectedIds: new Set(ordered),
+    anchorId: ordered[0] ?? null,
+    multiSelectActive: ordered.length > 0,
+  };
+}
+
+function parseDragCipherIds(rawPayload) {
+  if (typeof rawPayload !== "string" || !rawPayload.trim()) return [];
+  try {
+    const parsed = JSON.parse(rawPayload);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const entry of parsed) {
+      if (typeof entry !== "string") continue;
+      const trimmed = entry.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function applyLocalBulkMoveFolder({
+  payload,
+  ids = [],
+  folderId = null,
+  allowReprompt = false,
+  nowIso = new Date().toISOString(),
+}) {
+  let targetFolder = null;
+  if (folderId !== null && folderId !== undefined) {
+    const trimmed = String(folderId).trim();
+    if (!trimmed) throw Error("Invalid destination folder.");
+    const folders = Array.isArray(payload?.folders) ? payload.folders : [];
+    if (!folders.some((f) => f && f.id === trimmed)) {
+      throw Error("Invalid destination folder.");
+    }
+    targetFolder = trimmed;
+  }
+  const sourceCiphers = Array.isArray(payload?.ciphers) ? payload.ciphers : [];
+  const clonedCiphers = JSON.parse(JSON.stringify(sourceCiphers));
+  const idToPos = new Map();
+  clonedCiphers.forEach((c, idx) => {
+    if (c && typeof c.id === "string" && !idToPos.has(c.id)) {
+      idToPos.set(c.id, idx);
+    }
+  });
+
+  const seen = new Set();
+  const moved_ids = [];
+  const skipped_ids = [];
+  const failed = [];
+
+  for (const rawId of Array.isArray(ids) ? ids : []) {
+    const id = typeof rawId === "string" ? rawId.trim() : "";
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (!id) {
+      skipped_ids.push(String(rawId ?? ""));
+      continue;
+    }
+    if (!idToPos.has(id)) {
+      skipped_ids.push(id);
+      continue;
+    }
+    const cipher = clonedCiphers[idToPos.get(id)];
+    if (!cipher || typeof cipher !== "object") {
+      failed.push({ id, code: "invalid_item" });
+      continue;
+    }
+    if (cipher.deletedDate || cipher.archivedDate) {
+      skipped_ids.push(id);
+      continue;
+    }
+    const hasOrg = typeof cipher.organizationId === "string" ? cipher.organizationId.length > 0 : Boolean(cipher.organizationId);
+    const hasCols = Array.isArray(cipher.collectionIds) && cipher.collectionIds.length > 0;
+    if (hasOrg || hasCols) {
+      skipped_ids.push(id);
+      continue;
+    }
+    if (cipher.edit === false) {
+      failed.push({ id, code: "edit_unavailable" });
+      continue;
+    }
+    const currentFolder = typeof cipher.folderId === "string" && cipher.folderId.length > 0 ? cipher.folderId : null;
+    if (currentFolder === targetFolder) {
+      skipped_ids.push(id);
+      continue;
+    }
+    const needsReprompt = cipher.reprompt === true || (typeof cipher.reprompt === "number" && cipher.reprompt !== 0);
+    if (needsReprompt && !allowReprompt) {
+      failed.push({ id, code: "reprompt_required" });
+      continue;
+    }
+    cipher.folderId = targetFolder;
+    cipher.revisionDate = nowIso;
+    moved_ids.push(id);
+  }
+
+  const nextPayload = moved_ids.length > 0
+    ? { ...payload, ciphers: clonedCiphers }
+    : payload;
+
+  return {
+    payload: nextPayload,
+    result: {
+      ok: failed.length === 0,
+      moved_count: moved_ids.length,
+      skipped_count: skipped_ids.length,
+      failed_count: failed.length,
+      moved_ids,
+      skipped_ids,
+      failed,
+    },
+  };
+}
+
+function formatBulkMoveSummary(result, translate) {
+  const moved = Number(result?.moved_count || 0);
+  const skipped = Number(result?.skipped_count || 0);
+  const failed = Number(result?.failed_count || 0);
+  if (skipped === 0 && failed === 0) {
+    return translate("bulk.movedResult", { moved });
+  }
+  return translate("bulk.movedPartial", { moved, skipped, failed });
 }
 // === CLAVIGER_WEB_PURE_HELPERS_END ===
 
@@ -2097,17 +2414,474 @@ createForm.addEventListener("submit", async (event) => {
   }
 });
 
+function canBulkMove() {
+  return Boolean(!bulkMoveBusy && !request && (localVaultState || editSession || (fixtureVaultActive && isWebFixtureMode())));
+}
+
+function getAvailableFolders() {
+  if (fixtureVaultActive) {
+    return Array.isArray(fixtureFolders) ? fixtureFolders.filter((f) => f && typeof f.id === "string" && typeof f.name === "string") : [];
+  }
+  if (!openVault) return [];
+  try {
+    return JSON.parse(openVault.folders()).filter((f) => f && typeof f.id === "string" && typeof f.name === "string");
+  } catch {
+    return [];
+  }
+}
+
+function renderSidebarFolders() {
+  if (!folderList) return;
+  folderList.replaceChildren();
+  const folders = getAvailableFolders();
+  if (!folders.length || (!openVault && !fixtureVaultActive)) {
+    folderList.hidden = true;
+    return;
+  }
+  folderList.hidden = false;
+  const activeFolder = folderFilter.value;
+  for (const folder of folders) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "vault-folder-chip" + (activeFolder === folder.id ? " is-active" : "");
+    chip.dataset.folderId = folder.id;
+    chip.setAttribute("aria-pressed", String(activeFolder === folder.id));
+    chip.append(createIcon("folder"));
+    const label = document.createElement("span");
+    label.className = "vault-folder-chip-label";
+    label.textContent = folder.name;
+    chip.append(label);
+    chip.addEventListener("click", () => {
+      folderFilter.value = folderFilter.value === folder.id ? "" : folder.id;
+      renderSidebarFolders();
+      renderRows();
+    });
+    chip.addEventListener("dragover", (e) => {
+      if (!canBulkMove()) return;
+      if (!e.dataTransfer?.types?.includes(CLAVIGER_DRAG_CIPHER_MIME)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      chip.classList.add("is-drop-target");
+    });
+    chip.addEventListener("dragleave", () => {
+      chip.classList.remove("is-drop-target");
+    });
+    chip.addEventListener("drop", (e) => {
+      chip.classList.remove("is-drop-target");
+      if (!canBulkMove()) return;
+      const raw = e.dataTransfer?.getData(CLAVIGER_DRAG_CIPHER_MIME) ?? "";
+      const ids = parseDragCipherIds(raw);
+      if (!ids.length) return;
+      e.preventDefault();
+      void bulkMoveFolder(ids, folder.id);
+    });
+    folderList.append(chip);
+  }
+}
+
+function renderBulkActionBar() {
+  if (!bulkActionBar) return;
+  const showBar = (multiSelectActive && selectedCipherIds.size > 0) || selectedCipherIds.size > 1;
+  bulkActionBar.hidden = !showBar;
+  if (!showBar) return;
+  if (bulkSelectedCount) {
+    bulkSelectedCount.textContent = t("bulk.selectedCount", { count: selectedCipherIds.size });
+  }
+  const writable = canBulkMove();
+  const byId = new Map(summaries.map((item) => [item.id, item]));
+  const hasAnyFolder = [...selectedCipherIds].some((id) => Boolean(byId.get(id)?.folderId));
+  if (bulkSelectAllButton) bulkSelectAllButton.disabled = bulkMoveBusy || visibleItemIds.length === 0;
+  if (bulkClearSelectionButton) bulkClearSelectionButton.disabled = bulkMoveBusy;
+  if (bulkMoveFolderButton) bulkMoveFolderButton.disabled = !writable;
+  if (bulkRemoveFolderButton) bulkRemoveFolderButton.disabled = !writable || !hasAnyFolder;
+}
+
+function selectAllVisibleItems() {
+  const next = resolveSelectAllIds(visibleItemIds);
+  selectedCipherIds = next.selectedIds;
+  selectionAnchorId = next.anchorId;
+  multiSelectActive = next.multiSelectActive;
+  renderRows();
+  renderBulkActionBar();
+}
+
+function clearMultiSelect() {
+  multiSelectActive = false;
+  if (selected && summaries.some((item) => item.id === selected)) {
+    selectedCipherIds = new Set([selected]);
+    selectionAnchorId = selected;
+  } else {
+    selectedCipherIds.clear();
+    selectionAnchorId = null;
+  }
+  renderRows();
+  renderBulkActionBar();
+}
+
+function buildBulkMoveFolderSubmenu(targetIds) {
+  const folders = getAvailableFolders();
+  if (!folders.length) {
+    return [{ label: t("bulk.noFolders"), disabled: true }];
+  }
+  return folders.map((folder) => ({
+    label: folder.name,
+    action: () => { void bulkMoveFolder(targetIds, folder.id); },
+  }));
+}
+
+function buildItemContextMenu(targetIds) {
+  const writable = canBulkMove();
+  const byId = new Map(summaries.map((item) => [item.id, item]));
+  const hasAnyFolder = targetIds.some((id) => Boolean(byId.get(id)?.folderId));
+  const menu = [
+    {
+      label: t("bulk.moveToFolder"),
+      disabled: !writable,
+      submenu: buildBulkMoveFolderSubmenu(targetIds),
+    },
+    {
+      label: t("bulk.removeFromFolder"),
+      disabled: !writable || !hasAnyFolder,
+      action: () => { void bulkMoveFolder(targetIds, null); },
+    },
+  ];
+  if (visibleItemIds.length > 0) {
+    menu.push({ type: "separator" });
+    menu.push({
+      label: t("bulk.selectAll"),
+      action: selectAllVisibleItems,
+    });
+    if (multiSelectActive || selectedCipherIds.size > 1) {
+      menu.push({
+        label: t("bulk.clearSelection"),
+        action: clearMultiSelect,
+      });
+    }
+  }
+  return menu;
+}
+
+async function bulkMoveFolder(rawIds, targetFolderId = null) {
+  if (!canBulkMove()) return null;
+  const ids = [...new Set((Array.isArray(rawIds) ? rawIds : []).map((id) => String(id || "").trim()).filter(Boolean))];
+  if (!ids.length) {
+    return { ok: true, moved_count: 0, skipped_count: 0, failed_count: 0, moved_ids: [], skipped_ids: [], failed: [] };
+  }
+  const folders = getAvailableFolders();
+  const normalizedTarget = targetFolderId == null ? null : String(targetFolderId).trim();
+  if (normalizedTarget !== null && (!normalizedTarget || !folders.some((f) => f.id === normalizedTarget))) {
+    syncStatus.textContent = "Invalid destination folder.";
+    return null;
+  }
+
+  // Fixture mode (in-memory demo/test mode)
+  if (fixtureVaultActive && isWebFixtureMode()) {
+    const moved_ids = [];
+    const skipped_ids = [];
+    const byId = new Map(summaries.map((item) => [item.id, item]));
+    for (const id of ids) {
+      const entry = byId.get(id);
+      if (!entry) {
+        skipped_ids.push(id);
+        continue;
+      }
+      const cur = entry.folderId || null;
+      if (cur === normalizedTarget) {
+        skipped_ids.push(id);
+        continue;
+      }
+      entry.folderId = normalizedTarget;
+      moved_ids.push(id);
+    }
+    const result = {
+      ok: true,
+      moved_count: moved_ids.length,
+      skipped_count: skipped_ids.length,
+      failed_count: 0,
+      moved_ids,
+      skipped_ids,
+      failed: [],
+    };
+    renderSidebarFolders();
+    const current = renderRows();
+    if (current) renderDetail(current);
+    renderBulkActionBar();
+    syncStatus.textContent = formatBulkMoveSummary(result, t);
+    return result;
+  }
+
+  const generation = lockGeneration;
+  bulkMoveBusy = true;
+  renderBulkActionBar();
+
+  try {
+    if (localVaultState && openVault) {
+      const ciphers = Array.isArray(localVaultState.payload?.ciphers) ? localVaultState.payload.ciphers : [];
+      const cipherById = new Map(ciphers.map((c) => [c?.id, c]));
+      const repromptCandidate = ids
+        .map((id) => cipherById.get(id))
+        .find((c) => {
+          if (!c || c.deletedDate || c.archivedDate) return false;
+          const hasOrg = Boolean(c.organizationId) || (Array.isArray(c.collectionIds) && c.collectionIds.length > 0);
+          if (hasOrg || c.edit === false) return false;
+          const cur = typeof c.folderId === "string" && c.folderId.length > 0 ? c.folderId : null;
+          if (cur === normalizedTarget) return false;
+          return c.reprompt === true || (typeof c.reprompt === "number" && c.reprompt !== 0);
+        });
+
+      let allowReprompt = false;
+      if (repromptCandidate) {
+        const password = await promptForPassword(t("verify.title"));
+        if (password === undefined || generation !== lockGeneration || !localVaultState || !openVault) {
+          return null;
+        }
+        let checkPrepared;
+        try {
+          checkPrepared = openVault.prepare_edit(repromptCandidate.id, JSON.stringify(repromptCandidate), password);
+          allowReprompt = true;
+        } catch (err) {
+          syncStatus.textContent = err instanceof Error ? err.message : "The master password did not match.";
+          return null;
+        } finally {
+          checkPrepared?.free();
+        }
+      }
+
+      const localStateRef = localVaultState;
+      const openVaultRef = openVault;
+      const { payload: nextPayload, result } = applyLocalBulkMoveFolder({
+        payload: localStateRef.payload,
+        ids,
+        folderId: normalizedTarget,
+        allowReprompt,
+      });
+
+      if (result.moved_count > 0) {
+        const sealed = await sealLocalVaultEnvelope({
+          payload: nextPayload,
+          envelopeKeyBytes: localStateRef.envelopeKeyBytes,
+          kdf: localStateRef.kdf,
+          rawSaltB64: localStateRef.rawSaltB64,
+          hasKeyfile: localStateRef.hasKeyfile,
+        });
+        if (generation !== lockGeneration || localVaultState !== localStateRef || openVault !== openVaultRef) {
+          return null;
+        }
+        if (localStateRef.fileHandle) {
+          const savedHandle = await persistLocalVaultBytes(sealed, localStateRef.fileName, localStateRef.fileHandle);
+          if (generation !== lockGeneration || localVaultState !== localStateRef || openVault !== openVaultRef) {
+            return null;
+          }
+          if (savedHandle) localStateRef.fileHandle = savedHandle;
+        }
+        localStateRef.payload = nextPayload;
+        openVault.refresh(JSON.stringify({
+          ciphers: localStateRef.payload.ciphers,
+          folders: localStateRef.payload.folders ?? [],
+        }));
+        updateVaultProjection();
+      }
+
+      const current = renderRows();
+      if (current) renderDetail(current);
+      renderBulkActionBar();
+      syncStatus.textContent = formatBulkMoveSummary(result, t);
+      return result;
+    }
+
+    if (!editSession || !vaultSession || !openVault) {
+      return null;
+    }
+
+    const password = await promptForPassword(t("verify.title"));
+    if (password === undefined || generation !== lockGeneration || !openVault || !editSession) {
+      return null;
+    }
+
+    const session = editSession;
+    const byId = new Map(summaries.map((item) => [item.id, item]));
+    const moved_ids = [];
+    const skipped_ids = [];
+    const failed = [];
+    const pendingIds = [];
+
+    for (const id of ids) {
+      const summary = byId.get(id);
+      if (!summary) {
+        skipped_ids.push(id);
+        continue;
+      }
+      const cur = typeof summary.folderId === "string" && summary.folderId.length > 0 ? summary.folderId : null;
+      if (cur === normalizedTarget) {
+        skipped_ids.push(id);
+        continue;
+      }
+      pendingIds.push(id);
+    }
+
+    const controller = new AbortController();
+    request = controller;
+    try {
+      for (let idx = 0; idx < pendingIds.length; idx += 1) {
+        if (generation !== lockGeneration || editSession !== session || !openVault) return null;
+        const id = pendingIds[idx];
+        syncStatus.textContent = `${t("bulk.moveToFolder")} (${idx + 1}/${pendingIds.length})`;
+        let prepared;
+        try {
+          let base;
+          let standardMode = !session.conditional;
+          if (!standardMode) {
+            try {
+              base = validateEdit(await call("get-edit", controller.signal, { ...session, item: id }), id);
+            } catch (patchedErr) {
+              if ([400, 403, 404, 405, 422, 501].includes(patchedErr.status)) {
+                standardMode = true;
+              } else {
+                throw patchedErr;
+              }
+            }
+          }
+          if (standardMode) {
+            const stockCipher = await call("standard-get", controller.signal, { ...session, item: id });
+            if (!stockCipher || wire(stockCipher, "id") !== id) {
+              failed.push({ id, code: "invalid_item" });
+              continue;
+            }
+            base = {
+              cipher: stockCipher,
+              revision: wire(stockCipher, "revisionDate") || "",
+              metadataEdit: true,
+            };
+          }
+          if (generation !== lockGeneration || editSession !== session || !openVault) return null;
+
+          const cipherObj = base.cipher;
+          const hasOrg = Boolean(wire(cipherObj, "organizationId")) ||
+            (Array.isArray(wire(cipherObj, "collectionIds")) && wire(cipherObj, "collectionIds").length > 0);
+          if (hasOrg || wire(cipherObj, "deletedDate") || wire(cipherObj, "archivedDate")) {
+            skipped_ids.push(id);
+            continue;
+          }
+          if (wire(cipherObj, "edit") === false) {
+            failed.push({ id, code: "edit_unavailable" });
+            continue;
+          }
+          if (!standardMode && wire(base, "metadataEdit") !== true) {
+            failed.push({ id, code: "metadata_unsupported" });
+            continue;
+          }
+
+          prepared = openVault.prepare_edit(id, JSON.stringify(cipherObj), password);
+          const change = normalizedTarget ? { field: "moveFolder", value: normalizedTarget } : { field: "removeFolder" };
+          const encrypted = JSON.parse(prepared.encrypt(JSON.stringify(change)));
+          let savedCipher;
+          if (standardMode) {
+            const putPayload = applyStandardCipherEdit(cipherObj, encrypted);
+            savedCipher = await call("standard-put", controller.signal, { ...session, item: id, body: JSON.stringify(putPayload) });
+            if (!savedCipher || wire(savedCipher, "id") !== id) {
+              failed.push({ id, code: "unconfirmed_save" });
+              continue;
+            }
+          } else {
+            const confirms = (data) => {
+              const saved = validateEdit(data, id);
+              return saved.revision !== base.revision && wire(saved.cipher, "folderId") === (encrypted.value ?? null);
+            };
+            const body = { revision: base.revision, encryptedByKeyId: session.keyID, change: encrypted };
+            let saved = await call("save-edit", controller.signal, { ...session, item: id, body: JSON.stringify(body) });
+            let confirmed = false;
+            try { confirmed = confirms(saved); } catch {}
+            if (!confirmed) {
+              try {
+                saved = await call("get-edit", controller.signal, { ...session, item: id });
+                confirmed = confirms(saved);
+              } catch {}
+            }
+            if (!confirmed) {
+              failed.push({ id, code: "unconfirmed_save" });
+              continue;
+            }
+            savedCipher = saved.cipher;
+          }
+          openVault.apply_edit(prepared, JSON.stringify(savedCipher));
+          moved_ids.push(id);
+        } catch (err) {
+          if (err?.status === 401) {
+            failed.push({ id, code: "unauthorized" });
+            break;
+          }
+          const code = err?.status === 409 || err?.status === 412 || err?.status === 428
+            ? "revision_conflict"
+            : err?.status === 422
+              ? "unprocessable"
+              : "save_failed";
+          failed.push({ id, code });
+        } finally {
+          prepared?.free();
+        }
+      }
+    } finally {
+      if (request === controller) request = undefined;
+    }
+
+    if (generation !== lockGeneration || !openVault) return null;
+    updateVaultProjection();
+    const current = renderRows();
+    if (current) renderDetail(current);
+    renderBulkActionBar();
+    const result = {
+      ok: failed.length === 0,
+      moved_count: moved_ids.length,
+      skipped_count: skipped_ids.length,
+      failed_count: failed.length,
+      moved_ids,
+      skipped_ids,
+      failed,
+    };
+    syncStatus.textContent = formatBulkMoveSummary(result, t);
+    return result;
+  } finally {
+    bulkMoveBusy = false;
+    renderBulkActionBar();
+  }
+}
+
+bulkSelectAllButton?.addEventListener("click", selectAllVisibleItems);
+bulkClearSelectionButton?.addEventListener("click", clearMultiSelect);
+bulkMoveFolderButton?.addEventListener("click", (e) => {
+  if (!canBulkMove() || !selectedCipherIds.size) return;
+  const rect = bulkMoveFolderButton.getBoundingClientRect();
+  showRowContextMenu(
+    rect.left,
+    rect.bottom + 4,
+    buildBulkMoveFolderSubmenu([...selectedCipherIds]),
+  );
+});
+bulkRemoveFolderButton?.addEventListener("click", () => {
+  if (!canBulkMove() || !selectedCipherIds.size) return;
+  void bulkMoveFolder([...selectedCipherIds], null);
+});
+
 function updateVaultProjection() {
   summaries = JSON.parse(openVault.summaries());
+  const validIds = new Set(summaries.map((item) => item.id));
+  for (const id of [...selectedCipherIds]) {
+    if (!validIds.has(id)) selectedCipherIds.delete(id);
+  }
+  if (selectionAnchorId && !validIds.has(selectionAnchorId)) selectionAnchorId = null;
+  if (selectedCipherIds.size === 0) multiSelectActive = false;
   const folder = folderFilter.value;
   const options = JSON.parse(openVault.folders()).map(({ id, name }) => new Option(name, id));
   folderFilter.replaceChildren(new Option("All folders", ""), new Option("No folder", "none"), ...options);
   folderFilter.value = options.some((option) => option.value === folder) || folder === "none" ? folder : "";
+  renderSidebarFolders();
+  renderBulkActionBar();
 }
 
 function resetFilters() {
   search.value = folderFilter.value = kindFilter.value = "";
   favoritesFilter.checked = false;
+  renderSidebarFolders();
 }
 
 function clearItemSelection() {
@@ -2225,15 +2999,62 @@ function renderRows() {
 
   const current = visible.find(({ id }) => id === selected);
   if (selected && !current && !rawQuery) clearItemSelection();
+  visibleItemIds = visible.map(({ id }) => id);
+  const draggableAllowed = canBulkMove();
   visible.forEach((item, index) => {
     const hit = hitMeta.get(item.id);
     const row = add(rows, "li", "");
-    const control = button(row, "", () => selectItem(item));
+    const control = button(row, "", (event) => handleVaultItemClick(item, event));
+    control.dataset.cipherId = item.id;
     if (index === 0) {
       control.id = "vault-first-item";
       control.setAttribute("data-testid", "vault-first-item");
       control.setAttribute("aria-label", "vault-first-item");
     }
+    if (draggableAllowed) {
+      control.draggable = true;
+      control.addEventListener("dragstart", (e) => {
+        if (!canBulkMove() || !e.dataTransfer) {
+          e.preventDefault();
+          return;
+        }
+        const dragIds = selectedCipherIds.has(item.id) && selectedCipherIds.size > 1
+          ? [...selectedCipherIds]
+          : [item.id];
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData(CLAVIGER_DRAG_CIPHER_MIME, JSON.stringify(dragIds));
+        const badgeEl = document.createElement("div");
+        badgeEl.className = "bulk-drag-badge";
+        badgeEl.textContent = dragIds.length > 1
+          ? t("bulk.selectedCount", { count: dragIds.length })
+          : item.name;
+        document.body.append(badgeEl);
+        e.dataTransfer.setDragImage(badgeEl, 16, 16);
+        control.classList.add("is-dragging");
+        control._dragBadge = badgeEl;
+      });
+      control.addEventListener("dragend", () => {
+        control.classList.remove("is-dragging");
+        if (control._dragBadge) {
+          control._dragBadge.remove();
+          control._dragBadge = undefined;
+        }
+        folderList?.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
+      });
+    }
+    control.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (!selectedCipherIds.has(item.id)) {
+        selected = item.id;
+        selectedCipherIds = new Set([item.id]);
+        selectionAnchorId = item.id;
+        multiSelectActive = false;
+        renderRows();
+        renderDetail(item);
+      }
+      const targetIds = selectedCipherIds.size ? [...selectedCipherIds] : [item.id];
+      showRowContextMenu(e.clientX, e.clientY, buildItemContextMenu(targetIds));
+    });
     const itemRow = add(control, "span", "");
     itemRow.className = "vault-item-row";
     const badge = add(itemRow, "span", "");
@@ -2270,7 +3091,13 @@ function renderRows() {
       reason.className = hit.match_reason.redacted ? "vault-item-reason redacted" : "vault-item-reason";
     }
     if (selected === item.id) control.setAttribute("aria-current", "true");
+    const isMulti = selectedCipherIds.has(item.id) && (multiSelectActive || selectedCipherIds.size > 1);
+    if (isMulti) {
+      control.classList.add("is-multi-selected");
+      control.setAttribute("aria-selected", "true");
+    }
   });
+  renderBulkActionBar();
   if (!rows.children.length) {
     const isTrulyEmpty = summaries.length === 0
       && !rawQuery
@@ -2306,9 +3133,49 @@ function renderRows() {
   return current;
 }
 
+function handleVaultItemClick(item, event) {
+  if ((!openVault && !fixtureVaultActive) || request) return;
+  const toggleModifier = Boolean(event?.ctrlKey || event?.metaKey);
+  const rangeModifier = Boolean(event?.shiftKey);
+  if (!toggleModifier && !rangeModifier) {
+    selectedCipherIds = new Set([item.id]);
+    selectionAnchorId = item.id;
+    multiSelectActive = false;
+    selectItem(item);
+    return;
+  }
+  const next = resolveMultiSelectClick({
+    orderedIds: visibleItemIds,
+    selectedIds: selectedCipherIds,
+    anchorId: selectionAnchorId ?? selected ?? null,
+    clickedId: item.id,
+    toggleModifier,
+    rangeModifier,
+  });
+  selectedCipherIds = next.selectedIds;
+  selectionAnchorId = next.anchorId;
+  multiSelectActive = next.multiSelectActive;
+  if (next.primaryId) {
+    const primaryItem = summaries.find((entry) => entry.id === next.primaryId);
+    if (primaryItem) {
+      selected = primaryItem.id;
+      renderRows();
+      renderDetail(primaryItem);
+      return;
+    }
+  }
+  clearItemSelection();
+  renderRows();
+}
+
 function selectItem(item) {
   if ((!openVault && !fixtureVaultActive) || request) return;
   selected = item.id;
+  if (!selectedCipherIds.has(item.id)) {
+    selectedCipherIds = new Set([item.id]);
+    selectionAnchorId = item.id;
+    multiSelectActive = false;
+  }
   if (fixtureVaultActive && isWebFixtureMode()) {
     navigateToWebRoute("item-detail", item.id);
   }
@@ -4048,7 +4915,11 @@ function promptForPassword(reason = "", onConfirm) {
 }
 
 search.addEventListener("input", renderRows);
-for (const filter of [folderFilter, kindFilter, favoritesFilter]) filter.addEventListener("change", renderRows);
+folderFilter.addEventListener("change", () => {
+  renderSidebarFolders();
+  renderRows();
+});
+for (const filter of [kindFilter, favoritesFilter]) filter.addEventListener("change", renderRows);
 
 function mapImportErrorCode(code) {
   switch (String(code || "").trim()) {
@@ -4653,6 +5524,7 @@ function applyFixtureWebRoute(parsed) {
   const populateFolderSelect = () => {
     const options = data.folders.map(({ id, name }) => new Option(name, id));
     folderFilter.replaceChildren(new Option("All folders", ""), new Option("No folder", "none"), ...options);
+    renderSidebarFolders();
   };
 
   if (parsed.route === "locked" || (parsed.route === "autofill" && parsed.fixture === "locked")) {

@@ -130,7 +130,7 @@
   "vault.import": "Importa dati nella cassaforte",
   "vault.emptyNoItems": "Nessun elemento",
   "import.title": "Importa dati nella cassaforte",
-  "import.subtitleSupported": "Formati supportati: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV).",
+  "import.subtitleSupported": "Formati supportati: 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV).",
   "import.previewTitle": "Anteprima dell’importazione",
   "import.formatSource": "Formato di origine",
   "import.formatAuto": "Rileva automaticamente il formato",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Il file selezionato è vuoto.",
   "import.errorEncryptedUnsupported": "Questo strumento non supporta i file JSON cifrati di Bitwarden. Esporta un file JSON non cifrato oppure apri una cassaforte .claviger.",
   "import.errorNoItems": "Il file selezionato non contiene elementi da importare nella cassaforte.",
-  "import.errorUnsupported": "Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV).",
+  "import.errorUnsupported": "Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV).",
   "security.revealOnHover": "Mostra password al passaggio del mouse",
   "item.cueClickToCopy": "Fai clic per copiare",
   "item.cueVerifyToCopy": "Fai clic per verificare e copiare",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Mostra",
   "item.contextHide": "Nascondi",
   "item.contextLargeType": "Mostra a caratteri grandi",
-  "item.contextOpenUrl": "Apri URL"
+  "item.contextOpenUrl": "Apri URL",
+  "bulk.selectedCount": "{count} selezionati",
+  "bulk.selectAll": "Seleziona tutto",
+  "bulk.clearSelection": "Cancella selezione",
+  "bulk.moveToFolder": "Sposta nella cartella",
+  "bulk.removeFromFolder": "Rimuovi dalla cartella",
+  "bulk.movedResult": "{moved} elementi spostati",
+  "bulk.movedPartial": "{moved} elementi spostati ({skipped} saltati, {failed} non riusciti)",
+  "bulk.crossVaultBlocked": "Seleziona elementi da un’unica cassaforte per spostarli in una cartella.",
+  "bulk.noFolders": "Nessuna cartella presente. Crea prima una cartella."
 }

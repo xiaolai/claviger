@@ -130,7 +130,7 @@
   "vault.import": "Nhập dữ liệu vào kho",
   "vault.emptyNoItems": "Không có mục nào",
   "import.title": "Nhập dữ liệu vào kho",
-  "import.subtitleSupported": "Hỗ trợ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV).",
+  "import.subtitleSupported": "Hỗ trợ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV).",
   "import.previewTitle": "Xem trước dữ liệu nhập",
   "import.formatSource": "Định dạng nguồn",
   "import.formatAuto": "Tự động nhận dạng định dạng",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Tệp đã chọn không có nội dung.",
   "import.errorEncryptedUnsupported": "Tính năng nhập này không hỗ trợ tệp JSON mã hóa của Bitwarden. Hãy xuất tệp JSON không mã hóa hoặc mở tệp kho .claviger.",
   "import.errorNoItems": "Không tìm thấy mục nào có thể nhập vào kho trong tệp đã chọn.",
-  "import.errorUnsupported": "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).",
+  "import.errorUnsupported": "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).",
   "security.revealOnHover": "Hiện mật khẩu khi di chuột",
   "item.cueClickToCopy": "Nhấp để sao chép",
   "item.cueVerifyToCopy": "Nhấp để xác minh và sao chép",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Hiện",
   "item.contextHide": "Ẩn",
   "item.contextLargeType": "Hiển thị chữ lớn",
-  "item.contextOpenUrl": "Mở URL"
+  "item.contextOpenUrl": "Mở URL",
+  "bulk.selectedCount": "Đã chọn {count}",
+  "bulk.selectAll": "Chọn tất cả",
+  "bulk.clearSelection": "Bỏ chọn",
+  "bulk.moveToFolder": "Di chuyển vào thư mục",
+  "bulk.removeFromFolder": "Xóa khỏi thư mục",
+  "bulk.movedResult": "Đã di chuyển {moved} mục",
+  "bulk.movedPartial": "Đã di chuyển {moved} mục ({skipped} bỏ qua, {failed} thất bại)",
+  "bulk.crossVaultBlocked": "Chọn các mục từ một kho duy nhất để di chuyển vào thư mục.",
+  "bulk.noFolders": "Chưa có thư mục nào. Hãy tạo thư mục trước."
 }

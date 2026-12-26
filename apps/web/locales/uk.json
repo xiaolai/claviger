@@ -130,7 +130,7 @@
   "vault.import": "Імпорт даних сховища",
   "vault.emptyNoItems": "Немає записів",
   "import.title": "Імпорт даних сховища",
-  "import.subtitleSupported": "Підтримуються файли експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV).",
+  "import.subtitleSupported": "Підтримуються файли експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV).",
   "import.previewTitle": "Попередній перегляд імпорту",
   "import.formatSource": "Формат джерела",
   "import.formatAuto": "Визначати формат автоматично",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Вибраний файл порожній.",
   "import.errorEncryptedUnsupported": "Імпорт зашифрованих файлів JSON із Bitwarden не підтримується. Експортуйте дані в незашифрований файл JSON або відкрийте файл сховища .claviger.",
   "import.errorNoItems": "У вибраному файлі немає записів сховища, які можна імпортувати.",
-  "import.errorUnsupported": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).",
+  "import.errorUnsupported": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).",
   "security.revealOnHover": "Показувати паролі при наведенні",
   "item.cueClickToCopy": "Натисніть, щоб скопіювати",
   "item.cueVerifyToCopy": "Натисніть для перевірки та копіювання",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Показати",
   "item.contextHide": "Сховати",
   "item.contextLargeType": "Показати великим шрифтом",
-  "item.contextOpenUrl": "Відкрити URL"
+  "item.contextOpenUrl": "Відкрити URL",
+  "bulk.selectedCount": "Вибрано: {count}",
+  "bulk.selectAll": "Вибрати все",
+  "bulk.clearSelection": "Очистити вибір",
+  "bulk.moveToFolder": "Перемістити до папки",
+  "bulk.removeFromFolder": "Прибрати з папки",
+  "bulk.movedResult": "Переміщено елементів: {moved}",
+  "bulk.movedPartial": "Переміщено елементів: {moved} (пропущено: {skipped}, помилок: {failed})",
+  "bulk.crossVaultBlocked": "Виберіть елементи з одного сховища, щоб перемістити їх до папки.",
+  "bulk.noFolders": "Папок ще немає. Спочатку створіть папку."
 }

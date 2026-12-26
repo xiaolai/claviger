@@ -130,7 +130,7 @@
   "vault.import": "Impor Data Brankas",
   "vault.emptyNoItems": "Tidak Ada Item",
   "import.title": "Impor Data Brankas",
-  "import.subtitleSupported": "Mendukung 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV).",
+  "import.subtitleSupported": "Mendukung 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV).",
   "import.previewTitle": "Pratinjau Impor",
   "import.formatSource": "Format sumber",
   "import.formatAuto": "Deteksi Format Otomatis",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "File yang dipilih kosong.",
   "import.errorEncryptedUnsupported": "File ekspor JSON Bitwarden yang dienkripsi tidak didukung di sini. Ekspor file JSON tanpa enkripsi atau buka file brankas .claviger.",
   "import.errorNoItems": "File yang dipilih tidak berisi item brankas yang dapat diimpor.",
-  "import.errorUnsupported": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).",
+  "import.errorUnsupported": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).",
   "security.revealOnHover": "Tampilkan kata sandi saat diarahkan",
   "item.cueClickToCopy": "Klik untuk menyalin",
   "item.cueVerifyToCopy": "Klik untuk verifikasi & salin",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Tampilkan",
   "item.contextHide": "Sembunyikan",
   "item.contextLargeType": "Tampilkan dalam Huruf Besar",
-  "item.contextOpenUrl": "Buka URL"
+  "item.contextOpenUrl": "Buka URL",
+  "bulk.selectedCount": "{count} dipilih",
+  "bulk.selectAll": "Pilih Semua",
+  "bulk.clearSelection": "Hapus Pilihan",
+  "bulk.moveToFolder": "Pindahkan ke Folder",
+  "bulk.removeFromFolder": "Hapus dari Folder",
+  "bulk.movedResult": "{moved} item dipindahkan",
+  "bulk.movedPartial": "{moved} item dipindahkan ({skipped} dilewati, {failed} gagal)",
+  "bulk.crossVaultBlocked": "Pilih item dari satu brankas saja untuk memindahkannya ke folder.",
+  "bulk.noFolders": "Belum ada folder. Buat folder terlebih dahulu."
 }
