@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "4b45138c333f5f0c621277185bf087bb5c1c4a75e2fc9647f109629b7380f35d",
+      "evidence_sha256": "9c2d9eb52e2c6c6098c14ddb780cca02f754469267c7e1d87ab8f0c9e2a01fe1",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#bulk_move_folder,core/portable-cli/src/desktop.rs#claviger_desktop_bulk_move_folder,core/portable-cli/src/local_vault.rs#local_bulk_move_folder,core/spina-kernel/src/lib.rs#bulk_move_folder",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "318a874b14eeb424876005e9a04a90871b60538e3601d58562a69c2b6f6ea323"
+      "test_sha256": "89e693ec68d912ff5b377949a0a9f5e0cf9fe0fec3361bb91f55f3ddcf78d4cb"
     },
     "I18N-22": {
       "evidence_sha256": null,

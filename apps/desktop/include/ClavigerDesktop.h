@@ -31,6 +31,7 @@ void claviger_desktop_health_free(ClavigerDesktopHealth *report);
 size_t claviger_desktop_folder_count(const ClavigerDesktopVault *vault);
 char *claviger_desktop_folder_name(const ClavigerDesktopVault *vault, size_t index);
 char *claviger_desktop_folder_id(const ClavigerDesktopVault *vault, size_t index);
+char *claviger_desktop_item_id(const ClavigerDesktopVault *vault, size_t index);
 enum { VAULT_FILTER_ALL, VAULT_FILTER_FAVORITES, VAULT_FILTER_UNFILED, VAULT_FILTER_FOLDER };
 int claviger_desktop_matches_filter(const ClavigerDesktopVault *vault, size_t item, int filter, size_t folder);
 enum { VAULT_TYPE_ALL, VAULT_TYPE_LOGIN, VAULT_TYPE_NOTE, VAULT_TYPE_CARD, VAULT_TYPE_IDENTITY, VAULT_TYPE_SSH_KEY };
@@ -91,6 +92,10 @@ int claviger_desktop_password_editable(const ClavigerDesktopVault *vault, size_t
 /* Favorite accepts "true" or "false". Folder accepts a folder index or an empty string to remove it. */
 ClavigerDesktopVault *claviger_desktop_edit(
     const ClavigerDesktopVault *vault, size_t index, int field, const char *value, const char *password, int *status);
+/* ids_json is a UTF-8 JSON array of item IDs. Pass NULL or "" for folder_id to remove from folder. */
+ClavigerDesktopVault *claviger_desktop_bulk_move_folder(
+    const ClavigerDesktopVault *vault, const char *ids_json, const char *folder_id,
+    const char *password, char **result_json_out, int *status);
 typedef struct { const char *name; const char *value; } ClavigerDesktopCreateField;
 int claviger_desktop_can_create(const ClavigerDesktopVault *vault);
 /* Use VAULT_TYPE_LOGIN, NOTE, CARD or IDENTITY. Persist the sealed plan before submitting it. */

@@ -18,18 +18,6 @@
 #include "pin_cache.h"
 #include <glib/gstdio.h>
 
-/* Wave 1 core/portable-cli/src/desktop.rs exports (mirror in ClavigerDesktop.h in Wave 3). */
-extern char *claviger_desktop_item_id(const ClavigerDesktopVault *vault, size_t index);
-#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-extern ClavigerDesktopVault *claviger_desktop_bulk_move_folder(
-    const ClavigerDesktopVault *vault,
-    const char *ids_json,
-    const char *folder_id,
-    const char *password,
-    char **result_json_out,
-    int *status);
-#endif
-
 static const char *const CLAVIGER_DRAG_CIPHER_IDS_MIME = "application/x-claviger-cipher-ids";
 
 #define CLAVIGER_APPLICATION_ID "org.claviger.Claviger"

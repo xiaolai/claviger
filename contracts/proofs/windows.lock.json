@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": null,
-      "evidence_signature": "required|planned|",
+      "evidence_sha256": "05a16dbcd4719075d5459a13b8f2dc20fff62ce4e8aca65fcaa8c947e7f5e5a3",
+      "evidence_signature": "required|verified|apps/desktop/windows-winui/State/ClavigerVaultStore.Actions.cs#BulkMoveFolderAsync,apps/desktop/windows-winui/Views/VaultShellPage.xaml.cs#BulkMoveFlyout_Opening,core/spina-kernel/src/lib.rs#bulk_move_folder",
       "obligation": "required",
-      "result": "planned",
-      "status": "planned",
-      "test_sha256": null
+      "result": "pass",
+      "status": "verified",
+      "test_sha256": "ef290cc6aaf3cf4b0309ff9fc3f7dc670bd3a44e85d96338d359da9d9fdf4cb9"
     },
     "I18N-22": {
       "evidence_sha256": "a29a94bdd042d2ad2a4ad6793ea301f163e0e6ec1cdedebdd34f21ababe14df3",
@@ -17,12 +17,12 @@
       "test_sha256": null
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "79c4ac96f7e8c32365b6abb62d30a544aa543c8dc3512c8cfe08bc1b53b10d97",
-      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_desktop_import_preview,core/claviger-import/src/onepif.rs#parse_1pif,core/spina-kernel/src/lib.rs#import_commit",
+      "evidence_sha256": "2f11cf3847f169488b63d431942fd243fe625483d1f62fe11397ecf39d5621de",
+      "evidence_signature": "required|verified|apps/desktop/windows-winui/State/ImportModels.cs#ImportPreviewResult,apps/desktop/windows-winui/Views/ImportFlowHelper.cs#ImportFlowHelper,apps/desktop/windows/main.c#claviger_desktop_import_preview,core/claviger-import/src/onepif.rs#parse_1pif,core/spina-kernel/src/lib.rs#import_commit",
       "obligation": "required",
       "result": "pass",
-      "status": "implemented",
-      "test_sha256": null
+      "status": "verified",
+      "test_sha256": "ab64e4a85f164a2448e1975b56b944f577d133d24a7b6b62f448114f84060a90"
     },
     "IMPORT-1PUX": {
       "evidence_sha256": "397c590d8fd3ed7f8282c4114a6971024fe65103bdd5ed1e2dfdc3a3198ffa13",

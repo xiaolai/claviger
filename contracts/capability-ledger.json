@@ -2367,8 +2367,7 @@
         },
         "web": {
           "obligation": "required",
-          "status": "implemented",
-          "rationale": "Wave 2C will add Playwright .1pif preview/warnings test anchor to promote to verified.",
+          "status": "verified",
           "anchors": [
             {
               "file": "apps/web/index.html",
@@ -2378,16 +2377,29 @@
               "file": "core/claviger-import/src/onepif.rs",
               "symbol": "parse_1pif"
             }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "IMPORT-1PIF"
+            }
           ]
         },
         "windows": {
           "obligation": "required",
-          "status": "implemented",
-          "rationale": "Wave 2D adds WinUI 3 Import Vault UI via spina-kernel import_commit and warnings[] preview (legacy Win32 C17 frozen per Decision #405).",
+          "status": "verified",
           "anchors": [
             {
               "file": "core/spina-kernel/src/lib.rs",
               "symbol": "import_commit"
+            },
+            {
+              "file": "apps/desktop/windows-winui/Views/ImportFlowHelper.cs",
+              "symbol": "ImportFlowHelper"
+            },
+            {
+              "file": "apps/desktop/windows-winui/State/ImportModels.cs",
+              "symbol": "ImportPreviewResult"
             },
             {
               "file": "apps/desktop/windows/main.c",
@@ -2397,12 +2409,17 @@
               "file": "core/claviger-import/src/onepif.rs",
               "symbol": "parse_1pif"
             }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/desktop/windows-winui/Tests/ImportAndBulkTests.cs",
+              "symbol": "ParsesOnePifImportPreviewWithWarnings"
+            }
           ]
         },
         "linux": {
           "obligation": "required",
-          "status": "implemented",
-          "rationale": "Wave 2D adds GTK4 preview warnings[] rendering and automated .1pif test anchor to promote to verified.",
+          "status": "verified",
           "anchors": [
             {
               "file": "apps/desktop/linux/main.c",
@@ -2411,6 +2428,12 @@
             {
               "file": "core/claviger-import/src/onepif.rs",
               "symbol": "parse_1pif"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_linux_test_1pif_and_warnings"
             }
           ]
         },
@@ -4105,38 +4128,156 @@
         },
         "macos": {
           "obligation": "required",
-          "status": "planned",
-          "rationale": "Wave 2A implements Set multi-select, bulk bar, context menu, drag-to-folder, and cross-vault guard."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultSession.swift",
+              "symbol": "bulkMoveFolder"
+            },
+            {
+              "file": "apps/apple/Claviger/VaultWindow.swift",
+              "symbol": "workspaceSelections"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/BulkMoveTests.swift",
+              "symbol": "localVaultBulkMoveIsAtomicHandlesRepromptSkipsAndNoOp"
+            },
+            {
+              "file": "apps/apple/ClavigerTests/BulkMoveTests.swift",
+              "symbol": "appleSourceContractsEnforceNativeMultiSelectAndFolderPicker"
+            }
+          ]
         },
         "ios": {
           "obligation": "required",
-          "status": "planned",
-          "rationale": "Wave 2A implements EditMode multi-select, bottom sheet Move/Remove, and iPadOS drag-to-folder."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/apple/ClavigerCore/VaultSession.swift",
+              "symbol": "bulkMoveFolder"
+            },
+            {
+              "file": "apps/apple/Mobile/MobileVault.swift",
+              "symbol": "MobileBulkMoveFolderSheet"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/apple/ClavigerTests/BulkMoveTests.swift",
+              "symbol": "appleSourceContractsEnforceNativeMultiSelectAndFolderPicker"
+            },
+            {
+              "file": "apps/apple/ClavigerTests/BulkMoveTests.swift",
+              "symbol": "localVaultBulkMoveIsAtomicHandlesRepromptSkipsAndNoOp"
+            }
+          ]
         },
         "android": {
           "obligation": "required",
-          "status": "planned",
-          "rationale": "Wave 2B implements long-press multi-select, contextual M3 bulk bar, and Move to Folder bottom sheet."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/LocalVaultMutationSupport.kt",
+              "symbol": "bulkMoveFolderInSnapshot"
+            },
+            {
+              "file": "apps/android/app/src/main/kotlin/dev/claviger/android/AdaptiveVaultScreen.kt",
+              "symbol": "BulkMoveFolderBottomSheet"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/android/app/src/test/kotlin/dev/claviger/android/BulkMoveFolderTest.kt",
+              "symbol": "bulkMoveHandlesEmptyInvalidFolderPartialSkipRepromptIdempotencyAndRemove"
+            }
+          ]
         },
         "harmonyos": {
           "obligation": "required",
-          "status": "planned",
-          "rationale": "Wave 2E implements Checkbox multi-select and Move/Remove sheet via ohos-napi bulk_move_folder."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
+              "symbol": "bulkMoveFolder"
+            },
+            {
+              "file": "apps/harmonyos/entry/src/main/ets/pages/VaultListPage.ets",
+              "symbol": "selectionMode"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
+              "symbol": "bulkMoveFolder"
+            }
+          ]
         },
         "web": {
           "obligation": "required",
-          "status": "planned",
-          "rationale": "Wave 2C implements selectedCipherIds multi-select, context menu, sticky bulk bar, and HTML5 drag-to-folder."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/web/app.js",
+              "symbol": "selectedCipherIds"
+            },
+            {
+              "file": "apps/web/app.js",
+              "symbol": "bulkMoveFolder"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/web/verify-web-vault.test.mjs",
+              "symbol": "bulk_move_folder"
+            }
+          ]
         },
         "windows": {
           "obligation": "required",
-          "status": "planned",
-          "rationale": "Wave 2D implements WinUI 3 Extended selection, bulk CommandBar, MenuFlyoutSubItem, and folder drop via spina-kernel (legacy Win32 C17 frozen per Decision #405)."
+          "status": "verified",
+          "rationale": "Implemented in WinUI 3 via spina-kernel bulk_move_folder; legacy Win32 C17 frozen per Decision #405.",
+          "anchors": [
+            {
+              "file": "apps/desktop/windows-winui/State/ClavigerVaultStore.Actions.cs",
+              "symbol": "BulkMoveFolderAsync"
+            },
+            {
+              "file": "apps/desktop/windows-winui/Views/VaultShellPage.xaml.cs",
+              "symbol": "BulkMoveFlyout_Opening"
+            },
+            {
+              "file": "core/spina-kernel/src/lib.rs",
+              "symbol": "bulk_move_folder"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/desktop/windows-winui/Tests/ImportAndBulkTests.cs",
+              "symbol": "ParsesBulkMoveResultAndImportCommitSummary"
+            }
+          ]
         },
         "linux": {
           "obligation": "required",
-          "status": "planned",
-          "rationale": "Wave 2D implements GTK_SELECTION_MULTIPLE, bulk bar, GtkPopoverMenu, and GtkDragSource/GtkDropTarget via claviger_desktop_bulk_move_folder."
+          "status": "verified",
+          "anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "on_bulk_move_btn_clicked"
+            },
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_desktop_bulk_move_folder"
+            }
+          ],
+          "test_anchors": [
+            {
+              "file": "apps/desktop/linux/main.c",
+              "symbol": "claviger_linux_test_1pif_and_warnings"
+            }
+          ]
         },
         "browser-mv3": {
           "obligation": "not_applicable",
