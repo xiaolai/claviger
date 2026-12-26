@@ -14,6 +14,7 @@ const RPC_TIMEOUT_MS = 15_000;
 
 let nativePort = null;
 let nextRequestId = 1;
+let lastHostUnavailableError = null;
 const pendingRequests = new Map();
 let vaultState = {
   connected: false,
@@ -45,10 +46,21 @@ export function validatePinSecret(secret, pinLength = null) {
   return { ok: true, pin: str };
 }
 
+// Tab-scoped badge calls reject when the tab has been closed in the meantime
+// (e.g. save offers for tabs still in memory). Swallow those rejections so
+// they do not surface as uncaught promise errors in the popup console.
+const swallowBadgeRejection = (result) => {
+  if (result && typeof result.catch === "function") {
+    return result.catch(() => undefined);
+  }
+  return result;
+};
+
 const badgeAdapter = {
-  setBadgeText: (details) => (typeof chrome !== "undefined" ? chrome.action?.setBadgeText?.(details) : undefined),
+  setBadgeText: (details) =>
+    typeof chrome !== "undefined" ? swallowBadgeRejection(chrome.action?.setBadgeText?.(details)) : undefined,
   setBadgeBackgroundColor: (details) =>
-    typeof chrome !== "undefined" ? chrome.action?.setBadgeBackgroundColor?.(details) : undefined,
+    typeof chrome !== "undefined" ? swallowBadgeRejection(chrome.action?.setBadgeBackgroundColor?.(details)) : undefined,
 };
 
 const saveOffers = new SaveOfferManager(badgeAdapter);
@@ -671,10 +683,10 @@ function listAllKnownItems() {
 function updateGlobalBadge() {
   if (typeof chrome === "undefined" || !chrome.action?.setBadgeText) return;
   if (!vaultState.connected || vaultState.phase !== "open") {
-    void chrome.action.setBadgeText({ text: "🔒" });
-    void chrome.action.setBadgeBackgroundColor({ color: "#334155" });
+    swallowBadgeRejection(chrome.action.setBadgeText({ text: "🔒" }));
+    swallowBadgeRejection(chrome.action.setBadgeBackgroundColor({ color: "#334155" }));
   } else {
-    void chrome.action.setBadgeText({ text: "" });
+    swallowBadgeRejection(chrome.action.setBadgeText({ text: "" }));
   }
 }
 
@@ -802,13 +814,14 @@ export function handleNativeMessage(msg) {
   } else if (msg.type === "event" && msg.event === "quickAccess.fillRequested") {
     void handleQuickAccessFillRequest(msg);
   } else if (msg.type === "event" && msg.event === "host.unavailable") {
+    lastHostUnavailableError = msg.error || "Desktop app unavailable";
     vaultState = {
       ...vaultState,
       connected: false,
       phase: "locked",
       pinEnrolled: false,
       pinLength: null,
-      error: msg.error || "Desktop app unavailable",
+      error: lastHostUnavailableError,
     };
     knownVaultItems.clear();
     knownVaultFolders.clear();
@@ -821,12 +834,17 @@ export function handleNativeMessage(msg) {
 function connectNativeHost() {
   if (nativePort) return nativePort;
   try {
+    lastHostUnavailableError = null;
     nativePort = chrome.runtime.connectNative(NATIVE_HOST_NAME);
     vaultState.connected = true;
     vaultState.error = null;
     nativePort.onMessage.addListener(handleNativeMessage);
     nativePort.onDisconnect.addListener(() => {
-      const errMsg = chrome.runtime.lastError?.message || "Native host disconnected";
+      const errMsg =
+        chrome.runtime.lastError?.message ||
+        lastHostUnavailableError ||
+        "Native host disconnected";
+      lastHostUnavailableError = null;
       nativePort = null;
       vaultState = {
         ...vaultState,
@@ -893,10 +911,109 @@ export function sendNativeRpc(method, params = {}) {
   });
 }
 
+/**
+ * Deliver a top-frame message to content.js, injecting content.js on demand if the tab
+ * was opened before extension load/reload and has no receiving end yet.
+ */
+async function sendTopFrameMessageWithInject(tabId, message, { expectedOrigin, expectedUrl = null, expectedDocumentId = null }) {
+  const targetOpts = expectedDocumentId
+    ? { frameId: 0, documentId: expectedDocumentId }
+    : { frameId: 0 };
+  try {
+    return await chrome.tabs.sendMessage(tabId, message, targetOpts);
+  } catch (err) {
+    const errText = String(err?.message || err || "");
+    const noReceiver = /Receiving end does not exist|Could not establish connection/i.test(errText);
+    if (!noReceiver || typeof chrome.scripting?.executeScript !== "function") {
+      throw err;
+    }
+    const verifyBefore = await getTopFrameBinding(tabId);
+    if (expectedOrigin && (!verifyBefore.origin || verifyBefore.origin !== expectedOrigin)) {
+      return { ok: false, error: "Blocked: tab origin changed before content script injection" };
+    }
+    if (expectedDocumentId && (!verifyBefore.documentId || verifyBefore.documentId !== expectedDocumentId)) {
+      return { ok: false, error: "Blocked: document changed before content script injection" };
+    }
+    if (expectedUrl && verifyBefore.url && verifyBefore.url !== expectedUrl) {
+      return { ok: false, error: "Blocked: tab URL changed before content script injection" };
+    }
+    await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      files: ["content.js"],
+    });
+    const verifyAfter = await getTopFrameBinding(tabId);
+    if (expectedOrigin && (!verifyAfter.origin || verifyAfter.origin !== expectedOrigin)) {
+      return { ok: false, error: "Blocked: tab origin changed during content script injection" };
+    }
+    if (expectedDocumentId && (!verifyAfter.documentId || verifyAfter.documentId !== expectedDocumentId)) {
+      return { ok: false, error: "Blocked: document changed during content script injection" };
+    }
+    return await chrome.tabs.sendMessage(tabId, message, targetOpts);
+  }
+}
+
+async function resolveActiveTabForPopup() {
+  const candidates = [];
+  const pushUnique = (tab) => {
+    if (tab?.id !== undefined && !candidates.some((c) => c.id === tab.id)) {
+      candidates.push(tab);
+    }
+  };
+  // Prefer the active tab of a normal browser window. When DevTools (or another
+  // chrome-extension/devtools window) holds focus, currentWindow resolves to that
+  // window and yields a non-web tab, which would hide Fill for the real page tab.
+  try {
+    if (typeof chrome.windows?.getLastFocused === "function") {
+      const normalWindow = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+      if (normalWindow?.id !== undefined) {
+        const [candidate] = await chrome.tabs.query({ active: true, windowId: normalWindow.id });
+        pushUnique(candidate);
+      }
+    }
+  } catch {}
+  try {
+    const [current] = await chrome.tabs.query({ active: true, currentWindow: true });
+    pushUnique(current);
+  } catch {}
+  try {
+    const activeAll = await chrome.tabs.query({ active: true });
+    for (const tab of activeAll) pushUnique(tab);
+  } catch {}
+
+  // Resolve origin/url via webNavigation.getFrame because tab.url is undefined
+  // when the extension omits the broad "tabs" permission.
+  for (const tab of candidates) {
+    const binding = await getTopFrameBinding(tab.id);
+    const resolvedOrigin = binding.origin || normalizeAllowedOrigin(tab.url || "");
+    if (resolvedOrigin) {
+      return {
+        activeTab: tab,
+        initialBinding: {
+          origin: resolvedOrigin,
+          url: binding.url || tab.url || resolvedOrigin,
+          documentId: binding.documentId,
+        },
+      };
+    }
+  }
+  const fallback = candidates[0] || undefined;
+  const fallbackBinding =
+    fallback?.id !== undefined
+      ? await getTopFrameBinding(fallback.id)
+      : { origin: null, url: null, documentId: null };
+  return { activeTab: fallback, initialBinding: fallbackBinding };
+}
+
 /** Relay active tab origin (never query/fragment) to macOS Claviger Quick Access. */
 async function relayActiveTabOrigin(tab) {
-  if (!tab?.url) return;
-  const origin = normalizeAllowedOrigin(tab.url);
+  if (!tab) return;
+  let rawUrl = tab.url || "";
+  if (!rawUrl && tab.id !== undefined) {
+    const binding = await getTopFrameBinding(tab.id);
+    rawUrl = binding.url || binding.origin || "";
+  }
+  if (!rawUrl) return;
+  const origin = normalizeAllowedOrigin(rawUrl);
   if (!origin) return;
   try {
     await sendNativeRpc("quickAccess.activeTabChanged", {
@@ -1347,11 +1464,7 @@ export async function handleRuntimeMessage(msg, sender = {}) {
   // Popup messages
   switch (msg.type) {
     case "popup:init": {
-      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      const initialBinding =
-        activeTab?.id !== undefined
-          ? await getTopFrameBinding(activeTab.id)
-          : { origin: null, documentId: null };
+      const { activeTab, initialBinding } = await resolveActiveTabForPopup();
       const initialOrigin = initialBinding.origin;
       const initialDocumentId = initialBinding.documentId;
       let items = [];
@@ -1367,7 +1480,10 @@ export async function handleRuntimeMessage(msg, sender = {}) {
         rememberVaultFolders(st);
         if (vaultState.phase === "open") {
           if (initialOrigin) {
-            const q = await sendNativeRpc("vault.queryOrigin", { origin: initialOrigin, url: activeTab.url });
+            const q = await sendNativeRpc("vault.queryOrigin", {
+              origin: initialOrigin,
+              url: initialBinding.url || activeTab?.url || initialOrigin,
+            });
             items = q?.items || q?.matches || [];
             rememberVaultItems(items, initialOrigin);
             rememberVaultFolders(q);
@@ -1533,16 +1649,20 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       if (!binding.documentId || binding.documentId !== popupDocumentId) {
         return { ok: false, error: "Blocked: document changed or unverified before autofill" };
       }
-      const targetOpts = { frameId: 0, documentId: popupDocumentId };
-      const ack = await chrome.tabs.sendMessage(
-        msg.tabId,
-        {
-          type: "claviger:applyFill",
-          expectedOrigin,
-          secret: { password, fillConfirm: true },
-        },
-        targetOpts,
-      );
+      let ack;
+      try {
+        ack = await sendTopFrameMessageWithInject(
+          msg.tabId,
+          {
+            type: "claviger:applyFill",
+            expectedOrigin,
+            secret: { password, fillConfirm: true },
+          },
+          { expectedOrigin, expectedDocumentId: popupDocumentId },
+        );
+      } catch (err) {
+        return { ok: false, error: err?.message || "Blocked: could not reach page content script" };
+      }
       if (ack?.ok !== true) {
         return { ok: false, error: ack?.error || "Blocked: content script did not confirm autofill" };
       }
@@ -1581,12 +1701,16 @@ export async function handleRuntimeMessage(msg, sender = {}) {
       if (!postBinding.documentId || postBinding.documentId !== popupDocumentId) {
         return { ok: false, error: "Blocked: document changed during autofill" };
       }
-      const targetOpts = { frameId: 0, documentId: popupDocumentId };
-      const ack = await chrome.tabs.sendMessage(
-        msg.tabId,
-        { type: "claviger:applyFill", expectedOrigin, expectedUrl: preBinding.url || null, secret },
-        targetOpts,
-      );
+      let ack;
+      try {
+        ack = await sendTopFrameMessageWithInject(
+          msg.tabId,
+          { type: "claviger:applyFill", expectedOrigin, expectedUrl: preBinding.url || null, secret },
+          { expectedOrigin, expectedUrl: preBinding.url || null, expectedDocumentId: popupDocumentId },
+        );
+      } catch (err) {
+        return { ok: false, error: err?.message || "Blocked: could not reach page content script" };
+      }
       if (ack?.ok !== true) {
         return { ok: false, error: ack?.error || "Blocked: content script did not confirm autofill" };
       }
@@ -1672,7 +1796,7 @@ if (typeof chrome !== "undefined" && chrome.runtime) {
     tabTopDocumentIds.delete(tabId);
     clearMultiStepFlow(tabId);
     recentFillDigests.delete(tabId);
-    void saveOffers.clearTab(tabId);
+    void saveOffers.clearTab(tabId, null, { clearBadge: false });
   });
 
   chrome.alarms?.onAlarm?.addListener((alarm) => {
@@ -1681,11 +1805,43 @@ if (typeof chrome !== "undefined" && chrome.runtime) {
     }
   });
 
+  chrome.webNavigation?.onCommitted?.addListener((details) => {
+    if (details?.frameId !== 0) return;
+    if (details.documentId) {
+      tabTopDocumentIds.set(details.tabId, details.documentId);
+    } else {
+      tabTopDocumentIds.delete(details.tabId);
+    }
+    if (details.url) {
+      handleTabUrlChanged(details.tabId, details.url);
+      void chrome.tabs?.get?.(details.tabId).then((tab) => {
+        if (tab?.active) void relayActiveTabOrigin({ ...tab, url: details.url });
+      }).catch(() => {});
+    }
+  });
+
+  chrome.webNavigation?.onHistoryStateUpdated?.addListener((details) => {
+    if (details?.frameId !== 0) return;
+    if (details.url) {
+      handleTabUrlChanged(details.tabId, details.url);
+      void chrome.tabs?.get?.(details.tabId).then((tab) => {
+        if (tab?.active) void relayActiveTabOrigin({ ...tab, url: details.url });
+      }).catch(() => {});
+    }
+  });
+
   chrome.commands?.onCommand?.addListener(async (command) => {
     if (command !== "autofill-login") return;
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id !== undefined) {
-      chrome.tabs.sendMessage(tab.id, { type: "claviger:triggerShortcut" }).catch(() => {});
+    const { activeTab, initialBinding } = await resolveActiveTabForPopup();
+    if (activeTab?.id !== undefined && initialBinding.origin) {
+      await sendTopFrameMessageWithInject(
+        activeTab.id,
+        { type: "claviger:triggerShortcut" },
+        {
+          expectedOrigin: initialBinding.origin,
+          expectedDocumentId: initialBinding.documentId,
+        },
+      ).catch(() => {});
     }
   });
 

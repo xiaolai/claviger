@@ -133,8 +133,8 @@ export class SaveOfferManager {
     }, this.ttlMs);
 
     this.offers.set(tabId, record);
-    await this.badge?.setBadgeText?.({ tabId, text: "+" });
-    await this.badge?.setBadgeBackgroundColor?.({ tabId, color: "#1E3A8A" });
+    await this.#safeBadgeCall("setBadgeText", { tabId, text: "+" });
+    await this.#safeBadgeCall("setBadgeBackgroundColor", { tabId, color: "#1E3A8A" });
     return this.getSummary(tabId);
   }
 
@@ -198,18 +198,33 @@ export class SaveOfferManager {
     return result;
   }
 
-  async clearTab(tabId, expectedOfferId = null) {
+  async #safeBadgeCall(method, details) {
+    if (details?.tabId === undefined || details?.tabId === null) return;
+    const fn = this.badge?.[method];
+    if (typeof fn !== "function") return;
+    try {
+      await fn.call(this.badge, details);
+    } catch {
+      // Tab may already be closed (e.g. tabs.onRemoved or TTL expiry).
+    }
+  }
+
+  async clearTab(tabId, expectedOfferId = null, options = {}) {
     const rec = this.offers.get(tabId);
+    let hadOffer = false;
     if (rec) {
       if (expectedOfferId !== null && expectedOfferId !== undefined && rec.offerId !== expectedOfferId) {
         return;
       }
+      hadOffer = true;
       this.timers.clearTimeout(rec.timer);
       zeroizeRecord(rec);
       this.lastZeroized.push(rec);
       this.offers.delete(tabId);
     }
-    await this.badge?.setBadgeText?.({ tabId, text: "" });
+    if (options.clearBadge !== false && (hadOffer || options.forceBadge === true)) {
+      await this.#safeBadgeCall("setBadgeText", { tabId, text: "" });
+    }
   }
 
   async clearAll() {
