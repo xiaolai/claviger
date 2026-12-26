@@ -171,8 +171,10 @@ export struct VaultListPage {
       this.showSettings = false;
       this.showGeneratorPane = false;
       this.showHealthPane = false;
-    } else {
-      this.clearSelectedCipher();
+    } else if (this.editingCipher === null) {
+      // Only collapse the detail view when no draft editor is open so tab
+      // switches clearing a stale jump ID never discard unsaved edits.
+      this.selectedCipherId = '';
     }
   }
 

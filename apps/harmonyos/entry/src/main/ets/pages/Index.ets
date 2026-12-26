@@ -204,9 +204,6 @@ struct Index {
     .onClick(() => {
       this.pendingCipherJump = false;
       this.jumpCipherId = '';
-      if (index === 0) {
-        this.vaultResetSeq += 1;
-      }
       this.activeTabIndex = index;
     })
   }
