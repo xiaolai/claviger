@@ -77,6 +77,7 @@ export struct VaultListPage {
   @Link darkMode: boolean;
   @Prop @Watch('onExternalRefresh') externalRefreshSeq: number = 0;
   @Prop @Watch('onJumpCipherChanged') jumpCipherId: string = '';
+  @Prop @Watch('onClearSelectionSeq') clearSelectionSeq: number = 0;
   @Prop embeddedInTabs: boolean = false;
   onLocked?: () => void;
   onRequestSettingsTab?: () => void;
@@ -137,6 +138,20 @@ export struct VaultListPage {
     this.refreshCiphers();
   }
 
+  private clearSelectedCipher(): void {
+    this.selectedCipherId = '';
+    this.editingCipher = null;
+    this.showSettings = false;
+    this.showGeneratorPane = false;
+    this.showHealthPane = false;
+    this.tabletopRevealPassword = false;
+    this.repromptVerifiedCipherId = '';
+  }
+
+  private onClearSelectionSeq(): void {
+    this.clearSelectedCipher();
+  }
+
   private onJumpCipherChanged(): void {
     if (this.jumpCipherId && this.jumpCipherId.length > 0) {
       this.selectedCategory = 'all';
@@ -147,6 +162,8 @@ export struct VaultListPage {
       this.showSettings = false;
       this.showGeneratorPane = false;
       this.showHealthPane = false;
+    } else {
+      this.clearSelectedCipher();
     }
   }
 
@@ -695,13 +712,13 @@ export struct VaultListPage {
           darkMode: this.darkMode,
           symbol: $r('sys.symbol.gearshape'),
           labelText: 'Open settings',
+          controlId: 'settings-button',
           onAction: () => {
             this.showSettings = !this.showSettings;
             this.showGeneratorPane = false;
             this.showHealthPane = false;
           }
         })
-        .id('settings-button')
       }
     }
     .width('100%')

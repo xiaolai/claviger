@@ -249,6 +249,7 @@ export struct SymbolIconButton {
   @Prop tintColor?: ResourceColor = undefined;
   @Prop bgColor?: ResourceColor = undefined;
   @Prop labelText: string = '';
+  @Prop controlId: string = '';
   onAction?: () => void;
 
   private resolvedTint(): ResourceColor {
@@ -273,6 +274,7 @@ export struct SymbolIconButton {
     .height(this.targetSize)
     .borderRadius(ClavigerRadius.control)
     .backgroundColor(this.resolvedBg())
+    .id(this.controlId)
     .accessibilityText(this.labelText)
     .onClick(() => {
       if (this.onAction) {

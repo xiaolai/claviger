@@ -41,6 +41,7 @@ struct Index {
   @StorageProp(STORAGE_KEY_DEBUG_ROUTE_SEQ) @Watch('onDebugRouteChanged') debugRouteSeq: number = 0;
   @State activeTabIndex: number = 0;
   @State vaultRefreshSeq: number = 0;
+  @State vaultResetSeq: number = 0;
   @State jumpCipherId: string = '';
   @State showDebugSyncConflict: boolean = false;
   @State showDebugAutofill: boolean = false;
@@ -88,17 +89,23 @@ struct Index {
     if (route === 'locked') {
       this.showDebugSyncConflict = false;
       this.showDebugAutofill = false;
+      this.jumpCipherId = '';
+      this.vaultResetSeq += 1;
       this.handleLockVault();
       return;
     }
     if (route === 'sync-conflict') {
       this.showDebugAutofill = false;
+      this.jumpCipherId = '';
+      this.vaultResetSeq += 1;
       this.ensureDebugUnlockedSession();
       this.showDebugSyncConflict = true;
       return;
     }
     if (route === 'autofill') {
       this.showDebugSyncConflict = false;
+      this.jumpCipherId = '';
+      this.vaultResetSeq += 1;
       if (fixture.indexOf('locked') >= 0) {
         this.unlocked = false;
       } else {
@@ -111,8 +118,12 @@ struct Index {
     this.showDebugAutofill = false;
     this.ensureDebugUnlockedSession();
     if (route === 'generator') {
+      this.jumpCipherId = '';
+      this.vaultResetSeq += 1;
       this.activeTabIndex = 1;
     } else if (route === 'settings') {
+      this.jumpCipherId = '';
+      this.vaultResetSeq += 1;
       this.activeTabIndex = 3;
     } else if (route === 'item-detail') {
       this.activeTabIndex = 0;
@@ -121,6 +132,8 @@ struct Index {
         ? this.debugItemId
         : (items.length > 0 ? items[0].id : '');
     } else {
+      this.jumpCipherId = '';
+      this.vaultResetSeq += 1;
       this.activeTabIndex = 0;
     }
   }
@@ -130,6 +143,8 @@ struct Index {
       clavigerCore.lockVault();
       this.unlocked = false;
       this.activeTabIndex = 0;
+      this.jumpCipherId = '';
+      this.vaultResetSeq += 1;
     }
   }
 
@@ -137,6 +152,8 @@ struct Index {
     clavigerCore.lockVault();
     this.unlocked = false;
     this.activeTabIndex = 0;
+    this.jumpCipherId = '';
+    this.vaultResetSeq += 1;
   }
 
   private isCompactPhoneLayout(): boolean {
@@ -147,30 +164,38 @@ struct Index {
 
   @Builder
   BottomTabItem(index: number, icon: Resource, label: Resource, contractId: string = '') {
-    Column({ space: 2 }) {
-      SymbolGlyph(icon)
-        .fontSize(ClavigerIconSize.md)
-        .fontColor([
-          this.activeTabIndex === index
-            ? getClavigerColors(this.darkMode).accentPrimary
-            : getClavigerColors(this.darkMode).textSecondary
-        ])
-      Text(label)
-        .fontSize(ClavigerTypography.micro)
-        .fontWeight(this.activeTabIndex === index ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(
-          this.activeTabIndex === index
-            ? getClavigerColors(this.darkMode).accentPrimary
-            : getClavigerColors(this.darkMode).textSecondary
-        )
-        .maxLines(1)
+    Button({ type: ButtonType.Normal, stateEffect: false }) {
+      Column({ space: 2 }) {
+        SymbolGlyph(icon)
+          .fontSize(ClavigerIconSize.md)
+          .fontColor([
+            this.activeTabIndex === index
+              ? getClavigerColors(this.darkMode).accentPrimary
+              : getClavigerColors(this.darkMode).textSecondary
+          ])
+        Text(label)
+          .fontSize(ClavigerTypography.micro)
+          .fontWeight(this.activeTabIndex === index ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(
+            this.activeTabIndex === index
+              ? getClavigerColors(this.darkMode).accentPrimary
+              : getClavigerColors(this.darkMode).textSecondary
+          )
+          .maxLines(1)
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
     }
     .id(contractId)
+    .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
     .width('100%')
     .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
     .padding({ top: ClavigerSpacing.xxs, bottom: ClavigerSpacing.xxs })
+    .onClick(() => {
+      this.activeTabIndex = index;
+    })
   }
 
   @Builder
@@ -297,6 +322,7 @@ struct Index {
                 darkMode: $darkMode,
                 externalRefreshSeq: this.vaultRefreshSeq,
                 jumpCipherId: this.jumpCipherId,
+                clearSelectionSeq: this.vaultResetSeq,
                 embeddedInTabs: true,
                 onLocked: () => this.handleLockVault(),
                 onRequestSettingsTab: () => {
@@ -349,6 +375,7 @@ struct Index {
             darkMode: $darkMode,
             externalRefreshSeq: this.vaultRefreshSeq,
             jumpCipherId: this.jumpCipherId,
+            clearSelectionSeq: this.vaultResetSeq,
             embeddedInTabs: false,
             onLocked: () => this.handleLockVault()
           })

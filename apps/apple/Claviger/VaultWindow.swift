@@ -1071,9 +1071,18 @@ struct VaultWindow: View {
                 }
 
                 Section {
-                    Label(L10n("nav.settings"), systemImage: "gearshape")
-                        .tag(SidebarDestination.settings)
-                        .accessibilityIdentifier("settings-button")
+                    Button {
+                        sidebarSelection = .settings
+                    } label: {
+                        HStack {
+                            Label(L10n("nav.settings"), systemImage: "gearshape")
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-button")
+                    .tag(SidebarDestination.settings)
                 }
             }
             .listStyle(.sidebar)
@@ -1270,15 +1279,23 @@ struct VaultWindow: View {
                             && hit?.matchReason != nil
                             && hit?.matchReason?.field != "title"
                             && !(hit?.matchReason?.snippet.isEmpty ?? true)
-                        ItemListRow(item: item, hit: hit)
-                            .frame(height: hasReason ? ClavigerMetrics.Row.itemWithReasonMinHeight : ClavigerMetrics.Row.itemMinHeight)
-                            .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
-                            .tag(item.workspaceKey)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(ClavigerMetrics.Row.listInsets)
-                            .contextMenu {
-                                itemContextMenu(for: item)
-                            }
+                        Button {
+                            model.activity()
+                            model.workspaceSelection = item.workspaceKey
+                        } label: {
+                            ItemListRow(item: item, hit: hit)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(height: hasReason ? ClavigerMetrics.Row.itemWithReasonMinHeight : ClavigerMetrics.Row.itemMinHeight)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                        .tag(item.workspaceKey)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(ClavigerMetrics.Row.listInsets)
+                        .contextMenu {
+                            itemContextMenu(for: item)
+                        }
                     }
                 }
                 .listStyle(.inset)

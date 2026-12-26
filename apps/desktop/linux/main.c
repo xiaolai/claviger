@@ -481,13 +481,14 @@ static void refresh_filters(App *app, const ClavigerDesktopVault *next) {
 
 static void set_widget_a11y_id(GtkWidget *widget, const char *id, const char *label) {
     if (!widget || !id) return;
+    (void)label;
     gtk_widget_set_name(widget, id);
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
                                    GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, id, -1);
-    if (label) {
-        gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
-                                       GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
-    }
+    /* Give contract controls a distinct accessible label equal to their ID so
+     * AT-SPI queries do not collide with the child GtkLabel text node. */
+    gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
+                                   GTK_ACCESSIBLE_PROPERTY_LABEL, id, -1);
 }
 
 static void update_settings_panel_text(App *app) {
