@@ -4240,7 +4240,7 @@
           "rationale": "Implemented in WinUI 3 via spina-kernel bulk_move_folder; legacy Win32 C17 frozen per Decision #405.",
           "anchors": [
             {
-              "file": "apps/desktop/windows-winui/State/ClavigerVaultStore.Actions.cs",
+              "file": "apps/desktop/windows-winui/State/ClavigerVaultStore.BulkAndImport.cs",
               "symbol": "BulkMoveFolderAsync"
             },
             {

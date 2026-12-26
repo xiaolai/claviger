@@ -1,8 +1,8 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "05a16dbcd4719075d5459a13b8f2dc20fff62ce4e8aca65fcaa8c947e7f5e5a3",
-      "evidence_signature": "required|verified|apps/desktop/windows-winui/State/ClavigerVaultStore.Actions.cs#BulkMoveFolderAsync,apps/desktop/windows-winui/Views/VaultShellPage.xaml.cs#BulkMoveFlyout_Opening,core/spina-kernel/src/lib.rs#bulk_move_folder",
+      "evidence_sha256": "167bdeda2038301352d3e3a61311749ce049523389f0ae23bb17dde4082ee1f1",
+      "evidence_signature": "required|verified|apps/desktop/windows-winui/State/ClavigerVaultStore.BulkAndImport.cs#BulkMoveFolderAsync,apps/desktop/windows-winui/Views/VaultShellPage.xaml.cs#BulkMoveFlyout_Opening,core/spina-kernel/src/lib.rs#bulk_move_folder",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
