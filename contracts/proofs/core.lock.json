@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "dc19a491df71da9f5d49f5d0e1c9c2a9bc88bde15a696a721fc7bd6def49962e",
-      "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#bulk_move_folder,core/portable-cli/src/desktop.rs#claviger_desktop_bulk_move_folder,core/portable-cli/src/local_vault.rs#local_bulk_move_folder,core/spina-kernel/src/lib.rs#bulk_move_folder",
+      "evidence_sha256": "60c08db17857861cdfdd8eea08b48fc42a2c5b544f9a8e8e8724b2ad1e76272b",
+      "evidence_signature": "required|verified|core/portable-cli/src/desktop.rs#claviger_desktop_bulk_move_folder,core/portable-cli/src/local_vault.rs#local_bulk_move_folder,core/spina-kernel/src/lib.rs#bulk_move_folder",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "15948dea096f7da2a7b94c6ca2718ca9f4d6a3ad701919e5502b7ef996399c40"
+      "test_sha256": "c23fd04841c778525d16f33fe865d8aed66ee402a66d8dfc4459db54e99501a8"
     },
     "I18N-22": {
       "evidence_sha256": null,
@@ -73,7 +73,7 @@
       "test_sha256": "00a939530600d3652b94a4018319d5c24226efc12edac5635bd01e672808c570"
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "3df107eab84f925bd815e90c4649bd70e74da33351b9671e7d92ceeb647918e2",
+      "evidence_sha256": "a989e1c71e9cdd4affd1a558ec7a39497cb7df01bbe7345998b95dd2ad2629c1",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#generate_totp,core/portable-cli/src/desktop.rs#claviger_desktop_code",
       "obligation": "required",
       "result": "pass",
@@ -81,7 +81,7 @@
       "test_sha256": "c93466cbdf397c461d24582c9f442ed5bf666422e4e1c8397765177864dd1b75"
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "c5a86a95d5503803d5487a2882fccaab25ca4207dacdb2ed62c93e44e7df8704",
+      "evidence_sha256": "4d7b895d3784e3dc925b0055758e7f9fe257c5ad168b0540bd32fb9b7e351894",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#empty_trash,core/portable-cli/src/desktop.rs#claviger_desktop_change_lifecycle",
       "obligation": "required",
       "result": "pass",
@@ -209,7 +209,7 @@
       "test_sha256": null
     },
     "VAULT-LOCAL": {
-      "evidence_sha256": "c9c7cf271efbb64d5e22f5e7a52164ea7985f6a245e55d6c6159199cd42783fc",
+      "evidence_sha256": "f452b239b8b049ef3b5c16d2ebc555bade56567512859d25a6aec89ec128e5b2",
       "evidence_signature": "required|verified|core/portable-cli/src/local_vault.rs#create_local_vault",
       "obligation": "required",
       "result": "pass",

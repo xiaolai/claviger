@@ -900,6 +900,35 @@ impl ConnectedVault {
                 });
                 continue;
             }
+            let fresh_id_ok = field(&fresh_cipher, "id")
+                .ok()
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.eq_ignore_ascii_case(id));
+            if !fresh_id_ok {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "invalid_item".to_owned(),
+                });
+                continue;
+            }
+            // Fail closed when cached OR fetched revisionDate is absent/empty so we never send an unconditional PUT.
+            let orig_rev = field(original, "revisionDate")
+                .ok()
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let fresh_rev = field(&fresh_cipher, "revisionDate")
+                .ok()
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if orig_rev.is_none() || fresh_rev.is_none() {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "missing_revision".to_owned(),
+                });
+                continue;
+            }
             let mut conflict = false;
             for key in ["revisionDate", "name", "notes", "key", "folderId", "favorite"] {
                 if field(original, key).ok() != field(&fresh_cipher, key).ok() {
@@ -939,6 +968,19 @@ impl ConnectedVault {
                     continue;
                 }
             };
+            if payload
+                .get("lastKnownRevisionDate")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .is_none()
+            {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "missing_revision".to_owned(),
+                });
+                continue;
+            }
             if !allowed() {
                 failed.push(BulkMoveFailure {
                     id: id.to_owned(),
@@ -946,6 +988,28 @@ impl ConnectedVault {
                 });
                 continue;
             }
+            let confirms_standard_cipher = |saved: &Value| -> bool {
+                let Some(obj) = saved.as_object() else {
+                    return false;
+                };
+                let id_ok = obj
+                    .get("id")
+                    .or_else(|| obj.get("Id"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.eq_ignore_ascii_case(id));
+                if !id_ok {
+                    return false;
+                }
+                let folder_val = obj.get("folderId").or_else(|| obj.get("FolderId"));
+                match (folder_val, target_folder) {
+                    (None | Some(Value::Null), None) => true,
+                    (Some(Value::String(s)), None) => s.trim().is_empty(),
+                    (Some(Value::String(s)), Some(target)) => {
+                        s.trim().eq_ignore_ascii_case(target)
+                    }
+                    _ => false,
+                }
+            };
             let put_resp = session
                 .endpoint
                 .common(session.endpoint.client.put(session.endpoint.url(&route)))
@@ -961,7 +1025,7 @@ impl ConnectedVault {
                             let confirmed = body(r)
                                 .await
                                 .ok()
-                                .is_some_and(|saved| folder_matches_target(&saved));
+                                .is_some_and(|saved| confirms_standard_cipher(&saved));
                             if confirmed {
                                 moved_ids.push(id.to_owned());
                             } else {
@@ -1019,7 +1083,7 @@ impl ConnectedVault {
                         Some(r) => body(r)
                             .await
                             .ok()
-                            .is_some_and(|saved| folder_matches_target(&saved)),
+                            .is_some_and(|saved| confirms_standard_cipher(&saved)),
                         None => false,
                     };
                     if moved_now {
@@ -1070,5 +1134,281 @@ mod tests {
         cipher["Login"]["password"] = json!("2.other");
         assert!(!has_editable_password(&cipher));
         assert!(login_password(&cipher).is_err());
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn remote_bulk_move_fallback_validates_revision_response_and_needs_sync() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        };
+
+        let dir = std::env::temp_dir().join(format!("claviger-edit-fb-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("Seed.claviger");
+        let pw = "EditFallbackMaster!2026";
+        let _ = crate::local_vault::create_local_vault(&vault_path, pw, None).unwrap();
+        let (seed_payload, salt_hex, kdf_json, vault_key) =
+            crate::local_vault::test_open_envelope_parts(&vault_path, pw).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let user_id = Uuid::parse_str(seed_payload["profile"]["id"].as_str().unwrap()).unwrap();
+        let email = seed_payload["profile"]["email"].as_str().unwrap().to_owned();
+        let wrapped_key = seed_payload["profile"]["key"].as_str().unwrap().to_owned();
+        let stamp = seed_payload["profile"]["securityStamp"].as_str().unwrap().to_owned();
+
+        let folder_id = Uuid::new_v4().to_string();
+        let id_ok = Uuid::new_v4().to_string();
+        let id_missing_rev = Uuid::new_v4().to_string();
+        let id_malformed = Uuid::new_v4().to_string();
+        let enc_name = |label: &str| vault_key.encrypt_string(label).unwrap();
+        let enc_folder = vault_key.encrypt_string("Target").unwrap();
+
+        let cipher_ok = json!({
+            "id": id_ok,
+            "type": 1,
+            "name": enc_name("Alpha"),
+            "notes": null,
+            "folderId": null,
+            "favorite": false,
+            "reprompt": 0,
+            "edit": true,
+            "viewPassword": true,
+            "organizationId": null,
+            "collectionIds": [],
+            "revisionDate": "2026-12-20T00:00:00.000Z",
+            "encryptedFor": user_id.to_string(),
+            "login": { "username": null, "password": null, "uris": [] }
+        });
+        let cipher_missing_rev = json!({
+            "id": id_missing_rev,
+            "type": 1,
+            "name": enc_name("NoRev"),
+            "notes": null,
+            "folderId": null,
+            "favorite": false,
+            "reprompt": 0,
+            "edit": true,
+            "viewPassword": true,
+            "organizationId": null,
+            "collectionIds": [],
+            "revisionDate": "",
+            "encryptedFor": user_id.to_string(),
+            "login": { "username": null, "password": null, "uris": [] }
+        });
+        let cipher_malformed = json!({
+            "id": id_malformed,
+            "type": 1,
+            "name": enc_name("Malformed"),
+            "notes": null,
+            "folderId": null,
+            "favorite": false,
+            "reprompt": 0,
+            "edit": true,
+            "viewPassword": true,
+            "organizationId": null,
+            "collectionIds": [],
+            "revisionDate": "2026-12-20T00:00:00.000Z",
+            "encryptedFor": user_id.to_string(),
+            "login": { "username": null, "password": null, "uris": [] }
+        });
+
+        let sync_body = json!({
+            "profile": {
+                "id": user_id.to_string(),
+                "email": email,
+                "key": wrapped_key,
+                "securityStamp": stamp,
+                "organizations": []
+            },
+            "folders": [{ "id": folder_id, "name": enc_folder }],
+            "collections": [],
+            "ciphers": [cipher_ok, cipher_missing_rev, cipher_malformed],
+            "policies": []
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let origin = url::Url::parse(&format!("http://{addr}")).unwrap();
+
+        let sync_hits = Arc::new(AtomicUsize::new(0));
+        let put_ids = Arc::new(Mutex::new(Vec::<String>::new()));
+        let saw_last_known = Arc::new(AtomicBool::new(false));
+        let sync_hits_srv = sync_hits.clone();
+        let put_ids_srv = put_ids.clone();
+        let lk_srv = saw_last_known.clone();
+        let sync_str = sync_body.to_string();
+        let c_ok_str = cipher_ok.to_string();
+        let c_mr_str = cipher_missing_rev.to_string();
+        let c_mf_str = cipher_malformed.to_string();
+        let id_ok_srv = id_ok.clone();
+        let id_mr_srv = id_missing_rev.clone();
+        let id_mf_srv = id_malformed.clone();
+
+        let stop_srv = Arc::new(AtomicBool::new(false));
+        let stop_flag = stop_srv.clone();
+        let srv = std::thread::spawn(move || {
+            for _ in 0..20 {
+                let Ok((mut stream, _)) = listener.accept() else { break };
+                if stop_flag.load(Ordering::SeqCst) {
+                    break;
+                }
+                let mut raw = Vec::<u8>::new();
+                let mut chunk = [0u8; 4096];
+                let header_end = loop {
+                    let n = stream.read(&mut chunk).unwrap_or(0);
+                    if n == 0 {
+                        break None;
+                    }
+                    raw.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break Some(pos + 4);
+                    }
+                };
+                let Some(body_start) = header_end else { continue };
+                let headers = String::from_utf8_lossy(&raw[..body_start]).to_string();
+                let content_len: usize = headers
+                    .lines()
+                    .find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        k.trim()
+                            .eq_ignore_ascii_case("content-length")
+                            .then(|| v.trim().parse().ok())?
+                    })
+                    .unwrap_or(0);
+                while raw.len() - body_start < content_len {
+                    let n = stream.read(&mut chunk).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&chunk[..n]);
+                }
+                let first = headers.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+                let (code, body_str) = if method == "GET" && path == "/api/sync" {
+                    let n = sync_hits_srv.fetch_add(1, Ordering::SeqCst);
+                    if n == 0 {
+                        ("200 OK", sync_str.clone())
+                    } else {
+                        // Fail the post-move refresh to verify needs_sync=true preserves confirmed moved_ids.
+                        ("500 Internal Server Error", "{}".to_string())
+                    }
+                } else if method == "GET" && path.ends_with("/edit") {
+                    ("404 Not Found", "{}".to_string())
+                } else if method == "GET" && path == format!("/api/ciphers/{id_ok_srv}") {
+                    ("200 OK", c_ok_str.clone())
+                } else if method == "GET" && path == format!("/api/ciphers/{id_mr_srv}") {
+                    ("200 OK", c_mr_str.clone())
+                } else if method == "GET" && path == format!("/api/ciphers/{id_mf_srv}") {
+                    ("200 OK", c_mf_str.clone())
+                } else if method == "PUT" {
+                    let body_slice = &raw[body_start..(body_start + content_len).min(raw.len())];
+                    let val: Value = serde_json::from_slice(body_slice).unwrap_or(Value::Null);
+                    let id_part = path.rsplit('/').next().unwrap_or("").to_owned();
+                    put_ids_srv.lock().unwrap().push(id_part.clone());
+                    if val
+                        .get("lastKnownRevisionDate")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.is_empty())
+                    {
+                        lk_srv.store(true, Ordering::SeqCst);
+                    }
+                    if id_part == id_ok_srv {
+                        let mut saved = val;
+                        saved["revisionDate"] = json!("2026-12-26T01:00:00.000Z");
+                        ("200 OK", saved.to_string())
+                    } else {
+                        // Malformed numeric folderId must NOT confirm the move.
+                        let mut bad = val;
+                        bad["folderId"] = json!(12345);
+                        ("200 OK", bad.to_string())
+                    }
+                } else {
+                    ("404 Not Found", "{}".to_string())
+                };
+                let resp = format!(
+                    "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_str}",
+                    body_str.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let endpoint = Endpoint {
+            origin: origin.clone(),
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+        };
+        let key_settings = json!({
+            "kdf": kdf_json,
+            "salt": salt_hex,
+            "wrappedKey": wrapped_key,
+        });
+        let (mut vault, vk) = ConnectedVault::open_with_key(
+            key_settings,
+            sync_body["ciphers"].clone(),
+            sync_body["folders"].clone(),
+            pw,
+            &origin,
+        )
+        .unwrap();
+        vault.desktop_session = Some(std::sync::Arc::new(crate::client::DesktopSession {
+            endpoint,
+            email,
+            user_id,
+            stamp,
+            vault_key: vk,
+            tokens: tokio::sync::Mutex::new(crate::client::Tokens {
+                access: Zeroizing::new("tok".to_owned()),
+                refresh: None,
+            }),
+            user_key_id: None,
+            writes_revoked: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "attachment-write")]
+            attachment_writes: false,
+            password_changes: false,
+        }));
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (_next_vault, res) = rt
+            .block_on(vault.change_desktop_bulk_move_folder(
+                &[id_ok.clone(), id_missing_rev.clone(), id_malformed.clone()],
+                Some(folder_id.as_str()),
+                pw,
+                false,
+            ))
+            .unwrap();
+        stop_srv.store(true, Ordering::SeqCst);
+        let _ = std::net::TcpStream::connect(addr);
+        srv.join().unwrap();
+
+        assert!(saw_last_known.load(Ordering::SeqCst), "PUT must carry lastKnownRevisionDate");
+        let sent_puts = put_ids.lock().unwrap().clone();
+        assert!(!sent_puts.contains(&id_missing_rev), "missing revisionDate must never send PUT");
+        assert!(sent_puts.contains(&id_ok) && sent_puts.contains(&id_malformed));
+        assert_eq!(res.moved_ids, vec![id_ok]);
+        assert_eq!(res.moved_count, 1);
+        assert_eq!(res.failed_count, 2);
+        assert!(res.needs_sync, "failed post-move sync must report needs_sync=true");
+        let fail_codes: Vec<(&str, &str)> = res
+            .failed
+            .iter()
+            .map(|f| (f.id.as_str(), f.code.as_str()))
+            .collect();
+        assert_eq!(
+            fail_codes,
+            vec![
+                (id_missing_rev.as_str(), "missing_revision"),
+                (id_malformed.as_str(), "edit_uncertain"),
+            ]
+        );
     }
 }

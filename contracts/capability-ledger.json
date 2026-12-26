@@ -2392,8 +2392,8 @@
         },
         "windows": {
           "obligation": "required",
-          "status": "verified",
-          "rationale": "Backend import_commit verified in spina-kernel; WinUI model/warning decoding verified in ImportAndBulkTests (full WinUI XAML build requires Windows SDK host; legacy Win32 C17 frozen per Decision #405).",
+          "status": "implemented",
+          "rationale": "Backend import_commit verified in spina-kernel; WinUI ImportModels/warning decoding verified in ImportAndBulkTests. Downgraded from verified to implemented until ClavigerVaultStore is linked directly in a Windows App SDK test harness.",
           "anchors": [
             {
               "file": "core/spina-kernel/src/lib.rs",
@@ -4111,10 +4111,6 @@
             {
               "file": "core/spina-kernel/src/lib.rs",
               "symbol": "bulk_move_folder"
-            },
-            {
-              "file": "core/ohos-napi/src/lib.rs",
-              "symbol": "bulk_move_folder"
             }
           ],
           "test_anchors": [
@@ -4129,10 +4125,6 @@
             {
               "file": "core/spina-kernel/src/lib.rs",
               "symbol": "spina_kernel_import_commit_and_bulk_move_folder_roundtrip"
-            },
-            {
-              "file": "core/ohos-napi/src/lib.rs",
-              "symbol": "test_bulk_move_folder_atomic_skip_reprompt_and_idempotency"
             }
           ]
         },
@@ -4205,24 +4197,9 @@
           ]
         },
         "harmonyos": {
-          "obligation": "required",
-          "status": "verified",
-          "anchors": [
-            {
-              "file": "apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets",
-              "symbol": "bulkMoveFolder"
-            },
-            {
-              "file": "apps/harmonyos/entry/src/main/ets/pages/VaultListPage.ets",
-              "symbol": "selectionMode"
-            }
-          ],
-          "test_anchors": [
-            {
-              "file": "apps/harmonyos/scripts/check-harmonyos-contract.mjs",
-              "symbol": "bulkMoveFolder"
-            }
-          ]
+          "obligation": "not_applicable",
+          "status": "not_applicable",
+          "rationale": "UNSUPPORTED + FAIL-CLOSED on HarmonyOS pending real napi-ohos module registration and OHOS NDK toolchain; tracked in a dedicated HarmonyOS follow-up task."
         },
         "web": {
           "obligation": "required",
@@ -4246,8 +4223,8 @@
         },
         "windows": {
           "obligation": "required",
-          "status": "verified",
-          "rationale": "Backend bulk_move_folder (with reprompt guard) verified in spina-kernel; WinUI helper/model contracts verified in ImportAndBulkTests (full WinUI XAML build requires Windows SDK host; legacy Win32 C17 frozen per Decision #405).",
+          "status": "implemented",
+          "rationale": "Backend bulk_move_folder (with reprompt guard) verified in spina-kernel; WinUI helper/model contracts verified in ImportAndBulkTests. Downgraded from verified to implemented until ClavigerVaultStore is linked directly in a Windows App SDK test harness.",
           "anchors": [
             {
               "file": "apps/desktop/windows-winui/State/ClavigerVaultStore.BulkAndImport.cs",

@@ -474,6 +474,42 @@ public sealed partial class VaultShellPage : UserControl
         var ids = GetSelectedIds();
         if (ids.Count == 0) return;
         bool ok = await _store.BulkMoveFolderAsync(ids, folderId);
+        if (!ok && _store.LastBulkMoveRequiresReprompt && !_store.IsLocked && XamlRoot is not null)
+        {
+            var passwordBox = new PasswordBox
+            {
+                PlaceholderText = Localizer.Get("master_password", "Master Password"),
+            };
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = Localizer.Get(
+                    string.IsNullOrWhiteSpace(folderId) ? "bulk_remove_from_folder" : "bulk_move_to_folder",
+                    string.IsNullOrWhiteSpace(folderId) ? "Remove from Folder" : "Move to Folder"),
+                Content = passwordBox,
+                PrimaryButtonText = Localizer.Get("confirm", "Confirm"),
+                CloseButtonText = Localizer.Get("cancel", "Cancel"),
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            void HideOnLock() => dialog.Hide();
+            _store.SessionCleared += HideOnLock;
+            ContentDialogResult choice;
+            string proof;
+            try
+            {
+                choice = await dialog.ShowAsync();
+                proof = passwordBox.Password;
+            }
+            finally
+            {
+                _store.SessionCleared -= HideOnLock;
+                passwordBox.Password = string.Empty;
+            }
+            if (choice == ContentDialogResult.Primary && !string.IsNullOrEmpty(proof) && !_store.IsLocked)
+            {
+                ok = await _store.BulkMoveFolderAsync(ids, folderId, proof);
+            }
+        }
         if (ok)
         {
             ClearListSelection();

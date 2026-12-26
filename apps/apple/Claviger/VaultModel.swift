@@ -1094,7 +1094,9 @@ final class VaultModel {
             status = message
             showCopyToast(message)
             if outcome.needsSync {
-                alert = PilotError.editSavedNeedsSync.localizedDescription
+                alert = outcome.result.movedCount > 0
+                    ? PilotError.editSavedNeedsSync.localizedDescription
+                    : "Sync required to refresh the vault."
             } else if outcome.result.failedCount > 0 {
                 alert = message
             }
@@ -3040,6 +3042,7 @@ final class VaultModel {
 
     private func resetPresentation(next: Phase) {
         revision &+= 1
+        BulkItemDragRegistry.shared.invalidate()
         BiometricCLIBridge.shared.revokeAllGrants()
         _ = mountedVaultStore.unmountAll()
         mountedVaults = []

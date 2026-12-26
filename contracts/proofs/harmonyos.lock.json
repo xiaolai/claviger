@@ -1,60 +1,60 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "3ccf495ce739861a4f3724a7754200af20465ec367841c83990ad61d1691d78b",
-      "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#bulkMoveFolder,apps/harmonyos/entry/src/main/ets/pages/VaultListPage.ets#selectionMode",
-      "obligation": "required",
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
       "result": "pass",
-      "status": "verified",
-      "test_sha256": "c431ed0bc6a7bcb98b540b3060631d044b5bb076ea7ede4ebcea8b86d027ecbb"
+      "status": "not_applicable",
+      "test_sha256": null
     },
     "I18N-22": {
-      "evidence_sha256": "cdd8653ade31614f646224f8221c059b761e69ef1c7518f77ee6886d69c405c1",
+      "evidence_sha256": "1d3482ffc4dff34ae34d7341831904b5a8fc27ada6fc0010c8c3753a912086ba",
       "evidence_signature": "required|verified|apps/harmonyos/scripts/check-harmonyos-contract.mjs#baseStrings",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "a08bfbd6981f2efa037ded8966e38fb8f50fc371dd8502d26bccf0f67691de71"
+      "test_sha256": "c6230a7d14b5db51db3d870fa5996592649030c4a4c7effffa0beed31d9b5f84"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "f1b7b0f1bf16cf62a18a791612bd455a71d3602310f2bab5ed7688417a23c0fe",
+      "evidence_sha256": "5655a1887b3eb85d44eb909efacfc9e1b1ddbdf69fcc019fe03fd16ac59f0fcb",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#importPreview,core/claviger-import/src/onepif.rs#parse_1pif",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "IMPORT-1PUX": {
-      "evidence_sha256": "63e7a441e0a8e6c3aa66bb6336db2ae276d9c4db46c90bb366f901ca3969bd07",
+      "evidence_sha256": "0f0e11f68d07856e8b08db155bacd9358ae8ae854e1f97a329598b334f8fb5f0",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#importPreview,core/ohos-napi/src/lib.rs#import_preview",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "IMPORT-BITWARDEN": {
-      "evidence_sha256": "75c68cc3535c8e1710c7eda03b67c976433d7c5f9be6dddc8dfeb67255cd870c",
+      "evidence_sha256": "281e2fcd42e271ddb4bf9329f3358d15b8e9d6349196edd0afe3850a9370cb7b",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#importCommit",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "IMPORT-CSV": {
-      "evidence_sha256": "6d8fdb5e950dcbf378852a16f608dc9e021ebf758135c7ef04ee2ebcef23096e",
+      "evidence_sha256": "576584307b9ed730f1a7131ad1eab341f93a5028353c21e6f861c55c427c1128",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#import_commit",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "ITEMS-ATTACH": {
-      "evidence_sha256": "e21737613b8a737b004c75d7cd7da7ac64517c17b20a73caebd7ec5770ec1a1b",
+      "evidence_sha256": "47b0322ccbed1778ab1ee522c97c1625b89aeffa5c95245c630530f40f36f0c6",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#listAttachments,apps/harmonyos/entry/src/main/ets/pages/CipherDetailPage.ets#CipherAttachment,core/ohos-napi/src/lib.rs#delete_attachment,core/ohos-napi/src/lib.rs#download_attachment,core/ohos-napi/src/lib.rs#list_attachments,core/ohos-napi/src/lib.rs#upload_attachment",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "8c61fc3f64a21d51d60f9525cdc4dc9cea1768d0850b1e49e080cac9aaa78e21"
+      "test_sha256": "89a7bdfa314eb347eab5cd52c6dd55852fe1e851973415990c55ac0d643c6f67"
     },
     "ITEMS-CRUD": {
       "evidence_sha256": "8931fe13d12ff2f8eac7899c04548cb59ec68e5aaf820d77ce2c60e4690e07d5",
@@ -62,15 +62,15 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "ITEMS-DETAIL-ORDER": {
-      "evidence_sha256": "5455bc82ac0106c3b71fdb2e3779066401148d00673bfbec162a670f8e6ef55f",
+      "evidence_sha256": "b0a31f53db3cad8b56c4c9f2a3845a8715a2071593759d1d1d692c7debb34b90",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#policy_detail_layout",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "ITEMS-TOTP": {
       "evidence_sha256": "acabe31c507c0bac3548830598afcdfc331ab33c384e50b1ffe8ba2f94cf9cb6",
@@ -78,39 +78,39 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "24da959b71952a387ae1b09c5f9dcd25371de84f2ae5811a3652513333321bd7",
+      "evidence_sha256": "8fb7fc00918393bf00cded9982aa23d07cb751c5de35fcf9aa419d91e7950f16",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#emptyTrash",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "PASSKEY-ASSERT": {
-      "evidence_sha256": "a6450525c470414f8cbea6d0c701c320172d603b8467b864ae8153fbeeeec14d",
+      "evidence_sha256": "7ed2163c1c16d9f1965a06ec3d0cc6fd9ec4ce8573a6dc987b484cc3630f6b0e",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/autofill/ClavigerAutoFillExtensionAbility.ets#assertPasskeyForOrigin,apps/harmonyos/entry/src/main/ets/services/PasskeyService.ets#assertPasskey,core/ohos-napi/src/lib.rs#assert_passkey",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9f0226b1ac16c65c865d4979f7cf0fffdf9cf34c4ac764c66e93163862d81597"
+      "test_sha256": "c97eecea66073e82ce5f1b1a377cc19a51e700bbc2fd25a041f1d414b74386c0"
     },
     "PASSKEY-CREATE": {
-      "evidence_sha256": "e22af9516745d64a50dc113fce7b6fec347611a6726c106854ae13fe93673f4d",
+      "evidence_sha256": "2c1cbdae388e318fc6b1db1d60ae68ab8a315ba0bf61d12e76734d7b552f08d9",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/services/PasskeyService.ets#registerPasskey,core/ohos-napi/src/lib.rs#create_passkey",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "fb74a2befb49a0d8e0d5ff6731143fd62bad7b8775c7a9861ac73942b4ce7d1e"
+      "test_sha256": "4da87c3e9dbb37902fc6846a2197bf6585a7b8d8605dd135436280243fced342"
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": "faac58e13a3aaa5b769778fbcf9d29727abc64b33e8b13c774e7b559b9475989",
+      "evidence_sha256": "5444b97e56b23e0495e965dc0f9a2d2c59a7ead104d31d30267ba18712ff7f5f",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/model/VaultTypes.ets#CipherPasskeySummary,apps/harmonyos/entry/src/main/ets/services/PasskeyService.ets#listPasskeys,core/ohos-napi/src/lib.rs#list_passkeys",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9f0226b1ac16c65c865d4979f7cf0fffdf9cf34c4ac764c66e93163862d81597"
+      "test_sha256": "c97eecea66073e82ce5f1b1a377cc19a51e700bbc2fd25a041f1d414b74386c0"
     },
     "PLAT-APP-METADATA": {
       "evidence_sha256": "eb96da1e6aa6ec88a035ca9f280215956339f1cd69d0c42e3ea68e42260de283",
@@ -118,7 +118,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "PLAT-AUTOFILL": {
       "evidence_sha256": "7dba3847c374c490a5f300d3d968262c1b8474a63344b70f1f76b6f6f153d552",
@@ -126,7 +126,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "34be95f7e9090de9ec9d584e10229d7ec28475f5b8c2bd368b4ba1c7c08577df"
+      "test_sha256": "cfc51e7b739aa8923d32af47af0649f292fbefdafda7ce2fb6c89706fe013845"
     },
     "PLAT-BRAND-ICONS": {
       "evidence_sha256": "d21fb325593922b967fbe118d755a3ce23d6c2b69e9b995107b89f7bc6f1cb6b",
@@ -134,23 +134,23 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "SEARCH-OMNI": {
-      "evidence_sha256": "699b194e7fbdc8bf10ae68220f4400702875a735f64b2c8e4d021579f5c48098",
+      "evidence_sha256": "8c355500ff4a44efa19e20e37d298779df6db4c6feaf2ebfd1e95e5492eb79a9",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#searchCiphers,core/ohos-napi/src/lib.rs#search_ciphers",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "SEARCH-ORIGIN": {
-      "evidence_sha256": "42b783d2cbba3f7ddcccdab06c3888fce22341cc93c40591af52b6a2e2fcbcc8",
+      "evidence_sha256": "dfe0a8d1e0aa979b2a8fbe4cae77cef048c1301f9fa336e66db9526852e50c76",
       "evidence_signature": "required|verified|core/ohos-napi/src/lib.rs#policy_origin_match",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "SEARCH-QUICK-ACCESS": {
       "evidence_sha256": null,
@@ -166,7 +166,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "debc9b18b6f5f47f8bed81a667b2a39c89f12407aab9dfb75c9e65dfe7c7cd09"
+      "test_sha256": "1513cf22e2af2c3716f07f98b3ca9a4a8a2f619bd75643a05414a2e5412a6f40"
     },
     "SEC-CLIPBOARD-LEASE": {
       "evidence_sha256": "33f23e5fab3485024d2d4987487fe7550a188f35ed01e22d48dccea407e748b1",
@@ -174,7 +174,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "37b3501566bbf749372d41bf80b3ea878d6940df3bea3f3437cc7b1739057874"
+      "test_sha256": "e7e6c84c128bb403652a2a9a7a8a53a0e14e730d7b38a9672c23d615e6426e1e"
     },
     "SEC-GENERATOR": {
       "evidence_sha256": "fe6c7dd0940b8bd09a70eb380e844e6b6cde384cfec9c29945b0b845331a229a",
@@ -182,7 +182,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "SEC-HEALTH": {
       "evidence_sha256": "00854b55687ea3f7be755fdccce7390fecf95f0cdedc3dc588df2085a66c0ea1",
@@ -190,7 +190,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "SEC-SSH-AGENT": {
       "evidence_sha256": null,
@@ -206,23 +206,23 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "e6ab592f30379e6a34923d3a813567880ddeabca39c2a85c2b5c24f806509bec"
+      "test_sha256": "44991b4a81ef5c7af6c1a32d2f4fe200f33f258c2f7797372b6ceca1d20a116c"
     },
     "VAULT-LOCAL": {
-      "evidence_sha256": "6b8144ab3cf61b8e33c03d029b62aede22a41513b6b8315300f13791fd984e66",
+      "evidence_sha256": "e7da52485745bc18447e8f2f5fcdc7bc06fb6d1fa2d4ecc54128b898b555a74e",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#createLocalVault,core/ohos-napi/src/lib.rs#create_local_vault",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "VAULT-OFFLINE-CACHE": {
-      "evidence_sha256": "07ebf18aebd03da5b1963e1257a64c31aa0886f5da3eca1464d6499ae9943c61",
+      "evidence_sha256": "683717ab18298b05e187e09514c59ac265608e592ccd1bf9bacc28cb93969305",
       "evidence_signature": "required|verified|apps/harmonyos/entry/src/main/ets/bridge/ClavigerCoreBridge.ets#getCipher",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     },
     "VAULT-ONLINE": {
       "evidence_sha256": "d93b668d018095824a0ab8d16fa17fe3e1c439d16f87173ee4f08dac7eee173a",
@@ -230,7 +230,7 @@
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "9ca84890727e8daa05785929ad304cc7a070be2bf3a40cb6c720ed249a1c569c"
+      "test_sha256": "c1bdabc130c8c9c56ecf1843517e6c368317e84f60e1110c58591858699625ac"
     }
   },
   "schema_version": 1,

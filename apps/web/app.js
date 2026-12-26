@@ -204,7 +204,24 @@ let selectionAnchorId = null;
 let multiSelectActive = false;
 let visibleItemIds = [];
 let bulkMoveBusy = false;
+let localWriteQueue = Promise.resolve();
+let localSavePendingCount = 0;
 let localSaveInFlight = false;
+
+function enqueueLocalVaultWrite(fn) {
+  localSavePendingCount += 1;
+  localSaveInFlight = true;
+  if (saveLocalVaultButton) saveLocalVaultButton.disabled = true;
+  const next = localWriteQueue.then(fn, fn);
+  localWriteQueue = next.catch(() => {});
+  return next.finally(() => {
+    localSavePendingCount -= 1;
+    localSaveInFlight = localSavePendingCount > 0;
+    if (saveLocalVaultButton) {
+      saveLocalVaultButton.disabled = localSaveInFlight || bulkMoveBusy;
+    }
+  });
+}
 let dragSessionToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
 let request;
 let idle;
@@ -780,7 +797,6 @@ function lock() {
   multiSelectActive = false;
   visibleItemIds = [];
   bulkMoveBusy = false;
-  localSaveInFlight = false;
   dragSessionToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
   closeRowContextMenu();
   if (bulkActionBar) bulkActionBar.hidden = true;
@@ -1774,6 +1790,7 @@ login.addEventListener("submit", async (event) => {
       try { dismissed = sessionStorage.getItem("claviger-ext-banner-dismissed") === "1"; } catch {}
       extensionBanner.hidden = dismissed;
     }
+    if (request === pending) request = undefined;
     renderRows();
     extendIdle();
     search.focus();
@@ -2087,35 +2104,33 @@ localOpenSubmit?.addEventListener("click", async () => {
 });
 
 saveLocalVaultButton?.addEventListener("click", async () => {
-  if (!localVaultState || !openVault || localSaveInFlight || bulkMoveBusy) return;
-  localSaveInFlight = true;
-  saveLocalVaultButton.disabled = true;
+  if (!localVaultState || !openVault || bulkMoveBusy) return;
   const localStateRef = localVaultState;
   const generation = lockGeneration;
-  try {
-    const sealed = await sealLocalVaultEnvelope({
-      payload: localStateRef.payload,
-      envelopeKeyBytes: localStateRef.envelopeKeyBytes,
-      kdf: localStateRef.kdf,
-      rawSaltB64: localStateRef.rawSaltB64,
-      hasKeyfile: localStateRef.hasKeyfile,
-    });
-    if (generation !== lockGeneration || localVaultState !== localStateRef) return;
-    localStateRef.fileHandle = await persistLocalVaultBytes(
-      sealed,
-      localStateRef.fileName,
-      localStateRef.fileHandle,
-    );
-    localStateRef.dirty = false;
-    syncStatus.textContent = t("local.savedStatus", { name: localStateRef.fileName });
-  } catch (error) {
-    if (generation === lockGeneration) {
-      syncStatus.textContent = error instanceof Error ? error.message : "Could not save local vault.";
+  await enqueueLocalVaultWrite(async () => {
+    if (generation !== lockGeneration || localVaultState !== localStateRef || !openVault) return;
+    try {
+      const sealed = await sealLocalVaultEnvelope({
+        payload: localStateRef.payload,
+        envelopeKeyBytes: localStateRef.envelopeKeyBytes,
+        kdf: localStateRef.kdf,
+        rawSaltB64: localStateRef.rawSaltB64,
+        hasKeyfile: localStateRef.hasKeyfile,
+      });
+      if (generation !== lockGeneration || localVaultState !== localStateRef) return;
+      localStateRef.fileHandle = await persistLocalVaultBytes(
+        sealed,
+        localStateRef.fileName,
+        localStateRef.fileHandle,
+      );
+      localStateRef.dirty = false;
+      syncStatus.textContent = t("local.savedStatus", { name: localStateRef.fileName });
+    } catch (error) {
+      if (generation === lockGeneration) {
+        syncStatus.textContent = error instanceof Error ? error.message : "Could not save local vault.";
+      }
     }
-  } finally {
-    localSaveInFlight = false;
-    if (saveLocalVaultButton) saveLocalVaultButton.disabled = bulkMoveBusy;
-  }
+  });
 });
 
 async function syncWithRenewal(session, signal) {
@@ -2675,14 +2690,10 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
       });
 
       if (result.moved_count > 0) {
-        if (localSaveInFlight) {
-          syncStatus.textContent = "A local save is already in progress. Try again after it finishes.";
-          return null;
-        }
-        localSaveInFlight = true;
-        if (saveLocalVaultButton) saveLocalVaultButton.disabled = true;
-        let persistedToHandle = false;
-        try {
+        const writeOutcome = await enqueueLocalVaultWrite(async () => {
+          if (generation !== lockGeneration || localVaultState !== localStateRef || openVault !== openVaultRef) {
+            return { aborted: true, persistedToHandle: false };
+          }
           const sealed = await sealLocalVaultEnvelope({
             payload: nextPayload,
             envelopeKeyBytes: localStateRef.envelopeKeyBytes,
@@ -2691,27 +2702,30 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
             hasKeyfile: localStateRef.hasKeyfile,
           });
           if (generation !== lockGeneration || localVaultState !== localStateRef || openVault !== openVaultRef) {
-            return null;
+            return { aborted: true, persistedToHandle: false };
           }
+          let persistedToHandle = false;
           if (localStateRef.fileHandle) {
             const savedHandle = await persistLocalVaultBytes(sealed, localStateRef.fileName, localStateRef.fileHandle);
             if (generation !== lockGeneration || localVaultState !== localStateRef || openVault !== openVaultRef) {
-              return null;
+              return { aborted: true, persistedToHandle: false };
             }
             if (savedHandle) {
               localStateRef.fileHandle = savedHandle;
               persistedToHandle = true;
             }
           }
-        } catch (err) {
+          return { aborted: false, persistedToHandle };
+        }).catch((err) => {
           if (generation === lockGeneration) {
             syncStatus.textContent = err instanceof Error ? err.message : "Could not persist local vault changes.";
           }
+          return { aborted: true, persistedToHandle: false };
+        });
+        if (writeOutcome.aborted) {
           return null;
-        } finally {
-          localSaveInFlight = false;
-          if (saveLocalVaultButton) saveLocalVaultButton.disabled = false;
         }
+        const { persistedToHandle } = writeOutcome;
         localStateRef.payload = nextPayload;
         localStateRef.dirty = !persistedToHandle;
         openVault.refresh(JSON.stringify({
@@ -2732,7 +2746,10 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
       const current = renderRows();
       if (current) renderDetail(current);
       renderBulkActionBar();
-      syncStatus.textContent = formatBulkMoveSummary(result, t);
+      const baseSummary = formatBulkMoveSummary(result, t);
+      syncStatus.textContent = localStateRef.dirty
+        ? `${baseSummary} · Unsaved — click Save .claviger to persist.`
+        : baseSummary;
       return result;
     }
 
@@ -2825,10 +2842,17 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
           if (standardMode) {
             const putPayload = applyStandardCipherEdit(cipherObj, encrypted);
             savedCipher = await call("standard-put", controller.signal, { ...session, item: id, body: JSON.stringify(putPayload) });
-            const savedFolder = typeof wire(savedCipher, "folderId") === "string" && wire(savedCipher, "folderId").length > 0
-              ? wire(savedCipher, "folderId")
-              : null;
-            if (!savedCipher || wire(savedCipher, "id") !== id || savedFolder !== normalizedTarget) {
+            const rawFolderVal = wire(savedCipher, "folderId");
+            let savedFolder = null;
+            let folderValValid = true;
+            if (rawFolderVal === null || rawFolderVal === undefined || rawFolderVal === "") {
+              savedFolder = null;
+            } else if (typeof rawFolderVal === "string") {
+              savedFolder = rawFolderVal;
+            } else {
+              folderValValid = false;
+            }
+            if (!savedCipher || !folderValValid || wire(savedCipher, "id") !== id || savedFolder !== normalizedTarget) {
               failed.push({ id, code: "unconfirmed_save" });
               continue;
             }
@@ -2894,6 +2918,7 @@ async function bulkMoveFolder(rawIds, targetFolderId = null) {
     return result;
   } finally {
     bulkMoveBusy = false;
+    if (saveLocalVaultButton) saveLocalVaultButton.disabled = localSaveInFlight;
     if (!vault.hidden) renderRows();
     renderBulkActionBar();
   }
@@ -5242,64 +5267,78 @@ async function commitWebImport(event) {
     const duplicatesSkipped = Number(batch.duplicatesSkipped || 0);
 
     if (localVaultState) {
-      const nowIso = new Date().toISOString();
-      const folderIdMap = new Map();
-      const createdFolders = [];
-      for (const f of foldersToCreate) {
-        const realId = crypto.randomUUID().toLowerCase();
-        folderIdMap.set(f.tempId, realId);
-        createdFolders.push({ id: realId, name: f.name });
-      }
-      const createdCiphers = ciphersToCreate.map((c) => ({
-        ...c,
-        id: crypto.randomUUID().toLowerCase(),
-        folderId: c.folderId && folderIdMap.has(c.folderId) ? folderIdMap.get(c.folderId) : (c.folderId ?? null),
-        organizationId: null,
-        edit: true,
-        viewPassword: true,
-        archivedDate: null,
-        deletedDate: null,
-        creationDate: nowIso,
-        revisionDate: nowIso,
-        permissions: { delete: true, restore: true },
-      }));
+      const localStateRef = localVaultState;
+      const openVaultRef = openVault;
+      const importWritten = await enqueueLocalVaultWrite(async () => {
+        if (generation !== lockGeneration || !openVault || openVault !== openVaultRef || localVaultState !== localStateRef) {
+          return null;
+        }
+        const nowIso = new Date().toISOString();
+        const folderIdMap = new Map();
+        const createdFolders = [];
+        for (const f of foldersToCreate) {
+          const realId = crypto.randomUUID().toLowerCase();
+          folderIdMap.set(f.tempId, realId);
+          createdFolders.push({ id: realId, name: f.name });
+        }
+        const createdCiphers = ciphersToCreate.map((c) => ({
+          ...c,
+          id: crypto.randomUUID().toLowerCase(),
+          folderId: c.folderId && folderIdMap.has(c.folderId) ? folderIdMap.get(c.folderId) : (c.folderId ?? null),
+          organizationId: null,
+          edit: true,
+          viewPassword: true,
+          archivedDate: null,
+          deletedDate: null,
+          creationDate: nowIso,
+          revisionDate: nowIso,
+          permissions: { delete: true, restore: true },
+        }));
 
-      const nextPayload = {
-        ...localVaultState.payload,
-        folders: [...(localVaultState.payload.folders ?? []), ...createdFolders],
-        ciphers: [...(localVaultState.payload.ciphers ?? []), ...createdCiphers],
-      };
+        const nextPayload = {
+          ...localStateRef.payload,
+          folders: [...(localStateRef.payload.folders ?? []), ...createdFolders],
+          ciphers: [...(localStateRef.payload.ciphers ?? []), ...createdCiphers],
+        };
 
-      // Seal first and enforce the 32 MB limit against the FINAL sealed envelope bytes BEFORE persisting or publishing.
-      const sealed = await sealLocalVaultEnvelope({
-        payload: nextPayload,
-        envelopeKeyBytes: localVaultState.envelopeKeyBytes,
-        kdf: localVaultState.kdf,
-        rawSaltB64: localVaultState.rawSaltB64,
-        hasKeyfile: localVaultState.hasKeyfile,
+        // Seal first and enforce the 32 MB limit against the FINAL sealed envelope bytes BEFORE persisting or publishing.
+        const sealed = await sealLocalVaultEnvelope({
+          payload: nextPayload,
+          envelopeKeyBytes: localStateRef.envelopeKeyBytes,
+          kdf: localStateRef.kdf,
+          rawSaltB64: localStateRef.rawSaltB64,
+          hasKeyfile: localStateRef.hasKeyfile,
+        });
+        if (generation !== lockGeneration || !openVault || openVault !== openVaultRef || localVaultState !== localStateRef) {
+          return null;
+        }
+        if (sealed.byteLength > MAX_LOCAL_VAULT_BYTES) {
+          throw Error("Vault size exceeds 32 MB local vault limit.");
+        }
+
+        const savedHandle = await persistLocalVaultBytes(sealed, localStateRef.fileName, localStateRef.fileHandle);
+        if (generation !== lockGeneration || !openVault || openVault !== openVaultRef || localVaultState !== localStateRef) {
+          return null;
+        }
+        if (savedHandle) localStateRef.fileHandle = savedHandle;
+
+        // Publish staged payload only after envelope size validation & persistence succeed.
+        localStateRef.payload = nextPayload;
+        localStateRef.dirty = !savedHandle;
+        return { imported: createdCiphers.length, folders: createdFolders.length };
       });
-      if (generation !== lockGeneration || !openVault || !localVaultState) return;
-      if (sealed.byteLength > MAX_LOCAL_VAULT_BYTES) {
-        throw Error("Vault size exceeds 32 MB local vault limit.");
-      }
-
-      const savedHandle = await persistLocalVaultBytes(sealed, localVaultState.fileName, localVaultState.fileHandle);
-      if (generation !== lockGeneration || !openVault || !localVaultState) return;
-      if (savedHandle) localVaultState.fileHandle = savedHandle;
-
-      // Publish staged payload only after envelope size validation & persistence succeed.
-      localVaultState.payload = nextPayload;
+      if (!importWritten) return;
       openVault.refresh(JSON.stringify({
-        ciphers: localVaultState.payload.ciphers,
-        folders: localVaultState.payload.folders,
+        ciphers: localStateRef.payload.ciphers,
+        folders: localStateRef.payload.folders,
       }));
       updateVaultProjection();
       resetFilters();
       renderRows();
 
       syncStatus.textContent = t("import.doneSummary", {
-        imported: createdCiphers.length,
-        folders: createdFolders.length,
+        imported: importWritten.imported,
+        folders: importWritten.folders,
         skipped: duplicatesSkipped,
       });
       importBusy = false;

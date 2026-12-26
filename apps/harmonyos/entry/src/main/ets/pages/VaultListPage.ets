@@ -478,7 +478,8 @@ export struct VaultListPage {
   }
 
   private canBulkMoveCurrentCategory(): boolean {
-    return this.selectedCategory !== 'trash' && this.selectedCategory !== 'archive';
+    // UNSUPPORTED + FAIL-CLOSED on HarmonyOS until real napi-ohos registration lands.
+    return false;
   }
 
   private isItemSelected(id: string): boolean {

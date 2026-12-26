@@ -273,5 +273,174 @@ struct BulkMoveTests {
             #expect(found.folderID == nil)
         }
     }
+
+    @Test func localVaultBulkMoveFailedWriteLeavesDiskUnchanged() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-bulk-ro-\(UUID().uuidString)")
+        let stateDir = dir.appendingPathComponent("state")
+        let vaultFile = dir.appendingPathComponent("ReadOnly.claviger")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let pw = "bulk-ro-password!"
+        let session = VaultSession(stateDirectory: stateDir)
+        _ = try await session.createLocalVault(at: vaultFile, password: pw, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+        let withFolder = try await session.createFolder(name: "LockedDir")
+        let folder = try #require(withFolder.folders.first)
+        _ = try await session.createItem(name: "ItemA", notes: "", details: nil)
+        _ = try await session.acknowledgeCreate()
+        let afterItem = try await session.createItem(name: "ItemB", notes: "", details: nil)
+        _ = try await session.acknowledgeCreate()
+        let itemA = try #require(afterItem.items.first { $0.name == "ItemA" })
+        let itemB = try #require(afterItem.items.first { $0.name == "ItemB" })
+        let hashBefore = Data(SHA256.hash(data: try Data(contentsOf: vaultFile)))
+
+        // Deny directory writes so the atomic temp-file replacement fails mid-write.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        if FileManager.default.isWritableFile(atPath: dir.path) {
+            // Skip permission-based failure simulation when running as root.
+            return
+        }
+        await #expect(throws: (any Error).self) {
+            _ = try await session.bulkMoveFolder([itemA.id, itemB.id], to: folder.id)
+        }
+        let hashAfter = Data(SHA256.hash(data: try Data(contentsOf: vaultFile)))
+        #expect(hashAfter == hashBefore)
+    }
+
+    private actor BulkMoveMockTransport: VaultTransport {
+        var payload: Data
+        var conditionalStatus = 404
+        var nextSyncStatus = 200
+        var nextStandardGetStatus = 200
+        var malformedFolderOnRemove = false
+        private(set) var putPayloads: [Data] = []
+
+        init(initialPayload: Data) {
+            self.payload = initialPayload
+        }
+
+        func setNextSyncStatus(_ status: Int) { nextSyncStatus = status }
+        func setNextStandardGetStatus(_ status: Int) { nextStandardGetStatus = status }
+        func setMalformedFolderOnRemove(_ flag: Bool) { malformedFolderOnRemove = flag }
+
+        func attachmentLocation(item: UUID, expected: AttachmentRecord, token: String) async throws -> URL {
+            throw PilotError.unavailable
+        }
+
+        func attachmentBytes(_ location: URL, size: Int) async throws -> Data {
+            throw PilotError.unavailable
+        }
+
+        func performSend(
+            _ operation: VaultEndpoint.Operation,
+            token: String?,
+            allowAttachmentWrite: Bool,
+            allowItemCreate: Bool,
+            allowItemEdit: Bool,
+            allowWebsitePasskey: Bool
+        ) async throws -> (Data, Int) {
+            switch operation {
+            case .sync:
+                return (payload, nextSyncStatus)
+            case .getItemEdit:
+                return (Data("{}".utf8), conditionalStatus)
+            case .getStandardCipher(let id):
+                if nextStandardGetStatus != 200 {
+                    return (Data("{}".utf8), nextStandardGetStatus)
+                }
+                let root = try JSONSerialization.jsonObject(with: payload) as? [String: Any] ?? [:]
+                let ciphers = root["ciphers"] as? [[String: Any]] ?? []
+                guard let match = ciphers.first(where: { ($0["id"] as? String)?.lowercased() == id.uuidString.lowercased() }) else {
+                    return (Data("{}".utf8), 404)
+                }
+                return (try JSONSerialization.data(withJSONObject: match, options: [.sortedKeys]), 200)
+            case .putStandardCipher(let id, let body):
+                guard let req = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                    return (Data("{}".utf8), 400)
+                }
+                putPayloads.append(body)
+                var root = try JSONSerialization.jsonObject(with: payload) as? [String: Any] ?? [:]
+                var ciphers = root["ciphers"] as? [[String: Any]] ?? []
+                if let idx = ciphers.firstIndex(where: { ($0["id"] as? String)?.lowercased() == id.uuidString.lowercased() }) {
+                    var merged = ciphers[idx]
+                    for (k, v) in req { merged[k] = v }
+                    merged["id"] = id.uuidString.lowercased()
+                    merged["revisionDate"] = "2026-12-26T12:00:00.000Z"
+                    merged["edit"] = true
+                    merged["viewPassword"] = true
+                    if malformedFolderOnRemove {
+                        var resp = merged
+                        resp["folderId"] = 123
+                        return (try JSONSerialization.data(withJSONObject: resp, options: [.sortedKeys]), 200)
+                    }
+                    ciphers[idx] = merged
+                    root["ciphers"] = ciphers
+                    payload = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+                    return (try JSONSerialization.data(withJSONObject: merged, options: [.sortedKeys]), 200)
+                }
+                var resp = req
+                if malformedFolderOnRemove {
+                    resp["folderId"] = 123
+                }
+                return (try JSONSerialization.data(withJSONObject: resp, options: [.sortedKeys]), 200)
+            default:
+                return (Data("{}".utf8), 404)
+            }
+        }
+    }
+
+    @Test func remoteBulkMoveFallbackValidatesPutResponseAndPropagatesSyncAndAuthErrors() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claviger-bulk-remote-\(UUID().uuidString)")
+        let stateDir = dir.appendingPathComponent("state")
+        let vaultFile = dir.appendingPathComponent("Seed.claviger")
+        try FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let pw = "bulk-remote-password!"
+        let session = VaultSession(stateDirectory: stateDir)
+        _ = try await session.createLocalVault(at: vaultFile, password: pw, kdf: LocalVaultKDF(type: 0, iterations: 5000))
+        let withFolder = try await session.createFolder(name: "RemoteFolder")
+        let folder = try #require(withFolder.folders.first)
+        let afterItem = try await session.createItem(name: "RemoteLogin", notes: "", details: nil)
+        _ = try await session.acknowledgeCreate()
+        let item = try #require(afterItem.items.first { $0.name == "RemoteLogin" })
+        let initialPayload = try #require(await session.currentSnapshotPayloadForTest())
+
+        let mock = BulkMoveMockTransport(initialPayload: initialPayload)
+        await session.setTestTransportOverride(mock)
+
+        // 1. Conditional GET 404 falls back to standard GET/PUT carrying lastKnownRevisionDate.
+        await mock.setNextSyncStatus(500)
+        let movedWithFailedSync = try await session.bulkMoveFolder([item.id], to: folder.id, passwordProof: nil)
+        #expect(movedWithFailedSync.result.ok == true)
+        #expect(movedWithFailedSync.result.movedCount == 1)
+        #expect(movedWithFailedSync.needsSync == true)
+        let firstPutData = try #require(await mock.putPayloads.first)
+        let firstPut = try #require(try JSONSerialization.jsonObject(with: firstPutData) as? [String: Any])
+        #expect((firstPut["lastKnownRevisionDate"] as? String)?.isEmpty == false)
+
+        // 2. Malformed folderId (123) on removal response fails closed as edit_uncertain.
+        await mock.setNextSyncStatus(200)
+        let syncedAfterMove = try await session.sync()
+        let syncedItem = try #require(syncedAfterMove.items.first { $0.id == item.id })
+        let mockPayloadAfterMove = await mock.payload
+        let mockRoot = try JSONSerialization.jsonObject(with: mockPayloadAfterMove) as? [String: Any]
+        let mockCipher = (mockRoot?["ciphers"] as? [[String: Any]])?.first
+        #expect(syncedItem.folderID == folder.id, "synced folderID=\(String(describing: syncedItem.folderID)) mockCipherFolder=\(String(describing: mockCipher?["folderId"])) firstPutFolder=\(String(describing: firstPut["folderId"]))")
+        await mock.setMalformedFolderOnRemove(true)
+        let malformed = try await session.bulkMoveFolder([item.id], to: nil, passwordProof: nil)
+        #expect(malformed.result.ok == false, "malformed=\(malformed.result)")
+        #expect(malformed.result.failed.first?.code == "edit_uncertain")
+
+        // 3. HTTP 401 from standard GET propagates PilotError.reauthenticate cleanly (never .locked).
+        await mock.setMalformedFolderOnRemove(false)
+        await mock.setNextStandardGetStatus(401)
+        await #expect(throws: PilotError.reauthenticate) {
+            _ = try await session.bulkMoveFolder([item.id], to: nil, passwordProof: nil)
+        }
+    }
     #endif
 }

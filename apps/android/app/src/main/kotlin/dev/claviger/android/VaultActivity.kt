@@ -2417,12 +2417,12 @@ class VaultActivity : FragmentActivity() {
             val epoch = viewModel.currentSessionEpoch()
             val input = android.widget.EditText(this).apply {
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                hint = getString(R.string.master_password_label)
+                hint = getString(R.string.local_vault_master_password)
             }
             android.app.AlertDialog.Builder(this)
                 .setTitle(R.string.bulk_move_to_folder)
                 .setView(input)
-                .setNegativeButton(R.string.cancel) { dialog, _ ->
+                .setNegativeButton(R.string.common_cancel) { dialog, _ ->
                     input.text?.clear()
                     dialog.dismiss()
                 }
@@ -2672,13 +2672,14 @@ class VaultActivity : FragmentActivity() {
                                     val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
                                         ?: return@synchronized null
                                     saveSnapshotIfCurrent(epoch, session.snapshot)
+                                    needsSync = false
                                     BulkMoveExecutionOutcome(
                                         result = finalResult,
                                         projection = parsed,
                                         contentVersion = contentVer,
                                         syncedLocalVaultRevision = null,
                                         authError = authError,
-                                        needsSync = needsSync,
+                                        needsSync = false,
                                     )
                                 }
                             }
@@ -2712,6 +2713,7 @@ class VaultActivity : FragmentActivity() {
                         remainingFailedIds = res.failed.map { it.id }.toSet(),
                         expectedEpoch = epoch,
                         submittedSelection = submittedSelection,
+                        expectedContentVersion = outcome.contentVersion,
                     )
                     refreshLocalVaultFromStoreIfStale()
                 } else if (viewModel.isSessionEpochCurrent(epoch)) {

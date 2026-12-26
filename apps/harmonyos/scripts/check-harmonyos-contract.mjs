@@ -1422,21 +1422,18 @@ check(
   draftRegressionDetail
 );
 
-// 18. Wave 2E (#9 + #12): Bulk Move to Folder, Import Warnings, and 22-Locale .1pif/bulk parity
+// 18. Wave 2E (#9 + #12): HarmonyOS bulkMoveFolder is UNSUPPORTED + FAIL-CLOSED pending real napi-ohos registration.
 check(
-  'ClavigerCoreBridge exports bulkMoveFolder',
+  'ClavigerCoreBridge keeps bulkMoveFolder fail-closed without nativeModule mock dispatch',
   /export function bulkMoveFolder\b/.test(bridgeText) &&
-    bridgeText.includes('nativeModule.bulkMoveFolder')
+    !bridgeText.includes('nativeModule.bulkMoveFolder') &&
+    bridgeText.includes('Unsupported on HarmonyOS')
 );
 
 check(
-  'VaultListPage wires selectionMode, LongPressGesture, Checkbox, BulkSelectionActionBar, and Move/Remove folder sheet',
-  vaultListText.includes('selectionMode') &&
-    vaultListText.includes('LongPressGesture') &&
-    vaultListText.includes('Checkbox(') &&
-    vaultListText.includes('BulkSelectionActionBar') &&
-    vaultListText.includes('showBulkMoveSheet') &&
-    vaultListText.includes('bulkMoveFolder(') &&
+  'VaultListPage hides bulk-move entry (canBulkMoveCurrentCategory returns false) while retaining localized strings',
+  vaultListText.includes('private canBulkMoveCurrentCategory(): boolean') &&
+    /private canBulkMoveCurrentCategory\(\): boolean\s*\{\s*(?:\/\/[^\n]*\n\s*)?return false;/.test(vaultListText) &&
     vaultListText.includes("$r('app.string.bulk_move_to_folder')") &&
     vaultListText.includes("$r('app.string.bulk_remove_from_folder')") &&
     vaultListText.includes("$r('app.string.bulk_select_all')") &&
@@ -1490,96 +1487,28 @@ check(
   wave2ELocalesOk
 );
 
-// VM behavioral test for ClavigerCoreBridge.bulkMoveFolder
+// VM behavioral test confirming bulkMoveFolder fails closed (UNSUPPORTED) on HarmonyOS even when unlocked.
 bridgeMod.clavigerCore.setDemoFallbackEnabled(true);
 bridgeMod.createLocalVault('/tmp/BulkTest.claviger', 'BulkMaster!2026');
-const bulkFolder = bridgeMod.createFolder('Engineering');
-bridgeMod.saveCipher({ id: 'bm-1', type: 1, name: 'Git', favorite: false, uris: [], fields: [], updatedAt: '' });
-bridgeMod.saveCipher({ id: 'bm-2', type: 1, name: 'Mail', favorite: false, uris: [], fields: [], updatedAt: '' });
-bridgeMod.saveCipher({ id: 'bm-rp', type: 1, name: 'Secret', favorite: false, reprompt: true, uris: [], fields: [], updatedAt: '' });
-
-let invalidFolderRejected = false;
+let bulkMoveFailedClosed = false;
+let bulkMoveErrorMsg = '';
 try {
-  bridgeMod.bulkMoveFolder(['bm-1'], 'missing-folder', true);
-} catch {
-  invalidFolderRejected = true;
+  bridgeMod.bulkMoveFolder(['bm-1'], 'any-folder', true);
+} catch (err) {
+  bulkMoveFailedClosed = true;
+  bulkMoveErrorMsg = err instanceof Error ? err.message : String(err);
 }
-
-const mixedBulk = bridgeMod.bulkMoveFolder(['bm-1', 'bm-1', 'bm-2', 'bm-rp', 'missing'], bulkFolder.id, false);
-const idemBulk = bridgeMod.bulkMoveFolder(['bm-1', 'bm-2'], bulkFolder.id, false);
-const rpBulk = bridgeMod.bulkMoveFolder(['bm-rp'], bulkFolder.id, true);
-const removeBulk = bridgeMod.bulkMoveFolder(['bm-1', 'bm-2', 'bm-rp'], null, true);
-const afterRemove = bridgeMod.listCiphers().filter((c) => !!c.folderId);
 bridgeMod.clavigerCore.lockVault();
-
-check(
-  'ClavigerCoreBridge.bulkMoveFolder enforces folder validation, deduplication, reprompt guard, idempotency, and removal',
-  invalidFolderRejected &&
-    mixedBulk.ok === false &&
-    mixedBulk.moved_count === 2 &&
-    mixedBulk.skipped_count === 1 &&
-    mixedBulk.failed_count === 1 &&
-    mixedBulk.failed[0].code === 'reprompt_required' &&
-    idemBulk.ok === true &&
-    idemBulk.moved_count === 0 &&
-    idemBulk.skipped_count === 2 &&
-    rpBulk.ok === true &&
-    rpBulk.moved_count === 1 &&
-    removeBulk.ok === true &&
-    removeBulk.moved_count === 3 &&
-    afterRemove.length === 0,
-  JSON.stringify({ invalidFolderRejected, mixedBulk, idemBulk, rpBulk, removeBulk, remainingFolders: afterRemove.length })
-);
-
-// Behavioral test verifying nativeModule dispatch passes exact idsJson, folderId, repromptVerified
-// and fails closed when nativeModule.bulkMoveFolder is absent.
-let lastNativeCall = null;
-const fakeNative = {
-  createLocalVault: () => JSON.stringify({ unlocked: true, mode: 'local', vaultFilePath: '/tmp/n.claviger', usingNativeCore: true }),
-  lockVault: () => {},
-  bulkMoveFolder: (idsJson, folderId, repromptVerified) => {
-    lastNativeCall = { idsJson, folderId, repromptVerified };
-    return JSON.stringify({
-      ok: true,
-      moved_count: JSON.parse(idsJson).length,
-      skipped_count: 0,
-      failed_count: 0,
-      moved_ids: JSON.parse(idsJson),
-      skipped_ids: [],
-      failed: []
-    });
-  }
-};
 bridgeMod.clavigerCore.setDemoFallbackEnabled(false);
-bridgeMod.clavigerCore.attachNativeModule(fakeNative);
-bridgeMod.createLocalVault('/tmp/n.claviger', 'Pw!2026');
-const nativeRes = bridgeMod.bulkMoveFolder(['n-1', 'n-2'], 'f-eng', true);
-let missingNativeRejected = false;
-bridgeMod.clavigerCore.attachNativeModule({
-  createLocalVault: fakeNative.createLocalVault,
-  lockVault: () => {}
-});
-bridgeMod.createLocalVault('/tmp/n.claviger', 'Pw!2026');
-try {
-  bridgeMod.bulkMoveFolder(['n-1'], 'f-eng', false);
-} catch {
-  missingNativeRejected = true;
-}
-bridgeMod.clavigerCore.lockVault();
-bridgeMod.clavigerCore.attachNativeModule(null);
 
 check(
-  'ClavigerCoreBridge.bulkMoveFolder forwards exact args to nativeModule and fails closed when absent',
-  lastNativeCall !== null &&
-    lastNativeCall.idsJson === '["n-1","n-2"]' &&
-    lastNativeCall.folderId === 'f-eng' &&
-    lastNativeCall.repromptVerified === true &&
-    nativeRes.moved_count === 2 &&
-    missingNativeRejected
+  'ClavigerCoreBridge.bulkMoveFolder fails closed with Unsupported error on HarmonyOS',
+  bulkMoveFailedClosed && bulkMoveErrorMsg.includes('Unsupported on HarmonyOS'),
+  JSON.stringify({ bulkMoveFailedClosed, bulkMoveErrorMsg })
 );
 
 check(
-  'VaultListPage reconciles open editingCipher.folderId after bulkMoveFolder and SettingsPage totals skippedCount + duplicatesSkipped',
+  'VaultListPage keeps editingCipher reconciliation guard and SettingsPage totals skippedCount + duplicatesSkipped',
   vaultListText.includes('res.moved_ids.includes(this.editingCipher.id)') &&
     vaultListText.includes('expectedVaultSeq') &&
     settingsRaw.includes('(summary.duplicatesSkipped || 0) + (summary.skippedCount || 0)')

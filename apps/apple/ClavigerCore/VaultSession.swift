@@ -3241,6 +3241,8 @@ public actor VaultSession {
                 return BulkMoveOutcome(result: result, presentation: refreshed)
             } catch PilotError.reauthenticate {
                 throw PilotError.reauthenticate
+            } catch PilotError.unsupportedPolicy {
+                throw PilotError.unsupportedPolicy
             } catch {
                 try checked(operation)
                 _ok = true
@@ -3265,6 +3267,7 @@ public actor VaultSession {
         var movedIDs: [String] = []
         var skippedIDs: [String] = []
         var failed: [BulkMoveFailure] = []
+        var sawFreshRemoteDivergence = false
 
         for id in ids {
             try Task.checkCancellation()
@@ -3296,15 +3299,14 @@ public actor VaultSession {
             do {
                 base = try await readEditSnapshotWithFallback(id, using: transport, token: token, keyID: expectedKeyID)
             } catch PilotError.reauthenticate {
-                if !movedIDs.isEmpty && revision == operation {
-                    finish(operation)
-                    _ = try? await sync()
-                }
                 throw PilotError.reauthenticate
+            } catch PilotError.unsupportedPolicy {
+                throw PilotError.unsupportedPolicy
             } catch PilotError.editUnsupported {
                 failed.append(BulkMoveFailure(id: key, code: "edit_unsupported"))
                 continue
             } catch PilotError.editConflict {
+                sawFreshRemoteDivergence = true
                 failed.append(BulkMoveFailure(id: key, code: "revision_conflict"))
                 continue
             } catch let err as PilotError {
@@ -3316,10 +3318,6 @@ public actor VaultSession {
             }
             try checked(operation)
             guard base.keyID == expectedKeyID else {
-                if !movedIDs.isEmpty && revision == operation {
-                    finish(operation)
-                    _ = try? await sync()
-                }
                 throw PilotError.reauthenticate
             }
 
@@ -3334,16 +3332,19 @@ public actor VaultSession {
                 let freshArchived = nonEmptyString(freshRecord["archivedDate"] ?? freshRecord["ArchivedDate"])
                 let freshDeleted = nonEmptyString(freshRecord["deletedDate"] ?? freshRecord["DeletedDate"])
                 if freshOrg || freshCols || freshArchived || freshDeleted {
+                    sawFreshRemoteDivergence = true
                     skippedIDs.append(key)
                     continue
                 }
                 if let editFlag = (freshRecord["edit"] ?? freshRecord["Edit"]) as? Bool, !editFlag {
+                    sawFreshRemoteDivergence = true
                     failed.append(BulkMoveFailure(id: key, code: "edit_unsupported"))
                     continue
                 }
                 let freshFolderRaw = (freshRecord["folderId"] ?? freshRecord["FolderId"]) as? String
                 let freshFolderNorm = freshFolderRaw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                 if (freshFolderNorm?.isEmpty == false ? freshFolderNorm : nil) == targetFolderString {
+                    sawFreshRemoteDivergence = true
                     skippedIDs.append(key)
                     continue
                 }
@@ -3356,6 +3357,7 @@ public actor VaultSession {
                     freshReprompt = false
                 }
                 if freshReprompt && !allowReprompt {
+                    sawFreshRemoteDivergence = true
                     failed.append(BulkMoveFailure(id: key, code: "reprompt_required"))
                     continue
                 }
@@ -3380,12 +3382,9 @@ public actor VaultSession {
                 try checked(operation)
                 switch response?.1 {
                 case 401:
-                    if !movedIDs.isEmpty && revision == operation {
-                        finish(operation)
-                        _ = try? await sync()
-                    }
                     throw PilotError.reauthenticate
                 case 409, 428:
+                    sawFreshRemoteDivergence = true
                     failed.append(BulkMoveFailure(id: key, code: "revision_conflict"))
                     continue
                 case 404, 405, 501:
@@ -3406,9 +3405,19 @@ public actor VaultSession {
                     status == 200 ? try? ConditionalItemSnapshot(data, for: id) : nil
                 }
                 if receipt.map(confirms) != true {
-                    let resolved = try? await readItemEdit(id, using: transport, token: token)
+                    let resolved: ConditionalItemSnapshot?
+                    do {
+                        resolved = try await readItemEdit(id, using: transport, token: token)
+                    } catch PilotError.reauthenticate {
+                        throw PilotError.reauthenticate
+                    } catch PilotError.unsupportedPolicy {
+                        throw PilotError.unsupportedPolicy
+                    } catch {
+                        resolved = nil
+                    }
                     try checked(operation)
                     guard resolved.map(confirms) == true else {
+                        sawFreshRemoteDivergence = true
                         failed.append(BulkMoveFailure(id: key, code: "edit_uncertain"))
                         continue
                     }
@@ -3418,6 +3427,12 @@ public actor VaultSession {
                 var updatedRecord: [String: Any]
                 do {
                     updatedRecord = encrypted.applying(to: try base.record())
+                    let revStr = (updatedRecord["revisionDate"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    guard !revStr.isEmpty else {
+                        failed.append(BulkMoveFailure(id: key, code: "missing_revision"))
+                        continue
+                    }
                     Self.prepareStandardCipherPayload(&updatedRecord,
                                                       encryptedFor: stored.snapshot.account.id,
                                                       encryptedByKeyID: base.keyID)
@@ -3432,22 +3447,49 @@ public actor VaultSession {
                     failed.append(BulkMoveFailure(id: key, code: "invalid_item"))
                     continue
                 }
-                func folderMatchesTarget(_ record: [String: Any]) -> Bool {
-                    let raw = (record["folderId"] ?? record["FolderId"]) as? String
-                    let norm = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                    return (norm?.isEmpty == false ? norm : nil) == targetFolderString
+                func confirmsStandardCipher(_ record: [String: Any]) -> Bool {
+                    guard let recID = (record["id"] ?? record["Id"]) as? String,
+                          recID.caseInsensitiveCompare(key) == .orderedSame else {
+                        return false
+                    }
+                    let rawField = record["folderId"] ?? record["FolderId"]
+                    if let targetFolderString {
+                        guard let str = rawField as? String else { return false }
+                        return str.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == targetFolderString
+                    }
+                    if rawField == nil || rawField is NSNull {
+                        return true
+                    }
+                    if let str = rawField as? String {
+                        return str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    }
+                    return false
                 }
                 let putOutcome: (Data, Int)
                 do {
                     putOutcome = try await transport.send(.putStandardCipher(id, body), token: token, allowItemEdit: true)
+                } catch PilotError.reauthenticate {
+                    throw PilotError.reauthenticate
+                } catch PilotError.unsupportedPolicy {
+                    throw PilotError.unsupportedPolicy
                 } catch {
                     try checked(operation)
                     // Reconcile uncertain standard PUT via GET without retrying the mutation.
-                    if let reconciled = try? await readStandardCipher(id, using: transport, token: token, keyID: expectedKeyID),
-                       let rec = try? reconciled.record(),
-                       folderMatchesTarget(rec) {
+                    let reconciled: ConditionalItemSnapshot?
+                    do {
+                        reconciled = try await readStandardCipher(id, using: transport, token: token, keyID: expectedKeyID)
+                    } catch PilotError.reauthenticate {
+                        throw PilotError.reauthenticate
+                    } catch PilotError.unsupportedPolicy {
+                        throw PilotError.unsupportedPolicy
+                    } catch {
+                        reconciled = nil
+                    }
+                    try checked(operation)
+                    if let rec = try? reconciled?.record(), confirmsStandardCipher(rec) {
                         movedIDs.append(key)
                     } else {
+                        sawFreshRemoteDivergence = true
                         failed.append(BulkMoveFailure(id: key, code: "edit_uncertain"))
                     }
                     continue
@@ -3456,25 +3498,29 @@ public actor VaultSession {
                 let (respData, status) = putOutcome
                 if let error = Self.standardCipherPutError(forStatus: status) {
                     if error == .reauthenticate {
-                        if !movedIDs.isEmpty && revision == operation {
-                            finish(operation)
-                            _ = try? await sync()
-                        }
                         throw PilotError.reauthenticate
+                    }
+                    if error == .unsupportedPolicy {
+                        throw PilotError.unsupportedPolicy
                     }
                     let code: String
                     switch error {
-                    case .editConflict: code = "revision_conflict"
-                    case .createRejected: code = "create_rejected"
-                    default: code = error.rawValue
+                    case .editConflict:
+                        sawFreshRemoteDivergence = true
+                        code = "revision_conflict"
+                    case .createRejected:
+                        code = "create_rejected"
+                    default:
+                        code = error.rawValue
                     }
                     failed.append(BulkMoveFailure(id: key, code: code))
                     continue
                 }
                 if let saved = (try? JSONSerialization.jsonObject(with: respData)) as? [String: Any],
-                   folderMatchesTarget(saved) {
+                   confirmsStandardCipher(saved) {
                     movedIDs.append(key)
                 } else {
+                    sawFreshRemoteDivergence = true
                     failed.append(BulkMoveFailure(id: key, code: "edit_uncertain"))
                 }
             }
@@ -3490,13 +3536,15 @@ public actor VaultSession {
             failed: failed
         )
         finish(operation)
-        if result.movedCount > 0 {
+        if result.movedCount > 0 || sawFreshRemoteDivergence {
             do {
                 let synced = try await sync()
                 _ok = true
                 return BulkMoveOutcome(result: result, presentation: synced)
             } catch PilotError.reauthenticate {
                 throw PilotError.reauthenticate
+            } catch PilotError.unsupportedPolicy {
+                throw PilotError.unsupportedPolicy
             } catch {
                 try checked(operation)
                 _ok = true

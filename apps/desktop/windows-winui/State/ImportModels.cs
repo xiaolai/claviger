@@ -119,6 +119,8 @@ public sealed class ImportCommitSummary
         node is JsonValue v && v.TryGetValue<int>(out int i) ? i : 0;
 }
 
+public sealed record BulkMoveFailure(string Id, string Code);
+
 public sealed class BulkMoveResult
 {
     public bool Ok { get; init; }
@@ -128,12 +130,26 @@ public sealed class BulkMoveResult
     public bool NeedsSync { get; init; }
     public IReadOnlyList<string> MovedIds { get; init; } = [];
     public IReadOnlyList<string> SkippedIds { get; init; } = [];
+    public IReadOnlyList<BulkMoveFailure> Failed { get; init; } = [];
+    public bool HasRepromptRequired =>
+        Failed.Any(f => string.Equals(f.Code, "reprompt_required", StringComparison.Ordinal));
 
     public static BulkMoveResult FromJson(JsonObject? json)
     {
         if (json is null) return new BulkMoveResult();
         var moved = ReadStringArray(json["moved_ids"]);
         var skipped = ReadStringArray(json["skipped_ids"]);
+        var failed = new List<BulkMoveFailure>();
+        if (json["failed"] is JsonArray farr)
+        {
+            foreach (var el in farr)
+            {
+                if (el is not JsonObject fo) continue;
+                string fid = fo["id"] is JsonValue idv && idv.TryGetValue<string>(out string? s) ? (s ?? "") : "";
+                string code = fo["code"] is JsonValue cv && cv.TryGetValue<string>(out string? c) ? (c ?? "") : "";
+                if (!string.IsNullOrWhiteSpace(code)) failed.Add(new BulkMoveFailure(fid, code));
+            }
+        }
         return new BulkMoveResult
         {
             Ok = json["ok"] is JsonValue ov && ov.TryGetValue<bool>(out bool b) && b,
@@ -143,6 +159,7 @@ public sealed class BulkMoveResult
             NeedsSync = json["needs_sync"] is JsonValue nv && nv.TryGetValue<bool>(out bool nb) && nb,
             MovedIds = moved,
             SkippedIds = skipped,
+            Failed = failed,
         };
     }
 

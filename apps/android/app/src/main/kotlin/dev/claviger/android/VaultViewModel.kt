@@ -1482,8 +1482,14 @@ class VaultViewModel(
         remainingFailedIds: Set<String>,
         expectedEpoch: Long? = null,
         submittedSelection: Set<String>? = null,
+        expectedContentVersion: Long? = null,
     ) {
         if (expectedEpoch != null && !isSessionEpochCurrent(expectedEpoch)) {
+            return
+        }
+        if (expectedContentVersion != null &&
+            AutofillSessionCache.currentContentVersion() != expectedContentVersion
+        ) {
             return
         }
         _uiState.update { state ->

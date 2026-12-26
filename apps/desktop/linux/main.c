@@ -1517,13 +1517,15 @@ static void sync_finished(GObject *source, GAsyncResult *result, gpointer data) 
         int failed = sync->bulk_result_json ? gtk_json_extract_int(sync->bulk_result_json, "failed_count") : 0;
         gboolean needs_sync = sync->bulk_result_json &&
             strstr(sync->bulk_result_json, "\"needs_sync\":true") != NULL;
-        if (needs_sync) {
+        gboolean has_uncertain = sync->bulk_result_json &&
+            strstr(sync->bulk_result_json, "\"edit_uncertain\"") != NULL;
+        if (needs_sync || has_uncertain) {
             app->writes_need_sync = TRUE;
         }
         char *msg = (skipped == 0 && failed == 0)
             ? g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVED_RESULT_FMT), moved)
             : g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVED_PARTIAL_FMT), moved, skipped, failed);
-        if (needs_sync) {
+        if (needs_sync || has_uncertain) {
             char *with_sync = g_strdup_printf("%s · Sync required.", msg);
             g_free(msg);
             msg = with_sync;
@@ -4861,10 +4863,22 @@ static void on_row_right_click(GtkGestureClick *gesture, int n_press, double x, 
         gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
         gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
         app->bulk_syncing = FALSE;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
         clear_edit(app);
+#endif
         update_bulk_bar(app);
         describe(app);
     }
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    {
+        int view_state = (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(app->states)) + VAULT_ACTIVE;
+        size_t raw_idx = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(row), "vault-index"));
+        if (view_state != VAULT_ACTIVE ||
+            (raw_idx > 0 && claviger_desktop_lifecycle_state(app->vault, raw_idx - 1) != VAULT_ACTIVE)) {
+            return;
+        }
+    }
+#endif
     clear_row_popover(app);
     GtkWidget *pop = build_bulk_folder_popover(app, row, TRUE);
     app->row_popover = pop;
@@ -4884,7 +4898,9 @@ static GdkContentProvider *on_row_drag_prepare(GtkDragSource *source, double x, 
         gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
         gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
         app->bulk_syncing = FALSE;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
         clear_edit(app);
+#endif
         update_bulk_bar(app);
         describe(app);
     }

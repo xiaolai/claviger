@@ -903,7 +903,8 @@ function createWebAppBehavioralHarness() {
     const lines = text.split(/\r?\n/);
     const folders = new Map();
     const records = [];
-    const warnings = [];
+    const parseWarnings = [];
+    const trashedWarnings = [];
     for (let idx = 0; idx < lines.length; idx += 1) {
       const line = lines[idx].trim();
       if (!line || /^\*{3}.*\*{3}$/.test(line)) continue;
@@ -911,11 +912,11 @@ function createWebAppBehavioralHarness() {
       try {
         rec = JSON.parse(line);
       } catch {
-        warnings.push({ line: idx + 1, code: 'malformed_1pif_line', message: `Malformed 1PIF record on line ${idx + 1}` });
+        parseWarnings.push({ line: idx + 1, code: 'malformed_1pif_line', message: `Malformed 1PIF record on line ${idx + 1}` });
         continue;
       }
       if (rec.trashed) {
-        warnings.push({ line: idx + 1, code: 'skipped_trashed_item', message: `Skipped trashed item: ${rec.title || rec.uuid}` });
+        trashedWarnings.push({ line: idx + 1, code: 'skipped_trashed_item', message: `Skipped trashed item: ${rec.title || rec.uuid}` });
         continue;
       }
       if (rec.typeName === 'system.folder.Regular') {
@@ -924,7 +925,7 @@ function createWebAppBehavioralHarness() {
         records.push(rec);
       }
     }
-    return { folders: [...folders.values()], records, warnings };
+    return { folders: [...folders.values()], records, warnings: [...parseWarnings, ...trashedWarnings] };
   }
 
   class MockOpenVault {
@@ -1037,14 +1038,14 @@ function createWebAppBehavioralHarness() {
           folderId: r.folderUuid ?? null,
           favorite: false,
           reprompt: 0,
-          card: { cardholderName: r.secureContents?.cardholder || '', brand: r.secureContents?.type || 'Visa', number: r.secureContents?.ccnum || '' },
+          card: { cardholderName: r.secureContents?.cardholder || '', brand: r.secureContents?.type || 'Visa', number: r.secureContents?.ccnum ? `2.iv|enc-${r.secureContents.ccnum.slice(-4)}|mac` : '' },
         } : {
           type: 1,
           name: r.title,
           folderId: r.folderUuid ?? null,
           favorite: false,
           reprompt: 0,
-          login: { username: r.secureContents?.username || '', password: r.secureContents?.password || '', uris: r.location ? [{ uri: r.location, match: null }] : [] },
+          login: { username: r.secureContents?.username || '', password: r.secureContents?.password ? '2.iv|enc-pw|mac' : '', uris: r.location ? [{ uri: r.location, match: null }] : [] },
         });
       }
       return JSON.stringify({
@@ -1277,9 +1278,10 @@ test('Web Vault DOM behavioral flow: multi-select, bulk bar, context menu Move/R
     password: 'BulkMaster!2026',
     deriveKeysFn: () => JSON.stringify({ envelopeKey: h.lv.bytesToBase64(envKey) }),
   });
-  assert.ok(
-    reopenedBulk.payload.ciphers.every((c) => c.folderId === fWork),
-    'Reopened sealed .claviger vault must contain moved folderId on every cipher',
+  assert.deepEqual(
+    Object.fromEntries(reopenedBulk.payload.ciphers.map((c) => [c.id, c.folderId])),
+    { [c1]: fWork, [c2]: fWork, [c3]: fWork },
+    'Reopened sealed .claviger vault must contain exact expected ID->folder map',
   );
   // Rows must remain draggable after bulk move completes!
   assert.equal(rowButtons()[0].draggable, true, 'Rows must stay draggable after bulk move completes');
@@ -1413,13 +1415,13 @@ test('IMPORT-1PIF behavioral flow: preview, warnings, duplicate handling, and co
   assert.equal(h.byId.get('import-confirm').textContent, 'Import (2)');
   assert.equal(h.byId.get('import-confirm').disabled, false);
 
-  // 2. Warnings assertions
+  // 2. Warnings assertions (matches real Rust parse_1pif order: malformed line 11 first, trashed record line 9 second)
   assert.equal(h.byId.get('import-warnings-panel').hidden, false);
   assert.equal(h.byId.get('import-warnings-summary').textContent, 'Warnings (2)');
   const warningTexts = h.byId.get('import-warnings-list').children.map((li) => li.textContent);
   assert.equal(warningTexts.length, 2);
-  assert.match(warningTexts[0], /^#9 · /);
-  assert.match(warningTexts[1], /^#11 · /);
+  assert.match(warningTexts[0], /^#11 · /);
+  assert.match(warningTexts[1], /^#9 · /);
 
   // 3. Commit assertions + real AES-256-GCM .claviger round-trip
   await h.commitWebImport({ preventDefault: () => {} });
@@ -1439,4 +1441,11 @@ test('IMPORT-1PIF behavioral flow: preview, warnings, duplicate handling, and co
   const importedLogin = reopened.payload.ciphers.find((c) => c.name === 'GitHub 1PIF');
   assert.ok(importedLogin);
   assert.equal(importedLogin.folderId, reopened.payload.folders[0].id);
+  assert.equal(typeof importedLogin.login?.password, 'string');
+  assert.ok(importedLogin.login.password.startsWith('2.'), 'Imported password must remain encrypted in sealed envelope');
+  const importedCard = reopened.payload.ciphers.find((c) => c.name === 'Travel Visa');
+  assert.ok(importedCard);
+  assert.equal(typeof importedCard.card?.number, 'string');
+  assert.ok(importedCard.card.number.startsWith('2.'), 'Imported card number must remain encrypted in sealed envelope');
+  assert.equal(importedCard.folderId, null);
 });

@@ -934,7 +934,9 @@ private final class MobileSession {
             scheduleCredentialIndexing(for: outcome.presentation)
             let message = BulkMoveFeedback.message(for: outcome.result)
             if outcome.needsSync {
-                alert = PilotError.editSavedNeedsSync.localizedDescription
+                alert = outcome.result.movedCount > 0
+                    ? PilotError.editSavedNeedsSync.localizedDescription
+                    : "Sync required to refresh the vault."
             } else {
                 alert = message
             }

@@ -5,6 +5,8 @@ namespace Claviger.WinUI.State;
 
 public sealed partial class ClavigerVaultStore
 {
+    public bool LastBulkMoveRequiresReprompt { get; private set; }
+
     public async Task<bool> BulkMoveFolderAsync(
         IReadOnlyList<string> rawIds,
         string? folderId,
@@ -15,6 +17,7 @@ public sealed partial class ClavigerVaultStore
         if (ids.Count == 0) return false;
 
         long epoch = Interlocked.Read(ref _sessionEpoch);
+        LastBulkMoveRequiresReprompt = false;
         IsBusy = true;
         try
         {
@@ -34,30 +37,34 @@ public sealed partial class ClavigerVaultStore
             if (epoch != Interlocked.Read(ref _sessionEpoch)) return false;
             if (res["ok"]?.GetValue<bool>() != true)
             {
+                int errCode = res["code"] is JsonValue cv && cv.TryGetValue<int>(out int c) ? c : 0;
+                if (errCode == 5) LastBulkMoveRequiresReprompt = true;
                 ShowNotice(res["error"]?.GetValue<string>() ?? "Bulk move failed.", isError: true);
                 return false;
             }
-            // Clear any revealed secret and TOTP state before ApplySnapshot shifts selection.
-            RevealedSecret = "";
-            IsSecretRevealed = false;
-            ClearTotpState();
-            if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
+            // Inspect nested BulkMoveResult BEFORE ApplySnapshot can reset list selection to index 0.
             var result = BulkMoveResult.FromJson(res["result"] as JsonObject);
-            if (result.SkippedCount == 0 && result.FailedCount == 0)
+            LastBulkMoveRequiresReprompt = result.HasRepromptRequired;
+            if (result.MovedCount > 0 || result.NeedsSync)
             {
-                ShowNotice(Localizer.Format("bulk_moved_result_fmt", "Moved %d items", result.MovedCount));
+                RevealedSecret = "";
+                IsSecretRevealed = false;
+                ClearTotpState();
+                if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
             }
-            else
+            string notice = (result.SkippedCount == 0 && result.FailedCount == 0)
+                ? Localizer.Format("bulk_moved_result_fmt", "Moved %d items", result.MovedCount)
+                : Localizer.Format(
+                    "bulk_moved_partial_fmt",
+                    "Moved %d items (%d skipped, %d failed)",
+                    result.MovedCount,
+                    result.SkippedCount,
+                    result.FailedCount);
+            if (result.NeedsSync)
             {
-                ShowNotice(
-                    Localizer.Format(
-                        "bulk_moved_partial_fmt",
-                        "Moved %d items (%d skipped, %d failed)",
-                        result.MovedCount,
-                        result.SkippedCount,
-                        result.FailedCount),
-                    isError: result.FailedCount > 0 && result.MovedCount == 0);
+                notice += " · Sync required to refresh moved items.";
             }
+            ShowNotice(notice, isError: result.NeedsSync || (result.FailedCount > 0 && result.MovedCount == 0));
             return result.Ok && !result.NeedsSync;
         }
         catch (Exception ex)

@@ -133,7 +133,7 @@ public sealed class ImportAndBulkTests
     }
 
     [Fact]
-    public void BulkMoveResultParsesNeedsSyncFlag()
+    public void BulkMoveResultParsesNeedsSyncAndRepromptFailureFlags()
     {
         var parsed = BulkMoveResult.FromJson(JsonNode.Parse("""
             {
@@ -143,11 +143,15 @@ public sealed class ImportAndBulkTests
               "failed_count": 1,
               "needs_sync": true,
               "moved_ids": ["m1"],
-              "skipped_ids": []
+              "skipped_ids": [],
+              "failed": [{ "id": "p1", "code": "reprompt_required" }]
             }
             """) as JsonObject);
         Assert.False(parsed.Ok);
         Assert.True(parsed.NeedsSync);
+        Assert.True(parsed.HasRepromptRequired);
+        Assert.Single(parsed.Failed);
+        Assert.Equal("reprompt_required", parsed.Failed[0].Code);
         Assert.Equal(1, parsed.MovedCount);
         Assert.Equal(1, parsed.FailedCount);
     }

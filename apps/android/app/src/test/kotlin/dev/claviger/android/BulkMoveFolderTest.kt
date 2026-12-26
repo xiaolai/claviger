@@ -176,10 +176,10 @@ class BulkMoveFolderTest {
         assertEquals(false, json.getBoolean("ok"))
         assertEquals(2, json.getInt("moved_count"))
         assertEquals(7, json.getInt("skipped_count"))
-        assertEquals(3, json.getInt("failed_count"))
+        assertEquals(5, json.getInt("failed_count"))
         assertEquals(2, json.getJSONArray("moved_ids").length())
         assertEquals(7, json.getJSONArray("skipped_ids").length())
-        assertEquals(3, json.getJSONArray("failed").length())
+        assertEquals(5, json.getJSONArray("failed").length())
 
         // Idempotent retry moves 0
         val retryOutcome = LocalVaultMutationSupport.bulkMoveFolderInSnapshot(
@@ -192,6 +192,23 @@ class BulkMoveFolderTest {
         assertTrue(retryOutcome.result.ok)
         assertEquals(0, retryOutcome.result.movedCount)
         assertEquals(2, retryOutcome.result.skippedCount)
+
+        // Blank password proof fails closed in VaultClient.verifyMasterPassword, and VaultActivity must
+        // verify master password proof before setting allowReprompt = true (never silently bypassing reprompt).
+        try {
+            VaultClient.verifyMasterPassword(snap, "")
+            fail("Expected IllegalArgumentException for blank master password proof")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+        val activitySrc = java.io.File("app/src/main/kotlin/dev/claviger/android/VaultActivity.kt")
+            .takeIf { it.exists() }
+            ?: java.io.File("src/main/kotlin/dev/claviger/android/VaultActivity.kt")
+        if (activitySrc.exists()) {
+            val txt = activitySrc.readText()
+            assertTrue(txt.contains("VaultClient.verifyMasterPassword(session.snapshot, masterPasswordProof)"))
+            assertTrue(txt.contains("val allowReprompt = verifiedProof != null"))
+        }
 
         // allowReprompt=true moves reprompt item after explicit verification
         val rpOutcome = LocalVaultMutationSupport.bulkMoveFolderInSnapshot(
@@ -246,7 +263,11 @@ class BulkMoveFolderTest {
             vaultLabel = "Local",
         )
 
-        vm.replaceItems(listOf(item1, item2), folders = listOf(VaultFolderSummary(workFolderId, "Work")))
+        vm.attachSession(
+            VaultClient.Session(JSONObject(), JSONObject(), null, null),
+            listOf(item1, item2),
+            folders = listOf(VaultFolderSummary(workFolderId, "Work")),
+        )
         vm.mountSecondaryVault(
             MountedVault(
                 id = "local-2",
@@ -283,11 +304,41 @@ class BulkMoveFolderTest {
         assertFalse(vm.uiState.value.selectedHasFolder)
         vm.updateQuery("")
 
-        // Partial bulk-move retains failed IDs; empty set exits selection mode
+        // Partial bulk-move retains failed IDs; empty set exits selection mode;
+        // mismatched submittedSelection, stale epoch, content version, or locked state must not overwrite selection.
         vm.applySelectionAfterBulkMove(setOf("p-1"))
         assertTrue(vm.uiState.value.isSelectionMode)
         assertEquals(setOf("p-1"), vm.uiState.value.selectedItemIds)
-        vm.applySelectionAfterBulkMove(emptySet())
+
+        val currentEpoch = vm.currentSessionEpoch()
+        vm.applySelectionAfterBulkMove(
+            remainingFailedIds = emptySet(),
+            expectedEpoch = currentEpoch,
+            submittedSelection = setOf("different"),
+        )
+        assertEquals(setOf("p-1"), vm.uiState.value.selectedItemIds)
+
+        vm.applySelectionAfterBulkMove(
+            remainingFailedIds = emptySet(),
+            expectedEpoch = currentEpoch + 99,
+            submittedSelection = setOf("p-1"),
+        )
+        assertEquals(setOf("p-1"), vm.uiState.value.selectedItemIds)
+
+        vm.applySelectionAfterBulkMove(
+            remainingFailedIds = emptySet(),
+            expectedEpoch = currentEpoch,
+            submittedSelection = setOf("p-1"),
+            expectedContentVersion = AutofillSessionCache.currentContentVersion() + 99,
+        )
+        assertEquals(setOf("p-1"), vm.uiState.value.selectedItemIds)
+
+        vm.applySelectionAfterBulkMove(
+            remainingFailedIds = emptySet(),
+            expectedEpoch = currentEpoch,
+            submittedSelection = setOf("p-1"),
+            expectedContentVersion = AutofillSessionCache.currentContentVersion(),
+        )
         assertFalse(vm.uiState.value.isSelectionMode)
         assertTrue(vm.uiState.value.selectedItemIds.isEmpty())
 
@@ -300,10 +351,13 @@ class BulkMoveFolderTest {
         assertFalse(vm.uiState.value.isSelectionMode)
         assertTrue(vm.uiState.value.selectedItemIds.isEmpty())
 
-        // Lock clears selection state completely
+        // Lock clears selection state completely and applySelectionAfterBulkMove while locked keeps it empty
         vm.replaceItems(listOf(item2))
         vm.enterSelectionMode("p-2")
         vm.lock("locked")
+        assertFalse(vm.uiState.value.isSelectionMode)
+        assertTrue(vm.uiState.value.selectedItemIds.isEmpty())
+        vm.applySelectionAfterBulkMove(setOf("p-2"))
         assertFalse(vm.uiState.value.isSelectionMode)
         assertTrue(vm.uiState.value.selectedItemIds.isEmpty())
     }

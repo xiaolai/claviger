@@ -673,6 +673,16 @@ pub(crate) fn create_local_vault_with_kdf(
     Ok((projection, verifier, context))
 }
 
+#[cfg(all(test, feature = "desktop"))]
+pub(crate) fn test_open_envelope_parts(
+    vault_path: &Path,
+    password: &str,
+) -> Result<(Value, String, Value, VaultKey), Failure> {
+    let opened = open_envelope(vault_path, password, None)?;
+    let vk = opened.wrapped_user_key.ok_or(Failure::Schema)?;
+    Ok((opened.payload, opened.salt_hex, opened.header.kdf_json(), vk))
+}
+
 pub(crate) fn open_local_vault(
     vault_path: &Path,
     password: &str,

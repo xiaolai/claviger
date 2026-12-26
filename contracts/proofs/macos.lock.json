@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "944b9fc2e7982dda9628a7f0353d317640f7142c0471e6ff47b8a9d7800e5c34",
+      "evidence_sha256": "53d0fb7ec384ffc6a12d8a2b4a4a25915a04161bcd2acddf3aacf2bce1e2b718",
       "evidence_signature": "required|verified|apps/apple/Claviger/VaultWindow.swift#workspaceSelections,apps/apple/ClavigerCore/VaultSession.swift#bulkMoveFolder",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "551aae987788f02e1b62b3d5f3a19cbf23551249281b8fdc48669a31ee6a47b5"
+      "test_sha256": "e27dd50e6f4856b6be7e8182777f9d2c028ec3769a9e2651084e5c2a5be014fb"
     },
     "I18N-22": {
       "evidence_sha256": "daad382968c8731b9cf6526b66a702cad8ff37aa9169614e97d2459b4ac8d45c",
@@ -225,7 +225,7 @@
       "test_sha256": "e734e338192c2fce830e02d44e305515457d6df6235ce26dbf120d421a432537"
     },
     "VAULT-ONLINE": {
-      "evidence_sha256": "f784a1476208b8da048d7eea0cc2170eeb4197b514e148853a38df3239e2e2ff",
+      "evidence_sha256": "d9cc97e4da71a89f914f35702b35c96bbe98c49988bf950e4267a30b696c03bf",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultSession.swift#OpenVault",
       "obligation": "required",
       "result": "pass",
