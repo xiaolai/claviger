@@ -1,5 +1,13 @@
 {
   "capabilities": {
+    "FOLDER-BULK-MOVE": {
+      "evidence_sha256": null,
+      "evidence_signature": "not_applicable|not_applicable|",
+      "obligation": "not_applicable",
+      "result": "pass",
+      "status": "not_applicable",
+      "test_sha256": null
+    },
     "I18N-22": {
       "evidence_sha256": "df0dd7ffa6c05b11c9ca945f13575fc6d9a3ec43277ae92d2e53e64a975cfe39",
       "evidence_signature": "required|verified|extensions/mv3/src/i18n.js#initMv3I18n",

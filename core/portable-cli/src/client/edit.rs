@@ -542,6 +542,244 @@ impl ConnectedVault {
             .await
             .map_err(|_| Failure::LifecycleSyncNeeded)
     }
+
+    pub(crate) async fn change_desktop_bulk_move_folder(
+        &self,
+        ids: &[String],
+        folder_id: Option<&str>,
+        proof: &str,
+    ) -> Result<(Self, crate::local_vault::BulkMoveResult), Failure> {
+        use crate::local_vault::{BulkMoveFailure, BulkMoveResult};
+        if let Some(ctx) = self.local_context.as_ref() {
+            self.authorize_mutation(Some(proof))?;
+            let (projection, verifier, next_ctx, result) =
+                crate::local_vault::local_bulk_move_folder(ctx, ids, folder_id, true)?;
+            return Ok((Self::from_local_parts(projection, verifier, next_ctx), result));
+        }
+        use std::sync::atomic::Ordering;
+
+        let target_folder = match folder_id {
+            None => None,
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return Err(Failure::Input);
+                }
+                Some(trimmed)
+            }
+        };
+
+        let session = self
+            .desktop_session
+            .as_ref()
+            .ok_or(Failure::EditUnavailable)?;
+        let allowed = || !session.writes_revoked.load(Ordering::Acquire);
+        if !allowed() {
+            return Err(Failure::EditUnavailable);
+        }
+        self.authorize_mutation(Some(proof))?;
+
+        let current = self.sync_desktop().await?;
+        let (_, records, folders) = current.encrypted_records.as_ref().ok_or(Failure::Schema)?;
+        let records_arr = records.as_array().ok_or(Failure::Schema)?;
+
+        let change = match target_folder {
+            Some(fid) => {
+                let _parsed = Uuid::parse_str(fid).map_err(|_| Failure::Input)?;
+                let folder_exists = current
+                    .desktop_folders()
+                    .iter()
+                    .any(|f| f["id"].as_str() == Some(fid));
+                let raw_folder_exists = folders.as_array().is_some_and(|arr| {
+                    arr.iter()
+                        .any(|f| field(f, "id").ok().and_then(Value::as_str) == Some(fid))
+                });
+                if !folder_exists || !raw_folder_exists {
+                    return Err(Failure::Input);
+                }
+                EditChange::MoveFolder(fid.to_owned())
+            }
+            None => EditChange::RemoveFolder,
+        };
+
+        let auth = session.tokens.lock().await.access.clone();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut moved_ids: Vec<String> = Vec::new();
+        let mut skipped_ids: Vec<String> = Vec::new();
+        let mut failed: Vec<BulkMoveFailure> = Vec::new();
+        let mut auth_revoked = false;
+
+        for raw_id in ids {
+            let id = raw_id.trim();
+            if !seen.insert(id.to_owned()) {
+                continue;
+            }
+            if id.is_empty() {
+                skipped_ids.push(raw_id.clone());
+                continue;
+            }
+            let Ok(uuid) = Uuid::parse_str(id) else {
+                skipped_ids.push(id.to_owned());
+                continue;
+            };
+            let Some(original) = by_id(records_arr, uuid) else {
+                skipped_ids.push(id.to_owned());
+                continue;
+            };
+
+            let is_inactive = field(original, "archivedDate").is_ok_and(|v| !v.is_null())
+                || field(original, "deletedDate").is_ok_and(|v| !v.is_null());
+            let has_org = field(original, "organizationId").is_ok_and(|v| !v.is_null());
+            let has_col = field(original, "collectionIds")
+                .ok()
+                .and_then(Value::as_array)
+                .is_some_and(|cols| !cols.is_empty());
+            if is_inactive || has_org || has_col {
+                skipped_ids.push(id.to_owned());
+                continue;
+            }
+
+            if !editable(original).unwrap_or(false) {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "edit_unavailable".to_owned(),
+                });
+                continue;
+            }
+
+            let current_folder = field(original, "folderId")
+                .ok()
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty());
+            if current_folder == target_folder {
+                skipped_ids.push(id.to_owned());
+                continue;
+            }
+
+            if auth_revoked || !allowed() {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: if auth_revoked {
+                        "unauthorized".to_owned()
+                    } else {
+                        "edit_unavailable".to_owned()
+                    },
+                });
+                continue;
+            }
+
+            let access = match Access::with_folders(
+                session.endpoint.clone(),
+                auth.clone(),
+                session.vault_key.clone(),
+                session.user_key_id.clone(),
+                folders,
+                uuid,
+            ) {
+                Ok(a) => a,
+                Err(_) => {
+                    failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "edit_unavailable".to_owned(),
+                    });
+                    continue;
+                }
+            };
+            let snapshot = match access.read().await {
+                Ok(s) => s,
+                Err(Failure::Credentials) => {
+                    auth_revoked = true;
+                    failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "unauthorized".to_owned(),
+                    });
+                    continue;
+                }
+                Err(Failure::EditUnavailable) => {
+                    failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "edit_unavailable".to_owned(),
+                    });
+                    continue;
+                }
+                Err(_) => {
+                    failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "network".to_owned(),
+                    });
+                    continue;
+                }
+            };
+
+            let mut conflict = false;
+            for key in [
+                "revisionDate",
+                "name",
+                "notes",
+                "key",
+                "folderId",
+                "favorite",
+            ] {
+                if field(original, key).ok() != field(&snapshot.cipher, key).ok() {
+                    conflict = true;
+                    break;
+                }
+            }
+            if conflict {
+                failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "revision_conflict".to_owned(),
+                });
+                continue;
+            }
+
+            match access.apply(snapshot, &change, allowed).await {
+                Ok(_) => moved_ids.push(id.to_owned()),
+                Err(Failure::EditConflict) => failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "revision_conflict".to_owned(),
+                }),
+                Err(Failure::EditUnavailable) => failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "edit_unavailable".to_owned(),
+                }),
+                Err(Failure::Credentials) => {
+                    auth_revoked = true;
+                    failed.push(BulkMoveFailure {
+                        id: id.to_owned(),
+                        code: "unauthorized".to_owned(),
+                    });
+                }
+                Err(Failure::EditUncertain) => failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "edit_uncertain".to_owned(),
+                }),
+                Err(_) => failed.push(BulkMoveFailure {
+                    id: id.to_owned(),
+                    code: "network".to_owned(),
+                }),
+            }
+        }
+
+        let result = BulkMoveResult {
+            ok: failed.is_empty(),
+            moved_count: moved_ids.len(),
+            skipped_count: skipped_ids.len(),
+            failed_count: failed.len(),
+            moved_ids,
+            skipped_ids,
+            failed,
+        };
+        if result.moved_count > 0 {
+            let refreshed = current
+                .sync_desktop()
+                .await
+                .map_err(|_| Failure::LifecycleSyncNeeded)?;
+            Ok((refreshed, result))
+        } else {
+            Ok((current, result))
+        }
+    }
 }
 
 #[cfg(test)]

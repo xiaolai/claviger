@@ -1,5 +1,13 @@
 {
   "capabilities": {
+    "FOLDER-BULK-MOVE": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|planned|",
+      "obligation": "required",
+      "result": "planned",
+      "status": "planned",
+      "test_sha256": null
+    },
     "I18N-22": {
       "evidence_sha256": "00bbe5f4aa506e76e24c50662283e878a223ef06ba333c630a758ef5a5b3e438",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#claviger_i18n_get_locale",
@@ -81,7 +89,7 @@
       "test_sha256": null
     },
     "PASSKEY-ASSERT": {
-      "evidence_sha256": "5ecd8327985d7bac29c3af4450c847dae31584a632b577a3e5e8ecdd3ef9b798",
+      "evidence_sha256": "c4f4407e4af213ffb115b50973af8b34b637a8a352e0cbbe3085e6cf07ff410a",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_passkey_assert,apps/desktop/linux/main.c#passkey_assert_submit,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_assert",
       "obligation": "required",
       "result": "pass",
@@ -89,7 +97,7 @@
       "test_sha256": null
     },
     "PASSKEY-CREATE": {
-      "evidence_sha256": "61e20ce58ce434b809a9c2755c66c3b61bc61737a9795d2ba1ce0f4006ed53d9",
+      "evidence_sha256": "9fce84e28a7910ffc2f815448b0a6554c7482437a2f5e0e5f38ccce7cedca4af",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#begin_passkey_create,apps/desktop/linux/main.c#passkey_create_submit,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_create",
       "obligation": "required",
       "result": "pass",
@@ -97,7 +105,7 @@
       "test_sha256": null
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": "1d70b64bcfd6ced24ee7d40418e1a06a7d18a081020e71c4f9bd58217ad9c360",
+      "evidence_sha256": "1a74fcef5dacbc61e4f983fa8a89b50b9a48212f765c07c9f178eac6f2c99990",
       "evidence_signature": "required|implemented|apps/desktop/linux/main.c#append_passkey_section,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_summary",
       "obligation": "required",
       "result": "pass",

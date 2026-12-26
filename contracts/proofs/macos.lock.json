@@ -1,5 +1,13 @@
 {
   "capabilities": {
+    "FOLDER-BULK-MOVE": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|planned|",
+      "obligation": "required",
+      "result": "planned",
+      "status": "planned",
+      "test_sha256": null
+    },
     "I18N-22": {
       "evidence_sha256": "daad382968c8731b9cf6526b66a702cad8ff37aa9169614e97d2459b4ac8d45c",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/ClavigerL10n.swift#ClavigerL10n",

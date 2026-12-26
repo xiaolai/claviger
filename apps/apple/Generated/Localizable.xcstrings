@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "about": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -140,7 +140,7 @@
       }
     },
     "all_items": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -278,7 +278,7 @@
       }
     },
     "all_types": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -416,7 +416,7 @@
       }
     },
     "app_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -554,7 +554,7 @@
       }
     },
     "archive": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -692,7 +692,7 @@
       }
     },
     "attachments_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -830,7 +830,7 @@
       }
     },
     "browse": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -967,8 +967,1250 @@
         }
       }
     },
+    "bulk_clear_selection": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مسح التحديد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auswahl aufheben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Selection"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar selección"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer la sélection"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נקה בחירה"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चयन साफ़ करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus Pilihan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancella selezione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択を解除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택 해제"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selectie wissen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wyczyść zaznaczenie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar seleção"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Снять выделение"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rensa markering"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ล้างการเลือก"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seçimi Temizle"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистити вибір"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ chọn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消选择"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消選取"
+          }
+        }
+      }
+    },
+    "bulk_cross_vault_blocked": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حدّد عناصر من خزنة واحدة لنقلها إلى مجلد."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle Einträge aus einem einzelnen Tresor, um sie in einen Ordner zu verschieben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select items from a single vault to move them to a folder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecciona elementos de una sola bóveda para moverlos a una carpeta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionnez des éléments d’un seul coffre pour les déplacer vers un dossier."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש לבחור פריטים מכספת אחת כדי להעביר אותם לתיקייה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोल्डर में ले जाने के लिए एक ही वॉल्ट से आइटम चुनें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih item dari satu brankas saja untuk memindahkannya ke folder."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona elementi da un’unica cassaforte per spostarli in una cartella."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダへ移動するには、1つの保管庫内の項目を選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더로 이동하려면 하나의 볼트에서 항목을 선택하세요."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecteer items uit één kluis om ze naar een map te verplaatsen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaznacz elementy z jednego sejfu, aby przenieść je do folderu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecione itens de um único cofre para movê-los para uma pasta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите элементы из одного хранилища, чтобы переместить их в папку."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj objekt från ett enda valv för att flytta dem till en mapp."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกรายการจากตู้นิรภัยเดียวเพื่อย้ายไปยังโฟลเดอร์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klasöre taşımak için tek bir kasadan öğe seçin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виберіть елементи з одного сховища, щоб перемістити їх до папки."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn các mục từ một kho duy nhất để di chuyển vào thư mục."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请从单个保险库中选择项目后再移动到文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請從單一保險庫選取項目後再移動至資料夾。"
+          }
+        }
+      }
+    },
+    "bulk_move_to_folder": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نقل إلى مجلد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Ordner verschieben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to Folder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover a carpeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer vers un dossier"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העבר לתיקייה"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोल्डर में ले जाएँ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan ke Folder"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta nella cartella"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダへ移動"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더로 이동"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verplaatsen naar map"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przenieś do folderu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover para pasta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переместить в папку"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flytta till mapp"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ย้ายไปยังโฟลเดอร์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klasöre Taşı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перемістити до папки"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Di chuyển vào thư mục"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动到文件夹"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動至資料夾"
+          }
+        }
+      }
+    },
+    "bulk_moved_partial_fmt": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم نقل %d عنصرًا (%d تم تخطيها، %d فشل)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Einträge verschoben (%d übersprungen, %d fehlgeschlagen)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moved %d items (%d skipped, %d failed)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d elementos movidos (%d omitidos, %d fallidos)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d éléments déplacés (%d ignorés, %d échecs)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d פריטים הועברו (%d דולגו, %d נכשלו)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d आइटम ले जाए गए (%d छोड़े गए, %d विफल)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d item dipindahkan (%d dilewati, %d gagal)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d elementi spostati (%d saltati, %d non riusciti)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d件を移動しました（%d件スキップ、%d件失敗）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d개 항목 이동됨 (%d개 건너뜀, %d개 실패)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d items verplaatst (%d overgeslagen, %d mislukt)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeniesiono %d elementów (%d pominięto, %d niepowodzeń)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d itens movidos (%d ignorados, %d falhas)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перемещено элементов: %d (пропущено: %d, ошибок: %d)"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d objekt flyttades (%d hoppades över, %d misslyckades)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ย้ายแล้ว %d รายการ (ข้าม %d, ล้มเหลว %d)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d öğe taşındı (%d atlandı, %d başarısız)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переміщено елементів: %d (пропущено: %d, помилок: %d)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã di chuyển %d mục (%d bỏ qua, %d thất bại)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移动 %d 项（跳过 %d 项，失败 %d 项）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移動 %d 項（略過 %d 項，失敗 %d 項）"
+          }
+        }
+      }
+    },
+    "bulk_moved_result_fmt": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم نقل %d عنصرًا"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Einträge verschoben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moved %d items"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d elementos movidos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d éléments déplacés"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d פריטים הועברו"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d आइटम ले जाए गए"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d item dipindahkan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d elementi spostati"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d件を移動しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d개 항목 이동됨"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d items verplaatst"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeniesiono %d elementów"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d itens movidos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перемещено элементов: %d"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d objekt flyttades"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ย้ายแล้ว %d รายการ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d öğe taşındı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переміщено елементів: %d"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã di chuyển %d mục"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移动 %d 项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移動 %d 項"
+          }
+        }
+      }
+    },
+    "bulk_no_folders": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد مجلدات بعد. أنشئ مجلدًا أولًا."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Ordner vorhanden. Erstelle zuerst einen Ordner."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No folders yet. Create a folder first."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay carpetas. Crea una carpeta primero."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun dossier pour l’instant. Créez d’abord un dossier."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין עדיין תיקיות. יש ליצור תיקייה תחילה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी कोई फ़ोल्डर नहीं है। पहले एक फ़ोल्डर बनाएँ।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada folder. Buat folder terlebih dahulu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna cartella presente. Crea prima una cartella."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダがまだありません。先にフォルダを作成してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더가 아직 없습니다. 먼저 폴더를 만드세요."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog geen mappen. Maak eerst een map aan."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brak folderów. Najpierw utwórz folder."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há pastas. Crie uma pasta primeiro."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папок пока нет. Сначала создайте папку."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inga mappar ännu. Skapa en mapp först."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยังไม่มีโฟลเดอร์ สร้างโฟลเดอร์ก่อน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz klasör yok. Önce bir klasör oluşturun."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папок ще немає. Спочатку створіть папку."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có thư mục nào. Hãy tạo thư mục trước."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无文件夹，请先创建文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前沒有資料夾，請先建立資料夾。"
+          }
+        }
+      }
+    },
+    "bulk_remove_from_folder": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إزالة من المجلد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus Ordner entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from Folder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar de la carpeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer du dossier"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסר מתיקייה"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोल्डर से हटाएँ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus dari Folder"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi dalla cartella"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダから外す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더에서 제거"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwijderen uit map"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usuń z folderu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover da pasta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убрать из папки"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ta bort från mapp"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "นำออกจากโฟลเดอร์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klasörden Kaldır"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прибрати з папки"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa khỏi thư mục"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移出文件夹"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移出資料夾"
+          }
+        }
+      }
+    },
+    "bulk_select_all": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحديد الكل"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle auswählen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select All"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleccionar todo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout sélectionner"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחר הכול"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सभी चुनें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih Semua"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona tutto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて選択"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모두 선택"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles selecteren"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaznacz wszystko"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecionar tudo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать все"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markera alla"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกทั้งหมด"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Seç"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вибрати все"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn tất cả"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全选"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全選"
+          }
+        }
+      }
+    },
+    "bulk_selected_count_fmt": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم تحديد %d"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d ausgewählt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d selected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d seleccionados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sélectionnés"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d נבחרו"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d चयनित"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d dipilih"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d selezionati"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d件を選択中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d개 선택됨"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d geselecteerd"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaznaczono: %d"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d selecionados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрано: %d"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d valda"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกแล้ว %d รายการ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d seçildi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вибрано: %d"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chọn %d"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选 %d 项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已選 %d 項"
+          }
+        }
+      }
+    },
     "cancel": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1106,7 +2348,7 @@
       }
     },
     "cards": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1244,7 +2486,7 @@
       }
     },
     "confirm_password_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1382,7 +2624,7 @@
       }
     },
     "conflict_banner_msg": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1520,7 +2762,7 @@
       }
     },
     "conflict_banner_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1658,7 +2900,7 @@
       }
     },
     "conflict_field_col": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1796,7 +3038,7 @@
       }
     },
     "conflict_keep_both": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -1934,7 +3176,7 @@
       }
     },
     "conflict_keep_local": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2072,7 +3314,7 @@
       }
     },
     "conflict_keep_remote": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2210,7 +3452,7 @@
       }
     },
     "conflict_local_col": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2348,7 +3590,7 @@
       }
     },
     "conflict_local_rev": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2486,7 +3728,7 @@
       }
     },
     "conflict_no_local": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2624,7 +3866,7 @@
       }
     },
     "conflict_no_remote": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2762,7 +4004,7 @@
       }
     },
     "conflict_remote_col": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -2900,7 +4142,7 @@
       }
     },
     "conflict_remote_rev": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3038,7 +4280,7 @@
       }
     },
     "copied_plain_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3176,7 +4418,7 @@
       }
     },
     "copied_secret_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3314,7 +4556,7 @@
       }
     },
     "copy_code": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3452,7 +4694,7 @@
       }
     },
     "copy_password": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3590,7 +4832,7 @@
       }
     },
     "copy_username": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3728,7 +4970,7 @@
       }
     },
     "create": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -3866,7 +5108,7 @@
       }
     },
     "create_local_vault": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4004,7 +5246,7 @@
       }
     },
     "delete_folder": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4142,7 +5384,7 @@
       }
     },
     "delete_folder_confirm": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4280,7 +5522,7 @@
       }
     },
     "delete_trash": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4418,7 +5660,7 @@
       }
     },
     "edit_item": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4556,7 +5798,7 @@
       }
     },
     "email_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4694,7 +5936,7 @@
       }
     },
     "empty_filter_subtitle": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4832,7 +6074,7 @@
       }
     },
     "empty_filter_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -4970,7 +6212,7 @@
       }
     },
     "empty_trash": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5108,7 +6350,7 @@
       }
     },
     "empty_trash_confirm": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5246,7 +6488,7 @@
       }
     },
     "empty_vault_no_items": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5384,7 +6626,7 @@
       }
     },
     "empty_vault_subtitle": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5522,7 +6764,7 @@
       }
     },
     "enrolled_count_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5660,7 +6902,7 @@
       }
     },
     "err_enter_2fa_code": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5798,7 +7040,7 @@
       }
     },
     "err_invalid_server_email": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -5936,7 +7178,7 @@
       }
     },
     "err_local_vault_create_failed": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6074,7 +7316,7 @@
       }
     },
     "err_local_vault_path_required": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6212,7 +7454,7 @@
       }
     },
     "err_password_mismatch": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6350,7 +7592,7 @@
       }
     },
     "err_password_required": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6488,7 +7730,7 @@
       }
     },
     "err_rejected_credentials": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6626,7 +7868,7 @@
       }
     },
     "err_server_unreachable": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6764,7 +8006,7 @@
       }
     },
     "err_vault_open_failed": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -6902,7 +8144,7 @@
       }
     },
     "export_encrypted": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7040,7 +8282,7 @@
       }
     },
     "export_failed": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7178,7 +8420,7 @@
       }
     },
     "export_json": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7316,7 +8558,7 @@
       }
     },
     "export_success": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7454,7 +8696,7 @@
       }
     },
     "export_vault": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7592,7 +8834,7 @@
       }
     },
     "favorites": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7730,7 +8972,7 @@
       }
     },
     "files_count_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -7868,7 +9110,7 @@
       }
     },
     "files_count_one": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8006,7 +9248,7 @@
       }
     },
     "fingerprint_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8144,7 +9386,7 @@
       }
     },
     "folder_name_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8282,7 +9524,7 @@
       }
     },
     "folders": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8420,7 +9662,7 @@
       }
     },
     "forget_cache": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8558,7 +9800,7 @@
       }
     },
     "generate_password": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8696,7 +9938,7 @@
       }
     },
     "generator_chars_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8834,7 +10076,7 @@
       }
     },
     "generator_cleared_msg": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -8972,7 +10214,7 @@
       }
     },
     "generator_cleared_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9110,7 +10352,7 @@
       }
     },
     "generator_copy": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9248,7 +10490,7 @@
       }
     },
     "generator_digits": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9386,7 +10628,7 @@
       }
     },
     "generator_empty_msg": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9524,7 +10766,7 @@
       }
     },
     "generator_empty_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9662,7 +10904,7 @@
       }
     },
     "generator_entropy_bits_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9800,7 +11042,7 @@
       }
     },
     "generator_entropy_moderate": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -9938,7 +11180,7 @@
       }
     },
     "generator_entropy_strong": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10076,7 +11318,7 @@
       }
     },
     "generator_entropy_weak": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10214,7 +11456,7 @@
       }
     },
     "generator_length": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10352,7 +11594,7 @@
       }
     },
     "generator_lowercase": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10490,7 +11732,7 @@
       }
     },
     "generator_passphrase": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10628,7 +11870,7 @@
       }
     },
     "generator_password": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10766,7 +12008,7 @@
       }
     },
     "generator_regenerate": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -10904,7 +12146,7 @@
       }
     },
     "generator_symbols": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11042,7 +12284,7 @@
       }
     },
     "generator_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11180,7 +12422,7 @@
       }
     },
     "generator_uppercase": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11318,7 +12560,7 @@
       }
     },
     "generator_words": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11456,7 +12698,7 @@
       }
     },
     "generator_words_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11594,7 +12836,7 @@
       }
     },
     "hide": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11732,7 +12974,7 @@
       }
     },
     "identities": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -11870,7 +13112,7 @@
       }
     },
     "import_complete": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12008,7 +13250,7 @@
       }
     },
     "import_done_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12146,145 +13388,145 @@
       }
     },
     "import_error_unsupported": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple."
+            "value": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux, .1pif)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importformat nicht erkannt. Wähle 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV."
+            "value": "Importformat nicht erkannt. Wähle 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV."
+            "value": "Could not recognize the import format. Choose 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo reconocer el formato. Elige 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV."
+            "value": "No se pudo reconocer el formato. Elige 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV."
+            "value": "Format d’importation non reconnu. Choisissez 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV)."
+            "value": "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩, ⁦.1pif⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV)."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।"
+            "value": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV)."
+            "value": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV)."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV)."
+            "value": "Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV)."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。"
+            "value": "インポート形式を認識できませんでした。1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "가져오기 형식을 인식할 수 없습니다. 1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요."
+            "value": "가져오기 형식을 인식할 수 없습니다. 1Password(.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV)."
+            "value": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV)."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV)."
+            "value": "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux, .1pif), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV)."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV)."
+            "value": "Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux, .1pif), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV)."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не удалось распознать формат файла. Выберите файл экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge или Brave (CSV) либо из приложения «Пароли» Apple (CSV)."
+            "value": "Не удалось распознать формат файла. Выберите файл экспорта из 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge или Brave (CSV) либо из приложения «Пароли» Apple (CSV)."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV)."
+            "value": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV)."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple"
+            "value": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin."
+            "value": "İçe aktarma biçimi tanınamadı. 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV)."
+            "value": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV)."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV)."
+            "value": "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法识别导入格式。请选择 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。"
+            "value": "无法识别导入格式。请选择 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。"
+            "value": "無法辨識匯入格式。請選擇 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。"
           }
         }
       }
     },
     "import_failed": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12422,7 +13664,7 @@
       }
     },
     "import_in_progress": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12560,7 +13802,7 @@
       }
     },
     "import_keep_both": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12698,7 +13940,7 @@
       }
     },
     "import_preview_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12836,7 +14078,7 @@
       }
     },
     "import_privacy_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -12974,7 +14216,7 @@
       }
     },
     "import_skip_duplicates": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13112,145 +14354,145 @@
       }
     },
     "import_subtitle_supported": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يدعم ملفات 1Password ‏(.1pux)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple."
+            "value": "يدعم ملفات 1Password ‏(.1pux, .1pif)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unterstützt 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV und Apple-Passwörter CSV."
+            "value": "Unterstützt 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV und Apple-Passwörter CSV."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV."
+            "value": "Supports 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compatible con 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV."
+            "value": "Compatible con 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prend en charge 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV."
+            "value": "Prend en charge 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV)."
+            "value": "ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩, ⁦.1pif⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV)."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।"
+            "value": "1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mendukung 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV)."
+            "value": "Mendukung 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV)."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Formati supportati: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV)."
+            "value": "Formati supportati: 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV)."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。"
+            "value": "1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 및 Apple 암호 CSV를 지원합니다."
+            "value": "1Password(.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 및 Apple 암호 CSV를 지원합니다."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ondersteunt 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV)."
+            "value": "Ondersteunt 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV)."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Obsługiwane formaty: 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV)."
+            "value": "Obsługiwane formaty: 1Password (.1pux, .1pif), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV)."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Formatos compatíveis: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge e Brave (CSV) e Senhas da Apple (CSV)."
+            "value": "Formatos compatíveis: 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge e Brave (CSV) e Senhas da Apple (CSV)."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Поддерживаются файлы экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge и Brave (CSV), а также из приложения «Пароли» Apple (CSV)."
+            "value": "Поддерживаются файлы экспорта из 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge и Brave (CSV), а также из приложения «Пароли» Apple (CSV)."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stöder 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV)."
+            "value": "Stöder 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV)."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "รองรับไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple"
+            "value": "รองรับไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desteklenen biçimler: 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV."
+            "value": "Desteklenen biçimler: 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Підтримуються файли експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV)."
+            "value": "Підтримуються файли експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV)."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hỗ trợ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV)."
+            "value": "Hỗ trợ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "支持 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。"
+            "value": "支持 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "支援 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。"
+            "value": "支援 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。"
           }
         }
       }
     },
     "import_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13388,7 +14630,7 @@
       }
     },
     "import_vault": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13525,8 +14767,146 @@
         }
       }
     },
+    "import_warnings_count_fmt": {
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التحذيرات (%d)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warnungen (%d)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warnings (%d)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advertencias (%d)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avertissements (%d)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אזהרות (%d)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चेतावनियाँ (%d)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peringatan (%d)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvisi (%d)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警告 (%d)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "경고 (%d)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waarschuwingen (%d)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ostrzeżenia (%d)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avisos (%d)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предупреждения (%d)"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varningar (%d)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คำเตือน (%d)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyarılar (%d)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попередження (%d)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cảnh báo (%d)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警告（%d）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警告（%d）"
+          }
+        }
+      }
+    },
     "item_password_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13664,7 +15044,7 @@
       }
     },
     "item_totp_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13802,7 +15182,7 @@
       }
     },
     "items_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -13940,7 +15320,7 @@
       }
     },
     "keyfile_optional_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14078,7 +15458,7 @@
       }
     },
     "language_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14216,7 +15596,7 @@
       }
     },
     "lock": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14354,7 +15734,7 @@
       }
     },
     "locked_footer": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14492,7 +15872,7 @@
       }
     },
     "locked_hello_button": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14630,7 +16010,7 @@
       }
     },
     "locked_hello_tooltip": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14768,7 +16148,7 @@
       }
     },
     "locked_status": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -14906,7 +16286,7 @@
       }
     },
     "locked_subtitle": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -15044,7 +16424,7 @@
       }
     },
     "logins": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -15182,7 +16562,7 @@
       }
     },
     "new_folder": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -15320,7 +16700,7 @@
       }
     },
     "new_item": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -15458,7 +16838,7 @@
       }
     },
     "no_notes_recorded": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -15596,7 +16976,7 @@
       }
     },
     "notes_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -15734,7 +17114,7 @@
       }
     },
     "open_local_vault": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -15872,7 +17252,7 @@
       }
     },
     "otp_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -16010,7 +17390,7 @@
       }
     },
     "otp_placeholder": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -16148,7 +17528,7 @@
       }
     },
     "passkeys_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -16286,7 +17666,7 @@
       }
     },
     "password_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -16424,7 +17804,7 @@
       }
     },
     "permanent_delete": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -16562,7 +17942,7 @@
       }
     },
     "permanent_delete_confirm": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -16700,7 +18080,7 @@
       }
     },
     "private_key_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -16838,7 +18218,7 @@
       }
     },
     "public_key_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -16976,7 +18356,7 @@
       }
     },
     "quick_access_footer": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -17114,7 +18494,7 @@
       }
     },
     "quick_access_hint": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -17252,7 +18632,7 @@
       }
     },
     "quick_access_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -17390,7 +18770,7 @@
       }
     },
     "remember_offline": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -17528,7 +18908,7 @@
       }
     },
     "rename_folder": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -17666,7 +19046,7 @@
       }
     },
     "restore": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -17804,7 +19184,7 @@
       }
     },
     "reveal": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -17942,7 +19322,7 @@
       }
     },
     "save": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -18080,7 +19460,7 @@
       }
     },
     "search_placeholder": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -18218,7 +19598,7 @@
       }
     },
     "secure_notes": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -18356,7 +19736,7 @@
       }
     },
     "select_item_subtitle": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -18494,7 +19874,7 @@
       }
     },
     "select_item_title": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -18632,7 +20012,7 @@
       }
     },
     "server_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -18770,7 +20150,7 @@
       }
     },
     "settings": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -18908,7 +20288,7 @@
       }
     },
     "settings_appearance_lang": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -19046,7 +20426,7 @@
       }
     },
     "settings_autolock_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -19184,7 +20564,7 @@
       }
     },
     "settings_autolock_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -19322,7 +20702,7 @@
       }
     },
     "settings_capture_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -19460,7 +20840,7 @@
       }
     },
     "settings_capture_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -19598,7 +20978,7 @@
       }
     },
     "settings_clipboard_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -19736,7 +21116,7 @@
       }
     },
     "settings_clipboard_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -19874,7 +21254,7 @@
       }
     },
     "settings_density_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -20012,7 +21392,7 @@
       }
     },
     "settings_density_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -20150,7 +21530,7 @@
       }
     },
     "settings_hello_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -20288,7 +21668,7 @@
       }
     },
     "settings_hello_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -20426,7 +21806,7 @@
       }
     },
     "settings_integrations": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -20564,7 +21944,7 @@
       }
     },
     "settings_lang_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -20702,7 +22082,7 @@
       }
     },
     "settings_minutes_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -20840,7 +22220,7 @@
       }
     },
     "settings_never": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -20978,7 +22358,7 @@
       }
     },
     "settings_pin_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -21116,7 +22496,7 @@
       }
     },
     "settings_pin_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -21254,7 +22634,7 @@
       }
     },
     "settings_quickaccess_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -21392,7 +22772,7 @@
       }
     },
     "settings_quickaccess_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -21530,7 +22910,7 @@
       }
     },
     "settings_seconds_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -21668,7 +23048,7 @@
       }
     },
     "settings_security": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -21806,7 +23186,7 @@
       }
     },
     "settings_ssh_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -21944,7 +23324,7 @@
       }
     },
     "settings_ssh_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -22082,7 +23462,7 @@
       }
     },
     "settings_theme_dark": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -22220,7 +23600,7 @@
       }
     },
     "settings_theme_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -22358,7 +23738,7 @@
       }
     },
     "settings_theme_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -22496,7 +23876,7 @@
       }
     },
     "settings_theme_light": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -22634,7 +24014,7 @@
       }
     },
     "settings_theme_system": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -22772,7 +24152,7 @@
       }
     },
     "settings_unlock_desc": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -22910,7 +24290,7 @@
       }
     },
     "settings_unlock_header": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -23048,7 +24428,7 @@
       }
     },
     "sign_in": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -23186,7 +24566,7 @@
       }
     },
     "ssh_keys": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -23324,7 +24704,7 @@
       }
     },
     "sync": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -23462,7 +24842,7 @@
       }
     },
     "sync_conflict": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -23600,7 +24980,7 @@
       }
     },
     "totp_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -23738,7 +25118,7 @@
       }
     },
     "trash": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -23876,7 +25256,7 @@
       }
     },
     "trash_emptied_fmt": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -24014,7 +25394,7 @@
       }
     },
     "unarchive": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -24152,7 +25532,7 @@
       }
     },
     "unfiled": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -24290,7 +25670,7 @@
       }
     },
     "unlock_offline": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -24428,7 +25808,7 @@
       }
     },
     "username_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -24566,7 +25946,7 @@
       }
     },
     "vault_file_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -24704,7 +26084,7 @@
       }
     },
     "vault_health": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {
@@ -24842,7 +26222,7 @@
       }
     },
     "website_label": {
-      "comment": "spina contract_sha256:be75ff64c24150de34f2f0b4757c5484723e44ccee2776a4363f3b6adcf54adc",
+      "comment": "spina contract_sha256:ea2ebeb77dc359dac8421db4974c0ca3b0cc6d6593375330b185e13fc1675ce5",
       "extractionState": "manual",
       "localizations": {
         "ar": {

@@ -446,6 +446,59 @@ pub unsafe extern "C" fn claviger_desktop_import_commit(
     }
 }
 
+/// Moves multiple active personal items into `folder_id` (or removes them from their folder when
+/// `folder_id` is NULL or empty). Local `.claviger` vaults execute in a single atomic transaction;
+/// remote vaults run bounded per-item revision-safe edits. On success, if `result_json_out` is
+/// non-null, writes a heap-allocated UTF-8 `BulkMoveResult` JSON string (free with
+/// `claviger_desktop_free`).
+#[cfg(feature = "edit")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_bulk_move_folder(
+    vault: *const ConnectedVault,
+    ids_json: *const c_char,
+    folder_id: *const c_char,
+    password: *const c_char,
+    result_json_out: *mut *mut c_char,
+    result_status: *mut c_int,
+) -> *mut ConnectedVault {
+    if !result_json_out.is_null() {
+        unsafe { *result_json_out = ptr::null_mut() };
+    }
+    if result_status.is_null() {
+        return ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let vault = unsafe { vault.as_ref() }.ok_or(Failure::Input)?;
+        let password = unsafe { argument(password)? };
+        let ids_raw = unsafe { limited_argument(ids_json, 4 * 1024 * 1024)? };
+        let ids: Vec<String> = serde_json::from_str(ids_raw).map_err(|_| Failure::Input)?;
+        let target_folder = if folder_id.is_null() {
+            None
+        } else {
+            let s = unsafe { argument(folder_id)? }.trim();
+            if s.is_empty() { None } else { Some(s) }
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Network)?;
+        let (updated, move_result) =
+            runtime.block_on(vault.change_desktop_bulk_move_folder(&ids, target_folder, password))?;
+        let move_json = serde_json::to_string(&move_result).map_err(|_| Failure::Schema)?;
+        Ok((updated, move_json))
+    }));
+    match result {
+        Ok(Ok((updated, move_json))) => {
+            if !result_json_out.is_null() {
+                unsafe { *result_json_out = text(move_json) };
+            }
+            publish(Ok(Ok(updated)), result_status)
+        }
+        Ok(Err(err)) => publish(Ok(Err(err)), result_status),
+        Err(panic_payload) => publish(Err(panic_payload), result_status),
+    }
+}
+
 /// Creates a new local `.claviger` (`CLAVIGER_VAULT` v1, Argon2id + AES-256-GCM) file
 /// at `vault_path` with optional `keyfile_path` (may be NULL or empty) and returns an unlocked vault.
 #[unsafe(no_mangle)]
@@ -988,6 +1041,19 @@ pub unsafe extern "C" fn claviger_desktop_folder_id(
         unsafe { vault.as_ref() }
             .and_then(|vault| vault.desktop_folders().get(index))
             .and_then(|folder| folder["id"].as_str())
+            .map_or(ptr::null_mut(), |value| text(value.to_owned()))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn claviger_desktop_item_id(
+    vault: *const ConnectedVault,
+    index: usize,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        unsafe { vault.as_ref() }
+            .and_then(|vault| vault.desktop_item_at(index).ok())
+            .and_then(|item| item["id"].as_str())
             .map_or(ptr::null_mut(), |value| text(value.to_owned()))
     })
 }
@@ -2164,7 +2230,103 @@ mod tests {
             assert!(claviger_desktop_import_commit(ptr::null(), ptr::null(), ptr::null(), 1, &mut sum_out, &mut st).is_null());
             assert_eq!(st, 1);
             assert!(sum_out.is_null());
+            assert!(claviger_desktop_item_id(ptr::null(), 0).is_null());
+            #[cfg(feature = "edit")]
+            {
+                let mut bulk_out: *mut c_char = ptr::null_mut();
+                assert!(claviger_desktop_bulk_move_folder(ptr::null(), ptr::null(), ptr::null(), ptr::null(), &mut bulk_out, &mut st).is_null());
+                assert_eq!(st, 1);
+                assert!(bulk_out.is_null());
+            }
         }
+    }
+
+    #[cfg(feature = "edit")]
+    #[test]
+    fn desktop_bulk_move_folder_cabi_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("claviger-desktop-bulk-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("DesktopBulk.claviger");
+        let csv_path = dir.join("items.csv");
+        std::fs::write(
+            &csv_path,
+            b"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
+Work,0,login,Alpha,,,0,https://alpha.example,u1,pw1,\n\
+,0,login,Beta,,,0,https://beta.example,u2,pw2,\n\
+,0,login,Gamma,,,0,https://gamma.example,u3,pw3,\n",
+        )
+        .unwrap();
+
+        let master = "DesktopBulkMaster!2026";
+        let path_c = CString::new(vault_path.to_str().unwrap()).unwrap();
+        let pw_c = CString::new(master).unwrap();
+        let csv_c = CString::new(csv_path.to_str().unwrap()).unwrap();
+        let fmt_c = CString::new("auto").unwrap();
+        let mut st: c_int = -1;
+
+        unsafe {
+            let v0 = claviger_desktop_create_local_vault(path_c.as_ptr(), pw_c.as_ptr(), ptr::null(), &mut st);
+            assert!(!v0.is_null() && st == 0);
+
+            let mut sum_ptr: *mut c_char = ptr::null_mut();
+            let v1 = claviger_desktop_import_commit(v0, csv_c.as_ptr(), fmt_c.as_ptr(), 1, &mut sum_ptr, &mut st);
+            claviger_desktop_close(v0);
+            assert!(!v1.is_null() && st == 0);
+            if !sum_ptr.is_null() {
+                claviger_desktop_free(sum_ptr);
+            }
+
+            assert_eq!(claviger_desktop_count(v1), 3);
+            assert!(claviger_desktop_folder_count(v1) >= 1);
+            let fid_ptr = claviger_desktop_folder_id(v1, 0);
+            let fid = CStr::from_ptr(fid_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(fid_ptr);
+
+            let mut ids = Vec::new();
+            for i in 0..3 {
+                let id_ptr = claviger_desktop_item_id(v1, i);
+                assert!(!id_ptr.is_null());
+                ids.push(CStr::from_ptr(id_ptr).to_str().unwrap().to_owned());
+                claviger_desktop_free(id_ptr);
+            }
+
+            let ids_c = CString::new(serde_json::to_string(&ids).unwrap()).unwrap();
+            let fid_c = CString::new(fid.as_str()).unwrap();
+            let bad_pw_c = CString::new("wrong-password").unwrap();
+            let mut out_ptr: *mut c_char = ptr::null_mut();
+
+            // Wrong password proof fails closed.
+            assert!(claviger_desktop_bulk_move_folder(v1, ids_c.as_ptr(), fid_c.as_ptr(), bad_pw_c.as_ptr(), &mut out_ptr, &mut st).is_null());
+            assert_eq!(st, 5);
+            assert!(out_ptr.is_null());
+
+            // Valid move into folder 0: 2 move, 1 already in Work skipped.
+            let v2 = claviger_desktop_bulk_move_folder(v1, ids_c.as_ptr(), fid_c.as_ptr(), pw_c.as_ptr(), &mut out_ptr, &mut st);
+            assert!(!v2.is_null() && st == 0);
+            let res_str = CStr::from_ptr(out_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(out_ptr);
+            let res_val: serde_json::Value = serde_json::from_str(&res_str).unwrap();
+            assert_eq!(res_val["ok"], true);
+            assert_eq!(res_val["moved_count"], 2);
+            assert_eq!(res_val["skipped_count"], 1);
+            assert_eq!(res_val["failed_count"], 0);
+
+            // Empty folder_id removes all 3 from folder.
+            let empty_c = CString::new("").unwrap();
+            let mut out2_ptr: *mut c_char = ptr::null_mut();
+            let v3 = claviger_desktop_bulk_move_folder(v2, ids_c.as_ptr(), empty_c.as_ptr(), pw_c.as_ptr(), &mut out2_ptr, &mut st);
+            claviger_desktop_close(v1);
+            claviger_desktop_close(v2);
+            assert!(!v3.is_null() && st == 0);
+            let res2_str = CStr::from_ptr(out2_ptr).to_str().unwrap().to_owned();
+            claviger_desktop_free(out2_ptr);
+            let res2_val: serde_json::Value = serde_json::from_str(&res2_str).unwrap();
+            assert_eq!(res2_val["ok"], true);
+            assert_eq!(res2_val["moved_count"], 3);
+            assert_eq!(res2_val["skipped_count"], 0);
+            claviger_desktop_close(v3);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

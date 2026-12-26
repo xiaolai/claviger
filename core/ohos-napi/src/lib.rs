@@ -3552,6 +3552,214 @@ pub fn rename_folder(id: &str, name: &str) -> Result<String, &'static str> {
     Ok(json!({ "id": trimmed_id, "name": trimmed_name }).to_string())
 }
 
+/// Bulk-moves active personal ciphers into `folder_id` (or removes them from their folder when
+/// `folder_id` is `None` or empty). Local `.claviger` vaults execute in one atomic write; remote
+/// vaults perform bounded per-item `PUT /api/ciphers/{id}` edits. Protected (`reprompt`) items
+/// require `reprompt_verified == true`.
+pub fn bulk_move_folder(
+    ids_json: &str,
+    folder_id: Option<&str>,
+    reprompt_verified: bool,
+) -> Result<String, &'static str> {
+    let ids: Vec<String> =
+        serde_json::from_str(ids_json).map_err(|_| "ids_json must be a JSON array of strings")?;
+    let target_folder = folder_id.map(str::trim).filter(|s| !s.is_empty());
+
+    let mut guard = SESSION.lock().map_err(|_| "session lock poisoned")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+
+    if let Some(fid) = target_folder {
+        if !session.folders.iter().any(|f| f.id == fid) {
+            return Err("folder not found");
+        }
+    }
+
+    let mut id_to_idx: HashMap<String, usize> = HashMap::with_capacity(session.ciphers_json.len());
+    for (idx, raw) in session.ciphers_json.iter().enumerate() {
+        if let Ok(v) = serde_json::from_str::<Value>(raw) {
+            if let Some(id) = v.get("id").and_then(Value::as_str) {
+                id_to_idx.entry(id.to_string()).or_insert(idx);
+            }
+        }
+    }
+
+    let now = now_iso8601_utc();
+    let is_nonempty = |val: Option<&Value>| val.is_some_and(|v| !v.is_null() && v.as_str() != Some(""));
+
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut moved_ids: Vec<String> = Vec::new();
+    let mut skipped_ids: Vec<String> = Vec::new();
+    let mut failed: Vec<Value> = Vec::new();
+    let mut pending: Vec<(usize, String)> = Vec::new();
+    let mut next_ciphers = session.ciphers_json.clone();
+    let mut next_raw_ciphers = session.raw_ciphers_json.clone();
+
+    for raw_id in &ids {
+        let id = raw_id.trim();
+        if !seen.insert(id.to_string()) {
+            continue;
+        }
+        if id.is_empty() {
+            skipped_ids.push(raw_id.clone());
+            continue;
+        }
+        let Some(&idx) = id_to_idx.get(id) else {
+            skipped_ids.push(id.to_string());
+            continue;
+        };
+        let Ok(mut norm_val) = serde_json::from_str::<Value>(&next_ciphers[idx]) else {
+            failed.push(json!({ "id": id, "code": "invalid_item" }));
+            continue;
+        };
+        let Ok(mut raw_val) = serde_json::from_str::<Value>(&next_raw_ciphers[idx]) else {
+            failed.push(json!({ "id": id, "code": "invalid_item" }));
+            continue;
+        };
+
+        let is_inactive = is_nonempty(norm_val.get("deletedDate"))
+            || is_nonempty(norm_val.get("archivedDate"))
+            || is_nonempty(raw_val.get("deletedDate"))
+            || is_nonempty(raw_val.get("archivedDate"));
+        let has_org = is_nonempty(raw_val.get("organizationId"))
+            || is_nonempty(norm_val.get("organizationId"));
+        let has_col = raw_val
+            .get("collectionIds")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty())
+            || norm_val
+                .get("collectionIds")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty());
+        if is_inactive || has_org || has_col {
+            skipped_ids.push(id.to_string());
+            continue;
+        }
+
+        if raw_val.get("edit") == Some(&Value::Bool(false)) {
+            failed.push(json!({ "id": id, "code": "edit_unavailable" }));
+            continue;
+        }
+
+        let current_folder = norm_val
+            .get("folderId")
+            .or_else(|| raw_val.get("folderId"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        if current_folder == target_folder {
+            skipped_ids.push(id.to_string());
+            continue;
+        }
+
+        if is_cipher_reprompt_required(&raw_val, &norm_val) && !reprompt_verified {
+            failed.push(json!({ "id": id, "code": "reprompt_required" }));
+            continue;
+        }
+
+        if let Some(obj) = norm_val.as_object_mut() {
+            match target_folder {
+                Some(fid) => {
+                    obj.insert("folderId".to_string(), Value::String(fid.to_string()));
+                }
+                None => {
+                    obj.remove("folderId");
+                }
+            }
+            obj.insert("revisionDate".to_string(), json!(now));
+        }
+        if let Some(obj) = raw_val.as_object_mut() {
+            match target_folder {
+                Some(fid) => {
+                    obj.insert("folderId".to_string(), Value::String(fid.to_string()));
+                }
+                None => {
+                    obj.insert("folderId".to_string(), Value::Null);
+                }
+            }
+            obj.insert("revisionDate".to_string(), json!(now));
+        }
+        next_ciphers[idx] = norm_val.to_string();
+        next_raw_ciphers[idx] = raw_val.to_string();
+        pending.push((idx, id.to_string()));
+    }
+
+    if !pending.is_empty() {
+        match &session.transport {
+            SessionTransport::Local { .. } => {
+                persist_session_atomically(session, &next_raw_ciphers)?;
+                for old in &mut session.ciphers_json {
+                    old.zeroize();
+                }
+                for old in &mut session.raw_ciphers_json {
+                    old.zeroize();
+                }
+                session.ciphers_json = next_ciphers;
+                session.raw_ciphers_json = next_raw_ciphers;
+                for (_, id) in pending {
+                    moved_ids.push(id);
+                }
+            }
+            SessionTransport::Remote {
+                server_url,
+                access_token,
+                ..
+            } => {
+                let agent = build_http_agent();
+                let mut auth_revoked = false;
+                for (idx, id) in pending {
+                    if auth_revoked {
+                        failed.push(json!({ "id": id, "code": "unauthorized" }));
+                        continue;
+                    }
+                    let Ok(raw_val) = serde_json::from_str::<Value>(&next_raw_ciphers[idx]) else {
+                        failed.push(json!({ "id": id, "code": "invalid_item" }));
+                        continue;
+                    };
+                    match agent
+                        .put(&format!("{server_url}/api/ciphers/{id}"))
+                        .header("Authorization", &format!("Bearer {access_token}"))
+                        .send_json(&raw_val)
+                    {
+                        Ok(r) if (200..300).contains(&r.status().as_u16()) => {
+                            session.ciphers_json[idx].zeroize();
+                            session.raw_ciphers_json[idx].zeroize();
+                            session.ciphers_json[idx] = next_ciphers[idx].clone();
+                            session.raw_ciphers_json[idx] = next_raw_ciphers[idx].clone();
+                            moved_ids.push(id);
+                        }
+                        Ok(r) if r.status().as_u16() == 401 => {
+                            auth_revoked = true;
+                            failed.push(json!({ "id": id, "code": "unauthorized" }));
+                        }
+                        Ok(r) if matches!(r.status().as_u16(), 409 | 412) => {
+                            failed.push(json!({ "id": id, "code": "revision_conflict" }));
+                        }
+                        Ok(r) if matches!(r.status().as_u16(), 403 | 404) => {
+                            failed.push(json!({ "id": id, "code": "edit_unavailable" }));
+                        }
+                        _ => {
+                            failed.push(json!({ "id": id, "code": "network" }));
+                        }
+                    }
+                }
+            }
+        }
+        if !moved_ids.is_empty() {
+            rebuild_session_search_index(session);
+        }
+    }
+
+    Ok(json!({
+        "ok": failed.is_empty(),
+        "moved_count": moved_ids.len(),
+        "skipped_count": skipped_ids.len(),
+        "failed_count": failed.len(),
+        "moved_ids": moved_ids,
+        "skipped_ids": skipped_ids,
+        "failed": failed,
+    })
+    .to_string())
+}
+
 /// Deletes a folder and clears `folderId` on any ciphers assigned to it.
 pub fn delete_folder(id: &str) -> bool {
     let trimmed_id = id.trim();
@@ -6960,6 +7168,60 @@ mod tests {
         )
         .unwrap();
         assert!(ok_assert.contains("\"signature\""));
+
+        lock_vault();
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_bulk_move_folder_atomic_skip_reprompt_and_idempotency() {
+        let _guard = TEST_SESSION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "claviger-ohos-bulk-move-{}",
+            ohos_random_uuid_v4().unwrap()
+        ));
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let vault_path = tmp_dir.join("bulk.claviger");
+        let master = "OhosBulkMaster!2026";
+        create_local_vault(vault_path.to_str().unwrap(), master, None).unwrap();
+
+        let work: Value = serde_json::from_str(&create_folder("Work").unwrap()).unwrap();
+        let work_id = work["id"].as_str().unwrap().to_string();
+
+        save_cipher(&json!({ "id": "b-1", "type": 1, "name": "One", "username": "u1", "password": "p1" }).to_string()).unwrap();
+        save_cipher(&json!({ "id": "b-2", "type": 1, "name": "Two", "username": "u2", "password": "p2" }).to_string()).unwrap();
+        save_cipher(&json!({ "id": "b-rp", "type": 1, "name": "Protected", "username": "u3", "password": "p3", "reprompt": true }).to_string()).unwrap();
+        save_cipher(&json!({ "id": "b-trash", "type": 1, "name": "Trashed", "username": "u4", "password": "p4" }).to_string()).unwrap();
+        assert!(soft_delete_cipher("b-trash"));
+
+        // Invalid folder fails closed
+        assert!(bulk_move_folder(&json!(["b-1"]).to_string(), Some("nonexistent"), true).is_err());
+
+        // Mixed batch without reprompt_verified
+        let batch = json!(["b-1", "b-1", "b-2", "b-rp", "b-trash", "missing", ""]).to_string();
+        let res: Value = serde_json::from_str(&bulk_move_folder(&batch, Some(&work_id), false).unwrap()).unwrap();
+        assert_eq!(res["ok"], false);
+        assert_eq!(res["moved_count"], 2);
+        assert_eq!(res["skipped_count"], 3);
+        assert_eq!(res["failed_count"], 1);
+        assert_eq!(res["failed"][0]["id"], "b-rp");
+        assert_eq!(res["failed"][0]["code"], "reprompt_required");
+
+        // Idempotency
+        let idem: Value = serde_json::from_str(&bulk_move_folder(&json!(["b-1", "b-2"]).to_string(), Some(&work_id), false).unwrap()).unwrap();
+        assert_eq!(idem["ok"], true);
+        assert_eq!(idem["moved_count"], 0);
+        assert_eq!(idem["skipped_count"], 2);
+
+        // With reprompt_verified = true
+        let rp_res: Value = serde_json::from_str(&bulk_move_folder(&json!(["b-rp"]).to_string(), Some(&work_id), true).unwrap()).unwrap();
+        assert_eq!(rp_res["ok"], true);
+        assert_eq!(rp_res["moved_count"], 1);
+
+        // Remove from folder (None)
+        let rm_res: Value = serde_json::from_str(&bulk_move_folder(&json!(["b-1", "b-2", "b-rp"]).to_string(), None, true).unwrap()).unwrap();
+        assert_eq!(rm_res["ok"], true);
+        assert_eq!(rm_res["moved_count"], 3);
 
         lock_vault();
         let _ = fs::remove_dir_all(&tmp_dir);

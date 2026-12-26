@@ -686,13 +686,95 @@ impl KernelState {
                     return Err((5, "vault is locked".into()));
                 }
                 let path = to_cstr(req_str(cmd, "file_path")?)?;
-                let fmt = to_cstr(req_str(cmd, "format")?)?;
+                let fmt = to_cstr(cmd.get("format").and_then(Value::as_str).unwrap_or("auto"))?;
                 let mut status: c_int = 0;
                 let res = take_cstring(unsafe { desktop::claviger_desktop_import_preview(self.vault, path.as_ptr(), fmt.as_ptr(), &mut status) });
                 match res {
                     Some(s) => Ok(json!({ "ok": true, "preview": serde_json::from_str::<Value>(s.as_str()).unwrap_or(Value::String(s.to_string())) })),
                     None => Err((status, format!("import preview failed ({status})"))),
                 }
+            }
+            "import_commit" => {
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let path = to_cstr(req_str(cmd, "file_path")?)?;
+                let fmt_str = match cmd.get("format") {
+                    None | Some(Value::Null) => "auto",
+                    Some(v) => v.as_str().ok_or((1, "format must be string".into()))?,
+                };
+                let fmt = to_cstr(fmt_str)?;
+                let skip_duplicates = match cmd.get("skip_duplicates") {
+                    None => true,
+                    Some(v) => req_bool(v, "skip_duplicates")?,
+                };
+                let mut summary_ptr: *mut c_char = ptr::null_mut();
+                let mut status: c_int = 0;
+                let next = unsafe {
+                    desktop::claviger_desktop_import_commit(
+                        self.vault,
+                        path.as_ptr(),
+                        fmt.as_ptr(),
+                        c_int::from(skip_duplicates),
+                        &mut summary_ptr,
+                        &mut status,
+                    )
+                };
+                if next.is_null() {
+                    let _ = take_cstring(summary_ptr);
+                    self.last_error = Some(format!("import commit failed ({status})"));
+                    return Err((status, self.last_error.clone().unwrap()));
+                }
+                let summary_val = take_cstring(summary_ptr)
+                    .map(|s| serde_json::from_str::<Value>(s.as_str()).unwrap_or(Value::String(s.to_string())))
+                    .unwrap_or_else(|| json!({}));
+                self.replace_vault(next, None);
+                Ok(json!({ "ok": true, "summary": summary_val, "snapshot": self.snapshot_json() }))
+            }
+            "bulk_move_folder" => {
+                if self.vault.is_null() {
+                    return Err((5, "vault is locked".into()));
+                }
+                let ids_arr = cmd.get("ids").and_then(Value::as_array).ok_or((1, "ids must be an array of strings".into()))?;
+                let mut ids: Vec<String> = Vec::with_capacity(ids_arr.len());
+                for el in ids_arr {
+                    let s = el.as_str().ok_or((1, "ids must contain only strings".into()))?;
+                    ids.push(s.to_string());
+                }
+                let folder_c = match cmd.get("folder_id") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => {
+                        let s = v.as_str().ok_or((1, "folder_id must be string or null".into()))?;
+                        let trimmed = s.trim();
+                        if trimmed.is_empty() { None } else { Some(to_cstr(trimmed)?) }
+                    }
+                };
+                let pw = self.session_password.as_ref().ok_or((5, "missing session password".into()))?;
+                let pw_c = to_cstr(pw.as_str())?;
+                let ids_json = serde_json::to_string(&ids).map_err(|_| (1, "failed encoding ids".into()))?;
+                let ids_c = to_cstr(&ids_json)?;
+                let mut result_ptr: *mut c_char = ptr::null_mut();
+                let mut status: c_int = 0;
+                let next = unsafe {
+                    desktop::claviger_desktop_bulk_move_folder(
+                        self.vault,
+                        ids_c.as_ptr(),
+                        folder_c.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+                        pw_c.as_ptr(),
+                        &mut result_ptr,
+                        &mut status,
+                    )
+                };
+                if next.is_null() {
+                    let _ = take_cstring(result_ptr);
+                    self.last_error = Some(format!("bulk move failed ({status})"));
+                    return Err((status, self.last_error.clone().unwrap()));
+                }
+                let result_val = take_cstring(result_ptr)
+                    .map(|s| serde_json::from_str::<Value>(s.as_str()).unwrap_or(Value::String(s.to_string())))
+                    .unwrap_or_else(|| json!({}));
+                self.replace_vault(next, None);
+                Ok(json!({ "ok": true, "result": result_val, "snapshot": self.snapshot_json() }))
             }
             "export_vault" => {
                 if self.vault.is_null() {
@@ -774,6 +856,7 @@ impl KernelState {
                 if unsafe { desktop::claviger_desktop_matches_filter(self.vault, idx, self.folder_filter.0, self.folder_filter.1) == 0 } {
                     continue;
                 }
+                let id = take_cstring(unsafe { desktop::claviger_desktop_item_id(self.vault, idx) }).map(|s| s.to_string()).unwrap_or_default();
                 let title = take_cstring(unsafe { desktop::claviger_desktop_title(self.vault, idx) }).map(|s| s.to_string()).unwrap_or_default();
                 let uri = take_cstring(unsafe { desktop::claviger_desktop_primary_uri(self.vault, idx) }).map(|s| s.to_string()).unwrap_or_default();
                 let passkeys = unsafe { desktop::claviger_desktop_passkey_count(self.vault, idx) };
@@ -783,6 +866,7 @@ impl KernelState {
                         .unwrap_or_else(|| ("login".to_string(), false, false, String::new(), String::new()));
                 items.push(json!({
                     "index": idx,
+                    "id": id,
                     "title": title,
                     "subtitle": uri,
                     "kind": kind,
@@ -997,6 +1081,91 @@ mod tests {
         ffi::zeroize_json_value(&mut secret_val);
         assert!(secret_val["value"].as_str().unwrap().is_empty());
         assert!(secret_val["nested"][0].as_str().unwrap().is_empty());
+
+        unsafe { ffi::spina_kernel_close(handle) };
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spina_kernel_import_commit_and_bulk_move_folder_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("spina-kernel-bulk-{}", now_epoch()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("bulk.claviger");
+        let csv_path = dir.join("import.csv");
+        std::fs::write(
+            &csv_path,
+            b"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
+Work,0,login,Service A,,,0,https://a.example,alice,SynthPwA!1,\n\
+,0,login,Service B,,,0,https://b.example,bob,SynthPwB!2,\n\
+,0,login,Service C,,,0,https://c.example,carol,SynthPwC!3,\n",
+        )
+        .unwrap();
+
+        let mut handle: *mut ffi::SpinaKernelHandle = ptr::null_mut();
+        let mut buf = ffi::SpinaBuf { ptr: ptr::null_mut(), len: 0, cap: 0 };
+        assert_eq!(unsafe { ffi::spina_kernel_open(ptr::null(), 0, &mut handle, &mut buf) }, 0);
+        unsafe { ffi::spina_buf_free(buf) };
+
+        // Locked calls fail closed
+        assert_ne!(call_dispatch(handle, &json!({ "op": "import_commit", "file_path": csv_path.to_str().unwrap(), "format": "auto" })).0, 0);
+        assert_ne!(call_dispatch(handle, &json!({ "op": "bulk_move_folder", "ids": ["x"], "folder_id": "f1" })).0, 0);
+
+        let (rc_create, _) = call_dispatch(handle, &json!({
+            "op": "create_local",
+            "vault_path": vault_path.to_str().unwrap(),
+            "password": "SpinaBulkMaster!2026",
+        }));
+        assert_eq!(rc_create, 0);
+
+        // Import preview + commit via spina-kernel
+        let (rc_prev, prev_res) = call_dispatch(handle, &json!({
+            "op": "import_preview",
+            "file_path": csv_path.to_str().unwrap(),
+            "format": "auto",
+        }));
+        assert_eq!(rc_prev, 0, "import_preview failed: {prev_res}");
+        assert_eq!(prev_res["preview"]["counts"]["total"], 3);
+
+        let (rc_imp, imp_res) = call_dispatch(handle, &json!({
+            "op": "import_commit",
+            "file_path": csv_path.to_str().unwrap(),
+            "format": "auto",
+            "skip_duplicates": true,
+        }));
+        assert_eq!(rc_imp, 0, "import_commit failed: {imp_res}");
+        assert_eq!(imp_res["summary"]["importedCount"], 3);
+        let items = imp_res["snapshot"]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        let ids: Vec<String> = items.iter().map(|it| it["id"].as_str().unwrap().to_string()).collect();
+        assert!(ids.iter().all(|id| !id.is_empty()));
+        let folder_id = imp_res["snapshot"]["folders"][0]["id"].as_str().unwrap().to_string();
+
+        // Bad payload validation fails closed
+        assert_ne!(call_dispatch(handle, &json!({ "op": "bulk_move_folder", "ids": "bad" })).0, 0);
+        assert_ne!(call_dispatch(handle, &json!({ "op": "bulk_move_folder", "ids": ids, "folder_id": "missing-folder" })).0, 0);
+
+        // Move all 3 into Work folder (1 already in Work skipped)
+        let (rc_move, mv_res) = call_dispatch(handle, &json!({
+            "op": "bulk_move_folder",
+            "ids": ids,
+            "folder_id": folder_id,
+        }));
+        assert_eq!(rc_move, 0, "bulk_move_folder failed: {mv_res}");
+        assert_eq!(mv_res["result"]["ok"], true);
+        assert_eq!(mv_res["result"]["moved_count"], 2);
+        assert_eq!(mv_res["result"]["skipped_count"], 1);
+        assert_eq!(mv_res["result"]["failed_count"], 0);
+        assert!(mv_res["snapshot"]["items"].as_array().unwrap().iter().all(|it| it["folder"] == "Work"));
+
+        // Remove all 3 from folder (folder_id null)
+        let (rc_rm, rm_res) = call_dispatch(handle, &json!({
+            "op": "bulk_move_folder",
+            "ids": ids,
+            "folder_id": Value::Null,
+        }));
+        assert_eq!(rc_rm, 0, "bulk remove failed: {rm_res}");
+        assert_eq!(rm_res["result"]["moved_count"], 3);
+        assert!(rm_res["snapshot"]["items"].as_array().unwrap().iter().all(|it| it["folder"] == ""));
 
         unsafe { ffi::spina_kernel_close(handle) };
         let _ = std::fs::remove_dir_all(&dir);

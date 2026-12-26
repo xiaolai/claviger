@@ -1,5 +1,13 @@
 {
   "capabilities": {
+    "FOLDER-BULK-MOVE": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|planned|",
+      "obligation": "required",
+      "result": "planned",
+      "status": "planned",
+      "test_sha256": null
+    },
     "I18N-22": {
       "evidence_sha256": "a29a94bdd042d2ad2a4ad6793ea301f163e0e6ec1cdedebdd34f21ababe14df3",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_i18n_get_locale",
@@ -9,8 +17,8 @@
       "test_sha256": null
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "0fb1f37c5bc9958c7578e97e90135539627299e0b2db99c3dcbbc6b03c778b13",
-      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_desktop_import_preview,core/claviger-import/src/onepif.rs#parse_1pif",
+      "evidence_sha256": "79c4ac96f7e8c32365b6abb62d30a544aa543c8dc3512c8cfe08bc1b53b10d97",
+      "evidence_signature": "required|implemented|apps/desktop/windows/main.c#claviger_desktop_import_preview,core/claviger-import/src/onepif.rs#parse_1pif,core/spina-kernel/src/lib.rs#import_commit",
       "obligation": "required",
       "result": "pass",
       "status": "implemented",
@@ -81,7 +89,7 @@
       "test_sha256": null
     },
     "PASSKEY-ASSERT": {
-      "evidence_sha256": "5a65b4538c9c6dcb96a5ea7eeb060820ed5efb24d0c3bf88380760fa43024862",
+      "evidence_sha256": "cdcd6de0836a3954ad6bb5974605072f035f514de67b44c6db481c7fbd9c1c4a",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_passkey_assert,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_assert",
       "obligation": "required",
       "result": "pass",
@@ -89,7 +97,7 @@
       "test_sha256": null
     },
     "PASSKEY-CREATE": {
-      "evidence_sha256": "48fcc24f4eb280cb7d615ef655e4f2fc96f6ccf465e4b5299f45108761bd46d5",
+      "evidence_sha256": "d85de025d755fa57c97ccd52d191a893f0082f5af2357333ca8fec1a4a98a34a",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#begin_passkey_create,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_create",
       "obligation": "required",
       "result": "pass",
@@ -97,7 +105,7 @@
       "test_sha256": null
     },
     "PASSKEY-VIEW": {
-      "evidence_sha256": "d9dc9a7f10f331f3e8efd88894db070bd4f2a68603e7c0f6803c6122d4f27174",
+      "evidence_sha256": "f1ebb8bd558aa81d69090f92619d4ec83b221c130ce75a90dda8407a0f8afb87",
       "evidence_signature": "required|implemented|apps/desktop/windows/main.c#set_detail_with_passkeys,core/portable-cli/src/desktop.rs#claviger_desktop_passkey_summary",
       "obligation": "required",
       "result": "pass",

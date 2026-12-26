@@ -1,5 +1,13 @@
 {
   "capabilities": {
+    "FOLDER-BULK-MOVE": {
+      "evidence_sha256": null,
+      "evidence_signature": "required|planned|",
+      "obligation": "required",
+      "result": "planned",
+      "status": "planned",
+      "test_sha256": null
+    },
     "I18N-22": {
       "evidence_sha256": "bfafc3e3d216a18bcc91921cf1ea413d027905d5dd1cc84387437bc044df4e7c",
       "evidence_signature": "required|verified|apps/android/app/src/main/kotlin/dev/claviger/android/AppLocaleManager.kt#AppLocaleManager",

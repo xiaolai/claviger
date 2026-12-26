@@ -1384,6 +1384,197 @@ pub(crate) fn local_edit_item(
     Ok((proj, ver, next))
 }
 
+#[cfg(all(feature = "desktop", feature = "edit"))]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BulkMoveFailure {
+    pub id: String,
+    pub code: String,
+}
+
+#[cfg(all(feature = "desktop", feature = "edit"))]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BulkMoveResult {
+    pub ok: bool,
+    pub moved_count: usize,
+    pub skipped_count: usize,
+    pub failed_count: usize,
+    pub moved_ids: Vec<String>,
+    pub skipped_ids: Vec<String>,
+    pub failed: Vec<BulkMoveFailure>,
+}
+
+#[cfg(all(feature = "desktop", feature = "edit"))]
+fn is_nonempty_json_field(val: Option<&Value>) -> bool {
+    val.is_some_and(|v| !v.is_null() && v.as_str() != Some(""))
+}
+
+/// Atomically moves active personal items into `folder_id` (or clears `folderId` when `None`)
+/// in a single locked read-modify-write transaction. Skips missing/empty/duplicate/inactive/
+/// org-shared/already-in-target items, and rejects reprompt items when `allow_reprompt` is false.
+/// Only writes to disk when at least one item actually changes.
+#[cfg(all(feature = "desktop", feature = "edit"))]
+pub(crate) fn local_bulk_move_folder(
+    ctx: &LocalVaultContext,
+    ids: &[String],
+    folder_id: Option<&str>,
+    allow_reprompt: bool,
+) -> Result<(Value, LocalVaultVerifier, LocalVaultContext, BulkMoveResult), Failure> {
+    let target_folder = match folder_id {
+        None => None,
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(Failure::Input);
+            }
+            Some(trimmed)
+        }
+    };
+
+    let _vault_lock = VaultFileLock::acquire(&ctx.vault_path)?;
+    let (header, mut payload) = open_envelope_with_key(&ctx.vault_path, &ctx.envelope_key)?;
+
+    if let Some(fid) = target_folder {
+        let folder_exists = payload
+            .get("folders")
+            .and_then(Value::as_array)
+            .is_some_and(|folders| {
+                folders
+                    .iter()
+                    .any(|f| f.get("id").and_then(Value::as_str) == Some(fid))
+            });
+        if !folder_exists {
+            return Err(Failure::Input);
+        }
+    }
+
+    let ciphers = payload
+        .get_mut("ciphers")
+        .and_then(Value::as_array_mut)
+        .ok_or(Failure::Schema)?;
+
+    let mut id_to_pos: HashMap<String, usize> = HashMap::with_capacity(ciphers.len());
+    for (pos, cipher) in ciphers.iter().enumerate() {
+        if let Some(id) = cipher.get("id").and_then(Value::as_str) {
+            id_to_pos.entry(id.to_owned()).or_insert(pos);
+        }
+    }
+
+    let now = now_iso8601();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut moved_ids: Vec<String> = Vec::new();
+    let mut skipped_ids: Vec<String> = Vec::new();
+    let mut failed: Vec<BulkMoveFailure> = Vec::new();
+
+    for raw_id in ids {
+        let id = raw_id.trim();
+        if !seen.insert(id.to_owned()) {
+            continue;
+        }
+        if id.is_empty() {
+            skipped_ids.push(raw_id.clone());
+            continue;
+        }
+        let Some(&pos) = id_to_pos.get(id) else {
+            skipped_ids.push(id.to_owned());
+            continue;
+        };
+        let Some(obj) = ciphers[pos].as_object_mut() else {
+            failed.push(BulkMoveFailure {
+                id: id.to_owned(),
+                code: "invalid_item".to_owned(),
+            });
+            continue;
+        };
+
+        if is_nonempty_json_field(obj.get("deletedDate"))
+            || is_nonempty_json_field(obj.get("archivedDate"))
+        {
+            skipped_ids.push(id.to_owned());
+            continue;
+        }
+
+        let has_org = is_nonempty_json_field(obj.get("organizationId"));
+        let has_col = obj
+            .get("collectionIds")
+            .and_then(Value::as_array)
+            .is_some_and(|cols| !cols.is_empty());
+        if has_org || has_col {
+            skipped_ids.push(id.to_owned());
+            continue;
+        }
+
+        if obj.get("edit") == Some(&Value::Bool(false)) {
+            failed.push(BulkMoveFailure {
+                id: id.to_owned(),
+                code: "edit_unavailable".to_owned(),
+            });
+            continue;
+        }
+
+        let current_folder = obj
+            .get("folderId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        if current_folder == target_folder {
+            skipped_ids.push(id.to_owned());
+            continue;
+        }
+
+        let needs_reprompt = match obj.get("reprompt") {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) => n.as_u64().unwrap_or(0) != 0,
+            _ => false,
+        };
+        if needs_reprompt && !allow_reprompt {
+            failed.push(BulkMoveFailure {
+                id: id.to_owned(),
+                code: "reprompt_required".to_owned(),
+            });
+            continue;
+        }
+
+        match target_folder {
+            Some(fid) => {
+                obj.insert("folderId".to_owned(), Value::String(fid.to_owned()));
+            }
+            None => {
+                obj.insert("folderId".to_owned(), Value::Null);
+            }
+        }
+        obj.insert("revisionDate".to_owned(), json!(now));
+        moved_ids.push(id.to_owned());
+    }
+
+    let new_projection = project_opened_payload(&payload, ctx.wrapped_user_key.as_ref())?;
+    if !moved_ids.is_empty() {
+        write_envelope_atomic(&ctx.vault_path, &header, &ctx.envelope_key, &payload)?;
+    }
+
+    let verifier = LocalVaultVerifier {
+        envelope_key: ctx.envelope_key.clone(),
+        effective_salt: ctx.effective_salt,
+        kdf: header.kdf_json(),
+    };
+    let next_ctx = LocalVaultContext {
+        vault_path: ctx.vault_path.clone(),
+        keyfile_path: ctx.keyfile_path.clone(),
+        header,
+        envelope_key: ctx.envelope_key.clone(),
+        effective_salt: ctx.effective_salt,
+        wrapped_user_key: ctx.wrapped_user_key.clone(),
+    };
+    let result = BulkMoveResult {
+        ok: failed.is_empty(),
+        moved_count: moved_ids.len(),
+        skipped_count: skipped_ids.len(),
+        failed_count: failed.len(),
+        moved_ids,
+        skipped_ids,
+        failed,
+    };
+    Ok((new_projection, verifier, next_ctx, result))
+}
+
 #[cfg(feature = "desktop")]
 pub(crate) struct PasskeyRecordPlain {
     pub credential_id: String,
@@ -2293,6 +2484,123 @@ New Service,https://new.example.invalid,bob@example.invalid,synth-new-pw-456,fre
             .read_secret("claviger://GitHub/password", 1_700_000_000, None)
             .unwrap();
         assert_eq!(secret.as_str(), "SynthPass!99");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(all(feature = "desktop", feature = "edit"))]
+    #[test]
+    fn bulk_move_folder_handles_empty_partial_invalid_reprompt_idempotency_and_atomicity() {
+        let dir = std::env::temp_dir().join(format!("claviger-bulk-move-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let vault_path = dir.join("bulk.claviger");
+        let master = "BulkMoveMaster!2026";
+
+        let initial = json!({
+            "folders": [
+                {"id": "f-work", "name": "Work"},
+                {"id": "f-pers", "name": "Personal"}
+            ],
+            "ciphers": [
+                {"id": "i-active-1", "type": 1, "name": "Active 1", "folderId": null, "reprompt": 0, "edit": true, "login": {"username": "a", "password": "p1", "uris": []}, "fields": []},
+                {"id": "i-active-2", "type": 1, "name": "Active 2", "folderId": "f-pers", "reprompt": 0, "edit": true, "login": {"username": "b", "password": "p2", "uris": []}, "fields": []},
+                {"id": "i-already", "type": 1, "name": "Already In Work", "folderId": "f-work", "reprompt": 0, "edit": true, "login": {"username": "c", "password": "p3", "uris": []}, "fields": []},
+                {"id": "i-archived", "type": 1, "name": "Archived", "folderId": null, "archivedDate": "2026-01-01T00:00:00Z", "reprompt": 0, "edit": true, "login": {"username": "d", "password": "p4", "uris": []}, "fields": []},
+                {"id": "i-trashed", "type": 1, "name": "Trashed", "folderId": null, "deletedDate": "2026-01-01T00:00:00Z", "reprompt": 0, "edit": true, "login": {"username": "e", "password": "p5", "uris": []}, "fields": []},
+                {"id": "i-org", "type": 1, "name": "Org Item", "folderId": null, "organizationId": "org-1", "reprompt": 0, "edit": true, "login": {"username": "f", "password": "p6", "uris": []}, "fields": []},
+                {"id": "i-col", "type": 1, "name": "Collection Item", "folderId": null, "collectionIds": ["col-1"], "reprompt": 0, "edit": true, "login": {"username": "g", "password": "p7", "uris": []}, "fields": []},
+                {"id": "i-reprompt", "type": 1, "name": "Reprompt Item", "folderId": null, "reprompt": 1, "edit": true, "login": {"username": "h", "password": "p8", "uris": []}, "fields": []}
+            ]
+        });
+        write_test_vault(&vault_path, master, None, &initial);
+        let (_, _, ctx) = open_local_vault(&vault_path, master, None).unwrap();
+        let bytes_initial = fs::read(&vault_path).unwrap();
+
+        // Empty list returns ok with zero writes (vault bytes identical).
+        let (_, _, ctx, empty_res) = local_bulk_move_folder(&ctx, &[], Some("f-work"), true).unwrap();
+        assert!(empty_res.ok);
+        assert_eq!(empty_res.moved_count, 0);
+        assert_eq!(empty_res.skipped_count, 0);
+        assert_eq!(empty_res.failed_count, 0);
+        assert_eq!(fs::read(&vault_path).unwrap(), bytes_initial);
+
+        // Nonexistent target folder fails atomically (even with valid items AND empty list).
+        assert!(local_bulk_move_folder(&ctx, &["i-active-1".into()], Some("f-missing"), true).is_err());
+        assert!(local_bulk_move_folder(&ctx, &[], Some("f-missing"), true).is_err());
+        assert!(local_bulk_move_folder(&ctx, &["i-active-1".into()], Some("   "), true).is_err());
+        assert_eq!(fs::read(&vault_path).unwrap(), bytes_initial);
+
+        // Mixed batch with allow_reprompt=false moves only active non-reprompt items, skips
+        // missing/empty/duplicate/archived/trashed/org/collection/already-in-target, and fails reprompt.
+        let batch: Vec<String> = vec![
+            "i-active-1".into(),
+            "i-active-1".into(), // duplicate
+            "i-active-2".into(),
+            "i-already".into(),
+            "i-archived".into(),
+            "i-trashed".into(),
+            "i-org".into(),
+            "i-col".into(),
+            "i-reprompt".into(),
+            "does-not-exist".into(),
+            "".into(),
+        ];
+        let (proj, _, ctx, res) =
+            local_bulk_move_folder(&ctx, &batch, Some("f-work"), false).unwrap();
+        assert!(!res.ok);
+        assert_eq!(res.moved_ids, vec!["i-active-1", "i-active-2"]);
+        assert_eq!(res.moved_count, 2);
+        assert_eq!(res.skipped_count, 7);
+        assert_eq!(res.failed_count, 1);
+        assert_eq!(res.failed[0].id, "i-reprompt");
+        assert_eq!(res.failed[0].code, "reprompt_required");
+        // Verify projection reflects moved items and untouched items.
+        let items = proj["items"].as_array().unwrap();
+        let folder_of = |id: &str| {
+            items
+                .iter()
+                .find(|it| it["id"].as_str() == Some(id))
+                .and_then(|it| it["folderId"].as_str())
+                .map(str::to_owned)
+        };
+        assert_eq!(folder_of("i-active-1").as_deref(), Some("f-work"));
+        assert_eq!(folder_of("i-active-2").as_deref(), Some("f-work"));
+        assert_eq!(folder_of("i-reprompt"), None);
+        assert_eq!(folder_of("i-org"), None);
+
+        // Idempotency: repeating the same move for already-moved items does not rewrite disk.
+        let bytes_after_move = fs::read(&vault_path).unwrap();
+        let (_, _, ctx, idem) =
+            local_bulk_move_folder(&ctx, &["i-active-1".into(), "i-active-2".into()], Some("f-work"), false).unwrap();
+        assert!(idem.ok);
+        assert_eq!(idem.moved_count, 0);
+        assert_eq!(idem.skipped_count, 2);
+        assert_eq!(fs::read(&vault_path).unwrap(), bytes_after_move);
+
+        // With allow_reprompt=true, reprompt item moves cleanly.
+        let (_, _, ctx, rp_ok) =
+            local_bulk_move_folder(&ctx, &["i-reprompt".into()], Some("f-work"), true).unwrap();
+        assert!(rp_ok.ok);
+        assert_eq!(rp_ok.moved_ids, vec!["i-reprompt"]);
+
+        // Bulk remove from folder (None) clears folderId on all requested active items atomically.
+        let (_, _, _ctx, cleared) = local_bulk_move_folder(
+            &ctx,
+            &["i-active-1".into(), "i-active-2".into(), "i-already".into(), "i-reprompt".into()],
+            None,
+            true,
+        )
+        .unwrap();
+        assert!(cleared.ok);
+        assert_eq!(cleared.moved_count, 4);
+
+        // Re-open from disk and confirm all 4 are unfiled while archived/trashed/org/col stay untouched.
+        let (reopened_proj, _, _) = open_local_vault(&vault_path, master, None).unwrap();
+        let reopened_items = reopened_proj["items"].as_array().unwrap();
+        for id in ["i-active-1", "i-active-2", "i-already", "i-reprompt"] {
+            let item = reopened_items.iter().find(|it| it["id"].as_str() == Some(id)).unwrap();
+            assert!(item["folderId"].is_null(), "{id} should be unfiled");
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }
