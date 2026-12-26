@@ -74,10 +74,10 @@
                             ValueChanged="LengthSlider_ValueChanged"
                             AutomationProperties.AutomationId="generator-length-slider" />
                     <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="12">
-                        <ToggleSwitch x:Name="UpperSwitch" Header="Uppercase (A-Z)" IsOn="True" Toggled="Option_Toggled" />
-                        <ToggleSwitch x:Name="LowerSwitch" Grid.Column="1" Header="Lowercase (a-z)" IsOn="True" Toggled="Option_Toggled" />
-                        <ToggleSwitch x:Name="DigitsSwitch" Grid.Row="1" Header="Digits (0-9)" IsOn="True" Toggled="Option_Toggled" />
-                        <ToggleSwitch x:Name="SymbolsSwitch" Grid.Row="1" Grid.Column="1" Header="Symbols (!@#$)" IsOn="True" Toggled="Option_Toggled" />
+                        <ToggleSwitch x:Name="UpperSwitch" Header="Uppercase (A-Z)" OnContent="" OffContent="" IsOn="True" Toggled="Option_Toggled" AutomationProperties.AutomationId="generator-upper-switch" />
+                        <ToggleSwitch x:Name="LowerSwitch" Grid.Column="1" Header="Lowercase (a-z)" OnContent="" OffContent="" IsOn="True" Toggled="Option_Toggled" AutomationProperties.AutomationId="generator-lower-switch" />
+                        <ToggleSwitch x:Name="DigitsSwitch" Grid.Row="1" Header="Digits (0-9)" OnContent="" OffContent="" IsOn="True" Toggled="Option_Toggled" AutomationProperties.AutomationId="generator-digits-switch" />
+                        <ToggleSwitch x:Name="SymbolsSwitch" Grid.Row="1" Grid.Column="1" Header="Symbols (!@#$)" OnContent="" OffContent="" IsOn="True" Toggled="Option_Toggled" AutomationProperties.AutomationId="generator-symbols-switch" />
                     </Grid>
                 </StackPanel>
             </Border>

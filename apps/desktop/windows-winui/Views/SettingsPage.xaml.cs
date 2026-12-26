@@ -85,6 +85,12 @@ public sealed partial class SettingsPage : UserControl
         QuickAccessCard.Description = Localizer.Get("settings_quickaccess_desc", "Compact Acrylic lookup window with instant copy and Esc dismiss.");
         SshCard.Header = Localizer.Get("settings_ssh_header", "SSH agent");
         SshCard.Description = Localizer.Get("settings_ssh_desc", "Serve Ed25519 SSH keys from the unlocked vault.");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(HelloSwitch, Localizer.Get("settings_hello_header", "Windows Hello unlock"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PinSwitch, Localizer.Get("settings_pin_header", "Local PIN unlock"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CaptureSwitch, Localizer.Get("settings_capture_header", "Screen-capture protection"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DensitySwitch, Localizer.Get("settings_density_header", "Compact list density"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(QuickAccessSwitch, Localizer.Get("settings_quickaccess_header", "Quick Access panel"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SshSwitch, Localizer.Get("settings_ssh_header", "SSH agent"));
         DataHeader.Text = Localizer.Get("import_title", "Import Vault Data");
         ImportVaultCard.Header = Localizer.Get("import_vault", "Import Vault Data");
         ImportVaultCard.Description = Localizer.Get(

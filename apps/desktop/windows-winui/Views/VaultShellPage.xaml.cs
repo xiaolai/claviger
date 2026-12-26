@@ -79,16 +79,26 @@ public sealed partial class VaultShellPage : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ListImportButton, importLabel);
         EmptyImportButton.Content = importLabel;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(EmptyImportButton, importLabel);
-        BulkSelectAllButton.Content = Localizer.Get("bulk_select_all", "Select All");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkSelectAllButton, Localizer.Get("bulk_select_all", "Select All"));
-        BulkClearButton.Content = Localizer.Get("bulk_clear_selection", "Clear Selection");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkClearButton, Localizer.Get("bulk_clear_selection", "Clear Selection"));
+        string selectAllLabel = Localizer.Get("bulk_select_all", "Select All");
+        string clearLabel = Localizer.Get("bulk_clear_selection", "Clear Selection");
+        BulkSelectAllButton.Content = selectAllLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkSelectAllButton, selectAllLabel);
+        BulkSummarySelectAllButton.Content = selectAllLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkSummarySelectAllButton, selectAllLabel);
+        BulkClearButton.Content = clearLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkClearButton, clearLabel);
+        BulkSummaryClearButton.Content = clearLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkSummaryClearButton, clearLabel);
         string moveLabel = Localizer.Get("bulk_move_to_folder", "Move to Folder");
         string removeLabel = Localizer.Get("bulk_remove_from_folder", "Remove from Folder");
         BulkMoveButton.Content = moveLabel;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkMoveButton, moveLabel);
         BulkRemoveButton.Content = removeLabel;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkRemoveButton, removeLabel);
+        BulkSummaryMoveButton.Content = moveLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkSummaryMoveButton, moveLabel);
+        BulkSummaryRemoveButton.Content = removeLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkSummaryRemoveButton, removeLabel);
         CtxMoveToFolderItem.Text = moveLabel;
         CtxRemoveFromFolderItem.Text = removeLabel;
         SyncListEmpty();
@@ -183,10 +193,33 @@ public sealed partial class VaultShellPage : UserControl
     {
         if (_store is null) return;
         int count = _store.SelectedItems.Count;
-        BulkActionBar.Visibility = count > 1 && !_store.IsLocked ? Visibility.Visible : Visibility.Collapsed;
-        BulkCountText.Text = Localizer.Format("bulk_selected_count_fmt", "%d selected", count);
+        bool multiActive = count > 1 && !_store.IsLocked;
+        bool twoPane = _layout.EffectivePaneCount > 1;
+        string countLabel = Localizer.Format("bulk_selected_count_fmt", "%d selected", count);
+
+        BulkActionBar.Visibility = multiActive && !twoPane ? Visibility.Visible : Visibility.Collapsed;
+        BulkCountText.Text = countLabel;
         BulkMoveButton.IsEnabled = !_store.IsBusy && count > 0;
         BulkRemoveButton.IsEnabled = !_store.IsBusy && count > 0;
+
+        bool showSummary = multiActive && twoPane;
+        BulkSummaryPane.Visibility = showSummary ? Visibility.Visible : Visibility.Collapsed;
+        DetailPane.Visibility = showSummary ? Visibility.Collapsed : (twoPane || _store.Route == "item-detail" ? Visibility.Visible : Visibility.Collapsed);
+        if (showSummary)
+        {
+            BulkSummaryCountText.Text = countLabel;
+            var previewTitles = _store.SelectedItems
+                .Take(4)
+                .Select(i => i.Title)
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .ToList();
+            int remaining = count - previewTitles.Count;
+            BulkSummaryNamesText.Text = remaining > 0
+                ? $"{string.Join(", ", previewTitles)} +{remaining}"
+                : string.Join(", ", previewTitles);
+            BulkSummaryMoveButton.IsEnabled = !_store.IsBusy;
+            BulkSummaryRemoveButton.IsEnabled = !_store.IsBusy;
+        }
     }
 
     private void SyncListEmpty()
@@ -307,10 +340,10 @@ public sealed partial class VaultShellPage : UserControl
         else
         {
             ListPane.Visibility = Visibility.Visible;
-            DetailPane.Visibility = Visibility.Visible;
             VaultSplitGrid.ColumnDefinitions[0].Width = new GridLength(_layout.SizeClass == SpinaSizeClass.Wide ? 360 : 300);
             VaultSplitGrid.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
         }
+        SyncBulkActionBar();
     }
 
     private async void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
@@ -436,6 +469,11 @@ public sealed partial class VaultShellPage : UserControl
     private void BulkMoveFlyout_Opening(object sender, object e)
     {
         PopulateFolderMenu(BulkMoveFlyout.Items);
+    }
+
+    private void BulkSummaryMoveFlyout_Opening(object sender, object e)
+    {
+        PopulateFolderMenu(BulkSummaryMoveFlyout.Items);
     }
 
     private void PopulateFolderMenu(IList<MenuFlyoutItemBase> menuItems)

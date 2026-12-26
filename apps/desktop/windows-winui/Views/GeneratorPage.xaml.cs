@@ -48,6 +48,10 @@ public sealed partial class GeneratorPage : UserControl
         LowerSwitch.Header = Localizer.Get("generator_lowercase", "Lowercase (a-z)");
         DigitsSwitch.Header = Localizer.Get("generator_digits", "Digits (0-9)");
         SymbolsSwitch.Header = Localizer.Get("generator_symbols", "Symbols (!@#$)");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UpperSwitch, Localizer.Get("generator_uppercase", "Uppercase (A-Z)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LowerSwitch, Localizer.Get("generator_lowercase", "Lowercase (a-z)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DigitsSwitch, Localizer.Get("generator_digits", "Digits (0-9)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SymbolsSwitch, Localizer.Get("generator_symbols", "Symbols (!@#$)"));
         LengthValueText.Text = Localizer.Format("generator_chars_fmt", "%d characters", (int)Math.Round(LengthSlider.Value));
         WordsValueText.Text = Localizer.Format("generator_words_fmt", "%d words", Math.Clamp((int)Math.Round(WordsSlider.Value), 4, 12));
         ToolTipService.SetToolTip(RegenBtn, Localizer.Get("generator_regenerate", "Regenerate"));
