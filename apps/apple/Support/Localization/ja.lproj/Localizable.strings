@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "保管庫のすべてのログインを検索します。";
 "autofill.status.unlocking_pin" = "PINでロック解除中…";
 "autofill.use_passkey" = "パスキーを使用";
+"bulk.clear_selection" = "選択を解除";
+"bulk.cross_vault_blocked" = "フォルダへ移動するには、1つの保管庫内の項目を選択してください。";
+"bulk.move_to_folder" = "フォルダへ移動";
+"bulk.moved_partial_fmt" = "%d件を移動しました（%d件スキップ、%d件失敗）";
+"bulk.moved_result_fmt" = "%d件を移動しました";
+"bulk.no_folders" = "フォルダがまだありません。先にフォルダを作成してください。";
+"bulk.remove_from_folder" = "フォルダから外す";
+"bulk.select_all" = "すべて選択";
+"bulk.selected_count_fmt" = "%d件を選択中";
 "common.actions" = "アクション";
 "common.add" = "追加";
 "common.all" = "すべて";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "インポートされた認証情報はすべて暗号化され保管庫に同期されました。";
 "import.complete.title" = "インポート完了";
 "import.drop.choose" = "エクスポートファイルを選択…";
-"import.drop.panel_message" = "1Password (.1pux)、Bitwarden (.json/.csv)、Chrome/Edge/Brave (.csv)、またはAppleパスワード (.csv) ファイルを選択してください。";
+"import.drop.panel_message" = "1Password (.1pux, .1pif)、Bitwarden (.json/.csv)、Chrome/Edge/Brave (.csv)、またはAppleパスワード (.csv) ファイルを選択してください。";
 "import.drop.title" = "エクスポートファイルをここにドロップするか選択してください";
 "import.duplicates_count_fmt" = "重複 (%lld)";
 "import.failed_fmt" = "インポートに失敗しました: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "合計項目";
 "import.subtitle.complete" = "インポートが完了し、保管庫に暗号化保存されました。";
 "import.subtitle.preview_fmt" = "%@ のインポートプレビュー — 実行前に内容を確認してください。";
-"import.subtitle.supported" = "1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。";
+"import.subtitle.supported" = "1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。";
 "import.summary" = "概要";
 "import.title" = "保管庫データをインポート";
 "import.warning_row_fmt" = "%lld行目 · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "無効なJSONエクスポート: %@";
 "importer.error.no_items" = "選択されたファイルにインポート可能な項目が見つかりませんでした。";
 "importer.error.too_large_fmt" = "選択されたファイルはインポート上限（%lld MB）を超えています。";
-"importer.error.unsupported" = "インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。";
+"importer.error.unsupported" = "インポート形式を認識できませんでした。1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。";
 "importer.pin_digits_fmt" = "%lld桁";
 "importer.strategy.keep_both" = "両方残す";
 "importer.strategy.skip" = "重複をスキップ";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "パスワード生成のデフォルト";
 "settings.import.button_ios" = "保管庫をインポート（1Password / Bitwarden / CSV）…";
 "settings.import.button_mac" = "1Password、Bitwarden、CSVからインポート…";
-"settings.import.caption" = "1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVを自動重複検出付きでプレビュー・インポートできます。";
+"settings.import.caption" = "1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVを自動重複検出付きでプレビュー・インポートできます。";
 "settings.import_export.section" = "インポートとエクスポート";
 "settings.language.footer_ios" = "Clavigerと自動入力拡張に即時反映されます。iOSの「設定」からアプリ言語を変更することもできます。";
 "settings.language.footer_mac" = "Claviger本体および自動入力機能拡張に即時反映されます。";

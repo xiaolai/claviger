@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Cari di semua login brankas.";
 "autofill.status.unlocking_pin" = "Membuka kunci dengan PIN…";
 "autofill.use_passkey" = "Gunakan Kunci Sandi";
+"bulk.clear_selection" = "Hapus Pilihan";
+"bulk.cross_vault_blocked" = "Pilih item dari satu brankas saja untuk memindahkannya ke folder.";
+"bulk.move_to_folder" = "Pindahkan ke Folder";
+"bulk.moved_partial_fmt" = "%lld item dipindahkan (%lld dilewati, %lld gagal)";
+"bulk.moved_result_fmt" = "%lld item dipindahkan";
+"bulk.no_folders" = "Belum ada folder. Buat folder terlebih dahulu.";
+"bulk.remove_from_folder" = "Hapus dari Folder";
+"bulk.select_all" = "Pilih Semua";
+"bulk.selected_count_fmt" = "%lld dipilih";
 "common.actions" = "Tindakan";
 "common.add" = "Tambah";
 "common.all" = "Semua";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "Semua kredensial yang diimpor telah dienkripsi dan diselaraskan dengan brankas Anda.";
 "import.complete.title" = "Impor Selesai";
 "import.drop.choose" = "Pilih File Ekspor…";
-"import.drop.panel_message" = "Pilih file ekspor dari 1Password (.1pux), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv), atau app Kata Sandi Apple (.csv).";
+"import.drop.panel_message" = "Pilih file ekspor dari 1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv), atau app Kata Sandi Apple (.csv).";
 "import.drop.title" = "Seret file ekspor ke sini atau pilih file";
 "import.duplicates_count_fmt" = "Duplikat (%lld)";
 "import.failed_fmt" = "Impor gagal: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Jumlah item";
 "import.subtitle.complete" = "Impor selesai. Data telah dienkripsi dan disimpan ke brankas Anda.";
 "import.subtitle.preview_fmt" = "Pratinjau simulasi impor untuk %@. Tinjau sebelum melanjutkan.";
-"import.subtitle.supported" = "Mendukung 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV).";
+"import.subtitle.supported" = "Mendukung 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV).";
 "import.summary" = "Ringkasan";
 "import.title" = "Impor Data Brankas";
 "import.warning_row_fmt" = "Baris %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "File ekspor JSON tidak valid: %@";
 "importer.error.no_items" = "File yang dipilih tidak berisi item brankas yang dapat diimpor.";
 "importer.error.too_large_fmt" = "File yang dipilih melebihi batas keamanan impor sebesar %lld MB.";
-"importer.error.unsupported" = "Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).";
+"importer.error.unsupported" = "Format impor tidak dikenali. Pilih file dari 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).";
 "importer.pin_digits_fmt" = "%lld digit";
 "importer.strategy.keep_both" = "Simpan Keduanya";
 "importer.strategy.skip" = "Lewati Duplikat";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Pengaturan Bawaan Pembuat Kata Sandi";
 "settings.import.button_ios" = "Impor Brankas (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "Impor dari 1Password, Bitwarden, atau CSV…";
-"settings.import.caption" = "Tinjau dan impor data 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge, atau Brave (CSV), dan aplikasi Kata Sandi Apple (CSV). Duplikat terdeteksi secara otomatis.";
+"settings.import.caption" = "Tinjau dan impor data 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge, atau Brave (CSV), dan aplikasi Kata Sandi Apple (CSV). Duplikat terdeteksi secara otomatis.";
 "settings.import_export.section" = "Impor & Ekspor";
 "settings.language.footer_ios" = "Perubahan langsung berlaku di Claviger dan ekstensi Isi-Auto. Anda juga dapat mengubah bahasa tiap aplikasi di Pengaturan iOS.";
 "settings.language.footer_mac" = "Perubahan langsung berlaku di Claviger dan ekstensi Isi-Auto.";

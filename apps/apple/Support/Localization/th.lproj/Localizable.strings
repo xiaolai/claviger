@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "ค้นหาข้อมูลเข้าสู่ระบบทั้งหมดในตู้นิรภัย";
 "autofill.status.unlocking_pin" = "กำลังปลดล็อกด้วย PIN…";
 "autofill.use_passkey" = "ใช้พาสคีย์";
+"bulk.clear_selection" = "ล้างการเลือก";
+"bulk.cross_vault_blocked" = "เลือกรายการจากตู้นิรภัยเดียวเพื่อย้ายไปยังโฟลเดอร์";
+"bulk.move_to_folder" = "ย้ายไปยังโฟลเดอร์";
+"bulk.moved_partial_fmt" = "ย้ายแล้ว %lld รายการ (ข้าม %lld, ล้มเหลว %lld)";
+"bulk.moved_result_fmt" = "ย้ายแล้ว %lld รายการ";
+"bulk.no_folders" = "ยังไม่มีโฟลเดอร์ สร้างโฟลเดอร์ก่อน";
+"bulk.remove_from_folder" = "นำออกจากโฟลเดอร์";
+"bulk.select_all" = "เลือกทั้งหมด";
+"bulk.selected_count_fmt" = "เลือกแล้ว %lld รายการ";
 "common.actions" = "การดำเนินการ";
 "common.add" = "เพิ่ม";
 "common.all" = "ทั้งหมด";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "เข้ารหัสข้อมูลเข้าสู่ระบบที่นำเข้าทั้งหมดและซิงค์กับตู้นิรภัยของคุณแล้ว";
 "import.complete.title" = "นำเข้าเสร็จแล้ว";
 "import.drop.choose" = "เลือกไฟล์ที่ส่งออก…";
-"import.drop.panel_message" = "เลือกไฟล์ที่ส่งออกจาก 1Password (.1pux), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) หรือแอปรหัสผ่านของ Apple (.csv)";
+"import.drop.panel_message" = "เลือกไฟล์ที่ส่งออกจาก 1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) หรือแอปรหัสผ่านของ Apple (.csv)";
 "import.drop.title" = "ลากไฟล์ที่ส่งออกมาวางที่นี่ หรือเลือกไฟล์";
 "import.duplicates_count_fmt" = "รายการซ้ำ (%lld)";
 "import.failed_fmt" = "นำเข้าไม่สำเร็จ: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "รายการทั้งหมด";
 "import.subtitle.complete" = "นำเข้าเสร็จแล้วและบันทึกข้อมูลแบบเข้ารหัสไว้ในตู้นิรภัยของคุณ";
 "import.subtitle.preview_fmt" = "ตัวอย่างการนำเข้าจาก %@ โปรดตรวจสอบก่อนยืนยันการนำเข้า";
-"import.subtitle.supported" = "รองรับไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple";
+"import.subtitle.supported" = "รองรับไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple";
 "import.summary" = "สรุป";
 "import.title" = "นำเข้าข้อมูลตู้นิรภัย";
 "import.warning_row_fmt" = "แถวที่ %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "ไฟล์ JSON ที่ส่งออกไม่ถูกต้อง: %@";
 "importer.error.no_items" = "ไม่พบรายการที่นำเข้าตู้นิรภัยได้ในไฟล์ที่เลือก";
 "importer.error.too_large_fmt" = "ไฟล์ที่เลือกมีขนาดเกิน %lld MB ซึ่งเป็นขีดจำกัดเพื่อความปลอดภัยในการนำเข้า";
-"importer.error.unsupported" = "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple";
+"importer.error.unsupported" = "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple";
 "importer.pin_digits_fmt" = "%lld หลัก";
 "importer.strategy.keep_both" = "เก็บทั้งสองรายการ";
 "importer.strategy.skip" = "ข้ามรายการซ้ำ";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "ค่าเริ่มต้นสำหรับการสร้างรหัสผ่าน";
 "settings.import.button_ios" = "นำเข้าตู้นิรภัย (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "นำเข้าจาก 1Password, Bitwarden หรือไฟล์ CSV…";
-"settings.import.caption" = "ดูตัวอย่างและนำเข้าจาก 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge หรือ Brave (CSV) หรือแอปรหัสผ่านของ Apple (CSV) ระบบจะตรวจหารายการซ้ำโดยอัตโนมัติ";
+"settings.import.caption" = "ดูตัวอย่างและนำเข้าจาก 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge หรือ Brave (CSV) หรือแอปรหัสผ่านของ Apple (CSV) ระบบจะตรวจหารายการซ้ำโดยอัตโนมัติ";
 "settings.import_export.section" = "นำเข้าและส่งออก";
 "settings.language.footer_ios" = "มีผลทันทีทั้งใน Claviger และส่วนขยายการป้อนอัตโนมัติ คุณยังเปลี่ยนภาษาของแต่ละแอปได้ในการตั้งค่า iOS";
 "settings.language.footer_mac" = "มีผลทันทีทั้งใน Claviger และส่วนขยายการป้อนอัตโนมัติ";

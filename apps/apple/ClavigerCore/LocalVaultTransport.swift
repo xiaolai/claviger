@@ -465,4 +465,170 @@ actor LocalVaultTransport: VaultTransport {
         basePayload = committedPayload
         lastDiskHash = committedHash
     }
+
+    private struct NoBulkMoveChange: Error {}
+
+    private static func isNonEmptyJSONString(_ value: Any?) -> Bool {
+        guard let str = value as? String else { return false }
+        return !str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Atomically moves active personal items into `folderID` (or clears `folderId` when `nil`)
+    /// in a single coordinated read-modify-write transaction. Only writes to disk when at least
+    /// one item actually changes, matching Wave 1 Rust `local_bulk_move_folder` semantics.
+    func bulkMoveFolder(ids: [UUID], folderID: UUID?, allowReprompt: Bool) throws -> BulkMoveResult {
+        let targetFolderID = folderID?.uuidString.lowercased()
+        var movedIDs: [String] = []
+        var skippedIDs: [String] = []
+        var failed: [BulkMoveFailure] = []
+        var committedPayload: Data?
+        var committedHash: Data?
+        var refreshedPayload: Data?
+        var refreshedDiskHash: Data?
+
+        do {
+            try LocalVaultEnvelope.coordinatedUpdate(at: fileURL) { url in
+                movedIDs.removeAll(keepingCapacity: true)
+                skippedIDs.removeAll(keepingCapacity: true)
+                failed.removeAll(keepingCapacity: true)
+
+                let diskBytes = try Data(contentsOf: url)
+                let diskHash = Data(SHA256.hash(data: diskBytes))
+                let merged: Data
+                if diskHash != lastDiskHash {
+                    let (_, remotePlaintext) = try LocalVaultEnvelope.open(envelopeData: diskBytes, key: envelopeKey)
+                    merged = try LocalVaultEnvelope.mergeSyncPayloads(base: basePayload, local: currentPayload, remote: remotePlaintext)
+                    refreshedPayload = merged
+                    refreshedDiskHash = diskHash
+                } else {
+                    merged = currentPayload
+                }
+
+                guard var root = try JSONSerialization.jsonObject(with: merged) as? [String: Any] else {
+                    throw PilotError.invalidSnapshot
+                }
+
+                if let targetFolderID {
+                    let folders = root["folders"] as? [[String: Any]] ?? []
+                    let exists = folders.contains {
+                        ($0["id"] as? String)?.lowercased() == targetFolderID
+                    }
+                    guard exists else { throw PilotError.invalidInput }
+                }
+
+                guard var ciphers = root["ciphers"] as? [[String: Any]] else {
+                    throw PilotError.invalidSnapshot
+                }
+
+                var idToPos = [String: Int](minimumCapacity: ciphers.count)
+                for (pos, cipher) in ciphers.enumerated() {
+                    if let rawID = cipher["id"] as? String {
+                        let key = rawID.lowercased()
+                        if idToPos[key] == nil {
+                            idToPos[key] = pos
+                        }
+                    }
+                }
+
+                var seen = Set<String>()
+                for rawUUID in ids {
+                    let key = rawUUID.uuidString.lowercased()
+                    guard seen.insert(key).inserted else { continue }
+                    guard let pos = idToPos[key] else {
+                        skippedIDs.append(key)
+                        continue
+                    }
+
+                    var obj = ciphers[pos]
+                    if Self.isNonEmptyJSONString(obj["deletedDate"])
+                        || Self.isNonEmptyJSONString(obj["archivedDate"]) {
+                        skippedIDs.append(key)
+                        continue
+                    }
+
+                    let hasOrg = Self.isNonEmptyJSONString(obj["organizationId"])
+                    let hasCol = (obj["collectionIds"] as? [Any]).map { !$0.isEmpty } ?? false
+                    if hasOrg || hasCol {
+                        skippedIDs.append(key)
+                        continue
+                    }
+
+                    if let editable = obj["edit"] as? Bool, !editable {
+                        failed.append(BulkMoveFailure(id: key, code: "edit_unavailable"))
+                        continue
+                    }
+
+                    let currentFolder = (obj["folderId"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .lowercased()
+                    let normalizedCurrent = (currentFolder?.isEmpty == false) ? currentFolder : nil
+                    if normalizedCurrent == targetFolderID {
+                        skippedIDs.append(key)
+                        continue
+                    }
+
+                    let needsReprompt: Bool
+                    if let b = obj["reprompt"] as? Bool {
+                        needsReprompt = b
+                    } else if let n = obj["reprompt"] as? NSNumber {
+                        needsReprompt = n.intValue != 0
+                    } else {
+                        needsReprompt = false
+                    }
+                    if needsReprompt && !allowReprompt {
+                        failed.append(BulkMoveFailure(id: key, code: "reprompt_required"))
+                        continue
+                    }
+
+                    obj["folderId"] = targetFolderID ?? NSNull()
+                    let previous = LocalVaultEnvelope.revisionDate(obj["revisionDate"]) ?? .distantPast
+                    obj["revisionDate"] = Self.timestamp(max(.now, previous.addingTimeInterval(0.001)))
+                    ciphers[pos] = obj
+                    movedIDs.append(key)
+                }
+
+                guard !movedIDs.isEmpty else {
+                    throw NoBulkMoveChange()
+                }
+
+                root["ciphers"] = ciphers
+                let encoded = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+                let sealed = try LocalVaultEnvelope.seal(plaintext: encoded, key: envelopeKey,
+                                                          kdf: kdf, saltB64: saltB64, hasKeyfile: hasKeyfile)
+                committedPayload = encoded
+                committedHash = Data(SHA256.hash(data: sealed))
+                return sealed
+            }
+        } catch is NoBulkMoveChange {
+            if let refreshedPayload, let refreshedDiskHash {
+                currentPayload = refreshedPayload
+                basePayload = refreshedPayload
+                lastDiskHash = refreshedDiskHash
+            }
+            return BulkMoveResult(
+                ok: failed.isEmpty,
+                movedCount: 0,
+                skippedCount: skippedIDs.count,
+                failedCount: failed.count,
+                movedIDs: [],
+                skippedIDs: skippedIDs,
+                failed: failed
+            )
+        }
+
+        if let committedPayload, let committedHash {
+            currentPayload = committedPayload
+            basePayload = committedPayload
+            lastDiskHash = committedHash
+        }
+        return BulkMoveResult(
+            ok: failed.isEmpty,
+            movedCount: movedIDs.count,
+            skippedCount: skippedIDs.count,
+            failedCount: failed.count,
+            movedIDs: movedIDs,
+            skippedIDs: skippedIDs,
+            failed: failed
+        )
+    }
 }

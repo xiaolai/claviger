@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "वॉल्ट के सभी लॉगिन में खोजें।";
 "autofill.status.unlocking_pin" = "PIN से अनलॉक हो रहा है…";
 "autofill.use_passkey" = "पासकी इस्तेमाल करें";
+"bulk.clear_selection" = "चयन साफ़ करें";
+"bulk.cross_vault_blocked" = "फ़ोल्डर में ले जाने के लिए एक ही वॉल्ट से आइटम चुनें।";
+"bulk.move_to_folder" = "फ़ोल्डर में ले जाएँ";
+"bulk.moved_partial_fmt" = "%lld आइटम ले जाए गए (%lld छोड़े गए, %lld विफल)";
+"bulk.moved_result_fmt" = "%lld आइटम ले जाए गए";
+"bulk.no_folders" = "अभी कोई फ़ोल्डर नहीं है। पहले एक फ़ोल्डर बनाएँ।";
+"bulk.remove_from_folder" = "फ़ोल्डर से हटाएँ";
+"bulk.select_all" = "सभी चुनें";
+"bulk.selected_count_fmt" = "%lld चयनित";
 "common.actions" = "कार्रवाइयाँ";
 "common.add" = "जोड़ें";
 "common.all" = "सभी";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "इंपोर्ट की गई सभी लॉगिन जानकारियाँ एन्क्रिप्ट हो गई हैं और आपके वॉल्ट से सिंक हो गई हैं।";
 "import.complete.title" = "इंपोर्ट पूरा हुआ";
 "import.drop.choose" = "एक्सपोर्ट फ़ाइल चुनें…";
-"import.drop.panel_message" = "1Password (.1pux), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) या Apple Passwords (.csv) से एक्सपोर्ट की गई फ़ाइल चुनें।";
+"import.drop.panel_message" = "1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) या Apple Passwords (.csv) से एक्सपोर्ट की गई फ़ाइल चुनें।";
 "import.drop.title" = "एक्सपोर्ट फ़ाइल यहाँ छोड़ें या कोई फ़ाइल चुनें";
 "import.duplicates_count_fmt" = "डुप्लिकेट (%lld)";
 "import.failed_fmt" = "इंपोर्ट नहीं हो सका: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "कुल आइटम";
 "import.subtitle.complete" = "इंपोर्ट पूरा हुआ। डेटा आपके वॉल्ट में एन्क्रिप्ट करके सहेज दिया गया है।";
 "import.subtitle.preview_fmt" = "%@ का प्रीव्यू। इंपोर्ट करने से पहले जाँच लें।";
-"import.subtitle.supported" = "1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।";
+"import.subtitle.supported" = "1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।";
 "import.summary" = "सारांश";
 "import.title" = "वॉल्ट का डेटा इंपोर्ट करें";
 "import.warning_row_fmt" = "पंक्ति %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "अमान्य JSON एक्सपोर्ट: %@";
 "importer.error.no_items" = "चुनी गई फ़ाइल में इंपोर्ट करने लायक कोई वॉल्ट आइटम नहीं मिला।";
 "importer.error.too_large_fmt" = "चुनी गई फ़ाइल इंपोर्ट के लिए तय %lld MB की सुरक्षा सीमा से बड़ी है।";
-"importer.error.unsupported" = "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।";
+"importer.error.unsupported" = "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।";
 "importer.pin_digits_fmt" = "%lld अंक";
 "importer.strategy.keep_both" = "दोनों रखें";
 "importer.strategy.skip" = "डुप्लिकेट छोड़ें";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "पासवर्ड बनाने की डिफ़ॉल्ट सेटिंग्स";
 "settings.import.button_ios" = "वॉल्ट इंपोर्ट करें (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "1Password, Bitwarden या CSV से इंपोर्ट करें…";
-"settings.import.caption" = "1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge, Brave या Apple के पासवर्ड ऐप (CSV) से डेटा इंपोर्ट करने से पहले देख लें। एक जैसे आइटम अपने आप पहचाने जाते हैं।";
+"settings.import.caption" = "1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge, Brave या Apple के पासवर्ड ऐप (CSV) से डेटा इंपोर्ट करने से पहले देख लें। एक जैसे आइटम अपने आप पहचाने जाते हैं।";
 "settings.import_export.section" = "इंपोर्ट और एक्सपोर्ट";
 "settings.language.footer_ios" = "यह भाषा Claviger और ऑटोफ़िल एक्सटेंशन में तुरंत लागू होती है। iOS की सेटिंग्स में भी हर ऐप की भाषा अलग से बदल सकते हैं।";
 "settings.language.footer_mac" = "यह भाषा Claviger और ऑटोफ़िल एक्सटेंशन में तुरंत लागू होती है।";

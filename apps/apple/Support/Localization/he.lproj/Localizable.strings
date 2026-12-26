@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "אפשר לחפש בכל פרטי ההתחברות בכספת.";
 "autofill.status.unlocking_pin" = "הנעילה נפתחת באמצעות קוד PIN…";
 "autofill.use_passkey" = "שימוש במפתח התחברות";
+"bulk.clear_selection" = "נקה בחירה";
+"bulk.cross_vault_blocked" = "יש לבחור פריטים מכספת אחת כדי להעביר אותם לתיקייה.";
+"bulk.move_to_folder" = "העבר לתיקייה";
+"bulk.moved_partial_fmt" = "%lld פריטים הועברו (%lld דולגו, %lld נכשלו)";
+"bulk.moved_result_fmt" = "%lld פריטים הועברו";
+"bulk.no_folders" = "אין עדיין תיקיות. יש ליצור תיקייה תחילה.";
+"bulk.remove_from_folder" = "הסר מתיקייה";
+"bulk.select_all" = "בחר הכול";
+"bulk.selected_count_fmt" = "%lld נבחרו";
 "common.actions" = "פעולות";
 "common.add" = "הוספה";
 "common.all" = "הכול";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "כל פרטי הכניסה שיובאו הוצפנו וסונכרנו עם הכספת שלך.";
 "import.complete.title" = "הייבוא הושלם";
 "import.drop.choose" = "בחירת קובץ ייצוא…";
-"import.drop.panel_message" = "יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (⁦.json/.csv⁩), מ־Chrome, מ־Edge או מ־Brave (⁦.csv⁩), או מהיישום ״סיסמאות״ של Apple (⁦.csv⁩).";
+"import.drop.panel_message" = "יש לבחור קובץ ייצוא מ־1Password (⁦.1pux, .1pif⁩), מ־Bitwarden (⁦.json/.csv⁩), מ־Chrome, מ־Edge או מ־Brave (⁦.csv⁩), או מהיישום ״סיסמאות״ של Apple (⁦.csv⁩).";
 "import.drop.title" = "ניתן לגרור לכאן קובץ ייצוא או לבחור קובץ";
 "import.duplicates_count_fmt" = "כפילויות (%lld)";
 "import.failed_fmt" = "הייבוא נכשל: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "סך כל הפריטים";
 "import.subtitle.complete" = "הייבוא הושלם והנתונים נשמרו בכספת שלך כשהם מוצפנים.";
 "import.subtitle.preview_fmt" = "תצוגה מקדימה של הייבוא מ־%@. אפשר לסקור את הפריטים לפני אישור הייבוא.";
-"import.subtitle.supported" = "ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV).";
+"import.subtitle.supported" = "ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux, .1pif⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV).";
 "import.summary" = "סיכום";
 "import.title" = "ייבוא נתונים לכספת";
 "import.warning_row_fmt" = "שורה %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "קובץ ייצוא מסוג JSON אינו תקין: %@";
 "importer.error.no_items" = "בקובץ שנבחר לא נמצאו פריטי כספת שניתן לייבא.";
 "importer.error.too_large_fmt" = "הקובץ שנבחר חורג ממגבלת הבטיחות לייבוא, שהיא %lld מ״ב.";
-"importer.error.unsupported" = "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).";
+"importer.error.unsupported" = "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux, .1pif⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).";
 "importer.pin_digits_fmt" = "%lld ספרות";
 "importer.strategy.keep_both" = "שמירת שני הפריטים";
 "importer.strategy.skip" = "דילוג על כפילויות";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "ברירות המחדל של מחולל הסיסמאות";
 "settings.import.button_ios" = "ייבוא כספת (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "ייבוא מ‑1Password, מ‑Bitwarden או מקובץ CSV…";
-"settings.import.caption" = "אפשר להציג תצוגה מקדימה ולייבא קובצי ‎.1pux מ‑1Password, קובצי JSON או CSV מ‑Bitwarden וקובצי CSV מ‑Chrome, מ‑Edge, מ‑Brave או מהיישום ״סיסמאות״ של Apple. כפילויות מזוהות אוטומטית.";
+"settings.import.caption" = "אפשר להציג תצוגה מקדימה ולייבא קובצי ‎.1pux, .1pif מ‑1Password, קובצי JSON או CSV מ‑Bitwarden וקובצי CSV מ‑Chrome, מ‑Edge, מ‑Brave או מהיישום ״סיסמאות״ של Apple. כפילויות מזוהות אוטומטית.";
 "settings.import_export.section" = "ייבוא וייצוא";
 "settings.language.footer_ios" = "השינוי חל מייד ב‑Claviger ובתוסף המילוי האוטומטי. אפשר גם לשנות את שפת היישום בהגדרות iOS.";
 "settings.language.footer_mac" = "השינוי חל מייד ב‑Claviger ובתוסף המילוי האוטומטי.";

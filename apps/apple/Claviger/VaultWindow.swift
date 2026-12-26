@@ -33,6 +33,13 @@ private struct LargeTypePayload: Identifiable {
     let value: String
 }
 
+private struct BulkRepromptTarget: Identifiable {
+    let id = UUID()
+    let refs: [WorkspaceItemRef]
+    let folderID: UUID?
+    let count: Int
+}
+
 struct VaultWindow: View {
     @Bindable var model: VaultModel
     @Bindable private var l10n = ClavigerLocalizationStore.shared
@@ -60,6 +67,11 @@ struct VaultWindow: View {
     @State private var lifecycleTarget: LifecycleTarget?
     @State private var permanentDeleteTarget: WorkspaceInactiveItem?
     @State private var confirmEmptyTrash = false
+    @State private var dropTargetedFolderID: UUID?
+    @State private var bulkRepromptTarget: BulkRepromptTarget?
+    @State private var bulkRepromptPassword = ""
+    @State private var bulkRepromptError: String?
+    @State private var bulkRepromptSubmitting = false
     @State private var didAutoTriggerTouchID = false
     @AppStorage("pref.autoPromptTouchID") private var autoPromptTouchID = false
     @State private var syncStatusPopover = false
@@ -100,6 +112,11 @@ struct VaultWindow: View {
                 omniResponse = .empty
                 omniHitsByRef = [:]
                 lifecycleTarget = nil
+                dropTargetedFolderID = nil
+                bulkRepromptTarget = nil
+                bulkRepromptPassword = ""
+                bulkRepromptError = nil
+                bulkRepromptSubmitting = false
                 if model.generatorOpen { model.generatorOpen = false }
                 if model.newItemOpen { model.newItemOpen = false }
                 if model.importWizardOpen { model.importWizardOpen = false }
@@ -248,6 +265,40 @@ struct VaultWindow: View {
         }
         .sheet(item: $largeTypePayload) { payload in
             LargeTypeSheet(title: payload.title, value: payload.value, onCopy: model.copySecret)
+        }
+        .sheet(item: $bulkRepromptTarget) { target in
+            BulkMoveRepromptSheet(
+                count: target.count,
+                isRemove: target.folderID == nil,
+                password: $bulkRepromptPassword,
+                errorText: bulkRepromptError,
+                submitting: bulkRepromptSubmitting,
+                onCancel: {
+                    bulkRepromptTarget = nil
+                    bulkRepromptPassword = ""
+                    bulkRepromptError = nil
+                    bulkRepromptSubmitting = false
+                },
+                onConfirm: {
+                    let entered = bulkRepromptPassword
+                    guard !entered.isEmpty, !bulkRepromptSubmitting else { return }
+                    bulkRepromptSubmitting = true
+                    bulkRepromptError = nil
+                    Task { @MainActor in
+                        defer { bulkRepromptSubmitting = false }
+                        do {
+                            _ = try await model.bulkMoveFolder(refs: target.refs, to: target.folderID, passwordProof: entered)
+                            bulkRepromptTarget = nil
+                            bulkRepromptPassword = ""
+                            bulkRepromptError = nil
+                        } catch PilotError.wrongPassword {
+                            bulkRepromptError = PilotError.wrongPassword.errorDescription
+                        } catch {
+                            bulkRepromptError = (error as? PilotError)?.errorDescription ?? L10n("common.generic_error")
+                        }
+                    }
+                }
+            )
         }
         .confirmationDialog(
             L10n("item.delete_perm.title_fmt", permanentDeleteTarget?.item.name ?? ""),
@@ -668,6 +719,13 @@ struct VaultWindow: View {
                 hit.workspaceRef.flatMap { scopedByRef[$0] }
             }
         }
+        if model.workspaceSelections.count > 1 {
+            let visibleKeys = Set(filteredItems.map(\.workspaceKey))
+            let pruned = model.workspaceSelections.intersection(visibleKeys)
+            if pruned != model.workspaceSelections {
+                model.workspaceSelections = pruned
+            }
+        }
     }
 
     private func toggleSearchOperator(_ token: String) {
@@ -740,7 +798,10 @@ struct VaultWindow: View {
             .onChange(of: model.searchFocusRequest) { handleSearchFocusRequest() }
             .onChange(of: model.quickAccessOpenItemRequest?.token) { handleQuickAccessOpenRequest() }
             .onChange(of: search) { handleSearchChange() }
-            .onChange(of: model.workspaceSelection) { _, newRef in handleWorkspaceSelectionChange(newRef) }
+            .onChange(of: model.workspaceSelections) { _, newSelection in
+                model.activity()
+                handleWorkspaceSelectionChange(newSelection.count == 1 ? newSelection.first : nil)
+            }
             .onChange(of: model.openSettingsRequest) { handleOpenSettingsRequest() }
             .onChange(of: model.openDataFoldersRequest) { handleOpenDataFoldersRequest() }
             .onChange(of: sidebarSelection) { _, newValue in handleSidebarSelectionChange(newValue) }
@@ -833,6 +894,10 @@ struct VaultWindow: View {
     private func handleEscapeKey() -> KeyPress.Result {
         if !search.isEmpty {
             search = ""
+            return .handled
+        }
+        if model.workspaceSelections.count > 1 {
+            model.select(nil)
             return .handled
         }
         return .ignored
@@ -1032,8 +1097,7 @@ struct VaultWindow: View {
                 if let folders = model.vault?.folders, !folders.isEmpty {
                     Section(L10n("nav.folders")) {
                         ForEach(folders) { folder in
-                            Label(folder.name, systemImage: "folder")
-                                .tag(SidebarDestination.folder(folder.id))
+                            sidebarFolderRow(folder)
                         }
                     }
                 }
@@ -1272,30 +1336,28 @@ struct VaultWindow: View {
                 if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searchPresented {
                     omniSearchFilterBar
                 }
-                List(selection: $model.workspaceSelection) {
+                if model.workspaceSelections.count > 1 {
+                    bulkSelectionActionBar
+                }
+                List(selection: $model.workspaceSelections) {
                     ForEach(Array(displayedItems.enumerated()), id: \.element.workspaceKey) { index, item in
                         let hit = omniHitsByRef[item.workspaceKey]
                         let hasReason = !item.reprompt
                             && hit?.matchReason != nil
                             && hit?.matchReason?.field != "title"
                             && !(hit?.matchReason?.snippet.isEmpty ?? true)
-                        Button {
-                            model.activity()
-                            model.workspaceSelection = item.workspaceKey
-                        } label: {
-                            ItemListRow(item: item, hit: hit)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .frame(height: hasReason ? ClavigerMetrics.Row.itemWithReasonMinHeight : ClavigerMetrics.Row.itemMinHeight)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
-                        .tag(item.workspaceKey)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(ClavigerMetrics.Row.listInsets)
-                        .contextMenu {
-                            itemContextMenu(for: item)
-                        }
+                        ItemListRow(item: item, hit: hit)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: hasReason ? ClavigerMetrics.Row.itemWithReasonMinHeight : ClavigerMetrics.Row.itemMinHeight)
+                            .contentShape(Rectangle())
+                            .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                            .tag(item.workspaceKey)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(ClavigerMetrics.Row.listInsets)
+                            .draggable(BulkItemDragRegistry.shared.register(dragRefs(for: item)))
+                            .contextMenu {
+                                itemContextMenu(for: item)
+                            }
                     }
                 }
                 .listStyle(.inset)
@@ -1537,43 +1599,257 @@ struct VaultWindow: View {
         }
     }
 
-    @ViewBuilder
-    private func itemContextMenu(for item: ItemSummary) -> some View {
-        if item.kind == .login {
-            Button(L10n("app.menu.copy_username"), systemImage: "person") {
-                selectAndRequest(.copy(field: "username"), item: item)
-            }
-            Button(L10n("app.menu.copy_password"), systemImage: "key") {
-                selectAndRequest(.copy(field: "password"), item: item)
-            }
-            Button(L10n("app.menu.show_large_type"), systemImage: "textformat.size") {
-                if model.selection != item.id || model.selectionVaultID != item.vaultID {
-                    model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
+    private var selectedWorkspaceItems: [ItemSummary] {
+        guard !model.workspaceSelections.isEmpty else { return [] }
+        let selected = model.workspaceSelections
+        return displayedItems.filter { selected.contains($0.workspaceKey) }
+    }
+
+    private func dragRefs(for item: ItemSummary) -> [WorkspaceItemRef] {
+        if model.workspaceSelections.contains(item.workspaceKey), model.workspaceSelections.count > 1 {
+            return selectedWorkspaceItems.map(\.workspaceKey)
+        }
+        return [item.workspaceKey]
+    }
+
+    private func contextMenuTargets(for item: ItemSummary) -> [ItemSummary] {
+        if model.workspaceSelections.contains(item.workspaceKey), model.workspaceSelections.count > 1 {
+            return selectedWorkspaceItems
+        }
+        return [item]
+    }
+
+    private func bulkEvaluation(for items: [ItemSummary]) -> BulkMoveSelectionPolicy.Evaluation {
+        let distinctVaults = Set(items.map(\.vaultID))
+        let targetVaultID: UUID? = distinctVaults.count == 1 ? distinctVaults.first ?? nil : nil
+        return BulkMoveSelectionPolicy.evaluate(
+            selectedItems: items,
+            availableFolders: model.folders(forVaultID: targetVaultID),
+            isVaultStale: model.isVaultStale(vaultID: targetVaultID)
+        )
+    }
+
+    private func sidebarFolderRow(_ folder: VaultFolder) -> some View {
+        let isDropTarget = dropTargetedFolderID == folder.id
+        return Label(folder.name, systemImage: "folder")
+            .padding(.vertical, ClavigerMetrics.Spacing.xxs)
+            .padding(.horizontal, ClavigerMetrics.Spacing.xs)
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: ClavigerMetrics.Radius.subtle, style: .continuous)
+                    .fill(isDropTarget ? Color.accentColor.opacity(ClavigerMetrics.Opacity.badgeTint) : Color.clear)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: ClavigerMetrics.Radius.subtle, style: .continuous)
+                            .stroke(isDropTarget ? Color.accentColor : Color.clear, lineWidth: ClavigerMetrics.Stroke.hairline)
+                    )
+            )
+            .tag(SidebarDestination.folder(folder.id))
+            .dropDestination(for: String.self) { tokens, _ in
+                handleFolderDrop(tokens: tokens, folderID: folder.id)
+            } isTargeted: { targeted in
+                if targeted {
+                    dropTargetedFolderID = folder.id
+                } else if dropTargetedFolderID == folder.id {
+                    dropTargetedFolderID = nil
                 }
-                model.largeTypeItemTarget = item.workspaceKey
             }
-            if item.hasTOTP {
-                Button(L10n("app.menu.copy_otp"), systemImage: "clock") {
-                    selectAndRequest(.copyTOTP, item: item)
+    }
+
+    private func handleFolderDrop(tokens: [String], folderID: UUID) -> Bool {
+        var refs: [WorkspaceItemRef] = []
+        var seen = Set<WorkspaceItemRef>()
+        for token in tokens {
+            guard let resolved = BulkItemDragRegistry.shared.consume(token) else { continue }
+            for ref in resolved where seen.insert(ref).inserted {
+                refs.append(ref)
+            }
+        }
+        guard !refs.isEmpty else { return false }
+        let byRef = Dictionary(model.allWorkspaceItems.map { ($0.workspaceKey, $0) }, uniquingKeysWith: { first, _ in first })
+        let items = refs.compactMap { byRef[$0] }
+        let eval = BulkMoveSelectionPolicy.evaluateForPrimaryDrop(
+            selectedItems: items,
+            primaryFolders: model.vault?.folders ?? [],
+            isPrimaryStale: model.vault?.stale ?? true
+        )
+        if eval.isCrossVault {
+            model.alert = L10n("bulk.cross_vault_blocked")
+            return false
+        }
+        guard eval.canMoveToFolder else { return false }
+        requestBulkMove(items: items, to: folderID)
+        return true
+    }
+
+    private func requestBulkMove(items: [ItemSummary], to folderID: UUID?) {
+        let eval = bulkEvaluation(for: items)
+        if eval.isCrossVault {
+            model.alert = L10n("bulk.cross_vault_blocked")
+            return
+        }
+        let willMove = eval.movableItems.filter { $0.folderID != folderID }
+        guard !willMove.isEmpty, !model.isVaultStale(vaultID: eval.targetVaultID) else { return }
+        if willMove.contains(where: \.reprompt) {
+            bulkRepromptPassword = ""
+            bulkRepromptError = nil
+            bulkRepromptSubmitting = false
+            bulkRepromptTarget = BulkRepromptTarget(
+                refs: willMove.map(\.workspaceKey),
+                folderID: folderID,
+                count: willMove.count
+            )
+            return
+        }
+        model.performBulkMove(refs: willMove.map(\.workspaceKey), to: folderID)
+    }
+
+    private var bulkSelectionActionBar: some View {
+        let items = selectedWorkspaceItems
+        let eval = bulkEvaluation(for: items)
+        let folders = eval.targetVaultID.map { model.folders(forVaultID: $0) } ?? (model.vault?.folders ?? [])
+        let isStale = model.isVaultStale(vaultID: eval.targetVaultID)
+        return VStack(spacing: ClavigerMetrics.Spacing.none) {
+            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
+                HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                    Text(L10n("bulk.selected_count_fmt", items.count))
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                    Spacer(minLength: ClavigerMetrics.Spacing.xs)
+                    if items.count < displayedItems.count {
+                        Button(L10n("bulk.select_all")) {
+                            model.workspaceSelections = Set(displayedItems.map(\.workspaceKey))
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
+                    Button(L10n("bulk.clear_selection")) {
+                        model.select(nil)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
+                if eval.isCrossVault {
+                    Text(L10n("bulk.cross_vault_blocked"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                    Menu {
+                        bulkFolderChoices(for: items, eval: eval, folders: folders)
+                    } label: {
+                        Label(L10n("bulk.move_to_folder"), systemImage: "folder")
+                            .font(.caption)
+                    }
+                    .disabled(model.pending || eval.isCrossVault || eval.movableItems.isEmpty || isStale || folders.isEmpty)
+                    .accessibilityIdentifier("BulkMoveToFolderMenu")
+
+                    if eval.hasItemsInFolder {
+                        Button(L10n("bulk.remove_from_folder")) {
+                            requestBulkMove(items: items, to: nil)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(model.pending || eval.isCrossVault || isStale)
+                        .accessibilityIdentifier("BulkRemoveFromFolderButton")
+                    }
                 }
             }
+            .padding(.horizontal, ClavigerMetrics.Spacing.md)
+            .padding(.vertical, ClavigerMetrics.Spacing.sm)
+            .background(Color(nsColor: .controlBackgroundColor))
             Divider()
         }
-        Button(L10n("common.edit.ellipsis"), systemImage: "pencil") {
-            model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
-            editItemTarget = EditItemTarget(id: item.id, vaultID: item.vaultID)
+    }
+
+    @ViewBuilder
+    private func bulkFolderChoices(
+        for items: [ItemSummary],
+        eval: BulkMoveSelectionPolicy.Evaluation,
+        folders: [VaultFolder]
+    ) -> some View {
+        if eval.isCrossVault {
+            Text(L10n("bulk.cross_vault_blocked"))
+        } else if folders.isEmpty {
+            Text(L10n("bulk.no_folders"))
+        } else {
+            ForEach(folders) { folder in
+                Button(folder.name, systemImage: "folder") {
+                    requestBulkMove(items: items, to: folder.id)
+                }
+            }
         }
-        .disabled(model.pending)
-        Button(L10n("common.archive.ellipsis"), systemImage: "archivebox") {
-            model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
-            lifecycleTarget = LifecycleTarget(id: item.id, vaultID: item.vaultID, action: .archive)
+    }
+
+    @ViewBuilder
+    private func bulkFolderMenuContent(for targets: [ItemSummary]) -> some View {
+        let eval = bulkEvaluation(for: targets)
+        let folders = eval.targetVaultID.map { model.folders(forVaultID: $0) } ?? (model.vault?.folders ?? [])
+        let isStale = model.isVaultStale(vaultID: eval.targetVaultID)
+        Menu {
+            bulkFolderChoices(for: targets, eval: eval, folders: folders)
+        } label: {
+            Label(L10n("bulk.move_to_folder"), systemImage: "folder")
         }
-        .disabled(model.pending)
-        Button(L10n("item.action.move_to_trash_ellipsis"), systemImage: "trash", role: .destructive) {
-            model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
-            lifecycleTarget = LifecycleTarget(id: item.id, vaultID: item.vaultID, action: .trash)
+        .disabled(model.pending || eval.isCrossVault || eval.movableItems.isEmpty || isStale || folders.isEmpty)
+
+        if eval.hasItemsInFolder {
+            Button(L10n("bulk.remove_from_folder"), systemImage: "folder.badge.minus") {
+                requestBulkMove(items: targets, to: nil)
+            }
+            .disabled(model.pending || eval.isCrossVault || isStale)
         }
-        .disabled(model.pending)
+    }
+
+    @ViewBuilder
+    private func itemContextMenu(for item: ItemSummary) -> some View {
+        let targets = contextMenuTargets(for: item)
+        if targets.count > 1 {
+            Text(L10n("bulk.selected_count_fmt", targets.count))
+            Divider()
+            bulkFolderMenuContent(for: targets)
+            Divider()
+            Button(L10n("bulk.clear_selection"), systemImage: "xmark.circle") {
+                model.select(nil)
+            }
+        } else {
+            if item.kind == .login {
+                Button(L10n("app.menu.copy_username"), systemImage: "person") {
+                    selectAndRequest(.copy(field: "username"), item: item)
+                }
+                Button(L10n("app.menu.copy_password"), systemImage: "key") {
+                    selectAndRequest(.copy(field: "password"), item: item)
+                }
+                Button(L10n("app.menu.show_large_type"), systemImage: "textformat.size") {
+                    if model.selection != item.id || model.selectionVaultID != item.vaultID {
+                        model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
+                    }
+                    model.largeTypeItemTarget = item.workspaceKey
+                }
+                if item.hasTOTP {
+                    Button(L10n("app.menu.copy_otp"), systemImage: "clock") {
+                        selectAndRequest(.copyTOTP, item: item)
+                    }
+                }
+                Divider()
+            }
+            bulkFolderMenuContent(for: targets)
+            Divider()
+            Button(L10n("common.edit.ellipsis"), systemImage: "pencil") {
+                model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
+                editItemTarget = EditItemTarget(id: item.id, vaultID: item.vaultID)
+            }
+            .disabled(model.pending)
+            Button(L10n("common.archive.ellipsis"), systemImage: "archivebox") {
+                model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
+                lifecycleTarget = LifecycleTarget(id: item.id, vaultID: item.vaultID, action: .archive)
+            }
+            .disabled(model.pending)
+            Button(L10n("item.action.move_to_trash_ellipsis"), systemImage: "trash", role: .destructive) {
+                model.select(item.id, vaultID: item.vaultID, useExplicitVaultID: true)
+                lifecycleTarget = LifecycleTarget(id: item.id, vaultID: item.vaultID, action: .trash)
+            }
+            .disabled(model.pending)
+        }
     }
 
     private func selectAndRequest(_ operation: ItemOperation, item: ItemSummary) {
@@ -1613,6 +1889,38 @@ struct VaultWindow: View {
                 }
             )
             .id(detail.summary.workspaceKey)
+        } else if model.workspaceSelections.count > 1 {
+            let items = selectedWorkspaceItems
+            let eval = bulkEvaluation(for: items)
+            let folders = eval.targetVaultID.map { model.folders(forVaultID: $0) } ?? (model.vault?.folders ?? [])
+            let isStale = model.isVaultStale(vaultID: eval.targetVaultID)
+            ContentUnavailableView {
+                Label(L10n("bulk.selected_count_fmt", items.count), systemImage: "checklist")
+            } description: {
+                if eval.isCrossVault {
+                    Text(L10n("bulk.cross_vault_blocked"))
+                }
+            } actions: {
+                HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                    Menu {
+                        bulkFolderChoices(for: items, eval: eval, folders: folders)
+                    } label: {
+                        Label(L10n("bulk.move_to_folder"), systemImage: "folder")
+                    }
+                    .disabled(model.pending || eval.isCrossVault || eval.movableItems.isEmpty || isStale || folders.isEmpty)
+
+                    if eval.hasItemsInFolder {
+                        Button(L10n("bulk.remove_from_folder")) {
+                            requestBulkMove(items: items, to: nil)
+                        }
+                        .disabled(model.pending || eval.isCrossVault || isStale)
+                    }
+
+                    Button(L10n("bulk.clear_selection")) {
+                        model.select(nil)
+                    }
+                }
+            }
         } else {
             ContentUnavailableView(L10n("item.select_prompt"), systemImage: "lock.square.stack")
         }
@@ -4449,3 +4757,56 @@ private struct FixtureAutoFillSheet: View {
     }
 }
 #endif
+
+private struct BulkMoveRepromptSheet: View {
+    let count: Int
+    let isRemove: Bool
+    @Binding var password: String
+    let errorText: String?
+    let submitting: Bool
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.md) {
+            Text(isRemove ? L10n("bulk.remove_from_folder") : L10n("bulk.move_to_folder"))
+                .font(.headline)
+            Text(L10n("item.reprompt.banner"))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(L10n("bulk.selected_count_fmt", count))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            SecureField(L10n("auth.enter_master_password"), text: $password)
+                .textFieldStyle(.roundedBorder)
+                .disabled(submitting)
+                .onSubmit {
+                    if !password.isEmpty && !submitting {
+                        onConfirm()
+                    }
+                }
+            if let errorText, !errorText.isEmpty {
+                Text(errorText)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            Spacer(minLength: ClavigerMetrics.Spacing.xs)
+            HStack {
+                Spacer()
+                Button(L10n("common.cancel"), role: .cancel, action: onCancel)
+                    .disabled(submitting)
+                Button(isRemove ? L10n("bulk.remove_from_folder") : L10n("bulk.move_to_folder"), action: onConfirm)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(password.isEmpty || submitting)
+            }
+        }
+        .padding(ClavigerMetrics.Spacing.lg)
+        .frame(
+            minWidth: ClavigerMetrics.Sheet.compactMinWidth,
+            idealWidth: ClavigerMetrics.Sheet.compactIdealWidth,
+            minHeight: ClavigerMetrics.Sheet.compactMinHeight,
+            idealHeight: ClavigerMetrics.Sheet.compactIdealHeight
+        )
+    }
+}

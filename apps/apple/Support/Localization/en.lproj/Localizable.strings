@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Search all vault logins.";
 "autofill.status.unlocking_pin" = "Unlocking with PIN…";
 "autofill.use_passkey" = "Use Passkey";
+"bulk.clear_selection" = "Clear Selection";
+"bulk.cross_vault_blocked" = "Select items from a single vault to move them to a folder.";
+"bulk.move_to_folder" = "Move to Folder";
+"bulk.moved_partial_fmt" = "Moved %lld items (%lld skipped, %lld failed)";
+"bulk.moved_result_fmt" = "Moved %lld items";
+"bulk.no_folders" = "No folders yet. Create a folder first.";
+"bulk.remove_from_folder" = "Remove from Folder";
+"bulk.select_all" = "Select All";
+"bulk.selected_count_fmt" = "%lld selected";
 "common.actions" = "Actions";
 "common.add" = "Add";
 "common.all" = "All";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "All imported credentials were encrypted and synced to your vault.";
 "import.complete.title" = "Import Complete";
 "import.drop.choose" = "Choose Export File…";
-"import.drop.panel_message" = "Select a 1Password (.1pux), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv), or Apple Passwords (.csv) export.";
+"import.drop.panel_message" = "Select a 1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv), or Apple Passwords (.csv) export.";
 "import.drop.title" = "Drop an export file here or choose a file";
 "import.duplicates_count_fmt" = "Duplicates (%lld)";
 "import.failed_fmt" = "Import failed: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Total Items";
 "import.subtitle.complete" = "Import completed and encrypted into your vault.";
 "import.subtitle.preview_fmt" = "Dry-run preview for %@ — review before committing.";
-"import.subtitle.supported" = "Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.";
+"import.subtitle.supported" = "Supports 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.";
 "import.summary" = "Summary";
 "import.title" = "Import Vault Data";
 "import.warning_row_fmt" = "Row %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "Invalid JSON export: %@";
 "importer.error.no_items" = "No importable vault items were found in the selected file.";
 "importer.error.too_large_fmt" = "The selected file exceeds the %lld MB import safety limit.";
-"importer.error.unsupported" = "Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.";
+"importer.error.unsupported" = "Could not recognize the import format. Choose 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.";
 "importer.pin_digits_fmt" = "%lld digits";
 "importer.strategy.keep_both" = "Keep Both";
 "importer.strategy.skip" = "Skip Duplicates";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Password Generator Defaults";
 "settings.import.button_ios" = "Import Vault (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "Import from 1Password, Bitwarden, or CSV…";
-"settings.import.caption" = "Preview and import 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV with automatic duplicate detection.";
+"settings.import.caption" = "Preview and import 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV with automatic duplicate detection.";
 "settings.import_export.section" = "Import & Export";
 "settings.language.footer_ios" = "Applies immediately across Claviger and the AutoFill extension. You can also change per-app language in iOS Settings.";
 "settings.language.footer_mac" = "Applies immediately across Claviger and the AutoFill extension.";

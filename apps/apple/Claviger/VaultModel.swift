@@ -82,6 +82,34 @@ final class VaultModel {
     var detail: ItemDetail?
     var verification: Verification?
     @ObservationIgnored private var _workspaceSelection: WorkspaceItemRef?
+    @ObservationIgnored private var _workspaceSelections: Set<WorkspaceItemRef> = []
+    var workspaceSelections: Set<WorkspaceItemRef> {
+        get {
+            access(keyPath: \.workspaceSelections)
+            return _workspaceSelections
+        }
+        set {
+            guard newValue != _workspaceSelections else { return }
+            let nextSingle = newValue.count == 1 ? newValue.first : nil
+            let singleChanged = nextSingle != _workspaceSelection
+            let idChanged = nextSingle?.itemID != _workspaceSelection?.itemID
+            withMutation(keyPath: \.workspaceSelections) {
+                _workspaceSelections = newValue
+                if singleChanged {
+                    withMutation(keyPath: \.workspaceSelection) {
+                        if idChanged {
+                            withMutation(keyPath: \.selection) {
+                                _workspaceSelection = nextSingle
+                            }
+                        } else {
+                            _workspaceSelection = nextSingle
+                        }
+                    }
+                }
+            }
+            selectionVaultID = nextSingle?.vaultID
+        }
+    }
     var workspaceSelection: WorkspaceItemRef? {
         get {
             access(keyPath: \.workspaceSelection)
@@ -89,8 +117,10 @@ final class VaultModel {
             return _workspaceSelection
         }
         set {
-            guard newValue != _workspaceSelection else { return }
+            let nextSet: Set<WorkspaceItemRef> = newValue.map { [$0] } ?? []
+            guard newValue != _workspaceSelection || nextSet != _workspaceSelections else { return }
             let idChanged = newValue?.itemID != _workspaceSelection?.itemID
+            let setChanged = nextSet != _workspaceSelections
             withMutation(keyPath: \.workspaceSelection) {
                 if idChanged {
                     withMutation(keyPath: \.selection) {
@@ -98,6 +128,11 @@ final class VaultModel {
                     }
                 } else {
                     _workspaceSelection = newValue
+                }
+                if setChanged {
+                    withMutation(keyPath: \.workspaceSelections) {
+                        _workspaceSelections = nextSet
+                    }
                 }
             }
             selectionVaultID = newValue?.vaultID
@@ -1007,6 +1042,79 @@ final class VaultModel {
         }
     }
 
+    func folders(forVaultID vaultID: UUID?) -> [VaultFolder] {
+        mountedVaultStore.folders(forVaultID: vaultID, primaryFolders: vault?.folders ?? [])
+    }
+
+    func isVaultStale(vaultID: UUID?) -> Bool {
+        mountedVaultStore.isStale(forVaultID: vaultID, primaryStale: vault?.stale ?? true)
+    }
+
+    func bulkMoveFolder(
+        refs: [WorkspaceItemRef],
+        to folderID: UUID?,
+        passwordProof: String? = nil
+    ) async throws -> BulkMoveResult {
+        guard phase == .open, !pending else { throw PilotError.unavailable }
+        let itemsByRef = Dictionary(allWorkspaceItems.map { ($0.workspaceKey, $0) }, uniquingKeysWith: { first, _ in first })
+        let selectedItems = refs.compactMap { itemsByRef[$0] }
+        let distinctVaults = Set(selectedItems.map(\.vaultID))
+        guard !selectedItems.isEmpty else {
+            return BulkMoveResult(ok: true, movedCount: 0, skippedCount: 0, failedCount: 0,
+                                  movedIDs: [], skippedIDs: [], failed: [])
+        }
+        guard distinctVaults.count == 1 else {
+            alert = L10n("bulk.cross_vault_blocked")
+            throw PilotError.invalidInput
+        }
+        let targetVaultID = distinctVaults.first ?? nil
+        guard !isVaultStale(vaultID: targetVaultID) else { throw PilotError.editUnsupported }
+        guard let targetSession = mountedVaultStore.session(forVaultID: targetVaultID, primary: session) else {
+            throw PilotError.unavailable
+        }
+        activity()
+        let current = revision
+        pending = true
+        alert = nil
+        defer { if current == revision { pending = false } }
+        do {
+            let outcome = try await targetSession.bulkMoveFolder(
+                selectedItems.map(\.id),
+                to: folderID,
+                passwordProof: passwordProof
+            )
+            guard current == revision else { throw PilotError.locked }
+            if let mountedID = targetVaultID {
+                mountedVaultStore.updatePresentation(outcome.presentation, for: mountedID)
+                applyMountedPresentationUpdate(vaultID: mountedID)
+            } else {
+                present(outcome.presentation)
+            }
+            let message = BulkMoveFeedback.message(for: outcome.result)
+            status = message
+            showCopyToast(message)
+            if outcome.needsSync {
+                alert = PilotError.editSavedNeedsSync.localizedDescription
+            } else if outcome.result.failedCount > 0 {
+                alert = message
+            }
+            return outcome.result
+        } catch PilotError.wrongPassword {
+            throw PilotError.wrongPassword
+        } catch {
+            if current == revision {
+                _ = await handleScopedSessionError(error, vaultID: targetVaultID, revisionGuard: current)
+            }
+            throw error
+        }
+    }
+
+    func performBulkMove(refs: [WorkspaceItemRef], to folderID: UUID?, passwordProof: String? = nil) {
+        Task { @MainActor in
+            _ = try? await bulkMoveFolder(refs: refs, to: folderID, passwordProof: passwordProof)
+        }
+    }
+
     func exportEncryptedVault(to url: URL, masterPasswordProof: String) async throws -> VaultSession.VaultExportReport {
         try await session.exportEncryptedLocalVault(to: url, masterPasswordProof: masterPasswordProof)
     }
@@ -1114,8 +1222,16 @@ final class VaultModel {
         if workspaceScope == .mounted(id) {
             workspaceScope = .allVaults
         }
+        let remaining = workspaceSelections.filter { $0.vaultID != id }
+        if remaining != workspaceSelections {
+            workspaceSelections = remaining
+        }
         if selectionVaultID == id || detailVaultID == id {
-            select(nil)
+            if remaining.count > 1 {
+                syncSelection(nil)
+            } else {
+                select(remaining.first?.itemID, vaultID: remaining.first?.vaultID, useExplicitVaultID: true)
+            }
         }
         rebuildWorkspaceSearchIndex()
         vaultGeneration &+= 1
@@ -1129,8 +1245,21 @@ final class VaultModel {
     }
 
     private func reconcileSelectionWithWorkspace() {
+        let visibleKeys = Set(allWorkspaceItems.map(\.workspaceKey))
+        if workspaceSelections.count > 1 {
+            let filtered = workspaceSelections.intersection(visibleKeys)
+            if filtered != workspaceSelections {
+                workspaceSelections = filtered
+                if filtered.count == 1, let only = filtered.first {
+                    syncSelection(only.itemID, vaultID: only.vaultID, useExplicitVaultID: true)
+                } else if filtered.isEmpty {
+                    syncSelection(nil)
+                }
+            }
+            return
+        }
         guard let current = workspaceSelection else { return }
-        if !allWorkspaceItems.contains(where: { $0.workspaceKey == current }) {
+        if !visibleKeys.contains(current) {
             select(nil)
         }
     }
@@ -2944,6 +3073,7 @@ final class VaultModel {
             pendingOTPAuthPayload = nil
         }
         selection = nil
+        workspaceSelections = []
         vault = nil
         detail = nil
         status = nil

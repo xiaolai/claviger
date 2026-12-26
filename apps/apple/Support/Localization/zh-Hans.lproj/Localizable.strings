@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "搜索密码库中的所有登录凭据。";
 "autofill.status.unlocking_pin" = "正在使用 PIN 解锁…";
 "autofill.use_passkey" = "使用通行密钥";
+"bulk.clear_selection" = "取消选择";
+"bulk.cross_vault_blocked" = "请从单个保险库中选择项目后再移动到文件夹。";
+"bulk.move_to_folder" = "移动到文件夹";
+"bulk.moved_partial_fmt" = "已移动 %lld 项（跳过 %lld 项，失败 %lld 项）";
+"bulk.moved_result_fmt" = "已移动 %lld 项";
+"bulk.no_folders" = "暂无文件夹，请先创建文件夹。";
+"bulk.remove_from_folder" = "移出文件夹";
+"bulk.select_all" = "全选";
+"bulk.selected_count_fmt" = "已选 %lld 项";
 "common.actions" = "操作";
 "common.add" = "添加";
 "common.all" = "全部";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "所有导入的凭据均已加密并同步至你的密码库。";
 "import.complete.title" = "导入完成";
 "import.drop.choose" = "选择导出文件…";
-"import.drop.panel_message" = "请选择 1Password (.1pux)、Bitwarden (.json/.csv)、Chrome/Edge/Brave (.csv) 或 Apple 密码 (.csv) 导出文件。";
+"import.drop.panel_message" = "请选择 1Password (.1pux, .1pif)、Bitwarden (.json/.csv)、Chrome/Edge/Brave (.csv) 或 Apple 密码 (.csv) 导出文件。";
 "import.drop.title" = "将导出文件拖放到此处，或选择文件";
 "import.duplicates_count_fmt" = "重复项 (%lld)";
 "import.failed_fmt" = "导入失败：%@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "项目总数";
 "import.subtitle.complete" = "导入已完成并已加密保存至你的密码库。";
 "import.subtitle.preview_fmt" = "%@ 的导入预览 — 请在确认写入前核对。";
-"import.subtitle.supported" = "支持 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。";
+"import.subtitle.supported" = "支持 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。";
 "import.summary" = "摘要";
 "import.title" = "导入密码库数据";
 "import.warning_row_fmt" = "第 %lld 行 · %@：%@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "无效的 JSON 导出：%@";
 "importer.error.no_items" = "在所选文件中未找到可导入的密码库项目。";
 "importer.error.too_large_fmt" = "所选文件超过了 %lld MB 的导入安全上限。";
-"importer.error.unsupported" = "无法识别导入格式。请选择 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。";
+"importer.error.unsupported" = "无法识别导入格式。请选择 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。";
 "importer.pin_digits_fmt" = "%lld 位数字";
 "importer.strategy.keep_both" = "同时保留";
 "importer.strategy.skip" = "跳过重复项";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "密码生成器默认选项";
 "settings.import.button_ios" = "导入密码库（1Password、Bitwarden、CSV）…";
 "settings.import.button_mac" = "从 1Password、Bitwarden 或 CSV 导入…";
-"settings.import.caption" = "支持预览并导入 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV，内置自动去重检测。";
+"settings.import.caption" = "支持预览并导入 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV，内置自动去重检测。";
 "settings.import_export.section" = "导入与导出";
 "settings.language.footer_ios" = "立即生效于 Claviger 及自动填充扩展。你也可以在 iOS“设置”中更改应用语言。";
 "settings.language.footer_mac" = "立即生效于 Claviger 主应用及系统自动填充扩展。";

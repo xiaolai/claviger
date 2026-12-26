@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Tìm trong tất cả thông tin đăng nhập trong kho.";
 "autofill.status.unlocking_pin" = "Đang mở khóa bằng mã PIN…";
 "autofill.use_passkey" = "Dùng khóa truy cập";
+"bulk.clear_selection" = "Bỏ chọn";
+"bulk.cross_vault_blocked" = "Chọn các mục từ một kho duy nhất để di chuyển vào thư mục.";
+"bulk.move_to_folder" = "Di chuyển vào thư mục";
+"bulk.moved_partial_fmt" = "Đã di chuyển %lld mục (%lld bỏ qua, %lld thất bại)";
+"bulk.moved_result_fmt" = "Đã di chuyển %lld mục";
+"bulk.no_folders" = "Chưa có thư mục nào. Hãy tạo thư mục trước.";
+"bulk.remove_from_folder" = "Xóa khỏi thư mục";
+"bulk.select_all" = "Chọn tất cả";
+"bulk.selected_count_fmt" = "Đã chọn %lld";
 "common.actions" = "Thao tác";
 "common.add" = "Thêm";
 "common.all" = "Tất cả";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "Tất cả thông tin xác thực đã nhập đều được mã hóa và đồng bộ hóa với kho của bạn.";
 "import.complete.title" = "Đã nhập xong";
 "import.drop.choose" = "Chọn tệp đã xuất…";
-"import.drop.panel_message" = "Chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) hoặc ứng dụng Mật khẩu của Apple (.csv).";
+"import.drop.panel_message" = "Chọn tệp đã xuất từ 1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) hoặc ứng dụng Mật khẩu của Apple (.csv).";
 "import.drop.title" = "Thả tệp đã xuất vào đây hoặc chọn một tệp";
 "import.duplicates_count_fmt" = "Mục trùng lặp (%lld)";
 "import.failed_fmt" = "Không thể nhập: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Tổng số mục";
 "import.subtitle.complete" = "Dữ liệu đã được nhập, mã hóa và lưu vào kho của bạn.";
 "import.subtitle.preview_fmt" = "Xem trước kết quả nhập từ %@ để kiểm tra trước khi lưu.";
-"import.subtitle.supported" = "Hỗ trợ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV).";
+"import.subtitle.supported" = "Hỗ trợ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV).";
 "import.summary" = "Tóm tắt";
 "import.title" = "Nhập dữ liệu vào kho";
 "import.warning_row_fmt" = "Dòng %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "Tệp JSON đã xuất không hợp lệ: %@";
 "importer.error.no_items" = "Không tìm thấy mục nào có thể nhập vào kho trong tệp đã chọn.";
 "importer.error.too_large_fmt" = "Tệp đã chọn vượt quá giới hạn an toàn %lld MB khi nhập.";
-"importer.error.unsupported" = "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).";
+"importer.error.unsupported" = "Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).";
 "importer.pin_digits_fmt" = "%lld chữ số";
 "importer.strategy.keep_both" = "Giữ cả hai";
 "importer.strategy.skip" = "Bỏ qua mục trùng lặp";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Tùy chọn mặc định khi tạo mật khẩu";
 "settings.import.button_ios" = "Nhập kho bảo mật (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "Nhập từ 1Password, Bitwarden hoặc CSV…";
-"settings.import.caption" = "Xem trước và nhập dữ liệu từ 1Password (.1pux), Bitwarden (JSON/CSV), hoặc tệp CSV của Chrome, Edge, Brave hay ứng dụng Mật khẩu của Apple. Các mục trùng lặp được tự động phát hiện.";
+"settings.import.caption" = "Xem trước và nhập dữ liệu từ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), hoặc tệp CSV của Chrome, Edge, Brave hay ứng dụng Mật khẩu của Apple. Các mục trùng lặp được tự động phát hiện.";
 "settings.import_export.section" = "Nhập và xuất";
 "settings.language.footer_ios" = "Áp dụng ngay cho Claviger và tiện ích tự động điền. Bạn cũng có thể đổi ngôn ngữ riêng cho từng ứng dụng trong Cài đặt của iOS.";
 "settings.language.footer_mac" = "Áp dụng ngay cho Claviger và tiện ích tự động điền.";

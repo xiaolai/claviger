@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Kasadaki tüm giriş bilgilerinde arama yapın.";
 "autofill.status.unlocking_pin" = "Kilit PIN ile açılıyor…";
 "autofill.use_passkey" = "Geçiş Anahtarını Kullan";
+"bulk.clear_selection" = "Seçimi Temizle";
+"bulk.cross_vault_blocked" = "Klasöre taşımak için tek bir kasadan öğe seçin.";
+"bulk.move_to_folder" = "Klasöre Taşı";
+"bulk.moved_partial_fmt" = "%lld öğe taşındı (%lld atlandı, %lld başarısız)";
+"bulk.moved_result_fmt" = "%lld öğe taşındı";
+"bulk.no_folders" = "Henüz klasör yok. Önce bir klasör oluşturun.";
+"bulk.remove_from_folder" = "Klasörden Kaldır";
+"bulk.select_all" = "Tümünü Seç";
+"bulk.selected_count_fmt" = "%lld seçildi";
 "common.actions" = "İşlemler";
 "common.add" = "Ekle";
 "common.all" = "Tümü";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "İçe aktarılan tüm kimlik bilgileri şifrelendi ve kasanızla eşzamanlandı.";
 "import.complete.title" = "İçe aktarma tamamlandı";
 "import.drop.choose" = "Dışa aktarma dosyasını seç…";
-"import.drop.panel_message" = "1Password (.1pux), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) veya Apple Parolalar (.csv) uygulamasından dışa aktarılmış bir dosya seçin.";
+"import.drop.panel_message" = "1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) veya Apple Parolalar (.csv) uygulamasından dışa aktarılmış bir dosya seçin.";
 "import.drop.title" = "Dışa aktarma dosyasını buraya bırakın veya bir dosya seçin";
 "import.duplicates_count_fmt" = "Yinelenen öğeler (%lld)";
 "import.failed_fmt" = "İçe aktarma başarısız oldu: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Toplam öğe";
 "import.subtitle.complete" = "İçe aktarma tamamlandı. Veriler şifrelenerek kasanıza kaydedildi.";
 "import.subtitle.preview_fmt" = "%@ için deneme önizlemesi. İçe aktarmadan önce kontrol edin.";
-"import.subtitle.supported" = "Desteklenen biçimler: 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV.";
+"import.subtitle.supported" = "Desteklenen biçimler: 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV.";
 "import.summary" = "Özet";
 "import.title" = "Kasa verilerini içe aktar";
 "import.warning_row_fmt" = "Satır %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "Geçersiz JSON dosyası: %@";
 "importer.error.no_items" = "Seçilen dosyada içe aktarılabilecek kasa öğesi bulunamadı.";
 "importer.error.too_large_fmt" = "Seçilen dosya, içe aktarma için uygulanan %lld MB güvenlik sınırını aşıyor.";
-"importer.error.unsupported" = "İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin.";
+"importer.error.unsupported" = "İçe aktarma biçimi tanınamadı. 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin.";
 "importer.pin_digits_fmt" = "%lld basamak";
 "importer.strategy.keep_both" = "İkisini de tut";
 "importer.strategy.skip" = "Yinelenen öğeleri atla";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Parola üretici saptanmış ayarları";
 "settings.import.button_ios" = "Kasayı içe aktar (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "1Password, Bitwarden veya CSV’den içe aktar…";
-"settings.import.caption" = "1Password (.1pux), Bitwarden (JSON veya CSV), Chrome, Edge, Brave ve Apple Parolalar (CSV) dosyalarını önizleyip içe aktarın. Yinelenen öğeler otomatik olarak saptanır.";
+"settings.import.caption" = "1Password (.1pux, .1pif), Bitwarden (JSON veya CSV), Chrome, Edge, Brave ve Apple Parolalar (CSV) dosyalarını önizleyip içe aktarın. Yinelenen öğeler otomatik olarak saptanır.";
 "settings.import_export.section" = "İçe ve dışa aktarma";
 "settings.language.footer_ios" = "Değişiklik Claviger’da ve Otomatik Doldur uzantısında hemen uygulanır. Uygulama dilini iOS Ayarları’ndan da değiştirebilirsiniz.";
 "settings.language.footer_mac" = "Değişiklik Claviger’da ve Otomatik Doldur uzantısında hemen uygulanır.";

@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Zoek in alle inloggegevens in de kluis.";
 "autofill.status.unlocking_pin" = "Ontgrendelen met PIN…";
 "autofill.use_passkey" = "Gebruik passkey";
+"bulk.clear_selection" = "Selectie wissen";
+"bulk.cross_vault_blocked" = "Selecteer items uit één kluis om ze naar een map te verplaatsen.";
+"bulk.move_to_folder" = "Verplaatsen naar map";
+"bulk.moved_partial_fmt" = "%lld items verplaatst (%lld overgeslagen, %lld mislukt)";
+"bulk.moved_result_fmt" = "%lld items verplaatst";
+"bulk.no_folders" = "Nog geen mappen. Maak eerst een map aan.";
+"bulk.remove_from_folder" = "Verwijderen uit map";
+"bulk.select_all" = "Alles selecteren";
+"bulk.selected_count_fmt" = "%lld geselecteerd";
 "common.actions" = "Acties";
 "common.add" = "Voeg toe";
 "common.all" = "Alles";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "Alle geïmporteerde inloggegevens zijn versleuteld en gesynchroniseerd met je kluis.";
 "import.complete.title" = "Importeren voltooid";
 "import.drop.choose" = "Kies exportbestand…";
-"import.drop.panel_message" = "Selecteer een exportbestand uit 1Password (.1pux), Bitwarden (.json/.csv), Chrome, Edge of Brave (.csv) of Apple Wachtwoorden (.csv).";
+"import.drop.panel_message" = "Selecteer een exportbestand uit 1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome, Edge of Brave (.csv) of Apple Wachtwoorden (.csv).";
 "import.drop.title" = "Sleep een exportbestand hierheen of kies een bestand";
 "import.duplicates_count_fmt" = "Duplicaten (%lld)";
 "import.failed_fmt" = "Importeren mislukt: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Totaal aantal items";
 "import.subtitle.complete" = "De import is voltooid. De gegevens zijn versleuteld in je kluis opgeslagen.";
 "import.subtitle.preview_fmt" = "Voorvertoning voor %@. Controleer de gegevens voordat je ze importeert.";
-"import.subtitle.supported" = "Ondersteunt 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV).";
+"import.subtitle.supported" = "Ondersteunt 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV).";
 "import.summary" = "Overzicht";
 "import.title" = "Importeer kluisgegevens";
 "import.warning_row_fmt" = "Rij %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "Ongeldige JSON-export: %@";
 "importer.error.no_items" = "Het geselecteerde bestand bevat geen kluisitems die kunnen worden geïmporteerd.";
 "importer.error.too_large_fmt" = "Het geselecteerde bestand overschrijdt de veiligheidslimiet van %lld MB voor import.";
-"importer.error.unsupported" = "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV).";
+"importer.error.unsupported" = "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV).";
 "importer.pin_digits_fmt" = "%lld cijfers";
 "importer.strategy.keep_both" = "Behoud beide";
 "importer.strategy.skip" = "Sla duplicaten over";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Standaardinstellingen voor wachtwoorden genereren";
 "settings.import.button_ios" = "Importeer kluis (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "Importeer uit 1Password, Bitwarden of CSV…";
-"settings.import.caption" = "Bekijk en importeer bestanden van 1Password (.1pux) en Bitwarden (JSON of CSV), of CSV-bestanden van Chrome, Edge, Brave of Apple Wachtwoorden. Dubbele items worden automatisch gedetecteerd.";
+"settings.import.caption" = "Bekijk en importeer bestanden van 1Password (.1pux, .1pif) en Bitwarden (JSON of CSV), of CSV-bestanden van Chrome, Edge, Brave of Apple Wachtwoorden. Dubbele items worden automatisch gedetecteerd.";
 "settings.import_export.section" = "Importeren en exporteren";
 "settings.language.footer_ios" = "De taalwijziging wordt direct toegepast in Claviger en in de extensie voor automatisch invullen. Je kunt de taal ook per app wijzigen in Instellingen van iOS.";
 "settings.language.footer_mac" = "De taalwijziging wordt direct toegepast in Claviger en in de extensie voor automatisch invullen.";

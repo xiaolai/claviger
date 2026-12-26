@@ -46,6 +46,66 @@ public struct VaultPresentation: Sendable {
     }
 }
 
+public struct BulkMoveFailure: Codable, Equatable, Sendable {
+    public let id: String
+    public let code: String
+
+    public init(id: String, code: String) {
+        self.id = id
+        self.code = code
+    }
+}
+
+public struct BulkMoveResult: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let movedCount: Int
+    public let skippedCount: Int
+    public let failedCount: Int
+    public let movedIDs: [String]
+    public let skippedIDs: [String]
+    public let failed: [BulkMoveFailure]
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case movedCount = "moved_count"
+        case skippedCount = "skipped_count"
+        case failedCount = "failed_count"
+        case movedIDs = "moved_ids"
+        case skippedIDs = "skipped_ids"
+        case failed
+    }
+
+    public init(
+        ok: Bool,
+        movedCount: Int,
+        skippedCount: Int,
+        failedCount: Int,
+        movedIDs: [String],
+        skippedIDs: [String],
+        failed: [BulkMoveFailure]
+    ) {
+        self.ok = ok
+        self.movedCount = movedCount
+        self.skippedCount = skippedCount
+        self.failedCount = failedCount
+        self.movedIDs = movedIDs
+        self.skippedIDs = skippedIDs
+        self.failed = failed
+    }
+}
+
+public struct BulkMoveOutcome: Sendable {
+    public let result: BulkMoveResult
+    public let presentation: VaultPresentation
+    public let needsSync: Bool
+
+    public init(result: BulkMoveResult, presentation: VaultPresentation, needsSync: Bool = false) {
+        self.result = result
+        self.presentation = presentation
+        self.needsSync = needsSync
+    }
+}
+
 public enum ItemOperation: Equatable, Sendable {
     case reveal(field: String)
     case copy(field: String)
@@ -3123,6 +3183,266 @@ public actor VaultSession {
         }
         finish(operation)
         return try await sync()
+        #else
+        throw PilotError.editUnsupported
+        #endif
+    }
+
+    public func bulkMoveFolder(
+        _ ids: [UUID],
+        to folderID: UUID?,
+        passwordProof: String? = nil
+    ) async throws -> BulkMoveOutcome {
+        #if CLAVIGER_WRITE_BUILD
+        let _t = Self.logEnter("bulkMoveFolder")
+        var _ok = false
+        defer { Self.logExit("bulkMoveFolder", since: _t, ok: _ok) }
+        guard !ids.isEmpty else {
+            let empty = BulkMoveResult(ok: true, movedCount: 0, skippedCount: 0, failedCount: 0,
+                                       movedIDs: [], skippedIDs: [], failed: [])
+            _ok = true
+            return BulkMoveOutcome(result: empty, presentation: try presentation())
+        }
+        await waitForSyncIfNeeded()
+        guard let opened, !opened.stale, opened.access != nil else { throw PilotError.editUnsupported }
+        let version = revision
+        if opened.expires <= .now.addingTimeInterval(30) {
+            _ = try await sync()
+            try checked(version)
+        }
+        let operation = try begin()
+        defer { finish(operation) }
+        guard let active = self.opened, !active.stale, let stored, let token = active.access else {
+            throw PilotError.editUnsupported
+        }
+
+        let allowReprompt: Bool
+        if let passwordProof, !passwordProof.isEmpty {
+            _ = try await verifyMasterPassword(passwordProof, snapshot: stored.snapshot)
+            try checked(operation)
+            allowReprompt = true
+        } else {
+            allowReprompt = false
+        }
+
+        if stored.snapshot.account.isLocal, testTransportOverride == nil {
+            guard let localTransport else { throw PilotError.localVaultOffline }
+            let result = try await localTransport.bulkMoveFolder(
+                ids: ids,
+                folderID: folderID,
+                allowReprompt: allowReprompt
+            )
+            try checked(operation)
+            finish(operation)
+            if result.movedCount > 0 {
+                let refreshed = try await sync()
+                _ok = true
+                return BulkMoveOutcome(result: result, presentation: refreshed)
+            }
+            _ok = true
+            return BulkMoveOutcome(result: result, presentation: try presentation())
+        }
+
+        // Remote Vaultwarden (or injected test transport): bounded per-item revision-safe runner.
+        let targetFolderString = folderID?.uuidString.lowercased()
+        if let targetFolderString {
+            let folderExists = active.vault.folders.contains { $0.id.lowercased() == targetFolderString }
+            guard folderExists else { throw PilotError.invalidInput }
+        }
+        let transport = try makeTransport(for: stored.snapshot)
+        let expectedKeyID = try SyncMetadata.validated(stored.snapshot.payload).userDecryption?.userKeyId
+        var byID = [UUID: DecryptedVault.Item](minimumCapacity: active.vault.items.count)
+        for item in active.vault.items {
+            byID[item.id] = item
+        }
+
+        var seen = Set<UUID>()
+        var movedIDs: [String] = []
+        var skippedIDs: [String] = []
+        var failed: [BulkMoveFailure] = []
+
+        for id in ids {
+            try Task.checkCancellation()
+            try checked(operation)
+            guard seen.insert(id).inserted else { continue }
+            let key = id.uuidString.lowercased()
+            guard let item = byID[id] else {
+                skippedIDs.append(key)
+                continue
+            }
+            let hasOrg = item.organizationId.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+            let hasCol = !(item.collectionIds ?? []).isEmpty
+            if hasOrg || hasCol {
+                skippedIDs.append(key)
+                continue
+            }
+            let currentFolder = item.folderId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let normalizedCurrent = (currentFolder?.isEmpty == false) ? currentFolder : nil
+            if normalizedCurrent == targetFolderString {
+                skippedIDs.append(key)
+                continue
+            }
+            if item.reprompt && !allowReprompt {
+                failed.append(BulkMoveFailure(id: key, code: "reprompt_required"))
+                continue
+            }
+
+            let base: ConditionalItemSnapshot
+            do {
+                base = try await readEditSnapshotWithFallback(id, using: transport, token: token, keyID: expectedKeyID)
+            } catch PilotError.reauthenticate {
+                if !movedIDs.isEmpty && revision == operation {
+                    finish(operation)
+                    _ = try? await sync()
+                }
+                throw PilotError.reauthenticate
+            } catch PilotError.editUnsupported {
+                failed.append(BulkMoveFailure(id: key, code: "edit_unsupported"))
+                continue
+            } catch PilotError.editConflict {
+                failed.append(BulkMoveFailure(id: key, code: "revision_conflict"))
+                continue
+            } catch let err as PilotError {
+                failed.append(BulkMoveFailure(id: key, code: err.rawValue))
+                continue
+            } catch {
+                failed.append(BulkMoveFailure(id: key, code: "network"))
+                continue
+            }
+            try checked(operation)
+            guard base.keyID == expectedKeyID else {
+                if !movedIDs.isEmpty && revision == operation {
+                    finish(operation)
+                    _ = try? await sync()
+                }
+                throw PilotError.reauthenticate
+            }
+
+            let encrypted: ConditionalItemEditChange
+            do {
+                encrypted = try NativeSDK.encryptEdit(.folder(folderID), snapshot: base, key: active.key)
+            } catch {
+                failed.append(BulkMoveFailure(id: key, code: "encrypt_failed"))
+                continue
+            }
+
+            if base.isConditional {
+                let request = ConditionalItemEditRequest(
+                    revision: base.revision,
+                    encryptedByKeyId: base.keyID,
+                    change: encrypted,
+                    operation: nil
+                )
+                let response = try? await transport.send(.patchItemEdit(id, request), token: token, allowItemEdit: true)
+                try checked(operation)
+                switch response?.1 {
+                case 401:
+                    if !movedIDs.isEmpty && revision == operation {
+                        finish(operation)
+                        _ = try? await sync()
+                    }
+                    throw PilotError.reauthenticate
+                case 409, 428:
+                    failed.append(BulkMoveFailure(id: key, code: "revision_conflict"))
+                    continue
+                case 404, 405, 501:
+                    failed.append(BulkMoveFailure(id: key, code: "edit_unsupported"))
+                    continue
+                case 400, 422:
+                    failed.append(BulkMoveFailure(id: key, code: "create_rejected"))
+                    continue
+                default:
+                    break
+                }
+                func confirms(_ snapshot: ConditionalItemSnapshot) -> Bool {
+                    guard snapshot.revision != base.revision, snapshot.keyID == base.keyID,
+                          let cipher = try? snapshot.record() else { return false }
+                    return encrypted.matches(cipher)
+                }
+                let receipt = response.flatMap { data, status in
+                    status == 200 ? try? ConditionalItemSnapshot(data, for: id) : nil
+                }
+                if receipt.map(confirms) != true {
+                    let resolved = try? await readItemEdit(id, using: transport, token: token)
+                    try checked(operation)
+                    guard resolved.map(confirms) == true else {
+                        failed.append(BulkMoveFailure(id: key, code: "edit_uncertain"))
+                        continue
+                    }
+                }
+                movedIDs.append(key)
+            } else {
+                var updatedRecord: [String: Any]
+                do {
+                    updatedRecord = encrypted.applying(to: try base.record())
+                    Self.prepareStandardCipherPayload(&updatedRecord,
+                                                      encryptedFor: stored.snapshot.account.id,
+                                                      encryptedByKeyID: base.keyID)
+                } catch {
+                    failed.append(BulkMoveFailure(id: key, code: "invalid_item"))
+                    continue
+                }
+                let body: Data
+                do {
+                    body = try JSONSerialization.data(withJSONObject: updatedRecord, options: .sortedKeys)
+                } catch {
+                    failed.append(BulkMoveFailure(id: key, code: "invalid_item"))
+                    continue
+                }
+                let status: Int
+                do {
+                    (_, status) = try await transport.send(.putStandardCipher(id, body), token: token, allowItemEdit: true)
+                } catch {
+                    failed.append(BulkMoveFailure(id: key, code: "network"))
+                    continue
+                }
+                try checked(operation)
+                if let error = Self.standardCipherPutError(forStatus: status) {
+                    if error == .reauthenticate {
+                        if !movedIDs.isEmpty && revision == operation {
+                            finish(operation)
+                            _ = try? await sync()
+                        }
+                        throw PilotError.reauthenticate
+                    }
+                    let code: String
+                    switch error {
+                    case .editConflict: code = "revision_conflict"
+                    case .createRejected: code = "create_rejected"
+                    default: code = error.rawValue
+                    }
+                    failed.append(BulkMoveFailure(id: key, code: code))
+                    continue
+                }
+                movedIDs.append(key)
+            }
+        }
+
+        let result = BulkMoveResult(
+            ok: failed.isEmpty,
+            movedCount: movedIDs.count,
+            skippedCount: skippedIDs.count,
+            failedCount: failed.count,
+            movedIDs: movedIDs,
+            skippedIDs: skippedIDs,
+            failed: failed
+        )
+        finish(operation)
+        if result.movedCount > 0 {
+            do {
+                let synced = try await sync()
+                _ok = true
+                return BulkMoveOutcome(result: result, presentation: synced)
+            } catch PilotError.reauthenticate {
+                throw PilotError.reauthenticate
+            } catch {
+                try checked(operation)
+                _ok = true
+                return BulkMoveOutcome(result: result, presentation: try presentation(), needsSync: true)
+            }
+        }
+        _ok = true
+        return BulkMoveOutcome(result: result, presentation: try presentation())
         #else
         throw PilotError.editUnsupported
         #endif

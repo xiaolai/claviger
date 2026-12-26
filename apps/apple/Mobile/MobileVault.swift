@@ -919,6 +919,25 @@ private final class MobileSession {
         vault = updated
         scheduleCredentialIndexing(for: updated)
     }
+
+    func bulkMoveFolder(_ ids: [UUID], to folderID: UUID?, passwordProof: String? = nil) async throws -> BulkMoveResult {
+        guard !pending, vault?.stale == false else { throw PilotError.unavailable }
+        pending = true
+        alert = nil
+        let version = generation
+        defer { if version == generation { pending = false } }
+        let outcome = try await core.bulkMoveFolder(ids, to: folderID, passwordProof: passwordProof)
+        guard version == generation, !Task.isCancelled else { throw PilotError.locked }
+        vault = outcome.presentation
+        scheduleCredentialIndexing(for: outcome.presentation)
+        let message = BulkMoveFeedback.message(for: outcome.result)
+        if outcome.needsSync {
+            alert = PilotError.editSavedNeedsSync.localizedDescription
+        } else {
+            alert = message
+        }
+        return outcome.result
+    }
     #endif
 
     func showCode(for item: ItemSummary, proof: String? = nil) async throws -> (code: ItemCode, lease: UUID)? {
@@ -1584,6 +1603,14 @@ private struct MobileVault: View {
     @State private var sheet: VaultSheet?
     @State private var confirmCloseCheck = false
     @State private var confirmResetHistory = false
+    @State private var editMode: EditMode = .inactive
+    @State private var selectedItemIDs: Set<UUID> = []
+    @State private var showsBulkMoveSheet = false
+    @State private var dropTargetedFolderID: UUID?
+    @State private var bulkRepromptTarget: MobileBulkRepromptTarget?
+    @State private var bulkRepromptPassword = ""
+    @State private var bulkRepromptError: String?
+    @State private var bulkRepromptSubmitting = false
     #endif
 
     var body: some View {
@@ -1594,6 +1621,52 @@ private struct MobileVault: View {
                 case .lifecycle: MobileLifecycleSheet(model: model)
                 case .create: MobileCreateSheet(model: model, initialOTPAuth: model.pendingOTPAuthPayload)
                 }
+            }
+            .sheet(isPresented: $showsBulkMoveSheet) {
+                MobileBulkMoveFolderSheet(
+                    items: selectedBulkItems,
+                    folders: model.vault?.folders ?? [],
+                    onSelect: { folderID in
+                        showsBulkMoveSheet = false
+                        requestMobileBulkMove(items: selectedBulkItems, to: folderID)
+                    }
+                )
+            }
+            .sheet(item: $bulkRepromptTarget) { target in
+                MobileBulkRepromptSheet(
+                    count: target.ids.count,
+                    isRemove: target.folderID == nil,
+                    password: $bulkRepromptPassword,
+                    errorText: bulkRepromptError,
+                    submitting: bulkRepromptSubmitting,
+                    onCancel: {
+                        bulkRepromptTarget = nil
+                        bulkRepromptPassword = ""
+                        bulkRepromptError = nil
+                        bulkRepromptSubmitting = false
+                    },
+                    onConfirm: {
+                        let entered = bulkRepromptPassword
+                        guard !entered.isEmpty, !bulkRepromptSubmitting else { return }
+                        bulkRepromptSubmitting = true
+                        bulkRepromptError = nil
+                        Task { @MainActor in
+                            defer { bulkRepromptSubmitting = false }
+                            do {
+                                _ = try await model.bulkMoveFolder(target.ids, to: target.folderID, passwordProof: entered)
+                                bulkRepromptTarget = nil
+                                bulkRepromptPassword = ""
+                                bulkRepromptError = nil
+                                selectedItemIDs = []
+                                editMode = .inactive
+                            } catch PilotError.wrongPassword {
+                                bulkRepromptError = PilotError.wrongPassword.errorDescription
+                            } catch {
+                                bulkRepromptError = (error as? PilotError)?.errorDescription ?? L10n("common.generic_error")
+                            }
+                        }
+                    }
+                )
             }
             .onChange(of: selectedItemIsVisible) {
                 if !selectedItemIsVisible { path = [] }
@@ -1664,6 +1737,79 @@ private struct MobileVault: View {
         sheet = nil
         confirmCloseCheck = false
         confirmResetHistory = false
+        editMode = .inactive
+        selectedItemIDs = []
+        showsBulkMoveSheet = false
+        dropTargetedFolderID = nil
+        bulkRepromptTarget = nil
+        bulkRepromptPassword = ""
+        bulkRepromptError = nil
+        bulkRepromptSubmitting = false
+    }
+
+    private var selectedBulkItems: [ItemSummary] {
+        guard !selectedItemIDs.isEmpty else { return [] }
+        return filteredItems.filter { selectedItemIDs.contains($0.id) }
+    }
+
+    private func mobileDragRefs(for item: ItemSummary) -> [WorkspaceItemRef] {
+        if editMode.isEditing, selectedItemIDs.contains(item.id), selectedItemIDs.count > 1 {
+            return selectedBulkItems.map { WorkspaceItemRef(vaultID: nil, itemID: $0.id) }
+        }
+        return [WorkspaceItemRef(vaultID: nil, itemID: item.id)]
+    }
+
+    private func handleMobileFolderDrop(tokens: [String], folderID: UUID) -> Bool {
+        guard let vault = model.vault, !vault.stale else { return false }
+        var ids: [UUID] = []
+        var seen = Set<UUID>()
+        for token in tokens {
+            guard let refs = BulkItemDragRegistry.shared.consume(token) else { continue }
+            for ref in refs where ref.vaultID == nil && seen.insert(ref.itemID).inserted {
+                ids.append(ref.itemID)
+            }
+        }
+        guard !ids.isEmpty else { return false }
+        let byID = Dictionary(vault.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let items = ids.compactMap { byID[$0] }
+        let eval = BulkMoveSelectionPolicy.evaluate(
+            selectedItems: items,
+            availableFolders: vault.folders,
+            isVaultStale: vault.stale
+        )
+        guard eval.canMoveToFolder else { return false }
+        requestMobileBulkMove(items: items, to: folderID)
+        return true
+    }
+
+    private func requestMobileBulkMove(items: [ItemSummary], to folderID: UUID?) {
+        guard let vault = model.vault, !vault.stale else { return }
+        let eval = BulkMoveSelectionPolicy.evaluate(
+            selectedItems: items,
+            availableFolders: vault.folders,
+            isVaultStale: vault.stale
+        )
+        let willMove = eval.movableItems.filter { $0.folderID != folderID }
+        guard !willMove.isEmpty else { return }
+        if willMove.contains(where: \.reprompt) {
+            bulkRepromptPassword = ""
+            bulkRepromptError = nil
+            bulkRepromptSubmitting = false
+            bulkRepromptTarget = MobileBulkRepromptTarget(
+                ids: willMove.map(\.id),
+                folderID: folderID
+            )
+            return
+        }
+        Task { @MainActor in
+            do {
+                _ = try await model.bulkMoveFolder(willMove.map(\.id), to: folderID)
+                selectedItemIDs = []
+                editMode = .inactive
+            } catch {
+                model.alert = (error as? PilotError)?.errorDescription ?? L10n("common.generic_error")
+            }
+        }
     }
     #endif
 
@@ -1834,7 +1980,7 @@ private struct MobileVault: View {
         }
         .fileImporter(
             isPresented: $pickingEmptyVaultImportFile,
-            allowedContentTypes: [.data, .json, .commaSeparatedText, .zip],
+            allowedContentTypes: mobileImportAllowedContentTypes,
             allowsMultipleSelection: false
         ) { result in
             switch result {
@@ -1970,6 +2116,14 @@ private struct MobileVault: View {
                             .privacySensitive()
                     }
                     .toolbar { vaultToolbar(isCompact: true, supportsDeskDisplay: supportsDeskDisplay) }
+                    #if CLAVIGER_WRITE_BUILD
+                    .environment(\.editMode, $editMode)
+                    .onChange(of: editMode) { _, newMode in
+                        if !newMode.isEditing && !selectedItemIDs.isEmpty {
+                            selectedItemIDs = []
+                        }
+                    }
+                    #endif
             }
             .tabItem { Label(L10n("nav.vault"), systemImage: "shield.fill") }
             .tag(CompactTab.vault)
@@ -2002,6 +2156,14 @@ private struct MobileVault: View {
                 .privacySensitive()
                 .navigationTitle("Claviger")
                 .toolbar { vaultToolbar(isCompact: false, supportsDeskDisplay: supportsDeskDisplay) }
+                #if CLAVIGER_WRITE_BUILD
+                .environment(\.editMode, $editMode)
+                .onChange(of: editMode) { _, newMode in
+                    if !newMode.isEditing && !selectedItemIDs.isEmpty {
+                        selectedItemIDs = []
+                    }
+                }
+                #endif
                 .padding(.trailing, halfGutter)
                 .navigationSplitViewColumnWidth(min: FoldableLayout.bookLeftMinWidth, ideal: split.leftPaneWidth)
         } detail: {
@@ -2026,7 +2188,7 @@ private struct MobileVault: View {
                 if let folders = model.vault?.folders, !folders.isEmpty {
                     Section(L10n("nav.folders")) {
                         ForEach(folders) { folder in
-                            Button(folder.name, systemImage: "folder") { folderScope = .folder(folder.id) }
+                            mobileSidebarFolderRow(folder)
                         }
                     }
                 }
@@ -2045,12 +2207,49 @@ private struct MobileVault: View {
                 .privacySensitive()
                 .navigationTitle("Claviger")
                 .toolbar { vaultToolbar(isCompact: false, supportsDeskDisplay: supportsDeskDisplay) }
+                #if CLAVIGER_WRITE_BUILD
+                .environment(\.editMode, $editMode)
+                .onChange(of: editMode) { _, newMode in
+                    if !newMode.isEditing && !selectedItemIDs.isEmpty {
+                        selectedItemIDs = []
+                    }
+                }
+                #endif
         } detail: {
             NavigationStack {
                 inspectorDetail
             }
         }
         .navigationSplitViewStyle(.balanced)
+    }
+
+    @ViewBuilder
+    private func mobileSidebarFolderRow(_ folder: VaultFolder) -> some View {
+        #if CLAVIGER_WRITE_BUILD
+        let isDropTarget = dropTargetedFolderID == folder.id
+        Button(folder.name, systemImage: "folder") { folderScope = .folder(folder.id) }
+            .padding(.vertical, MobileMetrics.Spacing.xxs)
+            .padding(.horizontal, MobileMetrics.Spacing.xs)
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: MobileMetrics.Radius.subtle, style: .continuous)
+                    .fill(isDropTarget ? Color.accentColor.opacity(MobileMetrics.Opacity.selectedRow) : Color.clear)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MobileMetrics.Radius.subtle, style: .continuous)
+                            .stroke(isDropTarget ? Color.accentColor : Color.clear, lineWidth: MobileMetrics.Stroke.hairline)
+                    )
+            )
+            .dropDestination(for: String.self) { tokens, _ in
+                handleMobileFolderDrop(tokens: tokens, folderID: folder.id)
+            } isTargeted: { targeted in
+                if targeted {
+                    dropTargetedFolderID = folder.id
+                } else if dropTargetedFolderID == folder.id {
+                    dropTargetedFolderID = nil
+                }
+            }
+        #else
+        Button(folder.name, systemImage: "folder") { folderScope = .folder(folder.id) }
+        #endif
     }
 
     @ViewBuilder
@@ -2069,136 +2268,24 @@ private struct MobileVault: View {
     private func vaultListContent(useNavigationLinks: Bool, isCompact: Bool) -> some View {
         if let vault = model.vault {
             let items = filteredItems
-            List {
-                #if CLAVIGER_WRITE_BUILD
-                creationStatus
-                #endif
-                if query.isEmpty {
-                    setupChecklistSection(isCompact: isCompact)
-                    Section {
-                        Button {
-                            if isCompact { selectedTab = .health }
-                            else { showsHealth = true }
-                        } label: {
-                            HStack(spacing: MobileMetrics.Spacing.md) {
-                                Image(systemName: "checkmark.shield.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(.green)
-                                VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
-                                    Text(L10n("nav.vault_health"))
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Text(L10n("vault.health.banner_subtitle"))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                        .accessibilityIdentifier("VaultHealth")
-                    }
-                }
-                Section {
-                    if items.isEmpty {
-                        let isTrulyEmptyVault = vault.items.isEmpty
-                            && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            && !favoritesOnly
-                            && itemKind == nil
-                            && folderScope == .all
-                            && collectionID == nil
-                        if isTrulyEmptyVault {
-                            ContentUnavailableView {
-                                Label(L10n("vault.empty.no_items"), systemImage: "lock.square.stack")
-                            } description: {
-                                VStack(spacing: MobileMetrics.Spacing.xs) {
-                                    Text(L10n("import.subtitle.supported"))
-                                    if let status = emptyVaultImportStatus {
-                                        Text(status)
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            } actions: {
-                                VStack(spacing: MobileMetrics.Spacing.item) {
-                                    Button {
-                                        emptyVaultImportStatus = nil
-                                        pickingEmptyVaultImportFile = true
-                                    } label: {
-                                        Label(L10n("import.title"), systemImage: "square.and.arrow.down")
-                                            .frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(model.pending)
-                                    .accessibilityIdentifier("MobileEmptyVaultImportButton")
-
-                                    #if CLAVIGER_WRITE_BUILD
-                                    Button {
-                                        sheet = .create
-                                    } label: {
-                                        Label(L10n("item.action.new"), systemImage: "plus")
-                                            .frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .disabled(model.pending)
-                                    .accessibilityIdentifier("MobileEmptyVaultNewItemButton")
-                                    #endif
-                                }
-                                .frame(maxWidth: MobileMetrics.Control.emptyVaultActionMaxWidth)
-                            }
-                            .listRowBackground(Color.clear)
-                        } else {
-                            ContentUnavailableView(
-                                L10n("vault.empty.no_matching_items"),
-                                systemImage: "magnifyingglass",
-                                description: Text(L10n("vault.empty.adjust_filters"))
-                            )
-                            .listRowBackground(Color.clear)
-                        }
-                    } else {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                            if useNavigationLinks {
-                                NavigationLink(value: item) {
-                                    vaultItemRow(item)
-                                }
-                                .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    trailingSwipeActions(for: item)
-                                }
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    leadingSwipeActions(for: item)
-                                }
-                                .contextMenu { itemContextMenu(for: item) }
-                            } else {
-                                let isSelected = selectedItem?.id == item.id
-                                Button {
-                                    selectedItem = item
-                                } label: {
-                                    vaultItemRow(item)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
-                                .listRowBackground(
-                                    isSelected
-                                        ? Color.accentColor.opacity(MobileMetrics.Opacity.selectedRow)
-                                        : Color(uiColor: .secondarySystemGroupedBackground)
-                                )
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    trailingSwipeActions(for: item)
-                                }
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    leadingSwipeActions(for: item)
-                                }
-                                .contextMenu { itemContextMenu(for: item) }
-                            }
-                        }
+            #if CLAVIGER_WRITE_BUILD
+            let listView = List(selection: $selectedItemIDs) {
+                vaultListSections(vault: vault, items: items, useNavigationLinks: useNavigationLinks, isCompact: isCompact)
+            }
+            .onChange(of: items.map(\.id)) { _, visible in
+                if !selectedItemIDs.isEmpty {
+                    let pruned = selectedItemIDs.intersection(visible)
+                    if pruned != selectedItemIDs {
+                        selectedItemIDs = pruned
                     }
                 }
             }
+            #else
+            let listView = List {
+                vaultListSections(vault: vault, items: items, useNavigationLinks: useNavigationLinks, isCompact: isCompact)
+            }
+            #endif
+            listView
             .listStyle(.insetGrouped)
             .refreshable { await model.sync() }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L10n("vault.search.placeholder_ios"))
@@ -2206,29 +2293,269 @@ private struct MobileVault: View {
                 filterChipStrip(vault: vault)
             }
             .disabled(model.pending)
-            .safeAreaInset(edge: .bottom) {
-                if let alert = model.alert {
-                    Text(alert).font(.footnote).padding(MobileMetrics.Spacing.sm).frame(maxWidth: .infinity)
-                        .background {
-                            if reduceTransparency {
-                                Color(uiColor: .secondarySystemBackground)
-                            } else {
-                                Rectangle().fill(.regularMaterial)
+            .safeAreaInset(edge: .bottom, spacing: MobileMetrics.Spacing.none) {
+                VStack(spacing: MobileMetrics.Spacing.none) {
+                    #if CLAVIGER_WRITE_BUILD
+                    if editMode.isEditing && !vault.stale {
+                        bulkSelectionBottomBar(items: items)
+                    }
+                    #endif
+                    if let alert = model.alert {
+                        Text(alert).font(.footnote).padding(MobileMetrics.Spacing.sm).frame(maxWidth: .infinity)
+                            .background {
+                                if reduceTransparency {
+                                    Color(uiColor: .secondarySystemBackground).ignoresSafeArea(edges: .bottom)
+                                } else {
+                                    Rectangle().fill(.regularMaterial).ignoresSafeArea(edges: .bottom)
+                                }
                             }
-                        }
-                } else if vault.stale {
-                    Text(L10n("vault.status.offline_snapshot")).font(.footnote).padding(MobileMetrics.Spacing.sm).frame(maxWidth: .infinity)
-                        .background {
-                            if reduceTransparency {
-                                Color(uiColor: .secondarySystemBackground)
-                            } else {
-                                Rectangle().fill(.regularMaterial)
+                    } else if vault.stale {
+                        Text(L10n("vault.status.offline_snapshot")).font(.footnote).padding(MobileMetrics.Spacing.sm).frame(maxWidth: .infinity)
+                            .background {
+                                if reduceTransparency {
+                                    Color(uiColor: .secondarySystemBackground).ignoresSafeArea(edges: .bottom)
+                                } else {
+                                    Rectangle().fill(.regularMaterial).ignoresSafeArea(edges: .bottom)
+                                }
                             }
-                        }
+                    }
                 }
             }
         }
     }
+
+    @ViewBuilder
+    private func vaultListSections(
+        vault: VaultPresentation,
+        items: [ItemSummary],
+        useNavigationLinks: Bool,
+        isCompact: Bool
+    ) -> some View {
+        #if CLAVIGER_WRITE_BUILD
+        creationStatus
+        #endif
+        if query.isEmpty {
+            setupChecklistSection(isCompact: isCompact)
+            Section {
+                Button {
+                    if isCompact { selectedTab = .health }
+                    else { showsHealth = true }
+                } label: {
+                    HStack(spacing: MobileMetrics.Spacing.md) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .font(.title3)
+                            .foregroundStyle(.green)
+                        VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
+                            Text(L10n("nav.vault_health"))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(L10n("vault.health.banner_subtitle"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .accessibilityIdentifier("VaultHealth")
+            }
+        }
+        Section {
+            if items.isEmpty {
+                let isTrulyEmptyVault = vault.items.isEmpty
+                    && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && !favoritesOnly
+                    && itemKind == nil
+                    && folderScope == .all
+                    && collectionID == nil
+                if isTrulyEmptyVault {
+                    ContentUnavailableView {
+                        Label(L10n("vault.empty.no_items"), systemImage: "lock.square.stack")
+                    } description: {
+                        VStack(spacing: MobileMetrics.Spacing.xs) {
+                            Text(L10n("import.subtitle.supported"))
+                            if let status = emptyVaultImportStatus {
+                                Text(status)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } actions: {
+                        VStack(spacing: MobileMetrics.Spacing.item) {
+                            Button {
+                                emptyVaultImportStatus = nil
+                                pickingEmptyVaultImportFile = true
+                            } label: {
+                                Label(L10n("import.title"), systemImage: "square.and.arrow.down")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(model.pending)
+                            .accessibilityIdentifier("MobileEmptyVaultImportButton")
+
+                            #if CLAVIGER_WRITE_BUILD
+                            Button {
+                                sheet = .create
+                            } label: {
+                                Label(L10n("item.action.new"), systemImage: "plus")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(model.pending)
+                            .accessibilityIdentifier("MobileEmptyVaultNewItemButton")
+                            #endif
+                        }
+                        .frame(maxWidth: MobileMetrics.Control.emptyVaultActionMaxWidth)
+                    }
+                    .listRowBackground(Color.clear)
+                } else {
+                    ContentUnavailableView(
+                        L10n("vault.empty.no_matching_items"),
+                        systemImage: "magnifyingglass",
+                        description: Text(L10n("vault.empty.adjust_filters"))
+                    )
+                    .listRowBackground(Color.clear)
+                }
+            } else {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    #if CLAVIGER_WRITE_BUILD
+                    if editMode.isEditing {
+                        vaultItemRow(item)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .tag(item.id)
+                            .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                    } else if useNavigationLinks {
+                        NavigationLink(value: item) {
+                            vaultItemRow(item)
+                        }
+                        .tag(item.id)
+                        .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            trailingSwipeActions(for: item)
+                        }
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            leadingSwipeActions(for: item)
+                        }
+                        .contextMenu { itemContextMenu(for: item) }
+                    } else {
+                        let isSelected = selectedItem?.id == item.id
+                        Button {
+                            selectedItem = item
+                        } label: {
+                            vaultItemRow(item)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .tag(item.id)
+                        .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                        .listRowBackground(
+                            isSelected
+                                ? Color.accentColor.opacity(MobileMetrics.Opacity.selectedRow)
+                                : Color(uiColor: .secondarySystemGroupedBackground)
+                        )
+                        .draggable(BulkItemDragRegistry.shared.register(mobileDragRefs(for: item)))
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            trailingSwipeActions(for: item)
+                        }
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            leadingSwipeActions(for: item)
+                        }
+                        .contextMenu { itemContextMenu(for: item) }
+                    }
+                    #else
+                    if useNavigationLinks {
+                        NavigationLink(value: item) {
+                            vaultItemRow(item)
+                        }
+                        .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            trailingSwipeActions(for: item)
+                        }
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            leadingSwipeActions(for: item)
+                        }
+                        .contextMenu { itemContextMenu(for: item) }
+                    } else {
+                        let isSelected = selectedItem?.id == item.id
+                        Button {
+                            selectedItem = item
+                        } label: {
+                            vaultItemRow(item)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(index == 0 ? "vault-first-item" : "vault-item-\(item.id.uuidString)")
+                        .listRowBackground(
+                            isSelected
+                                ? Color.accentColor.opacity(MobileMetrics.Opacity.selectedRow)
+                                : Color(uiColor: .secondarySystemGroupedBackground)
+                        )
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            trailingSwipeActions(for: item)
+                        }
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            leadingSwipeActions(for: item)
+                        }
+                        .contextMenu { itemContextMenu(for: item) }
+                    }
+                    #endif
+                }
+            }
+        }
+    }
+
+    #if CLAVIGER_WRITE_BUILD
+    private func bulkSelectionBottomBar(items: [ItemSummary]) -> some View {
+        let selected = items.filter { selectedItemIDs.contains($0.id) }
+        let allSelected = !items.isEmpty && selected.count == items.count
+        return VStack(spacing: MobileMetrics.Spacing.none) {
+            Divider()
+            HStack(spacing: MobileMetrics.Spacing.sm) {
+                VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
+                    Text(L10n("bulk.selected_count_fmt", selected.count))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    Button(allSelected ? L10n("bulk.clear_selection") : L10n("bulk.select_all")) {
+                        if allSelected {
+                            selectedItemIDs = []
+                        } else {
+                            selectedItemIDs = Set(items.map(\.id))
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .frame(minHeight: MobileMetrics.Touch.minTarget)
+                    .contentShape(Rectangle())
+                    .accessibilityIdentifier("MobileBulkSelectAllToggle")
+                }
+                Spacer(minLength: MobileMetrics.Spacing.xs)
+                Button {
+                    showsBulkMoveSheet = true
+                } label: {
+                    Label(L10n("bulk.move_to_folder"), systemImage: "folder")
+                        .frame(minHeight: MobileMetrics.Touch.minTarget)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(selected.isEmpty || model.pending)
+                .accessibilityIdentifier("MobileBulkMoveToFolderButton")
+            }
+            .padding(.horizontal, MobileMetrics.Spacing.lg)
+            .padding(.vertical, MobileMetrics.Spacing.sm)
+            .background {
+                if reduceTransparency {
+                    Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom)
+                } else {
+                    Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom)
+                        .overlay(.regularMaterial)
+                }
+            }
+        }
+    }
+    #endif
 
     private func vaultItemRow(_ item: ItemSummary) -> some View {
         HStack(spacing: MobileMetrics.Spacing.md) {
@@ -2339,6 +2666,25 @@ private struct MobileVault: View {
                 Button(item.favorite ? L10n("item.action.remove_favorite") : L10n("item.action.add_favorite"),
                        systemImage: item.favorite ? "star.slash" : "star") {
                     Task { await model.toggleFavorite(for: item) }
+                }
+                Menu {
+                    if let folders = model.vault?.folders, !folders.isEmpty {
+                        ForEach(folders) { folder in
+                            Button(folder.name, systemImage: "folder") {
+                                requestMobileBulkMove(items: [item], to: folder.id)
+                            }
+                        }
+                    } else {
+                        Text(L10n("bulk.no_folders"))
+                    }
+                } label: {
+                    Label(L10n("bulk.move_to_folder"), systemImage: "folder")
+                }
+                .disabled(model.vault?.folders.isEmpty ?? true)
+                if item.folderID != nil {
+                    Button(L10n("bulk.remove_from_folder"), systemImage: "folder.badge.minus") {
+                        requestMobileBulkMove(items: [item], to: nil)
+                    }
                 }
             }
             #endif
@@ -2517,7 +2863,12 @@ private struct MobileVault: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 #if CLAVIGER_WRITE_BUILD
-                if path.isEmpty && model.vault?.itemCreation == .available {
+                if model.vault?.stale == false && !filteredItems.isEmpty && (!isCompact || path.isEmpty) {
+                    EditButton()
+                        .accessibilityIdentifier("MobileBulkSelectToggle")
+                        .disabled(model.pending)
+                }
+                if path.isEmpty && model.vault?.itemCreation == .available && !editMode.isEditing {
                     Button(L10n("item.action.new"), systemImage: "plus") { sheet = .create }
                         .accessibilityIdentifier("CreateItem")
                         .disabled(model.pending)
@@ -3930,7 +4281,7 @@ private struct MobileSettingsSheet: View {
             }
             .fileImporter(
                 isPresented: $pickingImportFile,
-                allowedContentTypes: [.data, .json, .commaSeparatedText, .zip],
+                allowedContentTypes: mobileImportAllowedContentTypes,
                 allowsMultipleSelection: false
             ) { result in
                 switch result {
@@ -7228,3 +7579,123 @@ private struct MobileFixtureAutoFillView: View {
     }
 }
 #endif
+
+private var mobileImportAllowedContentTypes: [UTType] {
+    var types: [UTType] = [.data, .json, .commaSeparatedText, .zip, .folder]
+    if let onePux = UTType(filenameExtension: "1pux") { types.append(onePux) }
+    if let onePif = UTType(filenameExtension: "1pif") { types.append(onePif) }
+    return types
+}
+
+private struct MobileBulkRepromptTarget: Identifiable {
+    let id = UUID()
+    let ids: [UUID]
+    let folderID: UUID?
+}
+
+private struct MobileBulkMoveFolderSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let items: [ItemSummary]
+    let folders: [VaultFolder]
+    let onSelect: (UUID?) -> Void
+
+    private var hasItemsInFolder: Bool {
+        items.contains { $0.collectionIDs.isEmpty && $0.folderID != nil }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if hasItemsInFolder {
+                    Section {
+                        Button {
+                            onSelect(nil)
+                        } label: {
+                            Label(L10n("bulk.remove_from_folder"), systemImage: "folder.badge.minus")
+                                .frame(minHeight: MobileMetrics.Touch.minTarget)
+                        }
+                        .accessibilityIdentifier("MobileBulkRemoveFromFolderRow")
+                    }
+                }
+                Section {
+                    if folders.isEmpty {
+                        ContentUnavailableView(L10n("bulk.no_folders"), systemImage: "folder")
+                    } else {
+                        ForEach(folders) { folder in
+                            Button {
+                                onSelect(folder.id)
+                            } label: {
+                                Label(folder.name, systemImage: "folder")
+                                    .frame(minHeight: MobileMetrics.Touch.minTarget)
+                            }
+                        }
+                    }
+                } header: {
+                    Text(L10n("bulk.selected_count_fmt", items.count))
+                        .monospacedDigit()
+                }
+            }
+            .navigationTitle(L10n("bulk.move_to_folder"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n("common.cancel")) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct MobileBulkRepromptSheet: View {
+    let count: Int
+    let isRemove: Bool
+    @Binding var password: String
+    let errorText: String?
+    let submitting: Bool
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(L10n("item.reprompt.banner"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(L10n("bulk.selected_count_fmt", count))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Section {
+                    SecureField(L10n("auth.enter_master_password"), text: $password)
+                        .disabled(submitting)
+                        .onSubmit {
+                            if !password.isEmpty && !submitting {
+                                onConfirm()
+                            }
+                        }
+                    if let errorText, !errorText.isEmpty {
+                        Text(errorText)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle(isRemove ? L10n("bulk.remove_from_folder") : L10n("bulk.move_to_folder"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n("common.cancel"), action: onCancel)
+                        .disabled(submitting)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isRemove ? L10n("bulk.remove_from_folder") : L10n("bulk.move_to_folder"), action: onConfirm)
+                        .disabled(password.isEmpty || submitting)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}

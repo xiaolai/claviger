@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Recherchez parmi tous les identifiants du coffre.";
 "autofill.status.unlocking_pin" = "Déverrouillage par PIN…";
 "autofill.use_passkey" = "Utiliser la clé d’accès";
+"bulk.clear_selection" = "Effacer la sélection";
+"bulk.cross_vault_blocked" = "Sélectionnez des éléments d’un seul coffre pour les déplacer vers un dossier.";
+"bulk.move_to_folder" = "Déplacer vers un dossier";
+"bulk.moved_partial_fmt" = "%lld éléments déplacés (%lld ignorés, %lld échecs)";
+"bulk.moved_result_fmt" = "%lld éléments déplacés";
+"bulk.no_folders" = "Aucun dossier pour l’instant. Créez d’abord un dossier.";
+"bulk.remove_from_folder" = "Retirer du dossier";
+"bulk.select_all" = "Tout sélectionner";
+"bulk.selected_count_fmt" = "%lld sélectionnés";
 "common.actions" = "Actions";
 "common.add" = "Ajouter";
 "common.all" = "Tous";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "Tous les identifiants importés ont été chiffrés et synchronisés avec votre coffre.";
 "import.complete.title" = "Importation terminée";
 "import.drop.choose" = "Choisir un fichier d’exportation…";
-"import.drop.panel_message" = "Sélectionnez un fichier d’exportation 1Password (.1pux), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) ou Apple Mots de passe (.csv).";
+"import.drop.panel_message" = "Sélectionnez un fichier d’exportation 1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome/Edge/Brave (.csv) ou Apple Mots de passe (.csv).";
 "import.drop.title" = "Déposez un fichier d’exportation ici ou choisissez-en un";
 "import.duplicates_count_fmt" = "Doublons (%lld)";
 "import.failed_fmt" = "Échec de l’importation : %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Total d’éléments";
 "import.subtitle.complete" = "Importation terminée et chiffrée dans votre coffre.";
 "import.subtitle.preview_fmt" = "Aperçu pour %@ — vérifiez avant de valider.";
-"import.subtitle.supported" = "Prend en charge 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV.";
+"import.subtitle.supported" = "Prend en charge 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV.";
 "import.summary" = "Résumé";
 "import.title" = "Importer des données de coffre";
 "import.warning_row_fmt" = "Ligne %lld · %@ : %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "Export JSON invalide : %@";
 "importer.error.no_items" = "Aucun élément importable trouvé dans le fichier sélectionné.";
 "importer.error.too_large_fmt" = "Le fichier sélectionné dépasse la limite d’importation de %lld Mo.";
-"importer.error.unsupported" = "Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.";
+"importer.error.unsupported" = "Format d’importation non reconnu. Choisissez 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.";
 "importer.pin_digits_fmt" = "%lld chiffres";
 "importer.strategy.keep_both" = "Conserver les deux";
 "importer.strategy.skip" = "Ignorer les doublons";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Réglages du générateur de mots de passe";
 "settings.import.button_ios" = "Importer un coffre (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "Importer depuis 1Password, Bitwarden ou CSV…";
-"settings.import.caption" = "Prévisualisez et importez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV avec détection automatique des doublons.";
+"settings.import.caption" = "Prévisualisez et importez 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV avec détection automatique des doublons.";
 "settings.import_export.section" = "Importation et exportation";
 "settings.language.footer_ios" = "S’applique immédiatement à Claviger et à l’extension AutoFill. Vous pouvez aussi modifier la langue dans Réglages iOS.";
 "settings.language.footer_mac" = "S’applique immédiatement à Claviger et à l’extension de remplissage automatique.";

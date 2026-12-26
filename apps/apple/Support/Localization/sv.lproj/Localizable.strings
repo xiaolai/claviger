@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Sök bland alla inloggningar i valvet.";
 "autofill.status.unlocking_pin" = "Låser upp med PIN-kod…";
 "autofill.use_passkey" = "Använd lösenordsnyckel";
+"bulk.clear_selection" = "Rensa markering";
+"bulk.cross_vault_blocked" = "Välj objekt från ett enda valv för att flytta dem till en mapp.";
+"bulk.move_to_folder" = "Flytta till mapp";
+"bulk.moved_partial_fmt" = "%lld objekt flyttades (%lld hoppades över, %lld misslyckades)";
+"bulk.moved_result_fmt" = "%lld objekt flyttades";
+"bulk.no_folders" = "Inga mappar ännu. Skapa en mapp först.";
+"bulk.remove_from_folder" = "Ta bort från mapp";
+"bulk.select_all" = "Markera alla";
+"bulk.selected_count_fmt" = "%lld valda";
 "common.actions" = "Åtgärder";
 "common.add" = "Lägg till";
 "common.all" = "Alla";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "Alla importerade uppgifter har krypterats och synkroniserats med ditt valv.";
 "import.complete.title" = "Importen är klar";
 "import.drop.choose" = "Välj exportfil …";
-"import.drop.panel_message" = "Välj en exportfil från 1Password (.1pux), Bitwarden (.json/.csv), Chrome, Edge eller Brave (.csv) eller Apples app Lösenord (.csv).";
+"import.drop.panel_message" = "Välj en exportfil från 1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome, Edge eller Brave (.csv) eller Apples app Lösenord (.csv).";
 "import.drop.title" = "Släpp en exportfil här eller välj en fil";
 "import.duplicates_count_fmt" = "Dubbletter (%lld)";
 "import.failed_fmt" = "Importen misslyckades: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Totalt antal objekt";
 "import.subtitle.complete" = "Importen är klar. Uppgifterna har krypterats och sparats i ditt valv.";
 "import.subtitle.preview_fmt" = "Provimport för %@. Granska resultatet innan du sparar.";
-"import.subtitle.supported" = "Stöder 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV).";
+"import.subtitle.supported" = "Stöder 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV).";
 "import.summary" = "Sammanfattning";
 "import.title" = "Importera valvdata";
 "import.warning_row_fmt" = "Rad %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "Ogiltig JSON-export: %@";
 "importer.error.no_items" = "Den valda filen innehåller inga valvobjekt som kan importeras.";
 "importer.error.too_large_fmt" = "Den valda filen överskrider säkerhetsgränsen på %lld MB för import.";
-"importer.error.unsupported" = "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).";
+"importer.error.unsupported" = "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).";
 "importer.pin_digits_fmt" = "%lld siffror";
 "importer.strategy.keep_both" = "Behåll båda";
 "importer.strategy.skip" = "Hoppa över dubbletter";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Förval för lösenordsgeneratorn";
 "settings.import.button_ios" = "Importera valv (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "Importera från 1Password, Bitwarden eller CSV…";
-"settings.import.caption" = "Förhandsvisa och importera data från 1Password (.1pux), Bitwarden (JSON eller CSV), Chrome, Edge och Brave (CSV) eller Apples app Lösenord (CSV). Dubbletter upptäcks automatiskt.";
+"settings.import.caption" = "Förhandsvisa och importera data från 1Password (.1pux, .1pif), Bitwarden (JSON eller CSV), Chrome, Edge och Brave (CSV) eller Apples app Lösenord (CSV). Dubbletter upptäcks automatiskt.";
 "settings.import_export.section" = "Import och export";
 "settings.language.footer_ios" = "Gäller direkt i Claviger och Autofyll-tillägget. Du kan även ändra språk för enskilda appar i Inställningar i iOS.";
 "settings.language.footer_mac" = "Gäller direkt i Claviger och Autofyll-tillägget.";

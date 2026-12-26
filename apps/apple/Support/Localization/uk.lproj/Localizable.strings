@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Шукайте серед усіх даних для входу у сховищі.";
 "autofill.status.unlocking_pin" = "Відмикання за допомогою PIN-коду…";
 "autofill.use_passkey" = "Скористатися ключем допуску";
+"bulk.clear_selection" = "Очистити вибір";
+"bulk.cross_vault_blocked" = "Виберіть елементи з одного сховища, щоб перемістити їх до папки.";
+"bulk.move_to_folder" = "Перемістити до папки";
+"bulk.moved_partial_fmt" = "Переміщено елементів: %lld (пропущено: %lld, помилок: %lld)";
+"bulk.moved_result_fmt" = "Переміщено елементів: %lld";
+"bulk.no_folders" = "Папок ще немає. Спочатку створіть папку.";
+"bulk.remove_from_folder" = "Прибрати з папки";
+"bulk.select_all" = "Вибрати все";
+"bulk.selected_count_fmt" = "Вибрано: %lld";
 "common.actions" = "Дії";
 "common.add" = "Додати";
 "common.all" = "Усі";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "Усі імпортовані облікові дані зашифровано й синхронізовано зі сховищем.";
 "import.complete.title" = "Імпорт завершено";
 "import.drop.choose" = "Вибрати файл експорту…";
-"import.drop.panel_message" = "Виберіть файл експорту з 1Password (.1pux), Bitwarden (.json/.csv), Chrome, Edge або Brave (.csv) чи програми «Паролі» від Apple (.csv).";
+"import.drop.panel_message" = "Виберіть файл експорту з 1Password (.1pux, .1pif), Bitwarden (.json/.csv), Chrome, Edge або Brave (.csv) чи програми «Паролі» від Apple (.csv).";
 "import.drop.title" = "Перетягніть сюди файл експорту або виберіть його";
 "import.duplicates_count_fmt" = "Дублікати (%lld)";
 "import.failed_fmt" = "Не вдалося імпортувати: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Усього записів";
 "import.subtitle.complete" = "Імпорт завершено. Дані зашифровано й збережено у сховищі.";
 "import.subtitle.preview_fmt" = "Попередній перегляд імпорту з джерела «%@». Перевірте дані перед імпортом.";
-"import.subtitle.supported" = "Підтримуються файли експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV).";
+"import.subtitle.supported" = "Підтримуються файли експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV).";
 "import.summary" = "Підсумок";
 "import.title" = "Імпорт даних сховища";
 "import.warning_row_fmt" = "Рядок %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "Неприпустимий файл експорту JSON: %@";
 "importer.error.no_items" = "У вибраному файлі немає записів сховища, які можна імпортувати.";
 "importer.error.too_large_fmt" = "Розмір вибраного файлу перевищує допустиму для імпорту межу в %lld МБ.";
-"importer.error.unsupported" = "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).";
+"importer.error.unsupported" = "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).";
 "importer.pin_digits_fmt" = "Цифр: %lld";
 "importer.strategy.keep_both" = "Зберегти обидва";
 "importer.strategy.skip" = "Пропустити дублікати";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Типові параметри генератора паролів";
 "settings.import.button_ios" = "Імпортувати сховище (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "Імпортувати з 1Password, Bitwarden або CSV…";
-"settings.import.caption" = "Переглядайте й імпортуйте дані з 1Password (.1pux), Bitwarden (JSON або CSV), Chrome, Edge, Brave або програми «Паролі» від Apple (CSV). Дублікати виявляються автоматично.";
+"settings.import.caption" = "Переглядайте й імпортуйте дані з 1Password (.1pux, .1pif), Bitwarden (JSON або CSV), Chrome, Edge, Brave або програми «Паролі» від Apple (CSV). Дублікати виявляються автоматично.";
 "settings.import_export.section" = "Імпорт і експорт";
 "settings.language.footer_ios" = "Зміна одразу застосовується в Claviger і розширенні автозаповнення. Мову окремої програми також можна змінити в Параметрах iOS.";
 "settings.language.footer_mac" = "Зміна одразу застосовується в Claviger і розширенні автозаповнення.";

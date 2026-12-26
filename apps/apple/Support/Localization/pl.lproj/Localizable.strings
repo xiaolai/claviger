@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "Przeszukaj wszystkie dane logowania w sejfie.";
 "autofill.status.unlocking_pin" = "Odblokowywanie za pomocą kodu PIN…";
 "autofill.use_passkey" = "Użyj klucza dostępu";
+"bulk.clear_selection" = "Wyczyść zaznaczenie";
+"bulk.cross_vault_blocked" = "Zaznacz elementy z jednego sejfu, aby przenieść je do folderu.";
+"bulk.move_to_folder" = "Przenieś do folderu";
+"bulk.moved_partial_fmt" = "Przeniesiono %lld elementów (%lld pominięto, %lld niepowodzeń)";
+"bulk.moved_result_fmt" = "Przeniesiono %lld elementów";
+"bulk.no_folders" = "Brak folderów. Najpierw utwórz folder.";
+"bulk.remove_from_folder" = "Usuń z folderu";
+"bulk.select_all" = "Zaznacz wszystko";
+"bulk.selected_count_fmt" = "Zaznaczono: %lld";
 "common.actions" = "Czynności";
 "common.add" = "Dodaj";
 "common.all" = "Wszystkie";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "Wszystkie zaimportowane dane logowania zostały zaszyfrowane i zsynchronizowane z sejfem.";
 "import.complete.title" = "Import zakończony";
 "import.drop.choose" = "Wybierz plik eksportu…";
-"import.drop.panel_message" = "Wybierz plik wyeksportowany z 1Password (.1pux), Bitwarden (.json lub .csv), Chrome, Edge lub Brave (.csv) albo z aplikacji Hasła Apple (.csv).";
+"import.drop.panel_message" = "Wybierz plik wyeksportowany z 1Password (.1pux, .1pif), Bitwarden (.json lub .csv), Chrome, Edge lub Brave (.csv) albo z aplikacji Hasła Apple (.csv).";
 "import.drop.title" = "Przeciągnij tutaj plik eksportu lub wybierz go ręcznie";
 "import.duplicates_count_fmt" = "Duplikaty (%lld)";
 "import.failed_fmt" = "Import nie powiódł się: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "Łączna liczba rzeczy";
 "import.subtitle.complete" = "Import zakończony. Dane zostały zaszyfrowane i zapisane w sejfie.";
 "import.subtitle.preview_fmt" = "Próbny import pliku %@. Przejrzyj wyniki przed zatwierdzeniem.";
-"import.subtitle.supported" = "Obsługiwane formaty: 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV).";
+"import.subtitle.supported" = "Obsługiwane formaty: 1Password (.1pux, .1pif), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV).";
 "import.summary" = "Podsumowanie";
 "import.title" = "Importuj dane do sejfu";
 "import.warning_row_fmt" = "Wiersz %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "Nieprawidłowy plik eksportu JSON: %@";
 "importer.error.no_items" = "Wybrany plik nie zawiera żadnych rzeczy, które można zaimportować do sejfu.";
 "importer.error.too_large_fmt" = "Wybrany plik przekracza limit rozmiaru importu wynoszący %lld MB.";
-"importer.error.unsupported" = "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV).";
+"importer.error.unsupported" = "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux, .1pif), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV).";
 "importer.pin_digits_fmt" = "Liczba cyfr: %lld";
 "importer.strategy.keep_both" = "Zachowaj obie wersje";
 "importer.strategy.skip" = "Pomiń duplikaty";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "Domyślne ustawienia generatora haseł";
 "settings.import.button_ios" = "Importuj sejf (1Password, Bitwarden, CSV)…";
 "settings.import.button_mac" = "Importuj z 1Password, Bitwarden lub pliku CSV…";
-"settings.import.caption" = "Wyświetl podgląd i zaimportuj dane z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge, Brave lub aplikacji Hasła Apple (CSV). Powielone elementy są wykrywane automatycznie.";
+"settings.import.caption" = "Wyświetl podgląd i zaimportuj dane z 1Password (.1pux, .1pif), Bitwarden (JSON lub CSV), Chrome, Edge, Brave lub aplikacji Hasła Apple (CSV). Powielone elementy są wykrywane automatycznie.";
 "settings.import_export.section" = "Import i eksport";
 "settings.language.footer_ios" = "Zmiana obowiązuje od razu w Claviger i rozszerzeniu do automatycznego wypełniania. Język aplikacji możesz też zmienić w Ustawieniach iOS.";
 "settings.language.footer_mac" = "Zmiana obowiązuje od razu w Claviger i rozszerzeniu do automatycznego wypełniania.";

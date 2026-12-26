@@ -180,4 +180,40 @@ struct ClavigerL10nTests {
         #expect(missingStrings.isEmpty, "Missing L10n keys in en.lproj/Localizable.strings: \(missingStrings)")
         #expect(missingPlurals.isEmpty, "Missing L10nPlural keys in en.lproj/Localizable.stringsdict: \(missingPlurals)")
     }
+
+    @Test func allTwentyTwoLocalesInclude1PIFAndBulkMoveKeys() {
+        let onePifKeys = [
+            "import.subtitle.supported",
+            "import.drop.panel_message",
+            "importer.error.unsupported",
+            "settings.import.caption",
+        ]
+        let bulkKeys = [
+            "bulk.clear_selection",
+            "bulk.cross_vault_blocked",
+            "bulk.move_to_folder",
+            "bulk.no_folders",
+            "bulk.remove_from_folder",
+            "bulk.select_all",
+        ]
+        for lang in ClavigerLanguage.supportedLocales {
+            for key in onePifKeys {
+                let value = ClavigerL10n.string(key, language: lang)
+                #expect(value != key, "Unresolved \(key) for \(lang.rawValue)")
+                #expect(value.contains(".1pif"), "Missing .1pif in \(key) for \(lang.rawValue): \(value)")
+            }
+            for key in bulkKeys {
+                let value = ClavigerL10n.string(key, language: lang)
+                #expect(!value.isEmpty && value != key, "Unresolved \(key) for \(lang.rawValue)")
+            }
+            let warn = ClavigerL10n.format("import.warnings_count_fmt", language: lang, arguments: [3])
+            #expect(warn.contains("3") && warn != "import.warnings_count_fmt", "Bad import.warnings_count_fmt for \(lang.rawValue)")
+            let selected = ClavigerL10n.format("bulk.selected_count_fmt", language: lang, arguments: [7])
+            #expect(selected.contains("7") && selected != "bulk.selected_count_fmt", "Bad bulk.selected_count_fmt for \(lang.rawValue)")
+            let moved = ClavigerL10n.format("bulk.moved_result_fmt", language: lang, arguments: [5])
+            #expect(moved.contains("5") && moved != "bulk.moved_result_fmt", "Bad bulk.moved_result_fmt for \(lang.rawValue)")
+            let partial = ClavigerL10n.format("bulk.moved_partial_fmt", language: lang, arguments: [4, 2, 1])
+            #expect(partial.contains("4") && partial.contains("2") && partial.contains("1"), "Bad bulk.moved_partial_fmt for \(lang.rawValue): \(partial)")
+        }
+    }
 }

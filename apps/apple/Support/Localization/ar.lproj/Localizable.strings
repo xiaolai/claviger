@@ -170,6 +170,15 @@
 "autofill.status.search_all" = "ابحث في كل بيانات تسجيل الدخول في الخزنة.";
 "autofill.status.unlocking_pin" = "جارٍ إلغاء القفل برمز PIN…";
 "autofill.use_passkey" = "استخدام مفتاح مرور";
+"bulk.clear_selection" = "مسح التحديد";
+"bulk.cross_vault_blocked" = "حدّد عناصر من خزنة واحدة لنقلها إلى مجلد.";
+"bulk.move_to_folder" = "نقل إلى مجلد";
+"bulk.moved_partial_fmt" = "تم نقل %lld عنصرًا (%lld تم تخطيها، %lld فشل)";
+"bulk.moved_result_fmt" = "تم نقل %lld عنصرًا";
+"bulk.no_folders" = "لا توجد مجلدات بعد. أنشئ مجلدًا أولًا.";
+"bulk.remove_from_folder" = "إزالة من المجلد";
+"bulk.select_all" = "تحديد الكل";
+"bulk.selected_count_fmt" = "تم تحديد %lld";
 "common.actions" = "الإجراءات";
 "common.add" = "إضافة";
 "common.all" = "الكل";
@@ -348,7 +357,7 @@
 "import.complete.subtitle" = "تم تشفير جميع بيانات الاعتماد المستوردة ومزامنتها مع خزنتك.";
 "import.complete.title" = "اكتمل الاستيراد";
 "import.drop.choose" = "اختيار ملف تصدير…";
-"import.drop.panel_message" = "اختر ملفًا مُصدَّرًا من 1Password ‏(.1pux) أو Bitwarden ‏(.json/.csv) أو Chrome أو Edge أو Brave ‏(.csv) أو تطبيق «كلمات السر» من Apple ‏(.csv).";
+"import.drop.panel_message" = "اختر ملفًا مُصدَّرًا من 1Password ‏(.1pux, .1pif) أو Bitwarden ‏(.json/.csv) أو Chrome أو Edge أو Brave ‏(.csv) أو تطبيق «كلمات السر» من Apple ‏(.csv).";
 "import.drop.title" = "أفلِت ملف تصدير هنا أو اختر ملفًا";
 "import.duplicates_count_fmt" = "العناصر المكررة (%lld)";
 "import.failed_fmt" = "تعذّر الاستيراد: %@";
@@ -371,7 +380,7 @@
 "import.stat.total" = "إجمالي العناصر";
 "import.subtitle.complete" = "اكتمل الاستيراد، وحُفظت البيانات مشفّرة في خزنتك.";
 "import.subtitle.preview_fmt" = "معاينة تجريبية لاستيراد %@، راجعها قبل تأكيد الاستيراد.";
-"import.subtitle.supported" = "يدعم ملفات 1Password ‏(.1pux)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple.";
+"import.subtitle.supported" = "يدعم ملفات 1Password ‏(.1pux, .1pif)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple.";
 "import.summary" = "الملخّص";
 "import.title" = "استيراد بيانات الخزنة";
 "import.warning_row_fmt" = "الصف %lld · %@: %@";
@@ -385,7 +394,7 @@
 "importer.error.malformed_json_fmt" = "ملف تصدير JSON غير صالح: %@";
 "importer.error.no_items" = "لا يحتوي الملف المحدد على عناصر خزنة قابلة للاستيراد.";
 "importer.error.too_large_fmt" = "يتجاوز الملف المحدد الحد الأقصى الآمن للاستيراد، وهو %lld ميغابايت.";
-"importer.error.unsupported" = "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.";
+"importer.error.unsupported" = "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux, .1pif)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.";
 "importer.pin_digits_fmt" = "عدد الخانات: %lld";
 "importer.strategy.keep_both" = "الاحتفاظ بكلا العنصرين";
 "importer.strategy.skip" = "تخطّي العناصر المكررة";
@@ -739,7 +748,7 @@
 "settings.generator.section" = "الإعدادات الافتراضية لمولّد كلمات السر";
 "settings.import.button_ios" = "استيراد خزنة (1Password أو Bitwarden أو CSV)…";
 "settings.import.button_mac" = "استيراد من 1Password أو Bitwarden أو ملف CSV…";
-"settings.import.caption" = "عاين البيانات واستوردها من 1Password بتنسيق .1pux، أو من Bitwarden بتنسيق JSON أو CSV، أو من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple بتنسيق CSV. تُكتشف العناصر المكررة تلقائيًا.";
+"settings.import.caption" = "عاين البيانات واستوردها من 1Password بتنسيق .1pux, .1pif، أو من Bitwarden بتنسيق JSON أو CSV، أو من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple بتنسيق CSV. تُكتشف العناصر المكررة تلقائيًا.";
 "settings.import_export.section" = "الاستيراد والتصدير";
 "settings.language.footer_ios" = "يسري التغيير فورًا في Claviger وامتداد التعبئة التلقائية. يمكنك أيضًا تغيير لغة كل تطبيق على حدة في إعدادات iOS.";
 "settings.language.footer_mac" = "يسري التغيير فورًا في Claviger وامتداد التعبئة التلقائية.";

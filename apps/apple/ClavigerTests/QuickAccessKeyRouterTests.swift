@@ -357,9 +357,10 @@ import Testing
     let coordinatorSource = try String(contentsOf: coreDir.appendingPathComponent("SelectionDetailCoordinator.swift"), encoding: .utf8)
     let iconSource = try String(contentsOf: clavigerDir.appendingPathComponent("ClavigerIconComponents.swift"), encoding: .utf8)
 
-    #expect(windowSource.contains("List(selection: $model.workspaceSelection)"))
+    #expect(windowSource.contains("List(selection: $model.workspaceSelections)"))
     #expect(!windowSource.contains("List(selection: Binding(get: { model.selection }, set: model.select))"))
     #expect(!windowSource.contains("List(selection: Binding(get: { model.workspaceSelection }"))
+    #expect(!windowSource.contains("List(selection: Binding(get: { model.workspaceSelections }"))
     #expect(windowSource.contains("InspectorSectionCard"))
     #expect(windowSource.contains("item-inspector-scroll"))
     #expect(modelSource.contains("func syncSelection(_ id: UUID?"))

@@ -66,6 +66,8 @@ public final class MountedVaultStore {
         public let session: VaultSession
         public let items: [ItemSummary]
         public let inactive: [InactiveVaultItem]
+        public let folders: [VaultFolder]
+        public let stale: Bool
         public let storageDir: URL
     }
 
@@ -178,6 +180,8 @@ public final class MountedVaultStore {
                     session: secondarySession,
                     items: presented.items,
                     inactive: presented.inactive,
+                    folders: presented.folders,
+                    stale: presented.stale,
                     storageDir: storageDir
                 )
                 self.descriptors.append(descriptor)
@@ -282,6 +286,8 @@ public final class MountedVaultStore {
             session: existing.session,
             items: result.items,
             inactive: result.inactive,
+            folders: result.folders,
+            stale: result.stale,
             storageDir: existing.storageDir
         )
         if let idx = descriptors.firstIndex(where: { $0.id == vaultID }) {
@@ -321,6 +327,16 @@ public final class MountedVaultStore {
             mountedVaults: mounted,
             scope: scope
         )
+    }
+
+    public func folders(forVaultID vaultID: UUID?, primaryFolders: [VaultFolder]) -> [VaultFolder] {
+        guard let vaultID else { return primaryFolders }
+        return entries[vaultID]?.folders ?? []
+    }
+
+    public func isStale(forVaultID vaultID: UUID?, primaryStale: Bool) -> Bool {
+        guard let vaultID else { return primaryStale }
+        return entries[vaultID]?.stale ?? true
     }
 
     public func permanentDelete(
@@ -719,5 +735,111 @@ public enum MultiVaultWorkspace {
         return response.hits.compactMap { hit in
             hit.workspaceRef.flatMap { byRef[$0] }
         }
+    }
+}
+
+public enum BulkMoveSelectionPolicy {
+    public struct Evaluation: Equatable, Sendable {
+        public let targetVaultID: UUID?
+        public let isCrossVault: Bool
+        public let movableItems: [ItemSummary]
+        public let hasRepromptItems: Bool
+        public let hasItemsInFolder: Bool
+        public let canMoveToFolder: Bool
+        public let canRemoveFromFolder: Bool
+    }
+
+    public static func evaluate(
+        selectedItems: [ItemSummary],
+        availableFolders: [VaultFolder],
+        isVaultStale: Bool,
+        dropTargetVaultID: UUID? = nil
+    ) -> Evaluation {
+        guard !selectedItems.isEmpty else {
+            return Evaluation(
+                targetVaultID: dropTargetVaultID,
+                isCrossVault: false,
+                movableItems: [],
+                hasRepromptItems: false,
+                hasItemsInFolder: false,
+                canMoveToFolder: false,
+                canRemoveFromFolder: false
+            )
+        }
+        let distinctVaults = Set(selectedItems.map(\.vaultID))
+        let isCrossVault = distinctVaults.count > 1 || (dropTargetVaultID != nil && !distinctVaults.contains(dropTargetVaultID))
+        let singleVaultID: UUID? = distinctVaults.count == 1 ? distinctVaults.first ?? nil : nil
+        let targetMismatch = isCrossVault || (dropTargetVaultID != nil && singleVaultID != dropTargetVaultID)
+        let movable = selectedItems.filter { $0.collectionIDs.isEmpty }
+        let hasReprompt = movable.contains(where: \.reprompt)
+        let hasItemsInFolder = movable.contains { $0.folderID != nil }
+        return Evaluation(
+            targetVaultID: singleVaultID,
+            isCrossVault: targetMismatch,
+            movableItems: movable,
+            hasRepromptItems: hasReprompt,
+            hasItemsInFolder: hasItemsInFolder,
+            canMoveToFolder: !targetMismatch && !isVaultStale && !movable.isEmpty && !availableFolders.isEmpty,
+            canRemoveFromFolder: !targetMismatch && !isVaultStale && hasItemsInFolder
+        )
+    }
+
+    public static func evaluateForPrimaryDrop(
+        selectedItems: [ItemSummary],
+        primaryFolders: [VaultFolder],
+        isPrimaryStale: Bool
+    ) -> Evaluation {
+        guard !selectedItems.isEmpty else {
+            return evaluate(selectedItems: [], availableFolders: primaryFolders, isVaultStale: isPrimaryStale)
+        }
+        let distinctVaults = Set(selectedItems.map(\.vaultID))
+        let containsNonPrimary = distinctVaults.contains { $0 != nil }
+        let isCrossVault = distinctVaults.count > 1 || containsNonPrimary
+        let movable = selectedItems.filter { $0.collectionIDs.isEmpty }
+        let hasReprompt = movable.contains(where: \.reprompt)
+        let hasItemsInFolder = movable.contains { $0.folderID != nil }
+        return Evaluation(
+            targetVaultID: nil,
+            isCrossVault: isCrossVault,
+            movableItems: movable,
+            hasRepromptItems: hasReprompt,
+            hasItemsInFolder: hasItemsInFolder,
+            canMoveToFolder: !isCrossVault && !isPrimaryStale && !movable.isEmpty && !primaryFolders.isEmpty,
+            canRemoveFromFolder: !isCrossVault && !isPrimaryStale && hasItemsInFolder
+        )
+    }
+}
+
+public enum BulkMoveFeedback {
+    public static func message(for result: BulkMoveResult) -> String {
+        if result.skippedCount == 0 && result.failedCount == 0 {
+            return L10n("bulk.moved_result_fmt", result.movedCount)
+        }
+        return L10n("bulk.moved_partial_fmt", result.movedCount, result.skippedCount, result.failedCount)
+    }
+}
+
+/// In-memory nonce registry for intra-app drag-and-drop so item identifiers never leak to external drop targets.
+@MainActor
+public final class BulkItemDragRegistry {
+    public static let shared = BulkItemDragRegistry()
+    private var payloads = [UUID: [WorkspaceItemRef]]()
+
+    private init() {}
+
+    public func register(_ refs: [WorkspaceItemRef]) -> String {
+        if payloads.count > 32 {
+            payloads.removeAll(keepingCapacity: true)
+        }
+        let token = UUID()
+        payloads[token] = refs
+        return token.uuidString
+    }
+
+    public func consume(_ rawToken: String) -> [WorkspaceItemRef]? {
+        guard let token = UUID(uuidString: rawToken.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return nil
+        }
+        return payloads.removeValue(forKey: token)
     }
 }
