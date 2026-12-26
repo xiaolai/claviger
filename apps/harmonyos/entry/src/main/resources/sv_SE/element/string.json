@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "Stöder 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV)."
+      "value": "Stöder 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV)."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV)."
+      "value": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV)."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "Välj ett objekt"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "Varningar (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "Rensa markering"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "Välj objekt från ett enda valv för att flytta dem till en mapp."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "Flytta till mapp"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "%d objekt flyttades (%d hoppades över, %d misslyckades)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "%d objekt flyttades"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "Inga mappar ännu. Skapa en mapp först."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "Ta bort från mapp"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "Markera alla"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "%d valda"
     }
   ]
 }

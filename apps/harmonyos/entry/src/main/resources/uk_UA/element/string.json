@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "Підтримуються файли експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV)."
+      "value": "Підтримуються файли експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV)."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV)."
+      "value": "Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV)."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "Виберіть елемент"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "Попередження (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "Очистити вибір"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "Виберіть елементи з одного сховища, щоб перемістити їх до папки."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "Перемістити до папки"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "Переміщено елементів: %d (пропущено: %d, помилок: %d)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "Переміщено елементів: %d"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "Папок ще немає. Спочатку створіть папку."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "Прибрати з папки"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "Вибрати все"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "Вибрано: %d"
     }
   ]
 }

@@ -1260,6 +1260,7 @@ function extractHandlerBody(src, pattern) {
 const clearFn = extractArkMethod(vaultListEtsSrc, 'clearSelectedCipher');
 const onClearSeqFn = extractArkMethod(vaultListEtsSrc, 'onClearSelectionSeq');
 const onJumpFn = extractArkMethod(vaultListEtsSrc, 'onJumpCipherChanged');
+const exitSelectionFn = extractArkMethod(vaultListEtsSrc, 'exitSelectionMode');
 const bottomTabClickBody = extractHandlerBody(
   indexEtsSrc,
   /BottomTabItem\([\s\S]*?\.onClick\(\(\) => \{([\s\S]*?)\n    \}\)/
@@ -1275,13 +1276,14 @@ const healthSelectBody = extractHandlerBody(
 
 let draftRegressionOk = false;
 let draftRegressionDetail = 'missing extracted handler';
-if (clearFn && onClearSeqFn && onJumpFn && bottomTabClickBody && tabsOnChangeBody && healthSelectBody) {
+if (clearFn && onClearSeqFn && onJumpFn && exitSelectionFn && bottomTabClickBody && tabsOnChangeBody && healthSelectBody) {
   const clearedTimers = [];
   const toasts = [];
   const harnessSrc = stripTypeScriptTypes(`
     ${clearFn}
     ${onClearSeqFn}
     ${onJumpFn}
+    ${exitSelectionFn}
     function run() {
       const child = {
         revealTimerId: -1,
@@ -1300,9 +1302,13 @@ if (clearFn && onClearSeqFn && onJumpFn && bottomTabClickBody && tabsOnChangeBod
         showRepromptDialog: true,
         repromptActionLabel: 'copy password',
         pendingProtectedAction: () => { throw new Error('stale action ran'); },
+        selectionMode: false,
+        selectedIds: [],
+        showBulkMoveSheet: false,
         clearSelectedCipher,
         onClearSelectionSeq,
-        onJumpCipherChanged
+        onJumpCipherChanged,
+        exitSelectionMode
       };
       const parent = {
         pendingCipherJump: false,
@@ -1414,6 +1420,115 @@ check(
   'VaultListPage preserves unsaved editor draft on jumpCipherId clear and Health jumps while vaultResetSeq resets cleanly',
   draftRegressionOk,
   draftRegressionDetail
+);
+
+// 18. Wave 2E (#9 + #12): Bulk Move to Folder, Import Warnings, and 22-Locale .1pif/bulk parity
+check(
+  'ClavigerCoreBridge exports bulkMoveFolder',
+  /export function bulkMoveFolder\b/.test(bridgeText) &&
+    bridgeText.includes('nativeModule.bulkMoveFolder')
+);
+
+check(
+  'VaultListPage wires selectionMode, LongPressGesture, Checkbox, BulkSelectionActionBar, and Move/Remove folder sheet',
+  vaultListText.includes('selectionMode') &&
+    vaultListText.includes('LongPressGesture') &&
+    vaultListText.includes('Checkbox(') &&
+    vaultListText.includes('BulkSelectionActionBar') &&
+    vaultListText.includes('showBulkMoveSheet') &&
+    vaultListText.includes('bulkMoveFolder(') &&
+    vaultListText.includes("$r('app.string.bulk_move_to_folder')") &&
+    vaultListText.includes("$r('app.string.bulk_remove_from_folder')") &&
+    vaultListText.includes("$r('app.string.bulk_select_all')") &&
+    vaultListText.includes("$r('app.string.bulk_clear_selection')") &&
+    vaultListText.includes("$r('app.string.bulk_no_folders')")
+);
+
+check(
+  'SettingsPage renders import preview warnings[] using import_warnings_count_fmt',
+  settingsRaw.includes('this.importPreviewData.warnings') &&
+    settingsRaw.includes("$r('app.string.import_warnings_count_fmt'") &&
+    settingsRaw.includes('formatImportWarning')
+);
+
+const wave2ELocaleKeys = [
+  'import_warnings_count_fmt',
+  'bulk_clear_selection',
+  'bulk_cross_vault_blocked',
+  'bulk_move_to_folder',
+  'bulk_moved_partial_fmt',
+  'bulk_moved_result_fmt',
+  'bulk_no_folders',
+  'bulk_remove_from_folder',
+  'bulk_select_all',
+  'bulk_selected_count_fmt'
+];
+let wave2ELocalesOk = true;
+for (const dir of hmLocaleDirs) {
+  const entryRaw = readText(`entry/src/main/resources/${dir}/element/string.json`);
+  if (!entryRaw) {
+    wave2ELocalesOk = false;
+    break;
+  }
+  const entryMap = Object.fromEntries((JSON.parse(entryRaw).string || []).map((e) => [e.name, e.value]));
+  if (
+    !String(entryMap.import_subtitle_supported || '').includes('.1pif') ||
+    !String(entryMap.import_error_unsupported || '').includes('.1pif')
+  ) {
+    wave2ELocalesOk = false;
+    break;
+  }
+  for (const k of wave2ELocaleKeys) {
+    if (typeof entryMap[k] !== 'string' || entryMap[k].trim().length === 0) {
+      wave2ELocalesOk = false;
+      break;
+    }
+  }
+}
+check(
+  'All 22 HarmonyOS locales + base include .1pif copy, import_warnings_count_fmt, and 9 bulk_* keys',
+  wave2ELocalesOk
+);
+
+// VM behavioral test for ClavigerCoreBridge.bulkMoveFolder
+bridgeMod.clavigerCore.setDemoFallbackEnabled(true);
+bridgeMod.createLocalVault('/tmp/BulkTest.claviger', 'BulkMaster!2026');
+const bulkFolder = bridgeMod.createFolder('Engineering');
+bridgeMod.saveCipher({ id: 'bm-1', type: 1, name: 'Git', favorite: false, uris: [], fields: [], updatedAt: '' });
+bridgeMod.saveCipher({ id: 'bm-2', type: 1, name: 'Mail', favorite: false, uris: [], fields: [], updatedAt: '' });
+bridgeMod.saveCipher({ id: 'bm-rp', type: 1, name: 'Secret', favorite: false, reprompt: true, uris: [], fields: [], updatedAt: '' });
+
+let invalidFolderRejected = false;
+try {
+  bridgeMod.bulkMoveFolder(['bm-1'], 'missing-folder', true);
+} catch {
+  invalidFolderRejected = true;
+}
+
+const mixedBulk = bridgeMod.bulkMoveFolder(['bm-1', 'bm-1', 'bm-2', 'bm-rp', 'missing'], bulkFolder.id, false);
+const idemBulk = bridgeMod.bulkMoveFolder(['bm-1', 'bm-2'], bulkFolder.id, false);
+const rpBulk = bridgeMod.bulkMoveFolder(['bm-rp'], bulkFolder.id, true);
+const removeBulk = bridgeMod.bulkMoveFolder(['bm-1', 'bm-2', 'bm-rp'], null, true);
+const afterRemove = bridgeMod.listCiphers().filter((c) => !!c.folderId);
+bridgeMod.clavigerCore.lockVault();
+
+check(
+  'ClavigerCoreBridge.bulkMoveFolder enforces folder validation, deduplication, reprompt guard, idempotency, and removal',
+  invalidFolderRejected &&
+    mixedBulk.ok === false &&
+    mixedBulk.moved_count === 2 &&
+    mixedBulk.skipped_count === 1 &&
+    mixedBulk.failed_count === 1 &&
+    mixedBulk.failed[0].code === 'reprompt_required' &&
+    idemBulk.ok === true &&
+    idemBulk.moved_count === 0 &&
+    idemBulk.skipped_count === 2 &&
+    rpBulk.ok === true &&
+    rpBulk.moved_count === 1 &&
+    removeBulk.ok === true &&
+    removeBulk.moved_count === 3 &&
+    afterRemove.length === 0,
+  JSON.stringify({ invalidFolderRejected, mixedBulk, idemBulk, rpBulk, removeBulk, remainingFolders: afterRemove.length })
 );
 
 console.log('==========================================');

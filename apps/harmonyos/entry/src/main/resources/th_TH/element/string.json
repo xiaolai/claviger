@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "รองรับไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple"
+      "value": "รองรับไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple"
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple"
+      "value": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple"
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "เลือกรายการ"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "คำเตือน (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "ล้างการเลือก"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "เลือกรายการจากตู้นิรภัยเดียวเพื่อย้ายไปยังโฟลเดอร์"
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "ย้ายไปยังโฟลเดอร์"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "ย้ายแล้ว %d รายการ (ข้าม %d, ล้มเหลว %d)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "ย้ายแล้ว %d รายการ"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "ยังไม่มีโฟลเดอร์ สร้างโฟลเดอร์ก่อน"
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "นำออกจากโฟลเดอร์"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "เลือกทั้งหมด"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "เลือกแล้ว %d รายการ"
     }
   ]
 }

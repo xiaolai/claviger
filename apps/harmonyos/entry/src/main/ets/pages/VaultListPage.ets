@@ -1,5 +1,7 @@
 import {
   archiveCipher,
+  bulkMoveFolder,
+  BulkMoveResult,
   clavigerCore,
   createFolder,
   deleteCipher,
@@ -112,6 +114,9 @@ export struct VaultListPage {
   @State repromptActionLabel: string = 'access this protected item';
   @State tabletopBanner: string = '';
   @State tabletopTotp: TotpResult = { code: '000000', period: 30, remainingSeconds: 30 };
+  @State selectionMode: boolean = false;
+  @State selectedIds: string[] = [];
+  @State showBulkMoveSheet: boolean = false;
 
   private pendingProtectedAction: (() => void) | null = null;
   private totpTimerId: number = -1;
@@ -155,6 +160,9 @@ export struct VaultListPage {
     this.showRepromptDialog = false;
     this.repromptActionLabel = 'access this protected item';
     this.pendingProtectedAction = null;
+    this.selectionMode = false;
+    this.selectedIds = [];
+    this.showBulkMoveSheet = false;
   }
 
   private onClearSelectionSeq(): void {
@@ -177,6 +185,7 @@ export struct VaultListPage {
       this.showSettings = false;
       this.showGeneratorPane = false;
       this.showHealthPane = false;
+      this.exitSelectionMode();
     } else if (this.editingCipher === null) {
       // Only collapse the detail view when no draft editor is open so tab
       // switches clearing a stale jump ID never discard unsaved edits.
@@ -468,6 +477,129 @@ export struct VaultListPage {
     this.refreshCiphers();
   }
 
+  private canBulkMoveCurrentCategory(): boolean {
+    return this.selectedCategory !== 'trash' && this.selectedCategory !== 'archive';
+  }
+
+  private isItemSelected(id: string): boolean {
+    return this.selectedIds.indexOf(id) >= 0;
+  }
+
+  private toggleItemSelection(id: string): void {
+    if (this.isItemSelected(id)) {
+      this.selectedIds = this.selectedIds.filter((existing: string) => existing !== id);
+    } else {
+      this.selectedIds = this.selectedIds.concat([id]);
+    }
+  }
+
+  private enterSelectionMode(initialId?: string): void {
+    if (!this.canBulkMoveCurrentCategory()) {
+      showClavigerToast('Cannot move items in Trash or Archive');
+      return;
+    }
+    this.selectionMode = true;
+    if (initialId && initialId.length > 0 && !this.isItemSelected(initialId)) {
+      this.selectedIds = this.selectedIds.concat([initialId]);
+    }
+  }
+
+  private exitSelectionMode(): void {
+    this.selectionMode = false;
+    this.selectedIds = [];
+    this.showBulkMoveSheet = false;
+  }
+
+  private selectAllVisible(): void {
+    const visible = this.filteredCiphers();
+    const nextIds: string[] = [];
+    for (let i = 0; i < visible.length; i++) {
+      nextIds.push(visible[i].id);
+    }
+    this.selectedIds = nextIds;
+  }
+
+  private clearSelectionOnly(): void {
+    this.selectedIds = [];
+  }
+
+  private selectionNeedsReprompt(targetFolderId: string | null): boolean {
+    const normalizedTarget = targetFolderId !== null && targetFolderId.trim().length > 0
+      ? targetFolderId.trim()
+      : null;
+    for (let i = 0; i < this.ciphers.length; i++) {
+      const item = this.ciphers[i];
+      if (this.selectedIds.indexOf(item.id) < 0) {
+        continue;
+      }
+      const isInactive =
+        (item.deletedDate !== undefined && item.deletedDate.trim().length > 0) ||
+        (item.archivedDate !== undefined && item.archivedDate.trim().length > 0);
+      if (isInactive) {
+        continue;
+      }
+      const curFolder = item.folderId && item.folderId.trim().length > 0 ? item.folderId.trim() : null;
+      if (curFolder === normalizedTarget) {
+        continue;
+      }
+      if (item.reprompt === true) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private formatBulkMoveMessage(res: BulkMoveResult): string {
+    if (res.skipped_count === 0 && res.failed_count === 0) {
+      try {
+        const tpl = getContext(this).resourceManager.getStringByNameSync('bulk_moved_result_fmt');
+        return tpl.replace('%d', String(res.moved_count));
+      } catch {
+        return `Moved ${res.moved_count} items`;
+      }
+    }
+    try {
+      let tpl = getContext(this).resourceManager.getStringByNameSync('bulk_moved_partial_fmt');
+      const values: number[] = [res.moved_count, res.skipped_count, res.failed_count];
+      for (let i = 0; i < values.length; i++) {
+        tpl = tpl.replace('%d', String(values[i]));
+      }
+      return tpl;
+    } catch {
+      return `Moved ${res.moved_count} items (${res.skipped_count} skipped, ${res.failed_count} failed)`;
+    }
+  }
+
+  private commitBulkMove(targetFolderId: string | null, repromptVerified: boolean): void {
+    try {
+      const idsCopy = this.selectedIds.slice();
+      const res = bulkMoveFolder(idsCopy, targetFolderId, repromptVerified);
+      this.refreshCiphers();
+      this.exitSelectionMode();
+      showClavigerToast(this.formatBulkMoveMessage(res));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showClavigerToast(msg);
+    }
+  }
+
+  private handleBulkMoveRequest(targetFolderId: string | null): void {
+    if (this.selectedIds.length === 0) {
+      return;
+    }
+    this.showBulkMoveSheet = false;
+    if (this.selectionNeedsReprompt(targetFolderId)) {
+      this.repromptActionLabel = 'move protected items to a folder';
+      this.pendingRepromptCipherId = '';
+      this.pendingProtectedAction = () => {
+        this.commitBulkMove(targetFolderId, true);
+      };
+      this.showRepromptDialog = true;
+      return;
+    }
+    this.commitBulkMove(targetFolderId, false);
+  }
+
   private openNewCipher(): void {
     this.editingCipher = {
       id: '',
@@ -486,29 +618,31 @@ export struct VaultListPage {
 
   @Builder
   RowSwipeActions(item: CipherItem) {
-    Row({ space: ClavigerSpacing.xs }) {
-      if (item.username) {
-        SymbolIconButton({
-          darkMode: this.darkMode,
-          symbol: $r('sys.symbol.person'),
-          tintColor: getClavigerColors(this.darkMode).textOnAccent,
-          bgColor: getClavigerColors(this.darkMode).badgeIndigo,
-          labelText: 'Copy username',
-          onAction: () => this.copyQuick(item, 'Username', item.username || '', item.reprompt === true)
-        })
+    if (!this.selectionMode) {
+      Row({ space: ClavigerSpacing.xs }) {
+        if (item.username) {
+          SymbolIconButton({
+            darkMode: this.darkMode,
+            symbol: $r('sys.symbol.person'),
+            tintColor: getClavigerColors(this.darkMode).textOnAccent,
+            bgColor: getClavigerColors(this.darkMode).badgeIndigo,
+            labelText: 'Copy username',
+            onAction: () => this.copyQuick(item, 'Username', item.username || '', item.reprompt === true)
+          })
+        }
+        if (item.password) {
+          SymbolIconButton({
+            darkMode: this.darkMode,
+            symbol: $r('sys.symbol.key'),
+            tintColor: getClavigerColors(this.darkMode).textOnAccent,
+            bgColor: getClavigerColors(this.darkMode).accentPrimary,
+            labelText: 'Copy password',
+            onAction: () => this.copyQuick(item, 'Password', item.password || '', true)
+          })
+        }
       }
-      if (item.password) {
-        SymbolIconButton({
-          darkMode: this.darkMode,
-          symbol: $r('sys.symbol.key'),
-          tintColor: getClavigerColors(this.darkMode).textOnAccent,
-          bgColor: getClavigerColors(this.darkMode).accentPrimary,
-          labelText: 'Copy password',
-          onAction: () => this.copyQuick(item, 'Password', item.password || '', true)
-        })
-      }
+      .padding({ left: ClavigerSpacing.xs })
     }
-    .padding({ left: ClavigerSpacing.xs })
   }
 
   @Builder
@@ -542,6 +676,7 @@ export struct VaultListPage {
               this.showSettings = false;
               this.showGeneratorPane = false;
               this.showHealthPane = false;
+              this.exitSelectionMode();
             })
         }, (cat: CategoryOption) => cat.key)
 
@@ -584,6 +719,7 @@ export struct VaultListPage {
               this.showSettings = false;
               this.showGeneratorPane = false;
               this.showHealthPane = false;
+              this.exitSelectionMode();
             })
         }, (f: VaultFolder) => f.id)
 
@@ -663,6 +799,7 @@ export struct VaultListPage {
             .onClick(() => {
               this.selectedCategory = cat.key;
               this.selectedFolderId = '';
+              this.exitSelectionMode();
             })
         }, (cat: CategoryOption) => cat.key)
 
@@ -684,6 +821,7 @@ export struct VaultListPage {
             .onClick(() => {
               this.selectedCategory = 'all';
               this.selectedFolderId = this.selectedFolderId === f.id ? '' : f.id;
+              this.exitSelectionMode();
             })
         }, (f: VaultFolder) => f.id)
 
@@ -714,6 +852,28 @@ export struct VaultListPage {
         .onChange((val: string) => {
           this.searchQuery = val;
         })
+
+      if (this.canBulkMoveCurrentCategory()) {
+        SymbolIconButton({
+          darkMode: this.darkMode,
+          symbol: this.selectionMode ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle'),
+          tintColor: this.selectionMode
+            ? getClavigerColors(this.darkMode).textOnAccent
+            : getClavigerColors(this.darkMode).textPrimary,
+          bgColor: this.selectionMode
+            ? getClavigerColors(this.darkMode).accentPrimary
+            : getClavigerColors(this.darkMode).bgChip,
+          labelText: this.selectionMode ? 'Exit selection mode' : 'Select items',
+          controlId: 'vault-select-toggle',
+          onAction: () => {
+            if (this.selectionMode) {
+              this.exitSelectionMode();
+            } else {
+              this.enterSelectionMode();
+            }
+          }
+        })
+      }
 
       SymbolIconButton({
         darkMode: this.darkMode,
@@ -813,6 +973,15 @@ export struct VaultListPage {
         ForEach(this.filteredCiphers(), (item: CipherItem, index: number) => {
           ListItem() {
             Row({ space: ClavigerSpacing.md }) {
+              if (this.selectionMode) {
+                Checkbox({ name: item.id, group: 'vaultSelection' })
+                  .select(this.isItemSelected(item.id))
+                  .selectedColor(getClavigerColors(this.darkMode).accentPrimary)
+                  .width(24)
+                  .height(24)
+                  .hitTestBehavior(HitTestMode.None)
+              }
+
               ItemBadge({
                 darkMode: this.darkMode,
                 title: item.name,
@@ -860,16 +1029,28 @@ export struct VaultListPage {
             .padding(ClavigerSpacing.md)
             .borderRadius(ClavigerRadius.row)
             .backgroundColor(
-              this.selectedCipherId === item.id
-                ? getClavigerColors(this.darkMode).bgSurfaceElevated
-                : getClavigerColors(this.darkMode).bgSurface
+              this.selectionMode
+                ? (this.isItemSelected(item.id)
+                  ? getClavigerColors(this.darkMode).bgSurfaceElevated
+                  : getClavigerColors(this.darkMode).bgSurface)
+                : (this.selectedCipherId === item.id
+                  ? getClavigerColors(this.darkMode).bgSurfaceElevated
+                  : getClavigerColors(this.darkMode).bgSurface)
             )
             .border({
-              width: ClavigerStroke.hairline,
-              color: getClavigerColors(this.darkMode).borderHairline
+              width: this.selectionMode && this.isItemSelected(item.id)
+                ? ClavigerStroke.standard
+                : ClavigerStroke.hairline,
+              color: this.selectionMode && this.isItemSelected(item.id)
+                ? getClavigerColors(this.darkMode).accentPrimary
+                : getClavigerColors(this.darkMode).borderHairline
             })
             .id(index === 0 ? 'vault-first-item' : item.id)
             .onClick(() => {
+              if (this.selectionMode) {
+                this.toggleItemSelection(item.id);
+                return;
+              }
               this.selectedCipherId = item.id;
               this.editingCipher = null;
               this.showSettings = false;
@@ -877,12 +1058,97 @@ export struct VaultListPage {
               this.repromptVerifiedCipherId = '';
               this.refreshTabletopTotp();
             })
+            .gesture(
+              LongPressGesture({ repeat: false })
+                .onAction(() => {
+                  if (!this.canBulkMoveCurrentCategory()) {
+                    return;
+                  }
+                  if (!this.selectionMode) {
+                    this.enterSelectionMode(item.id);
+                  } else {
+                    this.toggleItemSelection(item.id);
+                  }
+                })
+            )
           }
           .swipeAction({ end: this.RowSwipeActions(item) })
         }, (item: CipherItem) => item.id)
       }
       .layoutWeight(1)
     }
+  }
+
+  @Builder
+  BulkSelectionActionBar() {
+    Column({ space: ClavigerSpacing.xs }) {
+      Row({ space: ClavigerSpacing.xs }) {
+        Text($r('app.string.bulk_selected_count_fmt', this.selectedIds.length))
+          .fontSize(ClavigerTypography.body)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(getClavigerColors(this.darkMode).textPrimary)
+          .layoutWeight(1)
+
+        Button($r('app.string.bulk_select_all'))
+          .height(36)
+          .fontSize(ClavigerTypography.chip)
+          .borderRadius(ClavigerRadius.control)
+          .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+          .fontColor(getClavigerColors(this.darkMode).textPrimary)
+          .onClick(() => this.selectAllVisible())
+
+        Button($r('app.string.bulk_clear_selection'))
+          .height(36)
+          .fontSize(ClavigerTypography.chip)
+          .borderRadius(ClavigerRadius.control)
+          .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+          .fontColor(getClavigerColors(this.darkMode).textPrimary)
+          .onClick(() => this.clearSelectionOnly())
+
+        SymbolIconButton({
+          darkMode: this.darkMode,
+          symbol: $r('sys.symbol.xmark'),
+          targetSize: ClavigerLayout.compactTouchTarget,
+          labelText: 'Cancel selection',
+          onAction: () => this.exitSelectionMode()
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Row({ space: ClavigerSpacing.sm }) {
+        Button($r('app.string.bulk_move_to_folder'))
+          .layoutWeight(1)
+          .height(ClavigerLayout.compactTouchTarget)
+          .fontSize(ClavigerTypography.chip)
+          .borderRadius(ClavigerRadius.control)
+          .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+          .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+          .enabled(this.selectedIds.length > 0)
+          .onClick(() => {
+            this.showBulkMoveSheet = true;
+          })
+
+        Button($r('app.string.bulk_remove_from_folder'))
+          .layoutWeight(1)
+          .height(ClavigerLayout.compactTouchTarget)
+          .fontSize(ClavigerTypography.chip)
+          .borderRadius(ClavigerRadius.control)
+          .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+          .fontColor(getClavigerColors(this.darkMode).textPrimary)
+          .enabled(this.selectedIds.length > 0)
+          .onClick(() => this.handleBulkMoveRequest(null))
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(ClavigerSpacing.sm)
+    .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+    .borderRadius(ClavigerRadius.row)
+    .border({
+      width: ClavigerStroke.hairline,
+      color: getClavigerColors(this.darkMode).borderHairline
+    })
   }
 
   @Builder
@@ -920,6 +1186,10 @@ export struct VaultListPage {
       }
 
       this.CipherListBody()
+
+      if (this.selectionMode) {
+        this.BulkSelectionActionBar()
+      }
 
       if (bottomThumbBar) {
         this.CategoryChipStrip()
@@ -1443,6 +1713,96 @@ export struct VaultListPage {
               .width('100%')
             }
             .constraintSize({ maxHeight: 280 })
+          }
+          .width('92%')
+          .constraintSize({ maxWidth: 460 })
+          .padding(ClavigerSpacing.lg)
+          .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+          .borderRadius(ClavigerRadius.panel)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor($r('sys.color.mask_fourth'))
+      }
+
+      if (this.showBulkMoveSheet) {
+        Column() {
+          Column({ space: ClavigerSpacing.md }) {
+            Row() {
+              Text($r('app.string.bulk_move_to_folder'))
+                .fontSize(ClavigerTypography.sectionTitle)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                .layoutWeight(1)
+              SymbolIconButton({
+                darkMode: this.darkMode,
+                symbol: $r('sys.symbol.xmark'),
+                labelText: 'Close move to folder',
+                onAction: () => {
+                  this.showBulkMoveSheet = false;
+                }
+              })
+            }
+            .width('100%')
+
+            Text($r('app.string.bulk_selected_count_fmt', this.selectedIds.length))
+              .fontSize(ClavigerTypography.rowSubtitle)
+              .fontColor(getClavigerColors(this.darkMode).textSecondary)
+              .width('100%')
+
+            Button($r('app.string.bulk_remove_from_folder'))
+              .width('100%')
+              .height(ClavigerLayout.compactTouchTarget)
+              .borderRadius(ClavigerRadius.control)
+              .backgroundColor(getClavigerColors(this.darkMode).bgChip)
+              .fontColor(getClavigerColors(this.darkMode).textPrimary)
+              .onClick(() => this.handleBulkMoveRequest(null))
+
+            if (this.folders.length === 0) {
+              Column({ space: ClavigerSpacing.sm }) {
+                Text($r('app.string.bulk_no_folders'))
+                  .fontSize(ClavigerTypography.rowSubtitle)
+                  .fontColor(getClavigerColors(this.darkMode).textSecondary)
+                  .width('100%')
+                Button($r('app.string.folders_manage'))
+                  .height(ClavigerLayout.compactTouchTarget)
+                  .borderRadius(ClavigerRadius.control)
+                  .backgroundColor(getClavigerColors(this.darkMode).accentPrimary)
+                  .fontColor(getClavigerColors(this.darkMode).textOnAccent)
+                  .onClick(() => {
+                    this.showBulkMoveSheet = false;
+                    this.showFolderManager = true;
+                  })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
+            } else {
+              Scroll() {
+                Column({ space: ClavigerSpacing.xs }) {
+                  ForEach(this.folders, (f: VaultFolder) => {
+                    Row({ space: ClavigerSpacing.sm }) {
+                      SymbolGlyph($r('sys.symbol.folder'))
+                        .fontSize(ClavigerIconSize.md)
+                        .fontColor([getClavigerColors(this.darkMode).accentPrimary])
+                      Text(f.name)
+                        .fontSize(ClavigerTypography.body)
+                        .fontColor(getClavigerColors(this.darkMode).textPrimary)
+                        .layoutWeight(1)
+                    }
+                    .width('100%')
+                    .constraintSize({ minHeight: ClavigerLayout.compactTouchTarget })
+                    .padding(ClavigerSpacing.sm)
+                    .backgroundColor(getClavigerColors(this.darkMode).bgCanvas)
+                    .borderRadius(ClavigerRadius.control)
+                    .onClick(() => this.handleBulkMoveRequest(f.id))
+                  }, (f: VaultFolder) => f.id)
+                }
+                .width('100%')
+              }
+              .constraintSize({ maxHeight: 280 })
+            }
           }
           .width('92%')
           .constraintSize({ maxWidth: 460 })

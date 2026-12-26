@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "يدعم ملفات 1Password ‏(.1pux)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple."
+      "value": "يدعم ملفات 1Password ‏(.1pux, .1pif)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple."
+      "value": "تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux, .1pif)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "اختر عنصراً"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "التحذيرات (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "مسح التحديد"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "حدّد عناصر من خزنة واحدة لنقلها إلى مجلد."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "نقل إلى مجلد"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "تم نقل %d عنصرًا (%d تم تخطيها، %d فشل)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "تم نقل %d عنصرًا"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "لا توجد مجلدات بعد. أنشئ مجلدًا أولًا."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "إزالة من المجلد"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "تحديد الكل"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "تم تحديد %d"
     }
   ]
 }

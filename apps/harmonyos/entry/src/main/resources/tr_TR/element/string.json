@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "Desteklenen biçimler: 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV."
+      "value": "Desteklenen biçimler: 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin."
+      "value": "İçe aktarma biçimi tanınamadı. 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "Bir Öğe Seçin"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "Uyarılar (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "Seçimi Temizle"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "Klasöre taşımak için tek bir kasadan öğe seçin."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "Klasöre Taşı"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "%d öğe taşındı (%d atlandı, %d başarısız)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "%d öğe taşındı"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "Henüz klasör yok. Önce bir klasör oluşturun."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "Klasörden Kaldır"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "Tümünü Seç"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "%d seçildi"
     }
   ]
 }

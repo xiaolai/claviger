@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "Ondersteunt 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV)."
+      "value": "Ondersteunt 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV)."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV)."
+      "value": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV)."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "Selecteer een item"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "Waarschuwingen (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "Selectie wissen"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "Selecteer items uit één kluis om ze naar een map te verplaatsen."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "Verplaatsen naar map"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "%d items verplaatst (%d overgeslagen, %d mislukt)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "%d items verplaatst"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "Nog geen mappen. Maak eerst een map aan."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "Verwijderen uit map"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "Alles selecteren"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "%d geselecteerd"
     }
   ]
 }

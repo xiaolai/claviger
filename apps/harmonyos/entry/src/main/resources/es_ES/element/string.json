@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "Compatible con 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV."
+      "value": "Compatible con 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "No se pudo reconocer el formato. Elige 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV."
+      "value": "No se pudo reconocer el formato. Elige 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "Selecciona un elemento"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "Advertencias (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "Borrar selección"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "Selecciona elementos de una sola bóveda para moverlos a una carpeta."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "Mover a carpeta"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "%d elementos movidos (%d omitidos, %d fallidos)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "%d elementos movidos"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "Aún no hay carpetas. Crea una carpeta primero."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "Quitar de la carpeta"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "Seleccionar todo"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "%d seleccionados"
     }
   ]
 }

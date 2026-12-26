@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "支持 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。"
+      "value": "支持 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。"
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "无法识别导入格式。请选择 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。"
+      "value": "无法识别导入格式。请选择 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。"
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "请选择一个项目"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "警告（%d）"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "取消选择"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "请从单个保险库中选择项目后再移动到文件夹。"
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "移动到文件夹"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "已移动 %d 项（跳过 %d 项，失败 %d 项）"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "已移动 %d 项"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "暂无文件夹，请先创建文件夹。"
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "移出文件夹"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "全选"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "已选 %d 项"
     }
   ]
 }
