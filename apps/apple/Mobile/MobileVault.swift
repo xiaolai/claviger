@@ -158,6 +158,18 @@ private final class MobileSession {
         #endif
     }
 
+    var fixtureSheetColorScheme: ColorScheme? {
+        #if CLAVIGER_FIXTURE_BUILD
+        return fixtureColorScheme
+        #else
+        return nil
+        #endif
+    }
+
+    func presentAlert(_ message: String?) {
+        alert = message
+    }
+
     func copyToClipboard(_ value: String, label: String) {
         MobileClipboardLease.shared.copy(value, clearAfter: clipboardClearSeconds)
         toastTrigger += 1
@@ -1634,10 +1646,13 @@ private struct MobileVault: View {
         #if CLAVIGER_WRITE_BUILD
         navigation
             .sheet(item: $sheet, onDismiss: { model.pendingOTPAuthPayload = nil }) { sheet in
-                switch sheet {
-                case .lifecycle: MobileLifecycleSheet(model: model)
-                case .create: MobileCreateSheet(model: model, initialOTPAuth: model.pendingOTPAuthPayload)
+                Group {
+                    switch sheet {
+                    case .lifecycle: MobileLifecycleSheet(model: model)
+                    case .create: MobileCreateSheet(model: model, initialOTPAuth: model.pendingOTPAuthPayload)
+                    }
                 }
+                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
             }
             .sheet(isPresented: $showsBulkMoveSheet) {
                 MobileBulkMoveFolderSheet(
@@ -1648,6 +1663,7 @@ private struct MobileVault: View {
                         requestMobileBulkMove(items: selectedBulkItems, to: folderID)
                     }
                 )
+                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
             }
             .sheet(item: $bulkRepromptTarget) { target in
                 MobileBulkRepromptSheet(
@@ -1684,6 +1700,7 @@ private struct MobileVault: View {
                         }
                     }
                 )
+                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
             }
             .onChange(of: selectedItemIsVisible) {
                 if !selectedItemIsVisible { path = [] }
@@ -1814,7 +1831,7 @@ private struct MobileVault: View {
                     do {
                         _ = try await model.bulkMoveFolder(allIDs, to: folderID)
                     } catch {
-                        model.alert = (error as? PilotError)?.errorDescription ?? L10n("common.generic_error")
+                        model.presentAlert((error as? PilotError)?.errorDescription ?? L10n("common.generic_error"))
                     }
                 }
             }
@@ -1836,7 +1853,7 @@ private struct MobileVault: View {
                 selectedItemIDs = []
                 editMode = .inactive
             } catch {
-                model.alert = (error as? PilotError)?.errorDescription ?? L10n("common.generic_error")
+                model.presentAlert((error as? PilotError)?.errorDescription ?? L10n("common.generic_error"))
             }
         }
     }
@@ -1955,19 +1972,24 @@ private struct MobileVault: View {
                 selectedItem = item
                 path = [item]
             }
+            .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
         }
         .sheet(isPresented: $showsSettings) {
             MobileSettingsSheet(model: model, lockOnFold: $lockOnFold, isModal: true)
+                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
         }
         .sheet(isPresented: $showsGenerator) {
             MobileGeneratorView(onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) })
+                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
         }
         #if CLAVIGER_FIXTURE_BUILD
         .sheet(isPresented: Bindable(model).fixtureSyncConflictOpen) {
             MobileFixtureSyncConflictView(model: model)
+                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
         }
         .sheet(isPresented: Bindable(model).fixtureAutoFillOpen) {
             MobileFixtureAutoFillView(model: model)
+                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
         }
         .onChange(of: model.fixtureRouteRequest) {
             applyFixtureNavigation()
@@ -2051,6 +2073,7 @@ private struct MobileVault: View {
                         }
                     }
                 )
+                .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
             }
         }
     }
@@ -2758,6 +2781,17 @@ private struct MobileVault: View {
             .padding(.horizontal, MobileMetrics.Spacing.lg)
             .padding(.vertical, MobileMetrics.Spacing.sm)
         }
+        .mask {
+            HStack(spacing: MobileMetrics.Spacing.none) {
+                Rectangle().fill(Color.black)
+                LinearGradient(
+                    colors: [Color.black, Color.clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: MobileMetrics.Spacing.xl)
+            }
+        }
         .background {
             if reduceTransparency {
                 Color(uiColor: .secondarySystemBackground)
@@ -2891,21 +2925,17 @@ private struct MobileVault: View {
     @ToolbarContentBuilder
     private func vaultToolbar(isCompact: Bool, supportsDeskDisplay: Bool) -> some ToolbarContent {
         if model.vault != nil {
-            if isCompact {
+            #if CLAVIGER_WRITE_BUILD
+            if editMode.isEditing || (model.vault?.stale == false && !filteredItems.isEmpty && (!isCompact || path.isEmpty)) {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(L10n("nav.settings"), systemImage: "gearshape") {
-                        selectedTab = .settings
-                    }
-                    .accessibilityIdentifier("settings-button")
-                }
-            }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                #if CLAVIGER_WRITE_BUILD
-                if editMode.isEditing || (model.vault?.stale == false && !filteredItems.isEmpty && (!isCompact || path.isEmpty)) {
                     EditButton()
                         .accessibilityIdentifier("MobileBulkSelectToggle")
                         .disabled(model.pending)
                 }
+            }
+            #endif
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                #if CLAVIGER_WRITE_BUILD
                 if path.isEmpty && model.vault?.itemCreation == .available && !editMode.isEditing {
                     Button(L10n("item.action.new"), systemImage: "plus") { sheet = .create }
                         .accessibilityIdentifier("CreateItem")
@@ -2915,31 +2945,33 @@ private struct MobileVault: View {
                     .accessibilityIdentifier("ArchiveTrash")
                     .disabled(model.pending)
                 #endif
-                Button(L10n("nav.generator"), systemImage: "dice") {
-                    if isCompact {
-                        selectedTab = .generator
-                    } else {
-                        showsGenerator = true
-                    }
-                }
-                .accessibilityIdentifier("generator-button")
-                if supportsDeskDisplay {
-                    Button(L10n("nav.desk_display"), systemImage: "rectangle.split.1x2") {
-                        deskDisplayMode.toggle()
-                    }
-                    .accessibilityIdentifier("DeskDisplayToggle")
-                }
                 if !isCompact {
-                    Button(L10n("nav.settings"), systemImage: "gearshape") {
-                        showsSettings = true
+                    Menu {
+                        Button(L10n("nav.generator"), systemImage: "dice") {
+                            showsGenerator = true
+                        }
+                        .accessibilityIdentifier("generator-button")
+                        if supportsDeskDisplay {
+                            Button(L10n("nav.desk_display"), systemImage: "rectangle.split.1x2") {
+                                deskDisplayMode.toggle()
+                            }
+                            .accessibilityIdentifier("DeskDisplayToggle")
+                        }
+                        Button(L10n("vault.toolbar.sync"), systemImage: "arrow.clockwise") {
+                            path = []
+                            selectedItem = nil
+                            Task { await model.sync() }
+                        }
+                        .disabled(model.pending)
+                        Divider()
+                        Button(L10n("nav.settings"), systemImage: "gearshape") {
+                            showsSettings = true
+                        }
+                        .accessibilityIdentifier("settings-button")
+                    } label: {
+                        Label(L10n("common.actions"), systemImage: "ellipsis.circle")
                     }
-                    .accessibilityIdentifier("settings-button")
-                    Button(L10n("vault.toolbar.sync"), systemImage: "arrow.clockwise") {
-                        path = []
-                        selectedItem = nil
-                        Task { await model.sync() }
-                    }
-                    .disabled(model.pending)
+                    .accessibilityIdentifier("MobileSidebarMoreMenu")
                 }
                 Button(L10n("vault.toolbar.lock"), systemImage: "lock", action: lock)
             }
@@ -4107,6 +4139,7 @@ private struct MobileSettingsSheet: View {
 
     var body: some View {
         applyFolderAndPINAlerts(to: applyExportAlerts(to: settingsFormStack))
+            .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
     }
 
     @ViewBuilder
@@ -4284,6 +4317,7 @@ private struct MobileSettingsSheet: View {
                     .accessibilityIdentifier("SettingsAboutGitHub")
                 }
             }
+            .contentMargins(.bottom, MobileMetrics.Spacing.xl, for: .scrollContent)
             .privacySensitive()
             .navigationTitle(L10n("nav.settings"))
             .navigationBarTitleDisplayMode(isModal ? .inline : .large)
@@ -4361,6 +4395,7 @@ private struct MobileSettingsSheet: View {
                             }
                         }
                     )
+                    .clavigerFixtureColorScheme(model.fixtureSheetColorScheme)
                 }
             }
             .task {
@@ -7617,6 +7652,17 @@ private struct MobileFixtureAutoFillView: View {
     }
 }
 #endif
+
+private extension View {
+    @ViewBuilder
+    func clavigerFixtureColorScheme(_ scheme: ColorScheme?) -> some View {
+        if let scheme {
+            self.preferredColorScheme(scheme)
+        } else {
+            self
+        }
+    }
+}
 
 private var mobileImportAllowedContentTypes: [UTType] {
     var types: [UTType] = [.data, .json, .commaSeparatedText, .zip, .folder]

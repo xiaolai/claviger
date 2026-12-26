@@ -1337,7 +1337,7 @@ struct VaultWindow: View {
                     omniSearchFilterBar
                 }
                 if model.workspaceSelections.count > 1 {
-                    bulkSelectionActionBar
+                    bulkSelectionCountStrip
                 }
                 List(selection: $model.workspaceSelections) {
                     ForEach(Array(displayedItems.enumerated()), id: \.element.workspaceKey) { index, item in
@@ -1708,13 +1708,11 @@ struct VaultWindow: View {
         model.performBulkMove(refs: allRefs, to: folderID)
     }
 
-    private var bulkSelectionActionBar: some View {
+    private var bulkSelectionCountStrip: some View {
         let items = selectedWorkspaceItems
         let eval = bulkEvaluation(for: items)
-        let folders = eval.targetVaultID.map { model.folders(forVaultID: $0) } ?? (model.vault?.folders ?? [])
-        let isStale = model.isVaultStale(vaultID: eval.targetVaultID)
         return VStack(spacing: ClavigerMetrics.Spacing.none) {
-            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
+            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
                 HStack(spacing: ClavigerMetrics.Spacing.sm) {
                     Text(L10n("bulk.selected_count_fmt", items.count))
                         .font(.caption.weight(.semibold))
@@ -1738,26 +1736,6 @@ struct VaultWindow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                    Menu {
-                        bulkFolderChoices(for: items, eval: eval, folders: folders)
-                    } label: {
-                        Label(L10n("bulk.move_to_folder"), systemImage: "folder")
-                            .font(.caption)
-                    }
-                    .disabled(model.pending || eval.isCrossVault || eval.movableItems.isEmpty || isStale || folders.isEmpty)
-                    .accessibilityIdentifier("BulkMoveToFolderMenu")
-
-                    if eval.hasItemsInFolder {
-                        Button(L10n("bulk.remove_from_folder")) {
-                            requestBulkMove(items: items, to: nil)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(model.pending || eval.isCrossVault || isStale)
-                        .accessibilityIdentifier("BulkRemoveFromFolderButton")
-                    }
                 }
             }
             .padding(.horizontal, ClavigerMetrics.Spacing.md)
@@ -1896,40 +1874,76 @@ struct VaultWindow: View {
             )
             .id(detail.summary.workspaceKey)
         } else if model.workspaceSelections.count > 1 {
-            let items = selectedWorkspaceItems
-            let eval = bulkEvaluation(for: items)
-            let folders = eval.targetVaultID.map { model.folders(forVaultID: $0) } ?? (model.vault?.folders ?? [])
-            let isStale = model.isVaultStale(vaultID: eval.targetVaultID)
-            ContentUnavailableView {
-                Label(L10n("bulk.selected_count_fmt", items.count), systemImage: "checklist")
-            } description: {
-                if eval.isCrossVault {
-                    Text(L10n("bulk.cross_vault_blocked"))
-                }
-            } actions: {
-                HStack(spacing: ClavigerMetrics.Spacing.sm) {
-                    Menu {
-                        bulkFolderChoices(for: items, eval: eval, folders: folders)
-                    } label: {
-                        Label(L10n("bulk.move_to_folder"), systemImage: "folder")
-                    }
-                    .disabled(model.pending || eval.isCrossVault || eval.movableItems.isEmpty || isStale || folders.isEmpty)
-
-                    if eval.hasItemsInFolder {
-                        Button(L10n("bulk.remove_from_folder")) {
-                            requestBulkMove(items: items, to: nil)
-                        }
-                        .disabled(model.pending || eval.isCrossVault || isStale)
-                    }
-
-                    Button(L10n("bulk.clear_selection")) {
-                        model.select(nil)
-                    }
-                }
-            }
+            bulkSelectionInspector(items: selectedWorkspaceItems)
         } else {
             ContentUnavailableView(L10n("item.select_prompt"), systemImage: "lock.square.stack")
         }
+    }
+
+    private func bulkSelectionInspector(items: [ItemSummary]) -> some View {
+        let eval = bulkEvaluation(for: items)
+        let folders = eval.targetVaultID.map { model.folders(forVaultID: $0) } ?? (model.vault?.folders ?? [])
+        let isStale = model.isVaultStale(vaultID: eval.targetVaultID)
+        return VStack(spacing: ClavigerMetrics.Spacing.lg) {
+            Image(systemName: "checklist")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(L10n("bulk.selected_count_fmt", items.count))
+                .font(.title2.weight(.semibold))
+                .monospacedDigit()
+            if eval.isCrossVault {
+                Text(L10n("bulk.cross_vault_blocked"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: ClavigerMetrics.Sheet.compactMinWidth)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ClavigerMetrics.Spacing.sm) {
+                    bulkInspectorActionButtons(items: items, eval: eval, folders: folders, isStale: isStale)
+                }
+                VStack(spacing: ClavigerMetrics.Spacing.sm) {
+                    bulkInspectorActionButtons(items: items, eval: eval, folders: folders, isStale: isStale)
+                }
+            }
+        }
+        .padding(ClavigerMetrics.Spacing.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func bulkInspectorActionButtons(
+        items: [ItemSummary],
+        eval: BulkMoveSelectionPolicy.Evaluation,
+        folders: [VaultFolder],
+        isStale: Bool
+    ) -> some View {
+        Menu {
+            bulkFolderChoices(for: items, eval: eval, folders: folders)
+        } label: {
+            Label(L10n("bulk.move_to_folder"), systemImage: "folder")
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(model.pending || eval.isCrossVault || eval.movableItems.isEmpty || isStale || folders.isEmpty)
+        .accessibilityIdentifier("BulkMoveToFolderMenu")
+
+        if eval.hasItemsInFolder {
+            Button(L10n("bulk.remove_from_folder")) {
+                requestBulkMove(items: items, to: nil)
+            }
+            .buttonStyle(.bordered)
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(model.pending || eval.isCrossVault || isStale)
+            .accessibilityIdentifier("BulkRemoveFromFolderButton")
+        }
+
+        Button(L10n("bulk.clear_selection")) {
+            model.select(nil)
+        }
+        .buttonStyle(.bordered)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func message(_ text: String) -> some View {

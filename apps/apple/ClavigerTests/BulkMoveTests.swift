@@ -164,6 +164,19 @@ struct BulkMoveTests {
         #expect(mobileSrc.contains("[.data, .json, .commaSeparatedText, .zip, .folder]"))
         #expect(mobileSrc.contains("filenameExtension: \"1pif\""))
         #expect(!mobileSrc.contains("allowedContentTypes: [.data, .json, .commaSeparatedText, .zip],"))
+        // Stage 2 #3282 Apple craft regressions
+        #expect(mobileSrc.contains("func presentAlert(_ message: String?)"))
+        #expect(!mobileSrc.contains("model.alert = "))
+        #expect(mobileSrc.contains("clavigerFixtureColorScheme(model.fixtureSheetColorScheme)"))
+        #expect(mobileSrc.contains(".contentMargins(.bottom, MobileMetrics.Spacing.xl, for: .scrollContent)"))
+        #expect(mobileSrc.contains("MobileSidebarMoreMenu"))
+        let settingsSrc = try String(contentsOf: appleDir.appendingPathComponent("Claviger/VaultSettingsView.swift"), encoding: .utf8)
+        let importSection = try #require(settingsSrc.range(of: "Section(L10n(\"settings.import_export.section\"))"))
+        let importBody = String(settingsSrc[importSection.lowerBound...].prefix(3200))
+        #expect(!importBody.contains("Divider()"))
+        #expect(windowSrc.contains("bulkSelectionCountStrip"))
+        #expect(windowSrc.contains("bulkSelectionInspector("))
+        #expect(!windowSrc.contains("bulkSelectionActionBar"))
     }
 
     #if CLAVIGER_WRITE_BUILD

@@ -771,48 +771,88 @@ struct SettingsDetailView: View {
         }
 
         Section(L10n("settings.import_export.section")) {
-            Button(L10n("settings.import.button_mac"), systemImage: "square.and.arrow.down.on.square") {
-                model.activity()
-                model.importWizardOpen = true
+            HStack(alignment: .center, spacing: ClavigerMetrics.Spacing.md) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
+                    Label(L10n("import.title"), systemImage: "square.and.arrow.down.on.square")
+                        .font(.body)
+                    Text(L10n("settings.import.caption"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: ClavigerMetrics.Spacing.md)
+                Button(L10n("import.drop.choose")) {
+                    model.activity()
+                    model.importWizardOpen = true
+                }
+                .buttonStyle(.bordered)
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(model.pending)
+                .accessibilityIdentifier("SettingsImportVaultButton")
             }
-            .disabled(model.pending)
-            .accessibilityIdentifier("SettingsImportVaultButton")
-            Text(L10n("settings.import.caption"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
 
-            Divider()
-
-            Button(L10n("settings.export.encrypted_button"), systemImage: "lock.doc") {
-                exportPasswordProof = ""
-                confirmExport = true
+            HStack(alignment: .center, spacing: ClavigerMetrics.Spacing.md) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
+                    Label(L10n("settings.export.encrypted_title"), systemImage: "lock.doc")
+                        .font(.body)
+                    Text(L10n("settings.export.encrypted_caption"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: ClavigerMetrics.Spacing.md)
+                Button(L10n("settings.export.encrypted_confirm_ios")) {
+                    exportPasswordProof = ""
+                    confirmExport = true
+                }
+                .buttonStyle(.bordered)
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(model.pending)
+                .accessibilityIdentifier("SettingsExportEncryptedVaultButton")
             }
-            .disabled(model.pending)
-            .accessibilityIdentifier("SettingsExportEncryptedVaultButton")
-            Text(L10n("settings.export.encrypted_caption"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
 
-            Button(L10n("settings.export.decrypted_button"), systemImage: "doc.plaintext") {
-                exportPasswordProof = ""
-                confirmDecryptedExport = true
+            HStack(alignment: .center, spacing: ClavigerMetrics.Spacing.md) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
+                    Label(L10n("settings.export.decrypted_title"), systemImage: "doc.plaintext")
+                        .font(.body)
+                    Text(L10n("settings.export.decrypted_caption"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: ClavigerMetrics.Spacing.md)
+                Button(L10n("settings.export.decrypted_confirm_ios")) {
+                    exportPasswordProof = ""
+                    confirmDecryptedExport = true
+                }
+                .buttonStyle(.bordered)
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(model.pending)
+                .accessibilityIdentifier("SettingsExportDecryptedJSONButton")
             }
-            .disabled(model.pending)
-            .accessibilityIdentifier("SettingsExportDecryptedJSONButton")
-            Text(L10n("settings.export.decrypted_caption"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
 
-            Divider()
-
-            Button(L10n("settings.export.emergency_button"), systemImage: "doc.richtext") {
-                exportEmergencyKitPDF()
+            HStack(alignment: .center, spacing: ClavigerMetrics.Spacing.md) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xxs) {
+                    Label(L10n("settings.export.emergency_button"), systemImage: "doc.richtext")
+                        .font(.body)
+                    Text(L10n("settings.export.emergency_caption"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: ClavigerMetrics.Spacing.md)
+                Button(L10n("settings.export.emergency_save_prompt")) {
+                    exportEmergencyKitPDF()
+                }
+                .buttonStyle(.bordered)
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(model.pending)
+                .accessibilityIdentifier("SettingsExportEmergencyKitButton")
             }
-            .disabled(model.pending)
-            .accessibilityIdentifier("SettingsExportEmergencyKitButton")
-            Text(L10n("settings.export.emergency_caption"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .padding(.vertical, ClavigerMetrics.Row.formPaddingV)
 
             if let exportMessage {
                 Text(exportMessage)
