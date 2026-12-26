@@ -45,6 +45,7 @@ struct Index {
   @State jumpCipherId: string = '';
   @State showDebugSyncConflict: boolean = false;
   @State showDebugAutofill: boolean = false;
+  private pendingCipherJump: boolean = false;
 
   aboutToAppear(): void {
     try {
@@ -89,13 +90,13 @@ struct Index {
     if (route === 'locked') {
       this.showDebugSyncConflict = false;
       this.showDebugAutofill = false;
-      this.jumpCipherId = '';
-      this.vaultResetSeq += 1;
+      this.pendingCipherJump = false;
       this.handleLockVault();
       return;
     }
     if (route === 'sync-conflict') {
       this.showDebugAutofill = false;
+      this.pendingCipherJump = false;
       this.jumpCipherId = '';
       this.vaultResetSeq += 1;
       this.ensureDebugUnlockedSession();
@@ -104,6 +105,7 @@ struct Index {
     }
     if (route === 'autofill') {
       this.showDebugSyncConflict = false;
+      this.pendingCipherJump = false;
       this.jumpCipherId = '';
       this.vaultResetSeq += 1;
       if (fixture.indexOf('locked') >= 0) {
@@ -118,20 +120,24 @@ struct Index {
     this.showDebugAutofill = false;
     this.ensureDebugUnlockedSession();
     if (route === 'generator') {
+      this.pendingCipherJump = false;
       this.jumpCipherId = '';
       this.vaultResetSeq += 1;
       this.activeTabIndex = 1;
     } else if (route === 'settings') {
+      this.pendingCipherJump = false;
       this.jumpCipherId = '';
       this.vaultResetSeq += 1;
       this.activeTabIndex = 3;
     } else if (route === 'item-detail') {
+      this.pendingCipherJump = true;
       this.activeTabIndex = 0;
       const items = clavigerCore.listCiphers();
       this.jumpCipherId = this.debugItemId.length > 0
         ? this.debugItemId
         : (items.length > 0 ? items[0].id : '');
     } else {
+      this.pendingCipherJump = false;
       this.jumpCipherId = '';
       this.vaultResetSeq += 1;
       this.activeTabIndex = 0;
@@ -143,6 +149,7 @@ struct Index {
       clavigerCore.lockVault();
       this.unlocked = false;
       this.activeTabIndex = 0;
+      this.pendingCipherJump = false;
       this.jumpCipherId = '';
       this.vaultResetSeq += 1;
     }
@@ -152,6 +159,7 @@ struct Index {
     clavigerCore.lockVault();
     this.unlocked = false;
     this.activeTabIndex = 0;
+    this.pendingCipherJump = false;
     this.jumpCipherId = '';
     this.vaultResetSeq += 1;
   }
@@ -194,6 +202,11 @@ struct Index {
     .height('100%')
     .padding({ top: ClavigerSpacing.xxs, bottom: ClavigerSpacing.xxs })
     .onClick(() => {
+      this.pendingCipherJump = false;
+      this.jumpCipherId = '';
+      if (index === 0) {
+        this.vaultResetSeq += 1;
+      }
       this.activeTabIndex = index;
     })
   }
@@ -325,7 +338,13 @@ struct Index {
                 clearSelectionSeq: this.vaultResetSeq,
                 embeddedInTabs: true,
                 onLocked: () => this.handleLockVault(),
+                onClearJumpCipher: () => {
+                  this.pendingCipherJump = false;
+                  this.jumpCipherId = '';
+                },
                 onRequestSettingsTab: () => {
+                  this.pendingCipherJump = false;
+                  this.jumpCipherId = '';
                   this.activeTabIndex = 3;
                 }
               })
@@ -343,6 +362,7 @@ struct Index {
               SecurityHealthPage({
                 darkMode: this.darkMode,
                 onSelectCipher: (item: CipherItem) => {
+                  this.pendingCipherJump = true;
                   this.jumpCipherId = item.id;
                   this.activeTabIndex = 0;
                 }
@@ -366,6 +386,12 @@ struct Index {
           .barBackgroundColor(getClavigerColors(this.darkMode).bgSurface)
           .onChange((idx: number) => {
             this.activeTabIndex = idx;
+            if (idx === 0 && this.pendingCipherJump) {
+              this.pendingCipherJump = false;
+            } else {
+              this.pendingCipherJump = false;
+              this.jumpCipherId = '';
+            }
           })
           .width('100%')
           .height('100%')

@@ -481,14 +481,33 @@ static void refresh_filters(App *app, const ClavigerDesktopVault *next) {
 
 static void set_widget_a11y_id(GtkWidget *widget, const char *id, const char *label) {
     if (!widget || !id) return;
-    (void)label;
     gtk_widget_set_name(widget, id);
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
                                    GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, id, -1);
-    /* Give contract controls a distinct accessible label equal to their ID so
-     * AT-SPI queries do not collide with the child GtkLabel text node. */
-    gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
-                                   GTK_ACCESSIBLE_PROPERTY_LABEL, id, -1);
+    if (label && label[0]) {
+        gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
+                                       GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    }
+}
+
+static GtkWidget *a11y_label_presentation(const char *text) {
+    return g_object_new(GTK_TYPE_LABEL,
+                        "label", text ? text : "",
+                        "accessible-role", GTK_ACCESSIBLE_ROLE_PRESENTATION,
+                        NULL);
+}
+
+static GtkWidget *a11y_button(GtkWidget *box, const char *id, const char *label,
+                              GCallback event, gpointer data) {
+    GtkWidget *control = gtk_button_new();
+    gtk_widget_add_css_class(control, "text-button");
+    GtkWidget *text = a11y_label_presentation(label);
+    gtk_widget_set_halign(text, GTK_ALIGN_CENTER);
+    gtk_button_set_child(GTK_BUTTON(control), text);
+    set_widget_a11y_id(control, id, label);
+    gtk_box_append(GTK_BOX(box), control);
+    g_signal_connect(control, "clicked", event, data);
+    return control;
 }
 
 static void update_settings_panel_text(App *app) {
@@ -1128,7 +1147,8 @@ static void append_vault_row(App *app, size_t index, const char *title) {
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(badge), draw_brand_badge, bd, g_free);
     gtk_box_append(GTK_BOX(box), badge);
 
-    GtkWidget *label = gtk_label_new(title);
+    gboolean is_first_row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->rows), 0) == NULL;
+    GtkWidget *label = is_first_row ? a11y_label_presentation(title) : gtk_label_new(title);
     gtk_label_set_xalign(GTK_LABEL(label), 0);
     gtk_label_set_wrap(GTK_LABEL(label), TRUE);
     gtk_widget_set_hexpand(label, TRUE);
@@ -1137,7 +1157,7 @@ static void append_vault_row(App *app, size_t index, const char *title) {
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
     g_object_set_data(G_OBJECT(row), "claviger-title-label", label);
     g_object_set_data(G_OBJECT(row), "vault-index", GSIZE_TO_POINTER(index + 1));
-    if (gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->rows), 0) == NULL) {
+    if (is_first_row) {
         set_widget_a11y_id(row, "vault-first-item", title);
     }
     gtk_list_box_append(GTK_LIST_BOX(app->rows), row);
@@ -5162,7 +5182,9 @@ static void fixture_populate_rows(App *app, gboolean empty) {
     if (!empty) {
         for (size_t i = 0; i < CLAVIGER_FIXTURE_ITEM_COUNT; ++i) {
             GtkWidget *row = gtk_list_box_row_new();
-            GtkWidget *lbl = gtk_label_new(CLAVIGER_FIXTURE_ITEMS[i].title);
+            GtkWidget *lbl = i == 0
+                ? a11y_label_presentation(CLAVIGER_FIXTURE_ITEMS[i].title)
+                : gtk_label_new(CLAVIGER_FIXTURE_ITEMS[i].title);
             gtk_label_set_xalign(GTK_LABEL(lbl), 0);
             gtk_widget_set_margin_top(lbl, 6);
             gtk_widget_set_margin_bottom(lbl, 6);
@@ -5359,13 +5381,11 @@ static void activate(GtkApplication *application, gpointer data) {
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     app->create = button(top, claviger_tr(CLAVIGER_STR_NEW_ITEM), G_CALLBACK(begin_create), app);
 #endif
-    app->generator_btn = button(top, claviger_tr(CLAVIGER_STR_GENERATE_PASSWORD), G_CALLBACK(show_generator), app);
-    set_widget_a11y_id(app->generator_btn, "generator-button", claviger_tr(CLAVIGER_STR_GENERATE_PASSWORD));
+    app->generator_btn = a11y_button(top, "generator-button", claviger_tr(CLAVIGER_STR_GENERATE_PASSWORD), G_CALLBACK(show_generator), app);
     app->export_btn = button(top, claviger_tr(CLAVIGER_STR_EXPORT_VAULT), G_CALLBACK(begin_export_vault), app);
     app->sync = button(top, claviger_tr(CLAVIGER_STR_SYNC), G_CALLBACK(begin_sync), app);
     app->health = button(top, claviger_tr(CLAVIGER_STR_VAULT_HEALTH), G_CALLBACK(show_health), app);
-    app->settings_btn = button(top, "Settings", G_CALLBACK(show_settings_view), app);
-    set_widget_a11y_id(app->settings_btn, "settings-button", "Settings");
+    app->settings_btn = a11y_button(top, "settings-button", "Settings", G_CALLBACK(show_settings_view), app);
     app->import_btn = button(top, claviger_tr(CLAVIGER_STR_IMPORT_VAULT), G_CALLBACK(begin_import_vault), app);
     button(top, claviger_tr(CLAVIGER_STR_QUICK_ACCESS_TITLE), G_CALLBACK(show_quick_access_clicked), app);
     const char *autolock_labels[] = {
@@ -5395,8 +5415,7 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_entry_set_max_length(GTK_ENTRY(app->otp), 6);
     GtkWidget *fields[] = {app->server, app->email, app->password, app->otp};
     for (size_t i = 0; i < G_N_ELEMENTS(fields); ++i) gtk_box_append(GTK_BOX(app->login), fields[i]);
-    app->submit = button(app->login, claviger_tr(CLAVIGER_STR_SIGN_IN), G_CALLBACK(begin_sign_in), app);
-    set_widget_a11y_id(app->submit, "unlock-submit-button", claviger_tr(CLAVIGER_STR_SIGN_IN));
+    app->submit = a11y_button(app->login, "unlock-submit-button", claviger_tr(CLAVIGER_STR_SIGN_IN), G_CALLBACK(begin_sign_in), app);
     gtk_widget_add_css_class(app->submit, "suggested-action");
     app->unlock = button(app->login, claviger_tr(CLAVIGER_STR_UNLOCK_OFFLINE), G_CALLBACK(begin_sign_in), app);
     app->pin_unlock_btn = button(app->login, "Unlock with PIN", G_CALLBACK(begin_pin_unlock), app);
@@ -5623,9 +5642,8 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_widget_set_vexpand(app->route_panel_body, TRUE);
     gtk_box_append(GTK_BOX(app->route_panel), app->route_panel_body);
     app->conflict_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    app->conflict_keep_local_btn = button(app->conflict_bar, "Keep local copy",
-                                          G_CALLBACK(on_conflict_resolve_clicked), app);
-    set_widget_a11y_id(app->conflict_keep_local_btn, "conflict-keep-local-button", "Keep local copy");
+    app->conflict_keep_local_btn = a11y_button(app->conflict_bar, "conflict-keep-local-button", "Keep local copy",
+                                               G_CALLBACK(on_conflict_resolve_clicked), app);
     gtk_widget_add_css_class(app->conflict_keep_local_btn, "suggested-action");
     app->conflict_keep_remote_btn = button(app->conflict_bar, "Keep remote copy",
                                            G_CALLBACK(on_conflict_resolve_clicked), app);

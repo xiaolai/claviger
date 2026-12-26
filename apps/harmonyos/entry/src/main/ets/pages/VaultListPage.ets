@@ -80,6 +80,7 @@ export struct VaultListPage {
   @Prop @Watch('onClearSelectionSeq') clearSelectionSeq: number = 0;
   @Prop embeddedInTabs: boolean = false;
   onLocked?: () => void;
+  onClearJumpCipher?: () => void;
   onRequestSettingsTab?: () => void;
 
   @StorageProp(STORAGE_KEY_FOLD_POSTURE) foldPosture: string = 'compactCover';
@@ -139,6 +140,10 @@ export struct VaultListPage {
   }
 
   private clearSelectedCipher(): void {
+    if (this.revealTimerId >= 0) {
+      clearTimeout(this.revealTimerId);
+      this.revealTimerId = -1;
+    }
     this.selectedCipherId = '';
     this.editingCipher = null;
     this.showSettings = false;
@@ -146,6 +151,10 @@ export struct VaultListPage {
     this.showHealthPane = false;
     this.tabletopRevealPassword = false;
     this.repromptVerifiedCipherId = '';
+    this.pendingRepromptCipherId = '';
+    this.showRepromptDialog = false;
+    this.repromptActionLabel = 'access this protected item';
+    this.pendingProtectedAction = null;
   }
 
   private onClearSelectionSeq(): void {
@@ -1253,6 +1262,9 @@ export struct VaultListPage {
               cipher: this.selectedCipher() as CipherItem,
               onBack: () => {
                 this.selectedCipherId = '';
+                if (this.onClearJumpCipher) {
+                  this.onClearJumpCipher();
+                }
               },
               onEdit: (target: CipherItem) => {
                 this.editingCipher = target;
