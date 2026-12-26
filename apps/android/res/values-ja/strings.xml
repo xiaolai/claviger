@@ -5,6 +5,7 @@
     <string name="item_information">アイテム情報</string>
     <string name="item_created">作成日時</string>
     <string name="item_modified">更新日時</string>
+    <string name="common_back">戻る</string>
     <string name="common_cancel">キャンセル</string>
     <string name="common_close">閉じる</string>
     <string name="common_copy">コピー</string>

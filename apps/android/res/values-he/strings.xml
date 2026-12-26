@@ -5,6 +5,7 @@
     <string name="item_information">מידע על הפריט</string>
     <string name="item_created">נוצר</string>
     <string name="item_modified">עודכן</string>
+    <string name="common_back">חזרה</string>
     <string name="common_cancel">ביטול</string>
     <string name="common_close">סגור</string>
     <string name="common_copy">העתק</string>

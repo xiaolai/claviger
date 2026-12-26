@@ -5,6 +5,7 @@
     <string name="item_information">项目信息</string>
     <string name="item_created">创建时间</string>
     <string name="item_modified">修改时间</string>
+    <string name="common_back">返回</string>
     <string name="common_cancel">取消</string>
     <string name="common_close">关闭</string>
     <string name="common_copy">复制</string>

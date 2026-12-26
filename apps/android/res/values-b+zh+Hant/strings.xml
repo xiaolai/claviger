@@ -5,6 +5,7 @@
     <string name="item_information">項目資訊</string>
     <string name="item_created">建立時間</string>
     <string name="item_modified">修改時間</string>
+    <string name="common_back">返回</string>
     <string name="common_cancel">取消</string>
     <string name="common_close">關閉</string>
     <string name="common_copy">複製</string>

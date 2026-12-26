@@ -5,6 +5,7 @@ import com.spina.claviger.generated.SpinaDefaults
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,7 +13,9 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import android.view.autofill.AutofillManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -417,6 +420,11 @@ class VaultActivity : FragmentActivity() {
         }
 
         val windowInfoFlow = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
+
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+        )
 
         setContent {
             val effectiveDarkTheme = if (BuildConfig.DEBUG) {

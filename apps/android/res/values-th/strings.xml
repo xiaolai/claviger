@@ -5,6 +5,7 @@
     <string name="item_information">ข้อมูลรายการ</string>
     <string name="item_created">สร้างเมื่อ</string>
     <string name="item_modified">แก้ไขเมื่อ</string>
+    <string name="common_back">กลับ</string>
     <string name="common_cancel">ยกเลิก</string>
     <string name="common_close">ปิด</string>
     <string name="common_copy">คัดลอก</string>

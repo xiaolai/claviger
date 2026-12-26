@@ -5,6 +5,7 @@
     <string name="item_information">항목 정보</string>
     <string name="item_created">생성일</string>
     <string name="item_modified">수정일</string>
+    <string name="common_back">뒤로</string>
     <string name="common_cancel">취소</string>
     <string name="common_close">닫기</string>
     <string name="common_copy">복사</string>

@@ -5,6 +5,7 @@
     <string name="item_information">معلومات العنصر</string>
     <string name="item_created">تاريخ الإنشاء</string>
     <string name="item_modified">تاريخ التعديل</string>
+    <string name="common_back">رجوع</string>
     <string name="common_cancel">إلغاء</string>
     <string name="common_close">إغلاق</string>
     <string name="common_copy">نسخ</string>

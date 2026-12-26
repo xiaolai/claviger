@@ -1,5 +1,12 @@
 package dev.claviger.android
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -7,12 +14,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.spina.claviger.generated.ClavigerTokens as SpinaTokens
 import com.spina.claviger.generated.SpinaAdaptive
 import com.spina.claviger.generated.SpinaSizeClass
@@ -197,12 +207,42 @@ object ClavigerBrandColors {
     val ivoryBottom = Color(0xFFE3DED1)
 }
 
+internal tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
+internal fun shouldUseLightSystemBars(darkTheme: Boolean): Boolean = !darkTheme
+
 @Composable
 fun ClavigerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     val clavigerColors = if (darkTheme) ClavigerDarkColors else ClavigerLightColors
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val activity = view.context.findHostActivity() ?: return@SideEffect
+            val lightBars = shouldUseLightSystemBars(darkTheme)
+            if (activity is ComponentActivity) {
+                val barStyle = if (darkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                activity.enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle,
+                )
+            }
+            WindowCompat.getInsetsController(activity.window, view).apply {
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
+            }
+        }
+    }
     val materialScheme = if (darkTheme) {
         darkColorScheme(
             primary = clavigerColors.totpRingActive,
