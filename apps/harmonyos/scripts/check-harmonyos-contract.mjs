@@ -1244,22 +1244,165 @@ check(
   `reprompt=${passkeyRepromptBlocked}, challenge=${passkeyEmptyChallengeBlocked}, max10=${passkeyMax10Blocked}`
 );
 
-// Regression check (#3239): HarmonyOS vault re-entry preserves active editor drafts
-// when clearing stale jumpCipherId or re-selecting the same item from Security Health.
+// Regression check (#3239): execute real Index.ets + VaultListPage.ets methods
+// to prove unsaved editor drafts survive jumpCipherId clears and same-item Health re-entry,
+// while explicit vault resets clear selection and pending protected actions.
 const indexEtsSrc = readText('entry/src/main/ets/pages/Index.ets') || '';
 const vaultListEtsSrc = readText('entry/src/main/ets/pages/VaultListPage.ets') || '';
-const onJumpMatch = vaultListEtsSrc.match(/private onJumpCipherChanged\(\): void \{[\s\S]*?\n  \}/);
-const tabClickClearsJumpWithoutReset =
-  /\.onClick\(\(\) => \{\s*this\.pendingCipherJump = false;\s*this\.jumpCipherId = '';\s*this\.activeTabIndex = index;\s*\}\)/.test(indexEtsSrc);
-const jumpPreservesSameItemDraft = Boolean(
-  onJumpMatch &&
-  /if \(this\.editingCipher === null \|\| this\.editingCipher\.id !== this\.jumpCipherId\)\s*\{\s*this\.editingCipher = null;\s*\}/.test(onJumpMatch[0]) &&
-  /else if \(this\.editingCipher === null\)\s*\{\s*[\s\S]*?this\.selectedCipherId = '';\s*\}/.test(onJumpMatch[0])
+function extractArkMethod(src, name) {
+  const m = src.match(new RegExp(`private\\s+${name}\\(\\)\\s*:\\s*void\\s*\\{[\\s\\S]*?\\n  \\}`));
+  return m ? m[0].replace(/^private\s+/, 'function ') : '';
+}
+function extractHandlerBody(src, pattern) {
+  const m = src.match(pattern);
+  return m ? m[1] : '';
+}
+const clearFn = extractArkMethod(vaultListEtsSrc, 'clearSelectedCipher');
+const onClearSeqFn = extractArkMethod(vaultListEtsSrc, 'onClearSelectionSeq');
+const onJumpFn = extractArkMethod(vaultListEtsSrc, 'onJumpCipherChanged');
+const bottomTabClickBody = extractHandlerBody(
+  indexEtsSrc,
+  /BottomTabItem\([\s\S]*?\.onClick\(\(\) => \{([\s\S]*?)\n    \}\)/
 );
+const tabsOnChangeBody = extractHandlerBody(
+  indexEtsSrc,
+  /\.onChange\(\(idx: number\) => \{([\s\S]*?)\n          \}\)/
+);
+const healthSelectBody = extractHandlerBody(
+  indexEtsSrc,
+  /onSelectCipher:\s*\(item:\s*CipherItem\)\s*=>\s*\{([\s\S]*?)\n                \}/
+);
+
+let draftRegressionOk = false;
+let draftRegressionDetail = 'missing extracted handler';
+if (clearFn && onClearSeqFn && onJumpFn && bottomTabClickBody && tabsOnChangeBody && healthSelectBody) {
+  const clearedTimers = [];
+  const harnessSrc = stripTypeScriptTypes(`
+    ${clearFn}
+    ${onClearSeqFn}
+    ${onJumpFn}
+    function run() {
+      const child = {
+        revealTimerId: -1,
+        selectedCategory: 'login',
+        selectedFolderId: 'f1',
+        searchQuery: 'gh',
+        selectedCipherId: '',
+        jumpCipherId: '',
+        editingCipher: null,
+        showSettings: true,
+        showGeneratorPane: true,
+        showHealthPane: true,
+        tabletopRevealPassword: true,
+        repromptVerifiedCipherId: 'item-A',
+        pendingRepromptCipherId: 'item-A',
+        showRepromptDialog: true,
+        repromptActionLabel: 'copy password',
+        pendingProtectedAction: () => { throw new Error('stale action ran'); },
+        clearSelectedCipher,
+        onClearSelectionSeq,
+        onJumpCipherChanged
+      };
+      const parent = {
+        pendingCipherJump: false,
+        vaultResetSeq: 0,
+        activeTabIndex: 0,
+        _jumpCipherId: '',
+        get jumpCipherId() { return this._jumpCipherId; },
+        set jumpCipherId(v) {
+          const prev = this._jumpCipherId;
+          this._jumpCipherId = v;
+          if (v !== prev) {
+            child.jumpCipherId = v;
+            child.onJumpCipherChanged();
+          }
+        },
+        clickTab(index) {
+          const prevTab = this.activeTabIndex;
+          ${bottomTabClickBody}
+          if (this.activeTabIndex !== prevTab) {
+            const idx = this.activeTabIndex;
+            ${tabsOnChangeBody}
+          }
+        },
+        selectFromHealth(item) {
+          const prevTab = this.activeTabIndex;
+          ${healthSelectBody}
+          if (this.activeTabIndex !== prevTab) {
+            const idx = this.activeTabIndex;
+            ${tabsOnChangeBody}
+          }
+        }
+      };
+
+      // 1. Open item-A from Health
+      parent.selectFromHealth({ id: 'item-A' });
+      const openedA = parent.jumpCipherId === 'item-A' && child.selectedCipherId === 'item-A' && child.editingCipher === null;
+
+      // 2. Edit item-A with unsaved draft
+      child.editingCipher = { id: 'item-A', name: 'Draft Edit' };
+
+      // 3. Switch to Health tab -> jumpCipherId clears, draft survives
+      parent.clickTab(2);
+      const survivedLeaveToHealth = parent.jumpCipherId === '' && child.editingCipher !== null && child.editingCipher.name === 'Draft Edit';
+
+      // 4. Tap Vault tab directly -> draft still survives
+      parent.clickTab(0);
+      const survivedVaultTap = child.editingCipher !== null && child.editingCipher.name === 'Draft Edit';
+
+      // 5. Switch to Health tab and re-select item-A -> jump watcher fires, draft survives
+      parent.clickTab(2);
+      parent.selectFromHealth({ id: 'item-A' });
+      const survivedSameItemReselect =
+        parent.jumpCipherId === 'item-A' &&
+        child.selectedCipherId === 'item-A' &&
+        child.editingCipher !== null &&
+        child.editingCipher.name === 'Draft Edit';
+
+      // 6. Select a different item-B from Health -> switches selection and drops item-A draft
+      parent.clickTab(2);
+      parent.selectFromHealth({ id: 'item-B' });
+      const switchedToB =
+        parent.jumpCipherId === 'item-B' &&
+        child.selectedCipherId === 'item-B' &&
+        child.editingCipher === null;
+
+      // 7. Explicit reset clears selection, pending reprompt action, and reveal timer
+      child.editingCipher = { id: 'item-B', name: 'Reset Me' };
+      child.showRepromptDialog = true;
+      child.pendingRepromptCipherId = 'item-B';
+      child.pendingProtectedAction = () => {};
+      child.revealTimerId = 42;
+      child.onClearSelectionSeq();
+      const resetClean =
+        child.selectedCipherId === '' &&
+        child.editingCipher === null &&
+        child.showRepromptDialog === false &&
+        child.pendingRepromptCipherId === '' &&
+        child.pendingProtectedAction === null &&
+        child.revealTimerId === -1;
+
+      return { openedA, survivedLeaveToHealth, survivedVaultTap, survivedSameItemReselect, switchedToB, resetClean };
+    }
+    run();
+  `, { mode: 'strip' });
+  const res = vm.runInNewContext(harnessSrc, {
+    clearTimeout: (id) => clearedTimers.push(id)
+  });
+  draftRegressionOk =
+    res.openedA &&
+    res.survivedLeaveToHealth &&
+    res.survivedVaultTap &&
+    res.survivedSameItemReselect &&
+    res.switchedToB &&
+    res.resetClean &&
+    clearedTimers.includes(42);
+  draftRegressionDetail = JSON.stringify({ ...res, clearedTimers });
+}
 check(
   'VaultListPage preserves unsaved editor draft on jumpCipherId clear and same-item Health re-entry',
-  tabClickClearsJumpWithoutReset && jumpPreservesSameItemDraft,
-  `tabClick=${tabClickClearsJumpWithoutReset}, jumpGuard=${jumpPreservesSameItemDraft}`
+  draftRegressionOk,
+  draftRegressionDetail
 );
 
 console.log('==========================================');
