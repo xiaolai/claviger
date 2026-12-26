@@ -151,11 +151,20 @@ jobs:
         run: |
           mkdir -p release-artifacts "$RUNNER_TEMP/winui-pkg"
           dll=$(CLAVIGER_NATIVE_TARGET=x86_64-pc-windows-msvc scripts/build-native-sdk.sh windows-kernel)
+          dll_dir="$(dirname "$dll")"
+          if command -v cygpath >/dev/null 2>&1; then dll_dir="$(cygpath -w "$dll_dir")"; fi
           dotnet publish apps/desktop/windows-winui/Claviger.WinUI.csproj \
-            -c Release -p:Platform=x64 -r win-x64 -p:SpinaKernelDir="$(dirname "$dll")" \
+            -c Release -p:Platform=x64 -r win-x64 -p:SpinaKernelDir="$dll_dir" \
             -o "$RUNNER_TEMP/winui-pkg"
           cp LICENSE "$RUNNER_TEMP/winui-pkg/LICENSE"
-          python3 -c 'import os,sys,zipfile; root=sys.argv[1]; out=sys.argv[2]; z=zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED); [z.write(os.path.join(d,f),os.path.relpath(os.path.join(d,f),root)) for d,_,fs in os.walk(root) for f in sorted(fs)]; z.close()' "$RUNNER_TEMP/winui-pkg" "$GITHUB_WORKSPACE/release-artifacts/Claviger-${VERSION}-windows-winui-preview-x86_64.zip"
+          py_cmd=$(command -v python3 || command -v python)
+          winui_pkg="$RUNNER_TEMP/winui-pkg"
+          out_zip="$GITHUB_WORKSPACE/release-artifacts/Claviger-${VERSION}-windows-winui-preview-x86_64.zip"
+          if command -v cygpath >/dev/null 2>&1; then
+            winui_pkg="$(cygpath -w "$winui_pkg")"
+            out_zip="$(cygpath -w "$out_zip")"
+          fi
+          "$py_cmd" -c 'import os,sys,zipfile; root=sys.argv[1]; out=sys.argv[2]; z=zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED); [z.write(os.path.join(d,f),os.path.relpath(os.path.join(d,f),root)) for d,_,fs in os.walk(root) for f in sorted(fs)]; z.close()' "$winui_pkg" "$out_zip"
       - uses: actions/upload-artifact@v4
         with:
           name: artifacts-windows-winui-preview

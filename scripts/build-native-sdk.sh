@@ -5,16 +5,27 @@ revision=c5e53d3e82ab80fdc9fd79ebd74058399a6444b6
 archive_sha=f16fca291b58ad7bc4756a7cee583892601e09fbba2e71eda7dedde84cb2da2c
 build="$root/.native-build"
 archive="$build/sdk-$revision.tar.gz"
+verify_sha256() {
+    local expected="$1" file="$2"
+    if command -v shasum >/dev/null 2>&1; then
+        printf '%s  %s\n' "$expected" "$file" | shasum -a 256 --check --status
+    elif command -v sha256sum >/dev/null 2>&1; then
+        printf '%s  %s\n' "$expected" "$file" | sha256sum --check --status
+    else
+        printf '%s\n' 'Missing required SHA-256 tool: shasum or sha256sum' >&2
+        exit 1
+    fi
+}
 mkdir -p "$build"
 if [ ! -f "$archive" ]; then
     download=$(mktemp "$build/sdk-download.XXXXXX")
     trap 'rm -f "$download"' EXIT
     curl --fail --silent --show-error --location --proto '=https' \
         --output "$download" "https://codeload.github.com/bitwarden/sdk-internal/tar.gz/$revision"
-    printf '%s  %s\n' "$archive_sha" "$download" | shasum -a 256 --check --status
+    verify_sha256 "$archive_sha" "$download"
     mv "$download" "$archive"
 fi
-printf '%s  %s\n' "$archive_sha" "$archive" | shasum -a 256 --check --status
+verify_sha256 "$archive_sha" "$archive"
 if [[ "${1:-}" == source-archive ]]; then
     [[ $# -eq 1 ]] || exit 2
     printf '%s\n' "$archive"
