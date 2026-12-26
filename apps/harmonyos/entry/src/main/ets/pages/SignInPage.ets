@@ -377,7 +377,7 @@ export struct SignInPage {
               }
             } else {
               Row({ space: ClavigerSpacing.sm }) {
-                TextInput({ placeholder: 'Vault file (.claviger)', text: this.vaultFilePath })
+                TextInput({ placeholder: $r('app.string.signin_vault_file_placeholder'), text: this.vaultFilePath })
                   .layoutWeight(1)
                   .direction(Direction.Ltr)
                   .backgroundColor(getClavigerColors(this.darkMode).bgInput)
@@ -398,7 +398,7 @@ export struct SignInPage {
             }
 
             Row({ space: ClavigerSpacing.sm }) {
-              TextInput({ placeholder: 'Optional keyfile (.clavigerkey)', text: this.keyFilePath })
+              TextInput({ placeholder: $r('app.string.signin_keyfile_placeholder'), text: this.keyFilePath })
                 .layoutWeight(1)
                 .direction(Direction.Ltr)
                 .backgroundColor(getClavigerColors(this.darkMode).bgInput)
@@ -460,6 +460,7 @@ export struct SignInPage {
           Row({ space: ClavigerSpacing.xs }) {
             TextInput({ placeholder: $r('app.string.signin_master_password_placeholder'), text: this.masterPassword })
               .type(this.showMasterPassword ? InputType.Normal : InputType.Password)
+              .showPasswordIcon(false)
               .direction(Direction.Ltr)
               .layoutWeight(1)
               .backgroundColor(getClavigerColors(this.darkMode).bgInput)
@@ -486,6 +487,7 @@ export struct SignInPage {
               text: this.confirmMasterPassword
             })
               .type(this.showMasterPassword ? InputType.Normal : InputType.Password)
+              .showPasswordIcon(false)
               .direction(Direction.Ltr)
               .width('100%')
               .backgroundColor(getClavigerColors(this.darkMode).bgInput)

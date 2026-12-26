@@ -461,10 +461,16 @@ export struct CipherDetailPage {
   }
 
   @Builder
-  SimpleCopyRow(fieldKey: string, label: string, value: string, sensitive: boolean = false) {
+  SimpleCopyRow(
+    fieldKey: string,
+    label: string,
+    value: string,
+    sensitive: boolean = false,
+    displayLabel?: Resource
+  ) {
     Row({ space: ClavigerSpacing.sm }) {
       Column({ space: ClavigerSpacing.xxs }) {
-        Text(label)
+        Text(displayLabel !== undefined ? displayLabel : label)
           .fontSize(ClavigerTypography.captionCompact)
           .fontColor(getClavigerColors(this.darkMode).textSecondary)
         Text(
@@ -698,7 +704,7 @@ export struct CipherDetailPage {
 
           // Username
           if (this.cipher.username) {
-            this.SimpleCopyRow('username', 'Username', this.cipher.username, false)
+            this.SimpleCopyRow('username', 'Username', this.cipher.username, false, $r('app.string.field_username'))
           }
 
           // Password with inline Eye, Large Type, Copy icons + ColorCodedSecret + StrengthBar
@@ -1036,7 +1042,7 @@ export struct CipherDetailPage {
           // Websites / URIs
           if (this.cipher.uris.length > 0) {
             Column({ space: ClavigerSpacing.xs }) {
-              Text('Websites')
+              Text($r('app.string.detail_websites'))
                 .fontSize(ClavigerTypography.captionCompact)
                 .fontColor(getClavigerColors(this.darkMode).textSecondary)
               ForEach(this.cipher.uris, (uri: string) => {
@@ -1131,7 +1137,7 @@ export struct CipherDetailPage {
           // Custom Fields
           if (this.cipher.fields.length > 0) {
             Column({ space: ClavigerSpacing.sm }) {
-              Text('Custom Fields')
+              Text($r('app.string.detail_custom_fields'))
                 .fontSize(ClavigerTypography.captionCompact)
                 .fontColor(getClavigerColors(this.darkMode).textSecondary)
               ForEach(this.cipher.fields, (field: CipherCustomField) => {

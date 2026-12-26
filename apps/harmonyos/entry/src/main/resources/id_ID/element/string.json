@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "%d dipilih"
+    },
+    {
+      "name": "field_username",
+      "value": "Nama pengguna"
+    },
+    {
+      "name": "detail_websites",
+      "value": "Situs web"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "Kolom khusus"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "File brankas (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "File Kunci Opsional (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "Kosong"
+    },
+    {
+      "name": "strength_weak",
+      "value": "Lemah"
+    },
+    {
+      "name": "strength_fair",
+      "value": "Sedang"
+    },
+    {
+      "name": "strength_good",
+      "value": "Baik"
+    },
+    {
+      "name": "strength_strong",
+      "value": "Kuat"
     }
   ]
 }

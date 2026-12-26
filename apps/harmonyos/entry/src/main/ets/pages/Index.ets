@@ -1,4 +1,5 @@
 import BuildProfile from 'BuildProfile';
+import { window } from '@kit.ArkUI';
 import { clavigerCore, unlockLocalVault } from '../bridge/ClavigerCoreBridge';
 import {
   CipherItem,
@@ -20,7 +21,8 @@ import {
   ClavigerSpacing,
   ClavigerStroke,
   ClavigerTypography,
-  getClavigerColors
+  getClavigerColors,
+  getSystemBarColors
 } from '../theme/ClavigerTokens';
 import { GeneratorPage } from './GeneratorPage';
 import { SecurityHealthPage } from './SecurityHealthPage';
@@ -32,7 +34,7 @@ import { VaultListPage } from './VaultListPage';
 @Component
 struct Index {
   @State unlocked: boolean = clavigerCore.getSession().unlocked;
-  @StorageLink(STORAGE_KEY_DARK_MODE) darkMode: boolean = false;
+  @StorageLink(STORAGE_KEY_DARK_MODE) @Watch('onDarkModeChanged') darkMode: boolean = false;
   @StorageProp(STORAGE_KEY_FOLD_POSTURE) foldPosture: string = 'compactCover';
   @StorageProp(STORAGE_KEY_FORCE_LOCK_SEQ) @Watch('onForceLockChanged') forceLockSeq: number = 0;
   @StorageProp(STORAGE_KEY_DEBUG_ROUTE) debugRoute: string = '';
@@ -56,6 +58,22 @@ struct Index {
     if (BuildProfile.DEBUG && this.debugRouteSeq > 0) {
       this.applyDebugRoute();
     }
+    this.syncSystemBars();
+  }
+
+  private syncSystemBars(): void {
+    try {
+      const dark = this.darkMode;
+      window.getLastWindow(getContext(this)).then((win: window.Window) => {
+        win.setWindowSystemBarProperties(getSystemBarColors(dark)).catch(() => {});
+      }).catch(() => {});
+    } catch {
+      // Previewer fallback when window API is unavailable.
+    }
+  }
+
+  private onDarkModeChanged(): void {
+    this.syncSystemBars();
   }
 
   private onDebugRouteChanged(): void {

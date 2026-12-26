@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "%d valda"
+    },
+    {
+      "name": "field_username",
+      "value": "Användarnamn"
+    },
+    {
+      "name": "detail_websites",
+      "value": "Webbplatser"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "Anpassade fält"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "Valvfil (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "Valfri nyckelfil (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "Tom"
+    },
+    {
+      "name": "strength_weak",
+      "value": "Svagt"
+    },
+    {
+      "name": "strength_fair",
+      "value": "Måttlig"
+    },
+    {
+      "name": "strength_good",
+      "value": "Bra"
+    },
+    {
+      "name": "strength_strong",
+      "value": "Starkt"
     }
   ]
 }

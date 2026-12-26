@@ -123,6 +123,9 @@ export struct VaultListPage {
   private revealTimerId: number = -1;
 
   aboutToAppear(): void {
+    if (this.jumpCipherId && this.jumpCipherId.length > 0) {
+      this.onJumpCipherChanged();
+    }
     this.refreshTabletopTotp();
     this.totpTimerId = setInterval(() => {
       this.refreshTabletopTotp();

@@ -2,6 +2,7 @@
  * Shared Icon-First UI Components for Claviger HarmonyOS NEXT (API 12)
  * Uses native SymbolGlyph icons, >= 44vp/48vp touch targets, and ClavigerTokens.
  */
+import display from '@ohos.display';
 import pasteboard from '@ohos.pasteboard';
 import promptAction from '@ohos.promptAction';
 import vibrator from '@ohos.vibrator';
@@ -209,8 +210,24 @@ export struct ItemBadge {
     return getBadgeColor(this.title, getClavigerColors(this.darkMode));
   }
 
+  private displayDensity(): number {
+    try {
+      const d = display.getDefaultDisplaySync().densityPixels;
+      if (d > 0) {
+        return d;
+      }
+    } catch {
+      // Previewer / Node VM fallback.
+    }
+    return 3.0;
+  }
+
+  private brandPathBoxVp(): number {
+    return 24.0 / this.displayDensity();
+  }
+
   private brandGlyphScale(): number {
-    return (this.badgeSize * 0.56) / 24.0;
+    return (this.badgeSize * 0.56 * this.displayDensity()) / 24.0;
   }
 
   build() {
@@ -221,8 +238,8 @@ export struct ItemBadge {
           .fontColor([getClavigerColors(this.darkMode).textOnAccent])
       } else if (this.resolvedBrand() !== null) {
         Path()
-          .width(24)
-          .height(24)
+          .width(this.brandPathBoxVp())
+          .height(this.brandPathBoxVp())
           .commands((this.resolvedBrand() as BrandIconEntry).svgPath)
           .fill(getClavigerColors(this.darkMode).textOnAccent)
           .scale({ x: this.brandGlyphScale(), y: this.brandGlyphScale() })
@@ -377,6 +394,22 @@ export struct PasswordStrengthBar {
     return colors.statusDanger;
   }
 
+  private strengthLabel(score: number): Resource {
+    if (score >= 80) {
+      return $r('app.string.strength_strong');
+    }
+    if (score >= 60) {
+      return $r('app.string.strength_good');
+    }
+    if (score >= 40) {
+      return $r('app.string.strength_fair');
+    }
+    if (score > 0) {
+      return $r('app.string.strength_weak');
+    }
+    return $r('app.string.strength_empty');
+  }
+
   build() {
     Row({ space: ClavigerSpacing.sm }) {
       Progress({
@@ -388,7 +421,7 @@ export struct PasswordStrengthBar {
         .color(this.strengthColor(evaluatePasswordStrength(this.password).score))
         .backgroundColor(getClavigerColors(this.darkMode).totpRingTrack)
 
-      Text(evaluatePasswordStrength(this.password).label)
+      Text(this.strengthLabel(evaluatePasswordStrength(this.password).score))
         .fontSize(ClavigerTypography.captionCompact)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.strengthColor(evaluatePasswordStrength(this.password).score))

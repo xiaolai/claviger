@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "Đã chọn %d"
+    },
+    {
+      "name": "field_username",
+      "value": "Tên người dùng"
+    },
+    {
+      "name": "detail_websites",
+      "value": "Các trang web"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "Trường tùy chỉnh"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "Tệp kho (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "Tệp khóa tùy chọn (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "Trống"
+    },
+    {
+      "name": "strength_weak",
+      "value": "Yếu"
+    },
+    {
+      "name": "strength_fair",
+      "value": "Trung bình"
+    },
+    {
+      "name": "strength_good",
+      "value": "Tốt"
+    },
+    {
+      "name": "strength_strong",
+      "value": "Mạnh"
     }
   ]
 }

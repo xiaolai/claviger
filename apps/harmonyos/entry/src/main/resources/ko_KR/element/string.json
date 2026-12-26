@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "%d개 선택됨"
+    },
+    {
+      "name": "field_username",
+      "value": "사용자 이름"
+    },
+    {
+      "name": "detail_websites",
+      "value": "웹사이트"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "사용자 지정 필드"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "금고 파일 (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "선택적 키 파일 (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "비어 있음"
+    },
+    {
+      "name": "strength_weak",
+      "value": "취약"
+    },
+    {
+      "name": "strength_fair",
+      "value": "보통"
+    },
+    {
+      "name": "strength_good",
+      "value": "좋음"
+    },
+    {
+      "name": "strength_strong",
+      "value": "강함"
     }
   ]
 }

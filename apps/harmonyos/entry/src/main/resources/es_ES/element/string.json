@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "%d seleccionados"
+    },
+    {
+      "name": "field_username",
+      "value": "Usuario"
+    },
+    {
+      "name": "detail_websites",
+      "value": "Sitios web"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "Campos personalizados"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "Archivo de bóveda (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "Archivo clave opcional (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "Vacío"
+    },
+    {
+      "name": "strength_weak",
+      "value": "Débil"
+    },
+    {
+      "name": "strength_fair",
+      "value": "Aceptable"
+    },
+    {
+      "name": "strength_good",
+      "value": "Buena"
+    },
+    {
+      "name": "strength_strong",
+      "value": "Fuerte"
     }
   ]
 }

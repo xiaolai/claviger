@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "%d seçildi"
+    },
+    {
+      "name": "field_username",
+      "value": "Kullanıcı adı"
+    },
+    {
+      "name": "detail_websites",
+      "value": "Web siteleri"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "Özel alanlar"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "Kasa dosyası (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "İsteğe Bağlı Anahtar Dosyası (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "Boş"
+    },
+    {
+      "name": "strength_weak",
+      "value": "Zayıf"
+    },
+    {
+      "name": "strength_fair",
+      "value": "Orta"
+    },
+    {
+      "name": "strength_good",
+      "value": "İyi"
+    },
+    {
+      "name": "strength_strong",
+      "value": "Güçlü"
     }
   ]
 }
