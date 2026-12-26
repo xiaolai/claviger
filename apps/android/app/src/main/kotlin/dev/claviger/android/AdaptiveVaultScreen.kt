@@ -30,9 +30,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -102,6 +105,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -117,6 +123,8 @@ import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
@@ -139,9 +147,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -551,6 +564,7 @@ fun AdaptiveVaultScreen(
 
     Scaffold(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
+        containerColor = LocalClavigerColors.current.bgCanvas,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { outerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(outerPadding)) {
@@ -698,13 +712,11 @@ fun AdaptiveVaultScreen(
                             )
                         } else {
                             val baseDirective = calculatePaneScaffoldDirective(adaptiveInfo)
-                            val clavigerDirective = remember(baseDirective, posture.hingeList) {
-                                baseDirective.copy(
-                                    horizontalPartitionSpacerSize = maxOf(
-                                        baseDirective.horizontalPartitionSpacerSize,
-                                        ClavigerTokens.Foldable.minVirtualCreaseGutter,
-                                    ),
-                                    defaultPanePreferredWidth = ClavigerTokens.Columns.listIdeal,
+                            val clavigerDirective = remember(baseDirective, posture.hingeList, resolvedPosture, widthDpEstimate) {
+                                computeListDetailScaffoldDirective(
+                                    baseDirective = baseDirective,
+                                    resolvedPosture = resolvedPosture,
+                                    widthDpEstimate = widthDpEstimate,
                                 )
                             }
                             val navigator = rememberListDetailPaneScaffoldNavigator<String>(
@@ -774,12 +786,20 @@ fun AdaptiveVaultScreen(
                                         val activeId = navigator.currentDestination?.contentKey ?: uiState.selectedItemId
                                         val item = uiState.filteredItems.firstOrNull { it.id == activeId }
                                             ?: uiState.items.firstOrNull { it.id == activeId }
+                                        val showBackButton =
+                                            navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Hidden
                                         VaultInspectorPane(
                                             item = item,
                                             revealedSecrets = uiState.revealedSecrets,
                                             revealRemainingSec = uiState.tabletopRevealRemainingSec,
                                             isMutating = uiState.isMutating,
                                             readOnly = uiState.keyfileReadOnly,
+                                            showBackButton = showBackButton,
+                                            onBack = {
+                                                coroutineScope.launch {
+                                                    navigator.navigateBack()
+                                                }
+                                            },
                                             onCopySecret = performCopy,
                                             onRevealSecret = onRevealSecret,
                                             onHideSecrets = onHideSecrets,
@@ -2397,6 +2417,40 @@ private fun localizedCategoryLabel(category: VaultCategory): String = when (cate
     VaultCategory.Trash -> stringResource(R.string.category_trash)
 }
 
+private fun Modifier.horizontalScrollFadeEdge(
+    listState: LazyListState,
+    fadeWidth: Dp = 24.dp,
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fadePx = fadeWidth.toPx().coerceAtMost(size.width / 2f)
+        if (fadePx <= 0f) return@drawWithContent
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val fadeLeft = if (isRtl) listState.canScrollForward else listState.canScrollBackward
+        val fadeRight = if (isRtl) listState.canScrollBackward else listState.canScrollForward
+        if (fadeLeft) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startX = 0f,
+                    endX = fadePx,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (fadeRight) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startX = size.width - fadePx,
+                    endX = size.width,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
+
 @Composable
 private fun CategoryChipRow(
     activeCategory: VaultCategory,
@@ -2404,7 +2458,15 @@ private fun CategoryChipRow(
     trashCount: Int = 0,
     onSelectCategory: (VaultCategory) -> Unit,
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
+    val listState = rememberLazyListState()
+    LazyRow(
+        state = listState,
+        contentPadding = PaddingValues(end = ClavigerTokens.Spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScrollFadeEdge(listState),
+    ) {
         items(VaultCategory.entries, key = { it.name }) { category ->
             val baseLabel = localizedCategoryLabel(category)
             val labelText = when (category) {
@@ -2415,12 +2477,13 @@ private fun CategoryChipRow(
             FilterChip(
                 selected = activeCategory == category,
                 onClick = { onSelectCategory(category) },
-                label = { Text(labelText, maxLines = 1) },
+                label = { Text(labelText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FolderCollectionChipRow(
     folders: List<VaultFolderSummary>,
@@ -2430,27 +2493,67 @@ private fun FolderCollectionChipRow(
     onSelectFolder: (String?) -> Unit,
     onSelectCollection: (String?) -> Unit,
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs)) {
-        items(folders.distinctBy { it.id }, key = { "folder:${it.id}" }) { folder ->
-            FilterChip(
-                selected = selectedFolderId == folder.id,
-                onClick = { onSelectFolder(folder.id) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(ClavigerTokens.Icon.indicator),
-                    )
-                },
-                label = { Text(folder.name, maxLines = 1) },
-            )
+    val distinctFolders = remember(folders) { folders.distinctBy { it.id } }
+    val distinctCollections = remember(collections) { collections.distinctBy { it.id } }
+    if (distinctFolders.size + distinctCollections.size <= 4) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+        ) {
+            distinctFolders.forEach { folder ->
+                FilterChip(
+                    selected = selectedFolderId == folder.id,
+                    onClick = { onSelectFolder(folder.id) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(ClavigerTokens.Icon.indicator),
+                        )
+                    },
+                    label = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+            distinctCollections.forEach { collection ->
+                FilterChip(
+                    selected = selectedCollectionId == collection.id,
+                    onClick = { onSelectCollection(collection.id) },
+                    label = { Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
         }
-        items(collections.distinctBy { it.id }, key = { "collection:${it.id}" }) { collection ->
-            FilterChip(
-                selected = selectedCollectionId == collection.id,
-                onClick = { onSelectCollection(collection.id) },
-                label = { Text(collection.name, maxLines = 1) },
-            )
+    } else {
+        val listState = rememberLazyListState()
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(end = ClavigerTokens.Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScrollFadeEdge(listState),
+        ) {
+            items(distinctFolders, key = { "folder:${it.id}" }) { folder ->
+                FilterChip(
+                    selected = selectedFolderId == folder.id,
+                    onClick = { onSelectFolder(folder.id) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(ClavigerTokens.Icon.indicator),
+                        )
+                    },
+                    label = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+            items(distinctCollections, key = { "collection:${it.id}" }) { collection ->
+                FilterChip(
+                    selected = selectedCollectionId == collection.id,
+                    onClick = { onSelectCollection(collection.id) },
+                    label = { Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
         }
     }
 }
@@ -3040,6 +3143,36 @@ fun canCopyInspectorPassword(item: VaultItemSummary): Boolean = !item.reprompt
  */
 fun canCopyInspectorUsername(item: VaultItemSummary): Boolean = !item.reprompt
 
+internal fun computeListDetailScaffoldDirective(
+    baseDirective: PaneScaffoldDirective,
+    resolvedPosture: FoldPosture,
+    widthDpEstimate: Int,
+): PaneScaffoldDirective {
+    val wantsTwoPane = resolvedPosture == FoldPosture.BookDual ||
+        resolvedPosture == FoldPosture.WideTriple ||
+        widthDpEstimate >= ClavigerTokens.Foldable.mediumMinWidthDp
+    val listPreferredWidth = if (
+        resolvedPosture == FoldPosture.BookDual &&
+        widthDpEstimate < ClavigerTokens.Foldable.expandedMinWidthDp
+    ) {
+        280.dp
+    } else {
+        ClavigerTokens.Columns.listIdeal
+    }
+    return baseDirective.copy(
+        maxHorizontalPartitions = if (wantsTwoPane) {
+            maxOf(baseDirective.maxHorizontalPartitions, 2)
+        } else {
+            baseDirective.maxHorizontalPartitions
+        },
+        horizontalPartitionSpacerSize = maxOf(
+            baseDirective.horizontalPartitionSpacerSize,
+            ClavigerTokens.Foldable.minVirtualCreaseGutter,
+        ),
+        defaultPanePreferredWidth = listPreferredWidth,
+    )
+}
+
 @Composable
 private fun VaultInspectorPane(
     item: VaultItemSummary?,
@@ -3047,6 +3180,8 @@ private fun VaultInspectorPane(
     revealRemainingSec: Int,
     isMutating: Boolean = false,
     readOnly: Boolean = false,
+    showBackButton: Boolean = false,
+    onBack: () -> Unit = {},
     onCopySecret: (String, String) -> Unit,
     onRevealSecret: (String, String) -> Unit,
     onHideSecrets: () -> Unit,
@@ -3069,8 +3204,35 @@ private fun VaultInspectorPane(
     val colors = LocalClavigerColors.current
     Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
         if (item == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Select an Item", style = MaterialTheme.typography.titleMedium)
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (showBackButton) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ClavigerTokens.Spacing.xs, vertical = ClavigerTokens.Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.common_back),
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.nav_vault),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("Select an Item", style = MaterialTheme.typography.titleMedium)
+                }
             }
             return@Surface
         }
@@ -3080,13 +3242,40 @@ private fun VaultInspectorPane(
         var historyExpanded by remember(item.id) { mutableStateOf(false) }
         var overflowMenuExpanded by remember(item.id) { mutableStateOf(false) }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(ClavigerTokens.Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (showBackButton) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ClavigerTokens.Spacing.xs, vertical = ClavigerTokens.Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back),
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.nav_vault),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(ClavigerTokens.Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+            ) {
             // Hero Header Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -3676,8 +3865,19 @@ private fun VaultInspectorPane(
                                 .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.xs),
                             horizontalArrangement = Arrangement.End,
                         ) {
-                            TextButton(onClick = { showRawNotes = !showRawNotes }) {
-                                Text(if (showRawNotes) "Preview" else "Raw")
+                            SingleChoiceSegmentedButtonRow {
+                                SegmentedButton(
+                                    selected = !showRawNotes,
+                                    onClick = { showRawNotes = false },
+                                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                    label = { Text("Preview", maxLines = 1) },
+                                )
+                                SegmentedButton(
+                                    selected = showRawNotes,
+                                    onClick = { showRawNotes = true },
+                                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                    label = { Text("Raw", maxLines = 1) },
+                                )
                             }
                         }
                     }
@@ -4025,6 +4225,7 @@ private fun VaultInspectorPane(
             }
 
             ItemTimestampSection(item)
+            }
         }
     }
 }
@@ -4949,6 +5150,11 @@ private fun SettingsPane(
                 .padding(ClavigerTokens.Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
         ) {
+            Text(
+                text = stringResource(R.string.nav_settings),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
             if (keyfileReadOnly) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -5067,13 +5273,31 @@ private fun SettingsPane(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val systemLabel = stringResource(R.string.settings_language_system)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm)) {
+                val languageListState = rememberLazyListState()
+                LaunchedEffect(selectedLanguageTag) {
+                    val idx = AppLocaleManager.supportedLanguages.indexOfFirst { it.tag == selectedLanguageTag }
+                    if (idx >= 0) {
+                        languageListState.animateScrollToItem(idx)
+                    }
+                }
+                LazyRow(
+                    state = languageListState,
+                    contentPadding = PaddingValues(end = ClavigerTokens.Spacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScrollFadeEdge(languageListState),
+                ) {
                     items(AppLocaleManager.supportedLanguages, key = { it.tag }) { lang ->
                         FilterChip(
                             selected = selectedLanguageTag == lang.tag,
                             onClick = { onSelectLanguage(lang.tag) },
                             label = {
-                                Text(if (lang.tag == AppLocaleManager.SYSTEM_TAG) systemLabel else lang.nativeLabel)
+                                Text(
+                                    text = if (lang.tag == AppLocaleManager.SYSTEM_TAG) systemLabel else lang.nativeLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             },
                         )
                     }
@@ -7969,7 +8193,7 @@ private fun AutofillPreviewPane(
                     tint = colors.totpRingActive,
                 )
                 Text(
-                    text = "AutoFill Credentials",
+                    text = "Autofill Credentials",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                 )

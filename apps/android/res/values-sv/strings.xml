@@ -5,6 +5,7 @@
     <string name="item_information">Objektinformation</string>
     <string name="item_created">Skapad</string>
     <string name="item_modified">Ändrad</string>
+    <string name="common_back">Tillbaka</string>
     <string name="common_cancel">Avbryt</string>
     <string name="common_close">Stäng</string>
     <string name="common_copy">Kopiera</string>

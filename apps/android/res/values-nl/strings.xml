@@ -5,6 +5,7 @@
     <string name="item_information">Itemgegevens</string>
     <string name="item_created">Aangemaakt</string>
     <string name="item_modified">Gewijzigd</string>
+    <string name="common_back">Terug</string>
     <string name="common_cancel">Annuleren</string>
     <string name="common_close">Sluiten</string>
     <string name="common_copy">Kopiëren</string>

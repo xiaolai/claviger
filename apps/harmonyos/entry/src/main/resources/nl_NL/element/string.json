@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "%d geselecteerd"
+    },
+    {
+      "name": "field_username",
+      "value": "Gebruikersnaam"
+    },
+    {
+      "name": "detail_websites",
+      "value": "Websites"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "Aangepaste velden"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "Kluisbestand (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "Optioneel sleutelbestand (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "Leeg"
+    },
+    {
+      "name": "strength_weak",
+      "value": "Zwak"
+    },
+    {
+      "name": "strength_fair",
+      "value": "Redelijk"
+    },
+    {
+      "name": "strength_good",
+      "value": "Goed"
+    },
+    {
+      "name": "strength_strong",
+      "value": "Sterk"
     }
   ]
 }

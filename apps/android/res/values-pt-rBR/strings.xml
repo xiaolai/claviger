@@ -5,6 +5,7 @@
     <string name="item_information">Informações do item</string>
     <string name="item_created">Criado</string>
     <string name="item_modified">Modificado</string>
+    <string name="common_back">Voltar</string>
     <string name="common_cancel">Cancelar</string>
     <string name="common_close">Fechar</string>
     <string name="common_copy">Copiar</string>

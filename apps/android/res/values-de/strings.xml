@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Claviger</string>
-    <string name="autofill_service_label">Claviger AutoFill</string>
+    <string name="autofill_service_label">Claviger Autofill</string>
     <string name="item_information">Eintragsinformationen</string>
     <string name="item_created">Erstellt</string>
     <string name="item_modified">Geändert</string>
+    <string name="common_back">Zurück</string>
     <string name="common_cancel">Abbrechen</string>
     <string name="common_close">Schließen</string>
     <string name="common_copy">Kopieren</string>
@@ -30,10 +31,10 @@
     <string name="settings_language_title">Sprache</string>
     <string name="settings_language_subtitle">Anzeigesprache für Claviger wählen</string>
     <string name="settings_language_system">Systemstandard</string>
-    <string name="settings_autofill_title">System-AutoFill-Dienst</string>
-    <string name="settings_autofill_enabled">Claviger ist als Android-AutoFill-Dienst aktiviert</string>
+    <string name="settings_autofill_title">System-Autofill-Dienst</string>
+    <string name="settings_autofill_enabled">Claviger ist als Android-Autofill-Dienst aktiviert</string>
     <string name="settings_autofill_disabled">Aktivieren Sie Claviger in den Android-Einstellungen für Apps und Browser</string>
-    <string name="settings_autofill_cd">AutoFill aktiviert</string>
+    <string name="settings_autofill_cd">Autofill aktiviert</string>
     <string name="settings_lock_on_fold_title">Tresor beim Zusammenklappen sperren</string>
     <string name="settings_lock_on_fold_subtitle">Sperrt automatisch beim Zuklappen auf das Außendisplay</string>
     <string name="settings_vault_health_title">Tresor-Zustand</string>
@@ -57,7 +58,7 @@
     <string name="biometric_unlock_title">Claviger entsperren</string>
     <string name="biometric_unlock_subtitle">Mit Fingerabdruck, Biometrie oder Gerätecode entsperren</string>
     <string name="biometric_use_master_password">Master-Passwort verwenden</string>
-    <string name="autofill_prompt_title">Claviger AutoFill</string>
+    <string name="autofill_prompt_title">Claviger Autofill</string>
     <string name="autofill_this_app">diese App</string>
     <string name="autofill_fill_for">Zugangsdaten für %1$s ausfüllen</string>
     <string name="autofill_first_time_app">Erstmaliges Ausfüllen für %1$s: Entsperren und Auswählen vertraut dem App-Signaturzertifikat.</string>

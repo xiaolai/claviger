@@ -5,6 +5,7 @@
     <string name="item_information">आइटम जानकारी</string>
     <string name="item_created">बनाया गया</string>
     <string name="item_modified">संशोधित</string>
+    <string name="common_back">वापस</string>
     <string name="common_cancel">रद्द करें</string>
     <string name="common_close">बंद करें</string>
     <string name="common_copy">कॉपी करें</string>

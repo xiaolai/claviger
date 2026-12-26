@@ -5,6 +5,7 @@
     <string name="item_information">Сведения о записи</string>
     <string name="item_created">Создано</string>
     <string name="item_modified">Изменено</string>
+    <string name="common_back">Назад</string>
     <string name="common_cancel">Отмена</string>
     <string name="common_close">Закрыть</string>
     <string name="common_copy">Копировать</string>

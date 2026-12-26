@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} item dipindahkan",
   "bulk.movedPartial": "{moved} item dipindahkan ({skipped} dilewati, {failed} gagal)",
   "bulk.crossVaultBlocked": "Pilih item dari satu brankas saja untuk memindahkannya ke folder.",
-  "bulk.noFolders": "Belum ada folder. Buat folder terlebih dahulu."
+  "bulk.noFolders": "Belum ada folder. Buat folder terlebih dahulu.",
+  "header.settings": "Pengaturan"
 }

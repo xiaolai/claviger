@@ -204,6 +204,34 @@ export function getClavigerColors(isDark: boolean): ClavigerColorPalette {
   return isDark ? CLAVIGER_DARK_COLORS : CLAVIGER_LIGHT_COLORS;
 }
 
+export interface ClavigerSystemBarPalette {
+  statusBarColor: string;
+  statusBarContentColor: string;
+  navigationBarColor: string;
+  navigationBarContentColor: string;
+}
+
+function rgbNumberToHex(rgb: number): string {
+  return `#${(rgb & 0xFFFFFF).toString(16).padStart(6, '0').toUpperCase()}`;
+}
+
+export function getSystemBarColors(isDark: boolean): ClavigerSystemBarPalette {
+  if (isDark) {
+    return {
+      statusBarColor: rgbNumberToHex(0x0E1116),
+      statusBarContentColor: rgbNumberToHex(0xF3F4F6),
+      navigationBarColor: rgbNumberToHex(0x0E1116),
+      navigationBarContentColor: rgbNumberToHex(0xF3F4F6)
+    };
+  }
+  return {
+    statusBarColor: rgbNumberToHex(0xF1F3F5),
+    statusBarContentColor: rgbNumberToHex(0x111827),
+    navigationBarColor: rgbNumberToHex(0xF1F3F5),
+    navigationBarContentColor: rgbNumberToHex(0x111827)
+  };
+}
+
 export function getBadgeColor(seed: string, colors: ClavigerColorPalette): ResourceColor {
   const palette: ResourceColor[] = [
     colors.badgeBlue,

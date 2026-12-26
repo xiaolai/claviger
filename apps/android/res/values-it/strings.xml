@@ -5,6 +5,7 @@
     <string name="item_information">Informazioni elemento</string>
     <string name="item_created">Creato</string>
     <string name="item_modified">Modificato</string>
+    <string name="common_back">Indietro</string>
     <string name="common_cancel">Annulla</string>
     <string name="common_close">Chiudi</string>
     <string name="common_copy">Copia</string>

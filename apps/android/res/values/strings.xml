@@ -5,6 +5,7 @@
     <string name="item_information">Item Information</string>
     <string name="item_created">Created</string>
     <string name="item_modified">Modified</string>
+    <string name="common_back">Back</string>
     <string name="common_cancel">Cancel</string>
     <string name="common_close">Close</string>
     <string name="common_copy">Copy</string>
@@ -30,10 +31,10 @@
     <string name="settings_language_title">Language</string>
     <string name="settings_language_subtitle">Choose the display language for Claviger</string>
     <string name="settings_language_system">System default</string>
-    <string name="settings_autofill_title">System AutoFill Service</string>
-    <string name="settings_autofill_enabled">Claviger is enabled as your Android AutoFill service</string>
+    <string name="settings_autofill_title">System Autofill Service</string>
+    <string name="settings_autofill_enabled">Claviger is enabled as your Android Autofill service</string>
     <string name="settings_autofill_disabled">Enable Claviger in Android settings to autofill apps and browsers</string>
-    <string name="settings_autofill_cd">AutoFill Enabled</string>
+    <string name="settings_autofill_cd">Autofill Enabled</string>
     <string name="settings_lock_on_fold_title">Lock vault when folded</string>
     <string name="settings_lock_on_fold_subtitle">Automatically locks when folding shut to cover screen</string>
     <string name="settings_vault_health_title">Vault Health</string>

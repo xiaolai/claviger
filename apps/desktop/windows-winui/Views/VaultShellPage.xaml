@@ -11,6 +11,7 @@
                     IsSettingsVisible="False"
                     PaneDisplayMode="Left"
                     OpenPaneLength="220"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     SelectionChanged="NavView_SelectionChanged"
                     ItemInvoked="NavView_ItemInvoked"
                     AutomationProperties.AutomationId="vault-nav-view">
@@ -63,7 +64,7 @@
             </NavigationViewItem>
         </NavigationView.FooterMenuItems>
 
-        <Grid x:Name="WorkspaceGrid">
+        <Grid x:Name="WorkspaceGrid" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <!-- Master-Detail Vault Split -->
             <Grid x:Name="VaultSplitGrid" ColumnDefinitions="340,*">
                 <Grid x:Name="ListPane"
@@ -248,7 +249,78 @@
                     </StackPanel>
                 </Grid>
 
-                <views:ItemDetailPane x:Name="DetailPane" Grid.Column="1" />
+                <Grid Grid.Column="1" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+                    <views:ItemDetailPane x:Name="DetailPane" />
+                    <Border x:Name="BulkSummaryPane"
+                            Visibility="Collapsed"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            Margin="28"
+                            Padding="28"
+                            MaxWidth="480"
+                            CornerRadius="12"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            AutomationProperties.AutomationId="bulk-summary-pane">
+                        <StackPanel Spacing="14" HorizontalAlignment="Center">
+                            <FontIcon Glyph="&#xE762;"
+                                      FontSize="32"
+                                      Foreground="{ThemeResource ClavigerBrushPrimary}"
+                                      HorizontalAlignment="Center" />
+                            <TextBlock x:Name="BulkSummaryCountText"
+                                       Text="0 selected"
+                                       Style="{StaticResource TitleTextBlockStyle}"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       AutomationProperties.AutomationId="bulk-summary-count" />
+                            <TextBlock x:Name="BulkSummaryNamesText"
+                                       Text=""
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       MaxWidth="380" />
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="10"
+                                        HorizontalAlignment="Center"
+                                        Margin="0,4,0,0">
+                                <Button x:Name="BulkSummaryMoveButton"
+                                        Content="Move to Folder"
+                                        Padding="14,7"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        AutomationProperties.AutomationId="bulk-summary-move-button"
+                                        AutomationProperties.Name="Move to Folder">
+                                    <Button.Flyout>
+                                        <MenuFlyout x:Name="BulkSummaryMoveFlyout" Opening="BulkSummaryMoveFlyout_Opening" />
+                                    </Button.Flyout>
+                                </Button>
+                                <Button x:Name="BulkSummaryRemoveButton"
+                                        Content="Remove from Folder"
+                                        Padding="14,7"
+                                        Click="BulkRemoveFolder_Click"
+                                        AutomationProperties.AutomationId="bulk-summary-remove-button"
+                                        AutomationProperties.Name="Remove from Folder" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="8"
+                                        HorizontalAlignment="Center">
+                                <Button x:Name="BulkSummarySelectAllButton"
+                                        Content="Select All"
+                                        Padding="12,5"
+                                        Click="BulkSelectAll_Click"
+                                        AutomationProperties.AutomationId="bulk-summary-select-all-button"
+                                        AutomationProperties.Name="Select All" />
+                                <Button x:Name="BulkSummaryClearButton"
+                                        Content="Clear Selection"
+                                        Padding="12,5"
+                                        Click="BulkClear_Click"
+                                        AutomationProperties.AutomationId="bulk-summary-clear-button"
+                                        AutomationProperties.Name="Clear Selection" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </Grid>
 
             <views:GeneratorPage x:Name="GeneratorView" Visibility="Collapsed" />

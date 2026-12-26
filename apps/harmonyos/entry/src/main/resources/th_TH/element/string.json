@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "เลือกแล้ว %d รายการ"
+    },
+    {
+      "name": "field_username",
+      "value": "ชื่อผู้ใช้"
+    },
+    {
+      "name": "detail_websites",
+      "value": "เว็บไซต์"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "ช่องข้อมูลแบบกำหนดเอง"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "ไฟล์ห้องนิรภัย (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "ไฟล์กุญแจเสริม (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "ว่าง"
+    },
+    {
+      "name": "strength_weak",
+      "value": "คาดเดาง่าย"
+    },
+    {
+      "name": "strength_fair",
+      "value": "ปานกลาง"
+    },
+    {
+      "name": "strength_good",
+      "value": "ดี"
+    },
+    {
+      "name": "strength_strong",
+      "value": "รัดกุม"
     }
   ]
 }

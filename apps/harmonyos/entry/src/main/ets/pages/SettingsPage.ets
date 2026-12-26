@@ -140,13 +140,16 @@ export struct SettingsPage {
     }
   }
 
-  private preferredLanguageLabel(): string {
+  private preferredLanguageLabel(): ResourceStr {
+    if (this.preferredLocale === 'default') {
+      return $r('app.string.settings_language_system');
+    }
     for (let i = 0; i < LANGUAGE_OPTIONS.length; i++) {
       if (LANGUAGE_OPTIONS[i].code === this.preferredLocale) {
         return LANGUAGE_OPTIONS[i].label;
       }
     }
-    return 'System';
+    return $r('app.string.settings_language_system');
   }
 
   private selectPreferredLanguage(code: string): void {
@@ -655,7 +658,7 @@ export struct SettingsPage {
             Column({ space: ClavigerSpacing.xs }) {
               ForEach(LANGUAGE_OPTIONS, (opt: LanguageOption) => {
                 Row() {
-                  Text(opt.label)
+                  Text(opt.code === 'default' ? $r('app.string.settings_language_system') : opt.label)
                     .fontSize(ClavigerTypography.rowTitle)
                     .fontColor(
                       this.preferredLocale === opt.code

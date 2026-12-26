@@ -56,6 +56,8 @@
                                            Header="Windows Hello unlock"
                                            Description="Require biometric or PIN consent before decrypting offline cache with master password.">
                         <ToggleSwitch x:Name="HelloSwitch"
+                                      OnContent=""
+                                      OffContent=""
                                       Toggled="HelloSwitch_Toggled"
                                       AutomationProperties.AutomationId="settings-hello-switch" />
                     </controls:SettingsCard>
@@ -63,6 +65,8 @@
                                            Header="Local PIN unlock"
                                            Description="600k PBKDF2-HMAC-SHA256 + AES-256-GCM key wrapping (5-attempt wipe).">
                         <ToggleSwitch x:Name="PinSwitch"
+                                      OnContent=""
+                                      OffContent=""
                                       Toggled="PinSwitch_Toggled"
                                       AutomationProperties.AutomationId="settings-pin-switch" />
                     </controls:SettingsCard>
@@ -70,6 +74,8 @@
                                            Header="Screen-capture protection"
                                            Description="Apply WDA_EXCLUDEFROMCAPTURE to hide vault windows from screenshots.">
                         <ToggleSwitch x:Name="CaptureSwitch"
+                                      OnContent=""
+                                      OffContent=""
                                       Toggled="CaptureSwitch_Toggled"
                                       AutomationProperties.AutomationId="settings-capture-switch" />
                     </controls:SettingsCard>
@@ -136,6 +142,8 @@
                     <FontIcon Glyph="&#xE8FD;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ToggleSwitch x:Name="DensitySwitch"
+                              OnContent=""
+                              OffContent=""
                               Toggled="DensitySwitch_Toggled"
                               AutomationProperties.AutomationId="settings-density-switch" />
             </controls:SettingsCard>
@@ -149,6 +157,8 @@
                     <FontIcon Glyph="&#xE721;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ToggleSwitch x:Name="QuickAccessSwitch"
+                              OnContent=""
+                              OffContent=""
                               Toggled="QuickAccessSwitch_Toggled"
                               AutomationProperties.AutomationId="settings-quickaccess-switch" />
             </controls:SettingsCard>
@@ -160,6 +170,8 @@
                     <FontIcon Glyph="&#xE756;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ToggleSwitch x:Name="SshSwitch"
+                              OnContent=""
+                              OffContent=""
                               Toggled="SshSwitch_Toggled"
                               AutomationProperties.AutomationId="settings-ssh-switch" />
             </controls:SettingsCard>

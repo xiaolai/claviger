@@ -368,6 +368,7 @@ export struct CipherEditPage {
             Row({ space: ClavigerSpacing.xs }) {
               TextInput({ placeholder: 'Password', text: this.password })
                 .type(this.showPassword ? InputType.Normal : InputType.Password)
+                .showPasswordIcon(false)
                 .layoutWeight(1)
                 .backgroundColor(getClavigerColors(this.darkMode).bgInput)
                 .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -503,6 +504,7 @@ export struct CipherEditPage {
             Row({ space: ClavigerSpacing.xs }) {
               TextInput({ placeholder: 'Security Code (CVV)', text: this.cardCode })
                 .type(this.showCardCode ? InputType.Number : InputType.NUMBER_PASSWORD)
+                .showPasswordIcon(false)
                 .maxLength(4)
                 .layoutWeight(1)
                 .backgroundColor(getClavigerColors(this.darkMode).bgInput)

@@ -169,5 +169,6 @@
   "bulk.movedResult": "Đã di chuyển {moved} mục",
   "bulk.movedPartial": "Đã di chuyển {moved} mục ({skipped} bỏ qua, {failed} thất bại)",
   "bulk.crossVaultBlocked": "Chọn các mục từ một kho duy nhất để di chuyển vào thư mục.",
-  "bulk.noFolders": "Chưa có thư mục nào. Hãy tạo thư mục trước."
+  "bulk.noFolders": "Chưa có thư mục nào. Hãy tạo thư mục trước.",
+  "header.settings": "Cài đặt"
 }

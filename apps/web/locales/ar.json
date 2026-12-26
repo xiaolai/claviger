@@ -169,5 +169,6 @@
   "bulk.movedResult": "تم نقل {moved} عنصرًا",
   "bulk.movedPartial": "تم نقل {moved} عنصرًا ({skipped} تم تخطيها، {failed} فشل)",
   "bulk.crossVaultBlocked": "حدّد عناصر من خزنة واحدة لنقلها إلى مجلد.",
-  "bulk.noFolders": "لا توجد مجلدات بعد. أنشئ مجلدًا أولًا."
+  "bulk.noFolders": "لا توجد مجلدات بعد. أنشئ مجلدًا أولًا.",
+  "header.settings": "الإعدادات"
 }

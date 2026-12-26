@@ -2775,11 +2775,15 @@ internal fun computeFilteredVaultItems(
     }
 
     val trimmedQuery = query.trim()
-    if (trimmedQuery.isEmpty()) return scoped
+    if (trimmedQuery.isEmpty()) {
+        return sortVaultItemsDeterministically(scoped)
+    }
 
     val fullQueryLower = trimmedQuery.lowercase()
     val tokens = fullQueryLower.split(Regex("\\s+")).filter { it.isNotEmpty() }
-    if (tokens.isEmpty()) return scoped
+    if (tokens.isEmpty()) {
+        return sortVaultItemsDeterministically(scoped)
+    }
 
     val folderNamesById = folders.associate { it.id to it.name }
     val collectionNamesById = collections.associate { it.id to it.name }
@@ -2796,9 +2800,24 @@ internal fun computeFilteredVaultItems(
         )
         if (score > 0) Triple(index, score, item) else null
     }
-        .sortedWith(compareByDescending<Triple<Int, Int, VaultItemSummary>> { it.second }.thenBy { it.first })
+        .sortedWith(
+            compareByDescending<Triple<Int, Int, VaultItemSummary>> { it.second }
+                .thenBy { it.third.name.lowercase(Locale.ROOT) }
+                .thenBy { it.third.id }
+                .thenBy { it.first },
+        )
         .map { it.third }
 }
+
+internal fun sortVaultItemsDeterministically(
+    items: List<VaultItemSummary>,
+    lastUsedMsById: Map<String, Long> = emptyMap(),
+): List<VaultItemSummary> = items.sortedWith(
+    compareByDescending<VaultItemSummary> { lastUsedMsById[it.id] ?: 0L }
+        .thenByDescending { it.favorite }
+        .thenBy { it.name.lowercase(Locale.ROOT) }
+        .thenBy { it.id },
+)
 
 internal data class OmniSearchFallbackResult(
     val items: List<VaultItemSummary>,
@@ -2939,13 +2958,15 @@ internal fun computeOmniSearchFallback(
         scoredActiveScope.sortedWith(
             compareByDescending<Triple<Int, Long, VaultItemSummary>> { it.second }
                 .thenByDescending { it.third.favorite }
-                .thenBy { it.third.name.lowercase() },
+                .thenBy { it.third.name.lowercase(Locale.ROOT) }
+                .thenBy { it.third.id },
         )
     } else {
         scoredActiveScope.sortedWith(
             compareByDescending<Triple<Int, Long, VaultItemSummary>> { it.first }
                 .thenByDescending { it.second }
-                .thenBy { it.third.name.lowercase() },
+                .thenBy { it.third.name.lowercase(Locale.ROOT) }
+                .thenBy { it.third.id },
         )
     }.map { it.third }
 

@@ -5,6 +5,7 @@
     <string name="item_information">Thông tin mục</string>
     <string name="item_created">Đã tạo</string>
     <string name="item_modified">Đã sửa</string>
+    <string name="common_back">Quay lại</string>
     <string name="common_cancel">Hủy</string>
     <string name="common_close">Đóng</string>
     <string name="common_copy">Sao chép</string>

@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "Вибрано: %d"
+    },
+    {
+      "name": "field_username",
+      "value": "Ім'я користувача"
+    },
+    {
+      "name": "detail_websites",
+      "value": "Вебсайти"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "Власні поля"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "Файл сховища (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "Додатковий файл ключа (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "Порожньо"
+    },
+    {
+      "name": "strength_weak",
+      "value": "Низька"
+    },
+    {
+      "name": "strength_fair",
+      "value": "Середня"
+    },
+    {
+      "name": "strength_good",
+      "value": "Добрий"
+    },
+    {
+      "name": "strength_strong",
+      "value": "Висока"
     }
   ]
 }

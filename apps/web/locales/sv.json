@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} objekt flyttades",
   "bulk.movedPartial": "{moved} objekt flyttades ({skipped} hoppades över, {failed} misslyckades)",
   "bulk.crossVaultBlocked": "Välj objekt från ett enda valv för att flytta dem till en mapp.",
-  "bulk.noFolders": "Inga mappar ännu. Skapa en mapp först."
+  "bulk.noFolders": "Inga mappar ännu. Skapa en mapp först.",
+  "header.settings": "Inställningar"
 }

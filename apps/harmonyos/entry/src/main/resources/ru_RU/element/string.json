@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "Выбрано: %d"
+    },
+    {
+      "name": "field_username",
+      "value": "Имя пользователя"
+    },
+    {
+      "name": "detail_websites",
+      "value": "Веб-сайты"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "Пользовательские поля"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "Файл хранилища (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "Дополнительный ключевой файл (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "Пусто"
+    },
+    {
+      "name": "strength_weak",
+      "value": "Низкая"
+    },
+    {
+      "name": "strength_fair",
+      "value": "Средняя"
+    },
+    {
+      "name": "strength_good",
+      "value": "Хороший"
+    },
+    {
+      "name": "strength_strong",
+      "value": "Высокая"
     }
   ]
 }

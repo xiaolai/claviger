@@ -14,6 +14,7 @@ import { biometricAuthService } from '../services/BiometricAuthService';
 import { clipboardLeaseService } from '../services/ClipboardLeaseService';
 import { foldPostureService } from '../services/FoldPostureService';
 import { pinUnlockService } from '../services/PinUnlockService';
+import { getSystemBarColors } from '../theme/ClavigerTokens';
 
 export default class EntryAbility extends UIAbility {
   private mainWindowRef: window.Window | null = null;
@@ -25,6 +26,14 @@ export default class EntryAbility extends UIAbility {
     });
     clavigerCore.lockVault();
     foldPostureService.requestForceLock();
+  }
+
+  private syncSystemBarAppearance(isDark: boolean): void {
+    if (this.mainWindowRef !== null) {
+      this.mainWindowRef.setWindowSystemBarProperties(getSystemBarColors(isDark)).catch(() => {
+        // Ignore previewer system bar errors.
+      });
+    }
   }
 
   /**
@@ -68,8 +77,10 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate<number>(STORAGE_KEY_DEBUG_ROUTE_SEQ, seq);
     if (fixture.indexOf('dark') >= 0) {
       AppStorage.setOrCreate<boolean>(STORAGE_KEY_DARK_MODE, true);
+      this.syncSystemBarAppearance(true);
     } else if (fixture.indexOf('light') >= 0) {
       AppStorage.setOrCreate<boolean>(STORAGE_KEY_DARK_MODE, false);
+      this.syncSystemBarAppearance(false);
     }
     if (this.mainWindowRef !== null) {
       this.mainWindowRef.setWindowPrivacyMode(false).catch(() => {
@@ -123,6 +134,7 @@ export default class EntryAbility extends UIAbility {
         const isSystemDark =
           newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
         AppStorage.setOrCreate(STORAGE_KEY_DARK_MODE, isSystemDark);
+        this.syncSystemBarAppearance(isSystemDark);
       }
     } catch {
       // Ignore configuration update errors in previewer.
@@ -133,6 +145,8 @@ export default class EntryAbility extends UIAbility {
     try {
       const mainWindow = windowStage.getMainWindowSync();
       this.mainWindowRef = mainWindow;
+      const currentDark = AppStorage.get<boolean>(STORAGE_KEY_DARK_MODE) ?? false;
+      this.syncSystemBarAppearance(currentDark);
       if (BuildProfile.DEBUG && this.debugFixtureActive) {
         mainWindow.setWindowPrivacyMode(false).catch(() => {
           // Ignore previewer privacy mode errors in debug fixture mode.

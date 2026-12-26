@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} elementi spostati",
   "bulk.movedPartial": "{moved} elementi spostati ({skipped} saltati, {failed} non riusciti)",
   "bulk.crossVaultBlocked": "Seleziona elementi da un’unica cassaforte per spostarli in una cartella.",
-  "bulk.noFolders": "Nessuna cartella presente. Crea prima una cartella."
+  "bulk.noFolders": "Nessuna cartella presente. Crea prima una cartella.",
+  "header.settings": "Impostazioni"
 }

@@ -214,7 +214,7 @@
     },
     {
       "name": "import_choose_file",
-      "value": "选择导出文件…"
+      "value": "选择导入文件…"
     },
     {
       "name": "import_stat_total",
@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "已选 %d 项"
+    },
+    {
+      "name": "field_username",
+      "value": "用户名"
+    },
+    {
+      "name": "detail_websites",
+      "value": "网站"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "自定义字段"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "密码库文件 (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "可选密钥文件 (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "空"
+    },
+    {
+      "name": "strength_weak",
+      "value": "弱"
+    },
+    {
+      "name": "strength_fair",
+      "value": "一般"
+    },
+    {
+      "name": "strength_good",
+      "value": "良好"
+    },
+    {
+      "name": "strength_strong",
+      "value": "强"
     }
   ]
 }

@@ -651,6 +651,46 @@
     {
       "name": "bulk_selected_count_fmt",
       "value": "%d נבחרו"
+    },
+    {
+      "name": "field_username",
+      "value": "שם משתמש"
+    },
+    {
+      "name": "detail_websites",
+      "value": "אתרים"
+    },
+    {
+      "name": "detail_custom_fields",
+      "value": "שדות מותאמים אישית"
+    },
+    {
+      "name": "signin_vault_file_placeholder",
+      "value": "קובץ כספת (.claviger)"
+    },
+    {
+      "name": "signin_keyfile_placeholder",
+      "value": "קובץ מפתח אופציונלי (.clavigerkey)"
+    },
+    {
+      "name": "strength_empty",
+      "value": "ריק"
+    },
+    {
+      "name": "strength_weak",
+      "value": "חלשה"
+    },
+    {
+      "name": "strength_fair",
+      "value": "בינונית"
+    },
+    {
+      "name": "strength_good",
+      "value": "טוב"
+    },
+    {
+      "name": "strength_strong",
+      "value": "חזקה"
     }
   ]
 }

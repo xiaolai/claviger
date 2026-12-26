@@ -10,8 +10,9 @@
     </Window.SystemBackdrop>
     <Grid x:Name="RootGrid"
           RowDefinitions="Auto,Auto,*"
+          UseLayoutRounding="True"
           SizeChanged="RootGrid_SizeChanged"
-          Background="{ThemeResource LayerFillColorDefaultBrush}">
+          Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="SearchAccel_Invoked" />
             <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="SearchAccel_Invoked" />
@@ -56,7 +57,9 @@
                  Closed="StatusInfoBar_Closed"
                  AutomationProperties.AutomationId="status-infobar" />
 
-        <Grid x:Name="ContentHost" Grid.Row="2">
+        <Grid x:Name="ContentHost"
+              Grid.Row="2"
+              Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <views:LockedPage x:Name="LockedView" />
             <views:VaultShellPage x:Name="ShellView" Visibility="Collapsed" />
         </Grid>
