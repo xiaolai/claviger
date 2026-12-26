@@ -252,7 +252,7 @@ export struct SignInPage {
     Scroll() {
       Column({ space: ClavigerSpacing.lg }) {
         Column({ space: ClavigerSpacing.xs }) {
-          SymbolGlyph($r('sys.symbol.lock_shield_fill'))
+          SymbolGlyph($r('sys.symbol.lock_fill'))
             .fontSize(ClavigerIconSize.hero)
             .fontColor([getClavigerColors(this.darkMode).accentPrimary])
           Text('Claviger')

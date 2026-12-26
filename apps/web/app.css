@@ -1241,7 +1241,7 @@ body:has(dialog[open]) .sign-in { visibility: hidden; }
   .top h1 { font-size: 1.25rem; }
   .top .actions { gap: .38rem; }
   .top .lang-select {
-    max-width: 7.5rem;
+    max-width: 10.75rem;
     padding: .36rem .45rem;
     font-size: .82rem;
   }
@@ -1260,7 +1260,7 @@ body:has(dialog[open]) .sign-in { visibility: hidden; }
 :root[data-fixture-narrow="true"] .top h1 { font-size: 1.25rem; }
 :root[data-fixture-narrow="true"] .top .actions { gap: .38rem; }
 :root[data-fixture-narrow="true"] .top .lang-select {
-  max-width: 7.5rem;
+  max-width: 10.75rem;
   padding: .36rem .45rem;
   font-size: .82rem;
 }
@@ -1682,4 +1682,25 @@ input[type="url"],
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
+}
+
+.bulk-summary-pane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  min-height: 16rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+.bulk-summary-count {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.bulk-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .5rem;
 }

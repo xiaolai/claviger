@@ -635,7 +635,7 @@ export struct CipherDetailPage {
 
                 if (this.cipher.reprompt) {
                   Row({ space: ClavigerSpacing.xxs }) {
-                    SymbolGlyph($r('sys.symbol.lock_shield_fill'))
+                    SymbolGlyph($r('sys.symbol.lock_fill'))
                       .fontSize(ClavigerIconSize.xs)
                       .fontColor([getClavigerColors(this.darkMode).accentPrimary])
                     Text($r('app.string.detail_protected'))
@@ -659,7 +659,7 @@ export struct CipherDetailPage {
 
           if (this.cipher.reprompt && !this.isRepromptVerifiedForCurrent()) {
             Column({ space: ClavigerSpacing.md }) {
-              SymbolGlyph($r('sys.symbol.lock_shield_fill'))
+              SymbolGlyph($r('sys.symbol.lock_fill'))
                 .fontSize(ClavigerIconSize.xl)
                 .fontColor([getClavigerColors(this.darkMode).accentPrimary])
               Text($r('app.string.detail_reprompt_title'))

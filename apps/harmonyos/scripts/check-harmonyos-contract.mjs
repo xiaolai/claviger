@@ -1514,6 +1514,29 @@ check(
     settingsRaw.includes('(summary.duplicatesSkipped || 0) + (summary.skippedCount || 0)')
 );
 
+// R1 #3282 regression guards: one-shot jumpCipherId consumption across posture changes & isolated privacy mode setup.
+const r1IndexText = readText('entry/src/main/ets/pages/Index.ets');
+const r1EntryAbilityText = readText('entry/src/main/ets/entryability/EntryAbility.ets');
+check(
+  'VaultListPage consumes jumpCipherId once (including foldable layout) so posture change never reopens stale Health item',
+  vaultListText.includes('consumedJumpClearPending') &&
+    vaultListText.includes('this.onClearJumpCipher();') &&
+    /embeddedInTabs:\s*false[\s\S]{0,240}onClearJumpCipher:/.test(r1IndexText)
+);
+
+const syncBarIdx = r1EntryAbilityText.indexOf('this.syncSystemBarAppearance(currentDark);');
+const privacyIdx = r1EntryAbilityText.indexOf('mainWindow.setWindowPrivacyMode(true)');
+let syncBarThrowIsolated = false;
+if (syncBarIdx > 0 && privacyIdx > syncBarIdx) {
+  const between = r1EntryAbilityText.slice(syncBarIdx, privacyIdx);
+  syncBarThrowIsolated = between.includes('catch (') && between.includes('try {');
+}
+check(
+  'EntryAbility isolates syncSystemBarAppearance in its own try/catch so a sync throw cannot suppress setWindowPrivacyMode(true)',
+  syncBarThrowIsolated,
+  JSON.stringify({ syncBarIdx, privacyIdx, syncBarThrowIsolated })
+);
+
 console.log('==========================================');
 console.log(`Result: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

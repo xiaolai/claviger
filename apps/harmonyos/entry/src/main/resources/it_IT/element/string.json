@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "Elevata"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "Conflitto di sincronizzazione"
     }
   ]
 }

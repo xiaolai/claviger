@@ -2181,7 +2181,10 @@ private struct MobileVault: View {
             .tag(CompactTab.vault)
 
             MobileGeneratorView(onCopy: { model.copyToClipboard($0, label: L10n("item.field.password")) })
-                .tabItem { Label(L10n("nav.generator"), systemImage: "dice.fill") }
+                .tabItem {
+                    Label(L10n("nav.generator"), systemImage: "dice.fill")
+                        .accessibilityIdentifier("generator-button")
+                }
                 .tag(CompactTab.generator)
 
             MobileVaultHealth(model: model, lock: lock, isModal: false) { item in
@@ -2195,7 +2198,10 @@ private struct MobileVault: View {
             .tag(CompactTab.health)
 
             MobileSettingsSheet(model: model, lockOnFold: $lockOnFold, isModal: false)
-                .tabItem { Label(L10n("nav.settings"), systemImage: "gearshape.fill") }
+                .tabItem {
+                    Label(L10n("nav.settings"), systemImage: "gearshape.fill")
+                        .accessibilityIdentifier("settings-button")
+                }
                 .tag(CompactTab.settings)
         }
     }
@@ -2207,6 +2213,7 @@ private struct MobileVault: View {
             vaultListContent(useNavigationLinks: false, isCompact: false)
                 .privacySensitive()
                 .navigationTitle("Claviger")
+                .toolbarTitleDisplayMode(.inline)
                 .toolbar { vaultToolbar(isCompact: false, supportsDeskDisplay: supportsDeskDisplay) }
                 #if CLAVIGER_WRITE_BUILD
                 .environment(\.editMode, $editMode)
@@ -2258,6 +2265,7 @@ private struct MobileVault: View {
             vaultListContent(useNavigationLinks: false, isCompact: false)
                 .privacySensitive()
                 .navigationTitle("Claviger")
+                .toolbarTitleDisplayMode(.inline)
                 .toolbar { vaultToolbar(isCompact: false, supportsDeskDisplay: supportsDeskDisplay) }
                 #if CLAVIGER_WRITE_BUILD
                 .environment(\.editMode, $editMode)
@@ -2945,6 +2953,12 @@ private struct MobileVault: View {
                     .accessibilityIdentifier("ArchiveTrash")
                     .disabled(model.pending)
                 #endif
+                if isCompact && supportsDeskDisplay {
+                    Button(L10n("nav.desk_display"), systemImage: "rectangle.split.1x2") {
+                        deskDisplayMode.toggle()
+                    }
+                    .accessibilityIdentifier("DeskDisplayToggle")
+                }
                 if !isCompact {
                     Menu {
                         Button(L10n("nav.generator"), systemImage: "dice") {
@@ -4317,7 +4331,7 @@ private struct MobileSettingsSheet: View {
                     .accessibilityIdentifier("SettingsAboutGitHub")
                 }
             }
-            .contentMargins(.bottom, MobileMetrics.Spacing.xl, for: .scrollContent)
+            .contentMargins(.bottom, 48, for: .scrollContent)
             .privacySensitive()
             .navigationTitle(L10n("nav.settings"))
             .navigationBarTitleDisplayMode(isModal ? .inline : .large)

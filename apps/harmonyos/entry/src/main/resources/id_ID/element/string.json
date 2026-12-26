@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "Kuat"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "Konflik Sinkronisasi"
     }
   ]
 }

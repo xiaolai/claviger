@@ -119,6 +119,7 @@ export struct VaultListPage {
   @State showBulkMoveSheet: boolean = false;
 
   private pendingProtectedAction: (() => void) | null = null;
+  private consumedJumpClearPending: boolean = false;
   private totpTimerId: number = -1;
   private revealTimerId: number = -1;
 
@@ -189,6 +190,13 @@ export struct VaultListPage {
       this.showGeneratorPane = false;
       this.showHealthPane = false;
       this.exitSelectionMode();
+      // Consume the Health jump once so folding/unfolding never reopens a stale item.
+      if (this.onClearJumpCipher) {
+        this.consumedJumpClearPending = true;
+        this.onClearJumpCipher();
+      }
+    } else if (this.consumedJumpClearPending) {
+      this.consumedJumpClearPending = false;
     } else if (this.editingCipher === null) {
       // Only collapse the detail view when no draft editor is open so tab
       // switches clearing a stale jump ID never discard unsaved edits.
@@ -1079,7 +1087,7 @@ export struct VaultListPage {
                     .fontColor([getClavigerColors(this.darkMode).accentPrimary])
                 }
                 if (item.reprompt) {
-                  SymbolGlyph($r('sys.symbol.lock_shield_fill'))
+                  SymbolGlyph($r('sys.symbol.lock_fill'))
                     .fontSize(ClavigerIconSize.xs)
                     .fontColor([getClavigerColors(this.darkMode).textSecondary])
                 }

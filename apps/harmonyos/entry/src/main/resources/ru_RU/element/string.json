@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "Высокая"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "Конфликт синхронизации"
     }
   ]
 }

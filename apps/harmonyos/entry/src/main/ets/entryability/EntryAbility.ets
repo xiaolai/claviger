@@ -142,22 +142,35 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
+    let mainWindow: window.Window | null = null;
     try {
-      const mainWindow = windowStage.getMainWindowSync();
+      mainWindow = windowStage.getMainWindowSync();
       this.mainWindowRef = mainWindow;
-      const currentDark = AppStorage.get<boolean>(STORAGE_KEY_DARK_MODE) ?? false;
-      this.syncSystemBarAppearance(currentDark);
-      if (BuildProfile.DEBUG && this.debugFixtureActive) {
-        mainWindow.setWindowPrivacyMode(false).catch(() => {
-          // Ignore previewer privacy mode errors in debug fixture mode.
-        });
-      } else {
-        mainWindow.setWindowPrivacyMode(true).catch((err: Error) => {
-          console.warn(`Claviger setWindowPrivacyMode failed: ${JSON.stringify(err)}`);
-        });
-      }
     } catch (err) {
       console.warn(`Claviger getMainWindowSync unavailable: ${JSON.stringify(err)}`);
+    }
+
+    if (mainWindow !== null) {
+      // Isolate cosmetic system-bar styling so a synchronous failure can never skip privacy mode.
+      try {
+        const currentDark = AppStorage.get<boolean>(STORAGE_KEY_DARK_MODE) ?? false;
+        this.syncSystemBarAppearance(currentDark);
+      } catch (err) {
+        console.warn(`Claviger syncSystemBarAppearance failed: ${JSON.stringify(err)}`);
+      }
+      try {
+        if (BuildProfile.DEBUG && this.debugFixtureActive) {
+          mainWindow.setWindowPrivacyMode(false).catch(() => {
+            // Ignore previewer privacy mode errors in debug fixture mode.
+          });
+        } else {
+          mainWindow.setWindowPrivacyMode(true).catch((err: Error) => {
+            console.warn(`Claviger setWindowPrivacyMode failed: ${JSON.stringify(err)}`);
+          });
+        }
+      } catch (err) {
+        console.warn(`Claviger setWindowPrivacyMode failed: ${JSON.stringify(err)}`);
+      }
     }
 
     foldPostureService.startObserving();

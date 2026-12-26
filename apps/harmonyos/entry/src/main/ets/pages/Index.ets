@@ -229,7 +229,7 @@ struct Index {
   @Builder
   DebugSyncConflictView() {
     Column({ space: ClavigerSpacing.md }) {
-      Text('Sync Conflict')
+      Text($r('app.string.sync_conflict'))
         .fontSize(ClavigerTypography.sectionTitle)
         .fontWeight(FontWeight.Bold)
         .fontColor(getClavigerColors(this.darkMode).textPrimary)
@@ -364,7 +364,7 @@ struct Index {
                 }
               })
             }
-            .tabBar(this.BottomTabItem(0, $r('sys.symbol.lock_shield_fill'), $r('app.string.tab_vault')))
+            .tabBar(this.BottomTabItem(0, $r('sys.symbol.lock_fill'), $r('app.string.tab_vault')))
 
             TabContent() {
               GeneratorPage({
@@ -418,7 +418,11 @@ struct Index {
             jumpCipherId: this.jumpCipherId,
             clearSelectionSeq: this.vaultResetSeq,
             embeddedInTabs: false,
-            onLocked: () => this.handleLockVault()
+            onLocked: () => this.handleLockVault(),
+            onClearJumpCipher: () => {
+              this.pendingCipherJump = false;
+              this.jumpCipherId = '';
+            }
           })
         }
       } else {

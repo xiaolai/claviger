@@ -235,7 +235,7 @@ export struct SecurityHealthPage {
         this.HealthCheckCard(
           'twoFactorEligible',
           $r('app.string.health_2fa_eligible'),
-          $r('sys.symbol.lock_shield_fill'),
+          $r('sys.symbol.lock_fill'),
           this.report.twoFactorEligible,
           getClavigerColors(this.darkMode).accentPrimary
         )

@@ -1,12 +1,12 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "53d0fb7ec384ffc6a12d8a2b4a4a25915a04161bcd2acddf3aacf2bce1e2b718",
+      "evidence_sha256": "81d2e715e7703db7d716c33c61fb205ff6921e0794ac3479e2d3bd9ee246f361",
       "evidence_signature": "required|verified|apps/apple/Claviger/VaultWindow.swift#workspaceSelections,apps/apple/ClavigerCore/VaultSession.swift#bulkMoveFolder",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "70da09348c5534f54fee6e5f911d2419478ab438d8a2b5b6e2be6a8cbcd4c9d0"
+      "test_sha256": "898cc7316131d92964a8ecdbca2f22d8b85c6cb45682ce2a0b2c9d11415bf6a0"
     },
     "I18N-22": {
       "evidence_sha256": "daad382968c8731b9cf6526b66a702cad8ff37aa9169614e97d2459b4ac8d45c",

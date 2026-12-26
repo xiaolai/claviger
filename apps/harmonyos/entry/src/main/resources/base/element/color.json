@@ -29,6 +29,10 @@
       "value": "#D1D5DB"
     },
     {
+      "name": "claviger_light_status_danger",
+      "value": "#DC2626"
+    },
+    {
       "name": "claviger_totp_ring_track",
       "value": "#E5E7EB"
     },

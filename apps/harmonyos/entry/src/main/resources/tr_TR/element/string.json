@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "Güçlü"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "Eşitleme Çakışması"
     }
   ]
 }

@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "मज़बूत"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "सिंक टकराव"
     }
   ]
 }

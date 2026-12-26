@@ -502,7 +502,11 @@ test('Web Vault SPA /route/* parser, fail-closed fixture gate, nginx fallback, a
   ]) {
     assert.ok(indexHtml.includes(`id="${contractId}"`), `index.html missing id=${contractId}`);
     assert.ok(indexHtml.includes(`data-testid="${contractId}"`), `index.html missing data-testid=${contractId}`);
-    assert.ok(indexHtml.includes(`aria-label="${contractId}"`), `index.html missing aria-label=${contractId}`);
+    if (contractId === 'settings-button') {
+      assert.ok(indexHtml.includes('data-i18n-aria-label="header.settings"'), 'settings-button must localize aria-label');
+    } else {
+      assert.ok(indexHtml.includes(`aria-label="${contractId}"`), `index.html missing aria-label=${contractId}`);
+    }
   }
   assert.ok(appJs.includes('control.id = "vault-first-item"'));
   assert.ok(appJs.includes('control.setAttribute("data-testid", "vault-first-item")'));

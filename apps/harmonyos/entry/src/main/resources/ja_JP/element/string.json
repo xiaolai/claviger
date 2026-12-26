@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "強い"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "同期の競合"
     }
   ]
 }

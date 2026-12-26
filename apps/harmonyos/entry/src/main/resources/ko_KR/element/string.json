@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "강함"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "동기화 충돌"
     }
   ]
 }

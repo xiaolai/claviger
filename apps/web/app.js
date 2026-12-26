@@ -2512,10 +2512,51 @@ function renderSidebarFolders() {
   }
 }
 
+function renderBulkSummaryInDetail() {
+  if (!detail) return;
+  detail.replaceChildren();
+  const card = add(detail, "section", "");
+  card.className = "bulk-summary-pane";
+  card.setAttribute("role", "region");
+  card.setAttribute("aria-label", t("bulk.selectedCount", { count: selectedCipherIds.size }));
+  const countHeading = add(card, "h2", t("bulk.selectedCount", { count: selectedCipherIds.size }));
+  countHeading.className = "bulk-summary-count";
+  const byId = new Map(summaries.map((item) => [item.id, item]));
+  const names = [...selectedCipherIds]
+    .slice(0, 4)
+    .map((id) => byId.get(id)?.name)
+    .filter(Boolean);
+  const remaining = selectedCipherIds.size - names.length;
+  if (names.length > 0) {
+    const preview = add(card, "p", remaining > 0 ? `${names.join(", ")} +${remaining}` : names.join(", "));
+    preview.className = "muted";
+  }
+  const actions = add(card, "div", "");
+  actions.className = "bulk-summary-actions";
+  const writable = canBulkMove();
+  const moveBtn = button(actions, t("bulk.moveToFolder"), (e) => {
+    e.stopPropagation();
+    if (!writable) return;
+    const rect = moveBtn.getBoundingClientRect();
+    showRowContextMenu(rect.left, rect.bottom + 4, buildBulkMoveFolderSubmenu([...selectedCipherIds]));
+  });
+  moveBtn.disabled = !writable;
+  const rmBtn = button(actions, t("bulk.removeFromFolder"), () => {
+    if (!writable) return;
+    void bulkMoveFolder([...selectedCipherIds], null);
+  });
+  rmBtn.disabled = !writable || ![...selectedCipherIds].some((id) => Boolean(byId.get(id)?.folderId));
+  button(actions, t("bulk.selectAll"), selectAllVisibleItems);
+  button(actions, t("bulk.clearSelection"), clearMultiSelect);
+}
+
 function renderBulkActionBar() {
   if (!bulkActionBar) return;
   const showBar = (multiSelectActive && selectedCipherIds.size > 0) || selectedCipherIds.size > 1;
   bulkActionBar.hidden = !showBar;
+  if (selectedCipherIds.size > 1 && !vault?.hidden) {
+    renderBulkSummaryInDetail();
+  }
   if (!showBar) return;
   if (bulkSelectedCount) {
     bulkSelectedCount.textContent = t("bulk.selectedCount", { count: selectedCipherIds.size });
@@ -2534,8 +2575,10 @@ function selectAllVisibleItems() {
   selectedCipherIds = next.selectedIds;
   selectionAnchorId = next.anchorId;
   multiSelectActive = next.multiSelectActive;
-  renderRows();
+  const current = renderRows();
   renderBulkActionBar();
+  if (current) renderDetail(current);
+  else if (detail) detail.replaceChildren();
 }
 
 function clearMultiSelect() {
@@ -2547,8 +2590,10 @@ function clearMultiSelect() {
     selectedCipherIds.clear();
     selectionAnchorId = null;
   }
-  renderRows();
+  const current = renderRows();
   renderBulkActionBar();
+  if (current) renderDetail(current);
+  else if (detail) detail.replaceChildren();
 }
 
 function buildBulkMoveFolderSubmenu(targetIds) {
@@ -3606,6 +3651,10 @@ async function confirmAndChangeLifecycle(item, expected, action) {
 }
 
 function createRowCopyButton(ariaLabel, tooltipText, onCopy) {
+  const copyLabel = () => {
+    const val = t("common.copy");
+    return val && val !== "common.copy" ? val : "Copy";
+  };
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "detail-row-copy-btn";
@@ -3616,7 +3665,7 @@ function createRowCopyButton(ariaLabel, tooltipText, onCopy) {
   iconWrap.append(createIcon("copy"));
   const labelSpan = document.createElement("span");
   labelSpan.className = "detail-row-copy-label";
-  labelSpan.textContent = t("common.copy");
+  labelSpan.textContent = copyLabel();
   btn.append(iconWrap, labelSpan);
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -3627,7 +3676,7 @@ function createRowCopyButton(ariaLabel, tooltipText, onCopy) {
     setCopied(copied) {
       btn.classList.toggle("is-copied", copied);
       iconWrap.replaceChildren(createIcon(copied ? "check" : "copy"));
-      labelSpan.textContent = copied ? t("item.cueCopied") : t("common.copy");
+      labelSpan.textContent = copied ? t("item.cueCopied") : copyLabel();
     },
   };
 }
@@ -3891,17 +3940,25 @@ function renderDetail(item) {
       openBtn.classList.add("detail-row-link-btn");
     }
 
+    const showCopiedCue = () => {
+      if (!copyControl) return;
+      row.classList.add("is-copied");
+      copyControl.setCopied(true);
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => {
+        row.classList.remove("is-copied");
+        copyControl.setCopied(false);
+      }, COPIED_CUE_MS);
+    };
+
     const triggerCopy = () => {
-      copyItemValue(item.id, information.protected, row, (password) => revealFieldValue(field.id, password));
-      if (!information.protected && copyControl) {
-        row.classList.add("is-copied");
-        copyControl.setCopied(true);
-        clearTimeout(copiedTimer);
-        copiedTimer = setTimeout(() => {
-          row.classList.remove("is-copied");
-          copyControl.setCopied(false);
-        }, COPIED_CUE_MS);
-      }
+      copyItemValue(
+        item.id,
+        information.protected,
+        row,
+        (password) => revealFieldValue(field.id, password),
+        () => { if (!information.protected) showCopiedCue(); },
+      );
     };
 
     if (!isNotesField) {
@@ -3950,6 +4007,17 @@ function renderDetail(item) {
         if (e.target.closest("button, a")) return;
         triggerCopy();
       });
+
+      if (field.hidden) {
+        row.tabIndex = 0;
+        row.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && e.shiftKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            void togglePinnedReveal();
+          }
+        });
+      }
     }
 
     row.addEventListener("contextmenu", (e) => {
@@ -4080,20 +4148,26 @@ function renderDetail(item) {
       };
 
       const triggerTotpCopy = () => {
-        copyItemValue(item.id, information.protected, code,
+        copyItemValue(
+          item.id,
+          information.protected,
+          code,
           (password) => {
             if (information.protected && !totpUnlocked) startTotpLoop(password);
             return readTotpCode(Math.floor(Date.now() / 1000), password).code;
-          });
-        if (!information.protected) {
-          totpRow.classList.add("is-copied");
-          totpCopyControl.setCopied(true);
-          clearTimeout(totpCopiedTimer);
-          totpCopiedTimer = setTimeout(() => {
-            totpRow.classList.remove("is-copied");
-            totpCopyControl.setCopied(false);
-          }, COPIED_CUE_MS);
-        }
+          },
+          () => {
+            if (!information.protected) {
+              totpRow.classList.add("is-copied");
+              totpCopyControl.setCopied(true);
+              clearTimeout(totpCopiedTimer);
+              totpCopiedTimer = setTimeout(() => {
+                totpRow.classList.remove("is-copied");
+                totpCopyControl.setCopied(false);
+              }, COPIED_CUE_MS);
+            }
+          },
+        );
       };
 
       const totpCopyControl = createRowCopyButton(`${t("common.copy")} One-Time Code`, totpTooltip, triggerTotpCopy);
@@ -4983,7 +5057,7 @@ async function disclose(id, protectedItem, run) {
   }
 }
 
-function copyItemValue(id, protectedItem, scope, readValue) {
+function copyItemValue(id, protectedItem, scope, readValue, onCopied) {
   if ((!openVault && !fixtureVaultActive) || request || selected !== id || !scope.isConnected) return;
   const generation = lockGeneration;
   const isCurrent = () => (openVault || fixtureVaultActive) && !request && generation === lockGeneration && selected === id && scope.isConnected;
@@ -4997,13 +5071,18 @@ function copyItemValue(id, protectedItem, scope, readValue) {
       feedback.textContent = "The value could not be disclosed.";
       return;
     }
+    let copiedOk = false;
     let message = "Copied.";
     try {
       await navigator.clipboard.writeText(value);
+      copiedOk = true;
       scheduleClipboardClear(value);
       showCopyToast();
     } catch { message = "Couldn’t copy. Try again or use Show to select the value."; }
-    if (isCurrent()) feedback.textContent = message;
+    if (isCurrent()) {
+      feedback.textContent = message;
+      if (copiedOk && typeof onCopied === "function") onCopied();
+    }
   };
   if (protectedItem) void promptForPassword("Copy this value to the clipboard.", copy);
   else void copy("");

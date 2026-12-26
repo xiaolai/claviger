@@ -189,6 +189,11 @@ public sealed partial class VaultShellPage : UserControl
         }
     }
 
+    private void VaultSplitGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        SyncBulkActionBar();
+    }
+
     private void SyncBulkActionBar()
     {
         if (_store is null) return;
@@ -217,8 +222,30 @@ public sealed partial class VaultShellPage : UserControl
             BulkSummaryNamesText.Text = remaining > 0
                 ? $"{string.Join(", ", previewTitles)} +{remaining}"
                 : string.Join(", ", previewTitles);
+            double listWidth = VaultSplitGrid.ColumnDefinitions[0].Width.IsAbsolute
+                ? VaultSplitGrid.ColumnDefinitions[0].Width.Value
+                : 300;
+            double availDetail = VaultSplitGrid.ActualWidth > 0
+                ? Math.Max(0, VaultSplitGrid.ActualWidth - listWidth)
+                : (ActualWidth > 0 ? Math.Max(0, ActualWidth - listWidth) : 420);
+            bool stackActions = availDetail < 420;
+            var orientation = stackActions ? Orientation.Vertical : Orientation.Horizontal;
+            var align = stackActions ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+            BulkSummaryActionsPanel.Orientation = orientation;
+            BulkSummaryActionsPanel.HorizontalAlignment = align;
+            BulkSummarySecondaryPanel.Orientation = orientation;
+            BulkSummarySecondaryPanel.HorizontalAlignment = align;
+            BulkSummaryMoveButton.HorizontalAlignment = align;
+            BulkSummaryRemoveButton.HorizontalAlignment = align;
+            BulkSummarySelectAllButton.HorizontalAlignment = align;
+            BulkSummaryClearButton.HorizontalAlignment = align;
             BulkSummaryMoveButton.IsEnabled = !_store.IsBusy;
             BulkSummaryRemoveButton.IsEnabled = !_store.IsBusy;
+        }
+        else
+        {
+            BulkSummaryCountText.Text = string.Empty;
+            BulkSummaryNamesText.Text = string.Empty;
         }
     }
 

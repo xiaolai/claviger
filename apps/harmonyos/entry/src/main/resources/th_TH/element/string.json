@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "รัดกุม"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "ความขัดแย้งในการซิงค์"
     }
   ]
 }

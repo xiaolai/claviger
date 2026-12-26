@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "Silne"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "Konflikt synchronizacji"
     }
   ]
 }

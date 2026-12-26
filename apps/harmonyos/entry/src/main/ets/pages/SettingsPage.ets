@@ -757,7 +757,7 @@ export struct SettingsPage {
                 this.handlePickImportFile();
               })
 
-            Button(this.importFormat)
+            Button(this.importFormat === 'auto' ? $r('app.string.import_format_auto') : this.importFormat)
               .height(ClavigerLayout.compactTouchTarget)
               .backgroundColor(getClavigerColors(this.darkMode).bgChip)
               .fontColor(getClavigerColors(this.darkMode).textPrimary)

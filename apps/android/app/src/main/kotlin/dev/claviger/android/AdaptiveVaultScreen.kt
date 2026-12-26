@@ -3608,6 +3608,8 @@ private fun VaultInspectorPane(
                                         text = "••••••••••••",
                                         fontFamily = FontFamily.Monospace,
                                         style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -5273,22 +5275,12 @@ private fun SettingsPane(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val systemLabel = stringResource(R.string.settings_language_system)
-                val languageListState = rememberLazyListState()
-                LaunchedEffect(selectedLanguageTag) {
-                    val idx = AppLocaleManager.supportedLanguages.indexOfFirst { it.tag == selectedLanguageTag }
-                    if (idx >= 0) {
-                        languageListState.animateScrollToItem(idx)
-                    }
-                }
-                LazyRow(
-                    state = languageListState,
-                    contentPadding = PaddingValues(end = ClavigerTokens.Spacing.lg),
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScrollFadeEdge(languageListState),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    items(AppLocaleManager.supportedLanguages, key = { it.tag }) { lang ->
+                    AppLocaleManager.supportedLanguages.forEach { lang ->
                         FilterChip(
                             selected = selectedLanguageTag == lang.tag,
                             onClick = { onSelectLanguage(lang.tag) },

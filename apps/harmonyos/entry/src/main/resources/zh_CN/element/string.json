@@ -691,6 +691,10 @@
     {
       "name": "strength_strong",
       "value": "强"
+    },
+    {
+      "name": "sync_conflict",
+      "value": "同步冲突"
     }
   ]
 }
