@@ -239,6 +239,8 @@ public sealed partial class ClavigerVaultStore
         TypeFilter = 0;
         FolderFilter = 0;
         SelectedItem = null;
+        CanImport = false;
+        SetSelectedItems([]);
         ClearTotpState();
         try
         {
@@ -393,6 +395,140 @@ public sealed partial class ClavigerVaultStore
         else
         {
             ClearTotpState();
+        }
+    }
+
+    public async Task<bool> BulkMoveFolderAsync(IReadOnlyList<string> rawIds, string? folderId)
+    {
+        if (IsLocked || IsBusy) return false;
+        var ids = BulkSelectionHelper.NormalizeIds(rawIds);
+        if (ids.Count == 0) return false;
+
+        long epoch = Interlocked.Read(ref _sessionEpoch);
+        IsBusy = true;
+        try
+        {
+            var idsArray = new JsonArray();
+            foreach (var id in ids) idsArray.Add(id);
+            var cmd = new JsonObject
+            {
+                ["op"] = "bulk_move_folder",
+                ["ids"] = idsArray,
+                ["folder_id"] = string.IsNullOrWhiteSpace(folderId) ? null : JsonValue.Create(folderId.Trim()),
+            };
+            var res = await _kernel.DispatchAsync(cmd);
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return false;
+            if (res["ok"]?.GetValue<bool>() != true)
+            {
+                ShowNotice(res["error"]?.GetValue<string>() ?? "Bulk move failed.", isError: true);
+                return false;
+            }
+            if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
+            var result = BulkMoveResult.FromJson(res["result"] as JsonObject);
+            if (result.SkippedCount == 0 && result.FailedCount == 0)
+            {
+                ShowNotice(Localizer.Format("bulk_moved_result_fmt", "Moved %d items", result.MovedCount));
+            }
+            else
+            {
+                ShowNotice(
+                    Localizer.Format(
+                        "bulk_moved_partial_fmt",
+                        "Moved %d items (%d skipped, %d failed)",
+                        result.MovedCount,
+                        result.SkippedCount,
+                        result.FailedCount),
+                    isError: result.FailedCount > 0 && result.MovedCount == 0);
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowNotice($"Bulk move error: {ex.Message}", isError: true);
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<ImportPreviewResult?> PreviewImportAsync(string filePath, string format = "auto")
+    {
+        if (IsLocked || IsBusy || string.IsNullOrWhiteSpace(filePath)) return null;
+        long epoch = Interlocked.Read(ref _sessionEpoch);
+        IsBusy = true;
+        try
+        {
+            var res = await _kernel.DispatchAsync(new JsonObject
+            {
+                ["op"] = "import_preview",
+                ["file_path"] = filePath,
+                ["format"] = string.IsNullOrWhiteSpace(format) ? "auto" : format,
+            });
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return null;
+            if (res["ok"]?.GetValue<bool>() != true)
+            {
+                ShowNotice(
+                    Localizer.Get(
+                        "import_error_unsupported",
+                        "Could not recognize the import format. Choose 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV."),
+                    isError: true);
+                return null;
+            }
+            return ImportPreviewResult.FromJson(res);
+        }
+        catch (Exception ex)
+        {
+            ShowNotice(Localizer.Format("import_failed", "Import failed: %s", ex.Message), isError: true);
+            return null;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> CommitImportAsync(string filePath, string format = "auto", bool skipDuplicates = true)
+    {
+        if (IsLocked || IsBusy || string.IsNullOrWhiteSpace(filePath)) return false;
+        long epoch = Interlocked.Read(ref _sessionEpoch);
+        IsBusy = true;
+        try
+        {
+            ShowNotice(Localizer.Get("import_in_progress", "Importing…"));
+            var res = await _kernel.DispatchAsync(new JsonObject
+            {
+                ["op"] = "import_commit",
+                ["file_path"] = filePath,
+                ["format"] = string.IsNullOrWhiteSpace(format) ? "auto" : format,
+                ["skip_duplicates"] = skipDuplicates,
+            });
+            if (epoch != Interlocked.Read(ref _sessionEpoch)) return false;
+            if (res["ok"]?.GetValue<bool>() != true)
+            {
+                string err = res["error"]?.GetValue<string>() ?? "Unknown error";
+                ShowNotice(Localizer.Format("import_failed", "Import failed: %s", err), isError: true);
+                return false;
+            }
+            if (res["snapshot"] is JsonObject snap) ApplySnapshot(snap);
+            var summary = ImportCommitSummary.FromJson(res["summary"] as JsonObject);
+            ShowNotice(Localizer.Format(
+                "import_done_fmt",
+                "Imported %d items, %d folders (%d skipped).",
+                summary.ImportedCount,
+                summary.FoldersAdded,
+                summary.DuplicatesSkipped));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowNotice(Localizer.Format("import_failed", "Import failed: %s", ex.Message), isError: true);
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 }

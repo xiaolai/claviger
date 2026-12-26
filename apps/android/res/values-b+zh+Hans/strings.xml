@@ -106,7 +106,7 @@
         <item quantity="other">PIN 不正确（还剩 %1$d 次机会）</item>
     </plurals>
     <string name="import_title">导入密码库数据</string>
-    <string name="import_subtitle_supported">支持 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。</string>
+    <string name="import_subtitle_supported">支持 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密码 CSV。</string>
     <string name="import_preview_title">导入预览</string>
     <string name="import_format_source">来源格式</string>
     <string name="import_format_auto">自动检测格式</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">所选文件为空。</string>
     <string name="import_error_encrypted_unsupported">此处不支持加密的 Bitwarden JSON 导出。请改为导出未加密 JSON 或直接打开 .claviger 密码库文件。</string>
     <string name="import_error_no_items">在所选文件中未找到可导入的密码库项目。</string>
-    <string name="import_error_unsupported">无法识别导入格式。请选择 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。</string>
+    <string name="import_error_unsupported">无法识别导入格式。请选择 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密码 CSV。</string>
     <string name="vault_empty_no_items">暂无项目</string>
     <string name="vault_new_item">新建项目</string>
     <string name="trash_empty_title">清空废纸篓？</string>
@@ -262,4 +262,13 @@
     <string name="update_error_title">更新失败</string>
     <string name="update_error_generic">无法检查或校验更新。</string>
     <string name="update_retry">重试</string>
+    <string name="bulk_selected_count_fmt">已选 %1$d 项</string>
+    <string name="bulk_select_all">全选</string>
+    <string name="bulk_clear_selection">取消选择</string>
+    <string name="bulk_move_to_folder">移动到文件夹</string>
+    <string name="bulk_remove_from_folder">移出文件夹</string>
+    <string name="bulk_moved_result_fmt">已移动 %1$d 项</string>
+    <string name="bulk_moved_partial_fmt">已移动 %1$d 项（跳过 %2$d 项，失败 %3$d 项）</string>
+    <string name="bulk_cross_vault_blocked">请从单个保险库中选择项目后再移动到文件夹。</string>
+    <string name="bulk_no_folders">暂无文件夹，请先创建文件夹。</string>
 </resources>

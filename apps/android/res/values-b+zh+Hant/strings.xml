@@ -106,7 +106,7 @@
         <item quantity="other">PIN 不正確（還剩 %1$d 次機會）</item>
     </plurals>
     <string name="import_title">匯入密碼庫資料</string>
-    <string name="import_subtitle_supported">支援 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。</string>
+    <string name="import_subtitle_supported">支援 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。</string>
     <string name="import_preview_title">匯入預覽</string>
     <string name="import_format_source">來源格式</string>
     <string name="import_format_auto">自動偵測格式</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">所選檔案為空。</string>
     <string name="import_error_encrypted_unsupported">此處不支援加密的 Bitwarden JSON 匯出。請改為匯出未加密 JSON 或直接開啟 .claviger 密碼庫檔案。</string>
     <string name="import_error_no_items">在所選檔案中未找到可匯入的密碼庫項目。</string>
-    <string name="import_error_unsupported">無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。</string>
+    <string name="import_error_unsupported">無法辨識匯入格式。請選擇 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。</string>
     <string name="vault_empty_no_items">沒有項目</string>
     <string name="vault_new_item">新增項目</string>
     <string name="trash_empty_title">清空垃圾桶？</string>
@@ -262,4 +262,13 @@
     <string name="update_error_title">更新失敗</string>
     <string name="update_error_generic">無法檢查或驗證更新。</string>
     <string name="update_retry">重試</string>
+    <string name="bulk_selected_count_fmt">已選 %1$d 項</string>
+    <string name="bulk_select_all">全選</string>
+    <string name="bulk_clear_selection">取消選取</string>
+    <string name="bulk_move_to_folder">移動至資料夾</string>
+    <string name="bulk_remove_from_folder">移出資料夾</string>
+    <string name="bulk_moved_result_fmt">已移動 %1$d 項</string>
+    <string name="bulk_moved_partial_fmt">已移動 %1$d 項（略過 %2$d 項，失敗 %3$d 項）</string>
+    <string name="bulk_cross_vault_blocked">請從單一保險庫選取項目後再移動至資料夾。</string>
+    <string name="bulk_no_folders">目前沒有資料夾，請先建立資料夾。</string>
 </resources>

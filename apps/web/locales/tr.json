@@ -130,7 +130,7 @@
   "vault.import": "Kasa verilerini içe aktar",
   "vault.emptyNoItems": "Öğe yok",
   "import.title": "Kasa verilerini içe aktar",
-  "import.subtitleSupported": "Desteklenen biçimler: 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV.",
+  "import.subtitleSupported": "Desteklenen biçimler: 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ve Apple Parolalar CSV.",
   "import.previewTitle": "İçe aktarma önizlemesi",
   "import.formatSource": "Kaynak biçimi",
   "import.formatAuto": "Biçimi otomatik algıla",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Seçilen dosya boş.",
   "import.errorEncryptedUnsupported": "Şifrelenmiş Bitwarden JSON dosyaları burada desteklenmiyor. Şifrelenmemiş bir JSON dosyası dışa aktarın veya bir .claviger kasa dosyası açın.",
   "import.errorNoItems": "Seçilen dosyada içe aktarılabilecek kasa öğesi bulunamadı.",
-  "import.errorUnsupported": "İçe aktarma biçimi tanınamadı. 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin.",
+  "import.errorUnsupported": "İçe aktarma biçimi tanınamadı. 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV veya Apple Parolalar CSV dosyası seçin.",
   "security.revealOnHover": "Üzerine gelindiğinde parolaları göster",
   "item.cueClickToCopy": "Kopyalamak için tıklayın",
   "item.cueVerifyToCopy": "Doğrulayıp kopyalamak için tıklayın",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Göster",
   "item.contextHide": "Gizle",
   "item.contextLargeType": "Büyük Yazı Tipinde Göster",
-  "item.contextOpenUrl": "URL'yi aç"
+  "item.contextOpenUrl": "URL'yi aç",
+  "bulk.selectedCount": "{count} seçildi",
+  "bulk.selectAll": "Tümünü Seç",
+  "bulk.clearSelection": "Seçimi Temizle",
+  "bulk.moveToFolder": "Klasöre Taşı",
+  "bulk.removeFromFolder": "Klasörden Kaldır",
+  "bulk.movedResult": "{moved} öğe taşındı",
+  "bulk.movedPartial": "{moved} öğe taşındı ({skipped} atlandı, {failed} başarısız)",
+  "bulk.crossVaultBlocked": "Klasöre taşımak için tek bir kasadan öğe seçin.",
+  "bulk.noFolders": "Henüz klasör yok. Önce bir klasör oluşturun."
 }

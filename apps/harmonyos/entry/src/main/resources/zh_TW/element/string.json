@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "支援 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。"
+      "value": "支援 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 及 Apple 密碼 CSV。"
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "無法辨識匯入格式。請選擇 1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。"
+      "value": "無法辨識匯入格式。請選擇 1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV 或 Apple 密碼 CSV。"
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "請選擇一個項目"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "警告（%d）"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "取消選取"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "請從單一保險庫選取項目後再移動至資料夾。"
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "移動至資料夾"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "已移動 %d 項（略過 %d 項，失敗 %d 項）"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "已移動 %d 項"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "目前沒有資料夾，請先建立資料夾。"
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "移出資料夾"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "全選"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "已選 %d 項"
     }
   ]
 }

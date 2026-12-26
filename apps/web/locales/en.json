@@ -130,7 +130,7 @@
   "vault.import": "Import Vault Data",
   "vault.emptyNoItems": "No Items",
   "import.title": "Import Vault Data",
-  "import.subtitleSupported": "Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.",
+  "import.subtitleSupported": "Supports 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.",
   "import.previewTitle": "Import Preview",
   "import.formatSource": "Source Format",
   "import.formatAuto": "Auto-Detect Format",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "The selected file is empty.",
   "import.errorEncryptedUnsupported": "Encrypted Bitwarden JSON exports are not supported here. Export an unencrypted JSON or open a .claviger vault file instead.",
   "import.errorNoItems": "No importable vault items were found in the selected file.",
-  "import.errorUnsupported": "Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.",
+  "import.errorUnsupported": "Could not recognize the import format. Choose 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.",
   "security.revealOnHover": "Reveal passwords on hover",
   "item.cueClickToCopy": "Click to copy",
   "item.cueVerifyToCopy": "Click to verify & copy",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Reveal",
   "item.contextHide": "Hide",
   "item.contextLargeType": "Show in Large Type",
-  "item.contextOpenUrl": "Open URL"
+  "item.contextOpenUrl": "Open URL",
+  "bulk.selectedCount": "{count} selected",
+  "bulk.selectAll": "Select All",
+  "bulk.clearSelection": "Clear Selection",
+  "bulk.moveToFolder": "Move to Folder",
+  "bulk.removeFromFolder": "Remove from Folder",
+  "bulk.movedResult": "Moved {moved} items",
+  "bulk.movedPartial": "Moved {moved} items ({skipped} skipped, {failed} failed)",
+  "bulk.crossVaultBlocked": "Select items from a single vault to move them to a folder.",
+  "bulk.noFolders": "No folders yet. Create a folder first."
 }

@@ -163,6 +163,21 @@
                               Toggled="SshSwitch_Toggled"
                               AutomationProperties.AutomationId="settings-ssh-switch" />
             </controls:SettingsCard>
+
+            <TextBlock x:Name="DataHeader" Text="Data" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,12,0,2" />
+
+            <controls:SettingsCard x:Name="ImportVaultCard"
+                                   Header="Import Vault Data"
+                                   Description="Supports 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B5;" />
+                </controls:SettingsCard.HeaderIcon>
+                <Button x:Name="ImportVaultButton"
+                        Content="Import Vault Data"
+                        Click="ImportVaultButton_Click"
+                        AutomationProperties.AutomationId="settings-import-button"
+                        AutomationProperties.Name="Import Vault Data" />
+            </controls:SettingsCard>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

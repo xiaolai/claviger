@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "Mendukung 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV)."
+      "value": "Mendukung 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV)."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV)."
+      "value": "Format impor tidak dikenali. Pilih file dari 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV)."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "Pilih Item"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "Peringatan (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "Hapus Pilihan"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "Pilih item dari satu brankas saja untuk memindahkannya ke folder."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "Pindahkan ke Folder"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "%d item dipindahkan (%d dilewati, %d gagal)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "%d item dipindahkan"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "Belum ada folder. Buat folder terlebih dahulu."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "Hapus dari Folder"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "Pilih Semua"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "%d dipilih"
     }
   ]
 }

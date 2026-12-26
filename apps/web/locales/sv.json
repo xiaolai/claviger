@@ -130,7 +130,7 @@
   "vault.import": "Importera valvdata",
   "vault.emptyNoItems": "Inga objekt",
   "import.title": "Importera valvdata",
-  "import.subtitleSupported": "Stöder 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV).",
+  "import.subtitleSupported": "Stöder 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV).",
   "import.previewTitle": "Förhandsvisning av import",
   "import.formatSource": "Källformat",
   "import.formatAuto": "Identifiera format automatiskt",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Den valda filen är tom.",
   "import.errorEncryptedUnsupported": "Krypterade JSON-exporter från Bitwarden stöds inte här. Exportera en okrypterad JSON-fil eller öppna en .claviger-valvfil.",
   "import.errorNoItems": "Den valda filen innehåller inga valvobjekt som kan importeras.",
-  "import.errorUnsupported": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).",
+  "import.errorUnsupported": "Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).",
   "security.revealOnHover": "Visa lösenord vid hovring",
   "item.cueClickToCopy": "Klicka för att kopiera",
   "item.cueVerifyToCopy": "Klicka för att verifiera och kopiera",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Visa",
   "item.contextHide": "Dölj",
   "item.contextLargeType": "Visa med stor stil",
-  "item.contextOpenUrl": "Öppna URL"
+  "item.contextOpenUrl": "Öppna URL",
+  "bulk.selectedCount": "{count} valda",
+  "bulk.selectAll": "Markera alla",
+  "bulk.clearSelection": "Rensa markering",
+  "bulk.moveToFolder": "Flytta till mapp",
+  "bulk.removeFromFolder": "Ta bort från mapp",
+  "bulk.movedResult": "{moved} objekt flyttades",
+  "bulk.movedPartial": "{moved} objekt flyttades ({skipped} hoppades över, {failed} misslyckades)",
+  "bulk.crossVaultBlocked": "Välj objekt från ett enda valv för att flytta dem till en mapp.",
+  "bulk.noFolders": "Inga mappar ännu. Skapa en mapp först."
 }

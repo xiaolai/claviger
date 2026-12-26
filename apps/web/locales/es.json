@@ -130,7 +130,7 @@
   "vault.import": "Importar datos de bóveda",
   "vault.emptyNoItems": "Sin elementos",
   "import.title": "Importar datos de bóveda",
-  "import.subtitleSupported": "Compatible con 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV.",
+  "import.subtitleSupported": "Compatible con 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV.",
   "import.previewTitle": "Vista previa de importación",
   "import.formatSource": "Formato de origen",
   "import.formatAuto": "Detectar formato automáticamente",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "El archivo seleccionado está vacío.",
   "import.errorEncryptedUnsupported": "Aquí no se admiten exportaciones JSON cifradas de Bitwarden. Exporta un JSON sin cifrar o abre un archivo .claviger.",
   "import.errorNoItems": "No se encontraron elementos importables en el archivo seleccionado.",
-  "import.errorUnsupported": "No se pudo reconocer el formato. Elige 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV.",
+  "import.errorUnsupported": "No se pudo reconocer el formato. Elige 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV.",
   "security.revealOnHover": "Mostrar contraseñas al pasar el cursor",
   "item.cueClickToCopy": "Haz clic para copiar",
   "item.cueVerifyToCopy": "Haz clic para verificar y copiar",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Mostrar",
   "item.contextHide": "Ocultar",
   "item.contextLargeType": "Mostrar en letra grande",
-  "item.contextOpenUrl": "Abrir URL"
+  "item.contextOpenUrl": "Abrir URL",
+  "bulk.selectedCount": "{count} seleccionados",
+  "bulk.selectAll": "Seleccionar todo",
+  "bulk.clearSelection": "Borrar selección",
+  "bulk.moveToFolder": "Mover a carpeta",
+  "bulk.removeFromFolder": "Quitar de la carpeta",
+  "bulk.movedResult": "{moved} elementos movidos",
+  "bulk.movedPartial": "{moved} elementos movidos ({skipped} omitidos, {failed} fallidos)",
+  "bulk.crossVaultBlocked": "Selecciona elementos de una sola bóveda para moverlos a una carpeta.",
+  "bulk.noFolders": "Aún no hay carpetas. Crea una carpeta primero."
 }

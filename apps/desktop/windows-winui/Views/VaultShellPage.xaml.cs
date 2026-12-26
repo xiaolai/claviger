@@ -3,7 +3,11 @@ using Claviger.WinUI.Interop;
 using Claviger.WinUI.State;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Spina.Generated;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.System;
 
 namespace Claviger.WinUI.Views;
 
@@ -13,6 +17,9 @@ public sealed partial class VaultShellPage : UserControl
     private Action? _openQuickAccess;
     private Action? _clearSearchBox;
     private SpinaAdaptiveLayout _layout = SpinaAdaptive.Classify(1280, 840, SpinaPosture.Flat);
+    private readonly List<NavigationViewItem> _folderNavItems = [];
+    private readonly Dictionary<NavigationViewItem, FolderItem> _folderNavMap = [];
+    private int _selectedFolderIndex = -1;
     private bool _suppressNav;
     private bool _suppressSelection;
 
@@ -33,15 +40,24 @@ public sealed partial class VaultShellPage : UserControl
         ConflictView.Initialize(_store);
         _store.PropertyChanged += Store_PropertyChanged;
         _store.LocaleChanged += ApplyLocalization;
-        _store.Items.CollectionChanged += (_, _) => SyncListEmpty();
+        _store.FoldersChanged += RebuildFolderNavItems;
+        _store.Items.CollectionChanged += (_, _) =>
+        {
+            SyncListEmpty();
+            SyncBulkActionBar();
+        };
+        RebuildFolderNavItems();
         ApplyLocalization();
         SyncListEmpty();
+        SyncBulkActionBar();
     }
 
     private void ApplyLocalization()
     {
         NavAll.Content = Localizer.Get("all_items", "All Items");
         NavFavorites.Content = Localizer.Get("favorites", "Favorites");
+        NavUnfiled.Content = Localizer.Get("unfiled", "Unfiled");
+        NavFoldersHeader.Content = Localizer.Get("folders", "Folders");
         NavLogins.Content = Localizer.Get("logins", "Logins");
         NavNotes.Content = Localizer.Get("secure_notes", "Secure Notes");
         NavCards.Content = Localizer.Get("cards", "Cards");
@@ -58,7 +74,69 @@ public sealed partial class VaultShellPage : UserControl
         string syncTip = Localizer.Get("sync", "Sync vault");
         ToolTipService.SetToolTip(ListSyncButton, syncTip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ListSyncButton, syncTip);
+        string importLabel = Localizer.Get("import_vault", "Import Vault Data");
+        ToolTipService.SetToolTip(ListImportButton, importLabel);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ListImportButton, importLabel);
+        EmptyImportButton.Content = importLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(EmptyImportButton, importLabel);
+        BulkSelectAllButton.Content = Localizer.Get("bulk_select_all", "Select All");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkSelectAllButton, Localizer.Get("bulk_select_all", "Select All"));
+        BulkClearButton.Content = Localizer.Get("bulk_clear_selection", "Clear Selection");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkClearButton, Localizer.Get("bulk_clear_selection", "Clear Selection"));
+        string moveLabel = Localizer.Get("bulk_move_to_folder", "Move to Folder");
+        string removeLabel = Localizer.Get("bulk_remove_from_folder", "Remove from Folder");
+        BulkMoveButton.Content = moveLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkMoveButton, moveLabel);
+        BulkRemoveButton.Content = removeLabel;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkRemoveButton, removeLabel);
+        CtxMoveToFolderItem.Text = moveLabel;
+        CtxRemoveFromFolderItem.Text = removeLabel;
         SyncListEmpty();
+        SyncBulkActionBar();
+    }
+
+    private void RebuildFolderNavItems()
+    {
+        if (_store is null) return;
+        foreach (var existing in _folderNavItems)
+        {
+            existing.DragOver -= FolderNavItem_DragOver;
+            existing.DragLeave -= FolderNavItem_DragLeave;
+            existing.Drop -= FolderNavItem_Drop;
+            NavView.MenuItems.Remove(existing);
+        }
+        _folderNavItems.Clear();
+        _folderNavMap.Clear();
+
+        bool hasFolders = _store.Folders.Count > 0;
+        NavFoldersSeparator.Visibility = hasFolders ? Visibility.Visible : Visibility.Collapsed;
+        NavFoldersHeader.Visibility = hasFolders ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasFolders) return;
+
+        int insertAt = NavView.MenuItems.IndexOf(NavFoldersHeader);
+        if (insertAt < 0) return;
+        insertAt += 1;
+
+        foreach (var folder in _store.Folders)
+        {
+            var navItem = new NavigationViewItem
+            {
+                Content = folder.Name,
+                Tag = $"folder:{folder.Index}",
+                Icon = new FontIcon { Glyph = "\uE8B7" },
+                AllowDrop = true,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(navItem, $"nav-folder-{folder.Index}");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(navItem, folder.Name);
+            ToolTipService.SetToolTip(navItem, folder.Name);
+            navItem.DragOver += FolderNavItem_DragOver;
+            navItem.DragLeave += FolderNavItem_DragLeave;
+            navItem.Drop += FolderNavItem_Drop;
+
+            NavView.MenuItems.Insert(insertAt++, navItem);
+            _folderNavItems.Add(navItem);
+            _folderNavMap[navItem] = folder;
+        }
     }
 
     private void Store_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -69,25 +147,46 @@ public sealed partial class VaultShellPage : UserControl
         }
         else if (e.PropertyName is nameof(ClavigerVaultStore.SelectedItem))
         {
+            if (VaultListView.SelectedItems.Count > 1 && _store?.SelectedItem is not null)
+            {
+                return;
+            }
             if (_store?.SelectedItem is not null && !ReferenceEquals(VaultListView.SelectedItem, _store.SelectedItem))
             {
                 _suppressSelection = true;
                 try { VaultListView.SelectedItem = _store.SelectedItem; }
                 finally { _suppressSelection = false; }
             }
-            else if (_store?.SelectedItem is null && VaultListView.SelectedItem is not null)
+            else if (_store?.SelectedItem is null && VaultListView.SelectedItems.Count > 0)
             {
                 _suppressSelection = true;
-                try { VaultListView.SelectedItem = null; }
+                try { VaultListView.SelectedItems.Clear(); }
                 finally { _suppressSelection = false; }
             }
         }
         else if (e.PropertyName is nameof(ClavigerVaultStore.IsVaultEmpty)
             or nameof(ClavigerVaultStore.IsFilterEmpty)
-            or nameof(ClavigerVaultStore.ItemCount))
+            or nameof(ClavigerVaultStore.ItemCount)
+            or nameof(ClavigerVaultStore.CanImport))
         {
             SyncListEmpty();
         }
+        else if (e.PropertyName is nameof(ClavigerVaultStore.SelectedCount)
+            or nameof(ClavigerVaultStore.HasMultiSelection)
+            or nameof(ClavigerVaultStore.IsBusy))
+        {
+            SyncBulkActionBar();
+        }
+    }
+
+    private void SyncBulkActionBar()
+    {
+        if (_store is null) return;
+        int count = _store.SelectedItems.Count;
+        BulkActionBar.Visibility = count > 1 && !_store.IsLocked ? Visibility.Visible : Visibility.Collapsed;
+        BulkCountText.Text = Localizer.Format("bulk_selected_count_fmt", "%d selected", count);
+        BulkMoveButton.IsEnabled = !_store.IsBusy && count > 0;
+        BulkRemoveButton.IsEnabled = !_store.IsBusy && count > 0;
     }
 
     private void SyncListEmpty()
@@ -96,6 +195,8 @@ public sealed partial class VaultShellPage : UserControl
         bool filteredEmpty = _store.IsFilterEmpty;
         bool vaultEmpty = _store.Items.Count == 0 && !filteredEmpty;
         bool showEmpty = vaultEmpty || filteredEmpty;
+        ListImportButton.Visibility = _store.CanImport && !_store.IsLocked ? Visibility.Visible : Visibility.Collapsed;
+        EmptyImportButton.Visibility = vaultEmpty && _store.CanImport ? Visibility.Visible : Visibility.Collapsed;
         EmptyStatePanel.Visibility = showEmpty ? Visibility.Visible : Visibility.Collapsed;
         VaultListView.Visibility = showEmpty ? Visibility.Collapsed : Visibility.Visible;
         if (filteredEmpty)
@@ -109,7 +210,9 @@ public sealed partial class VaultShellPage : UserControl
         {
             CountHeaderText.Text = $"{Localizer.Get("all_items", "All Items")} (0)";
             EmptyTitleText.Text = Localizer.Get("empty_vault_no_items", "No items yet");
-            EmptySubtitleText.Text = Localizer.Get("empty_vault_subtitle", "Add a login or import from 1Password, Bitwarden, or CSV.");
+            EmptySubtitleText.Text = Localizer.Get(
+                "import_subtitle_supported",
+                "Supports 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.");
             EmptyCtaButton.Content = Localizer.Get("generator_title", "Open Generator");
         }
         else
@@ -151,9 +254,22 @@ public sealed partial class VaultShellPage : UserControl
             else if (route == "generator") NavView.SelectedItem = NavGenerator;
             else if (route is "vault" or "item-detail" && _store is not null)
             {
-                NavView.SelectedItem = _store.FolderFilter == 1
-                    ? NavFavorites
-                    : _store.TypeFilter switch
+                if (_store.FolderFilter == 1)
+                {
+                    NavView.SelectedItem = NavFavorites;
+                }
+                else if (_store.FolderFilter == 2)
+                {
+                    NavView.SelectedItem = NavUnfiled;
+                }
+                else if (_store.FolderFilter == 3)
+                {
+                    NavView.SelectedItem = _folderNavItems.FirstOrDefault(n =>
+                        _folderNavMap.TryGetValue(n, out var f) && f.Index == _selectedFolderIndex) ?? NavAll;
+                }
+                else
+                {
+                    NavView.SelectedItem = _store.TypeFilter switch
                     {
                         1 => NavLogins,
                         2 => NavNotes,
@@ -162,6 +278,7 @@ public sealed partial class VaultShellPage : UserControl
                         5 => NavSsh,
                         _ => NavAll,
                     };
+                }
             }
         }
         finally
@@ -225,11 +342,18 @@ public sealed partial class VaultShellPage : UserControl
         switch (tag)
         {
             case "all":
+                _selectedFolderIndex = -1;
                 await _store.SetFilterAsync(0, 0);
                 await _store.NavigateAsync("vault");
                 break;
             case "favorites":
+                _selectedFolderIndex = -1;
                 await _store.SetFilterAsync(0, 1);
+                await _store.NavigateAsync("vault");
+                break;
+            case "unfiled":
+                _selectedFolderIndex = -1;
+                await _store.SetFilterAsync(0, 2);
                 await _store.NavigateAsync("vault");
                 break;
             case "route:generator":
@@ -241,7 +365,14 @@ public sealed partial class VaultShellPage : UserControl
             default:
                 if (tag.StartsWith("type:", StringComparison.Ordinal) && int.TryParse(tag[5..], out int typeId))
                 {
+                    _selectedFolderIndex = -1;
                     await _store.SetFilterAsync(typeId, 0);
+                    await _store.NavigateAsync("vault");
+                }
+                else if (tag.StartsWith("folder:", StringComparison.Ordinal) && int.TryParse(tag[7..], out int folderIdx))
+                {
+                    _selectedFolderIndex = folderIdx;
+                    await _store.SetFilterAsync(0, 3, folderIdx);
                     await _store.NavigateAsync("vault");
                 }
                 break;
@@ -250,19 +381,234 @@ public sealed partial class VaultShellPage : UserControl
 
     private async void VaultListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressSelection || _store is null || VaultListView.SelectedItem is not VaultItemSummary summary) return;
-        if (_store.SelectedItem?.Index == summary.Index && _layout.EffectivePaneCount > 1) return;
-        bool openDetail = _layout.EffectivePaneCount == 1;
-        await _store.SelectItemAsync(summary, openDetail);
+        if (_suppressSelection || _store is null) return;
+        var selected = VaultListView.SelectedItems.OfType<VaultItemSummary>().ToList();
+        _store.SetSelectedItems(selected);
+        SyncBulkActionBar();
+        if (selected.Count == 1)
+        {
+            var summary = selected[0];
+            if (_store.SelectedItem?.Index == summary.Index && _layout.EffectivePaneCount > 1) return;
+            bool openDetail = _layout.EffectivePaneCount == 1;
+            await _store.SelectItemAsync(summary, openDetail);
+        }
     }
 
     private async void VaultListView_ItemClick(object sender, ItemClickEventArgs e)
     {
         if (_store is null || e.ClickedItem is not VaultItemSummary summary) return;
-        if (_layout.EffectivePaneCount == 1 && _store.SelectedItem?.Index == summary.Index)
+        if (VaultListView.SelectedItems.Count <= 1
+            && _layout.EffectivePaneCount == 1
+            && _store.SelectedItem?.Index == summary.Index)
         {
             await _store.SelectItemAsync(summary, openDetail: true);
         }
+    }
+
+    private void VaultListItem_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (_store is null || sender is not FrameworkElement fe || fe.DataContext is not VaultItemSummary item) return;
+        if (!VaultListView.SelectedItems.Contains(item))
+        {
+            _suppressSelection = true;
+            try
+            {
+                VaultListView.SelectedItems.Clear();
+                VaultListView.SelectedItems.Add(item);
+            }
+            finally
+            {
+                _suppressSelection = false;
+            }
+            _store.SetSelectedItems([item]);
+            SyncBulkActionBar();
+        }
+    }
+
+    private void RowContextFlyout_Opening(object sender, object e)
+    {
+        PopulateFolderMenu(CtxMoveToFolderItem.Items);
+        bool hasSelection = GetSelectedIds().Count > 0;
+        CtxMoveToFolderItem.IsEnabled = hasSelection;
+        CtxRemoveFromFolderItem.IsEnabled = hasSelection;
+    }
+
+    private void BulkMoveFlyout_Opening(object sender, object e)
+    {
+        PopulateFolderMenu(BulkMoveFlyout.Items);
+    }
+
+    private void PopulateFolderMenu(IList<MenuFlyoutItemBase> menuItems)
+    {
+        menuItems.Clear();
+        if (_store is null) return;
+        if (_store.Folders.Count == 0)
+        {
+            menuItems.Add(new MenuFlyoutItem
+            {
+                Text = Localizer.Get("bulk_no_folders", "No folders yet. Create a folder first."),
+                IsEnabled = false,
+            });
+            return;
+        }
+        foreach (var folder in _store.Folders)
+        {
+            string targetId = folder.Id;
+            var mi = new MenuFlyoutItem
+            {
+                Text = folder.Name,
+                Icon = new FontIcon { Glyph = "\uE8B7" },
+            };
+            mi.Click += async (_, _) => await MoveSelectedToFolderAsync(targetId);
+            menuItems.Add(mi);
+        }
+    }
+
+    private IReadOnlyList<string> GetSelectedIds() =>
+        BulkSelectionHelper.NormalizeIds(
+            VaultListView.SelectedItems.OfType<VaultItemSummary>().Select(i => i.Id));
+
+    private async Task MoveSelectedToFolderAsync(string? folderId)
+    {
+        if (_store is null) return;
+        var ids = GetSelectedIds();
+        if (ids.Count == 0) return;
+        bool ok = await _store.BulkMoveFolderAsync(ids, folderId);
+        if (ok)
+        {
+            ClearListSelection();
+        }
+    }
+
+    private async void BulkRemoveFolder_Click(object sender, RoutedEventArgs e)
+    {
+        await MoveSelectedToFolderAsync(null);
+    }
+
+    private void BulkSelectAll_Click(object sender, RoutedEventArgs e)
+    {
+        SelectAllVisible();
+    }
+
+    private void BulkClear_Click(object sender, RoutedEventArgs e)
+    {
+        ClearListSelection();
+    }
+
+    private void SelectAllAccel_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        SelectAllVisible();
+        args.Handled = true;
+    }
+
+    private void ClearSelectionAccel_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (VaultListView.SelectedItems.Count > 0)
+        {
+            ClearListSelection();
+            args.Handled = true;
+        }
+    }
+
+    private void SelectAllVisible()
+    {
+        if (_store is null) return;
+        _suppressSelection = true;
+        try
+        {
+            VaultListView.SelectedItems.Clear();
+            foreach (var item in _store.Items)
+            {
+                VaultListView.SelectedItems.Add(item);
+            }
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+        _store.SetSelectedItems(_store.Items.ToList());
+        SyncBulkActionBar();
+    }
+
+    private void ClearListSelection()
+    {
+        _suppressSelection = true;
+        try { VaultListView.SelectedItems.Clear(); }
+        finally { _suppressSelection = false; }
+        _store?.SetSelectedItems([]);
+        SyncBulkActionBar();
+    }
+
+    private void VaultListView_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
+    {
+        var dragged = e.Items.OfType<VaultItemSummary>().ToList();
+        var idsSource = VaultListView.SelectedItems.Count > 1 && dragged.Any(d => VaultListView.SelectedItems.Contains(d))
+            ? VaultListView.SelectedItems.OfType<VaultItemSummary>()
+            : dragged;
+        var ids = BulkSelectionHelper.NormalizeIds(idsSource.Select(i => i.Id));
+        if (ids.Count == 0)
+        {
+            e.Cancel = true;
+            return;
+        }
+        e.Data.RequestedOperation = DataPackageOperation.Move;
+        e.Data.SetData(BulkSelectionHelper.DragCipherIdsFormat, BulkSelectionHelper.SerializeIds(ids));
+    }
+
+    private void FolderNavItem_DragOver(object sender, DragEventArgs e)
+    {
+        if (sender is not NavigationViewItem navItem || !e.DataView.Contains(BulkSelectionHelper.DragCipherIdsFormat))
+        {
+            return;
+        }
+        e.AcceptedOperation = DataPackageOperation.Move;
+        e.DragUIOverride.Caption = Localizer.Get("bulk_move_to_folder", "Move to Folder");
+        e.DragUIOverride.IsCaptionVisible = true;
+        e.DragUIOverride.IsContentVisible = true;
+        if (Application.Current.Resources.TryGetValue("ClavigerBrushPrimary", out var brushObj) && brushObj is Brush brush)
+        {
+            navItem.BorderBrush = brush;
+            navItem.BorderThickness = new Thickness(1.5);
+        }
+    }
+
+    private void FolderNavItem_DragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is NavigationViewItem navItem)
+        {
+            navItem.BorderBrush = null;
+            navItem.BorderThickness = new Thickness(0);
+        }
+    }
+
+    private async void FolderNavItem_Drop(object sender, DragEventArgs e)
+    {
+        if (sender is not NavigationViewItem navItem) return;
+        navItem.BorderBrush = null;
+        navItem.BorderThickness = new Thickness(0);
+        if (_store is null || !_folderNavMap.TryGetValue(navItem, out var folder)) return;
+        if (!e.DataView.Contains(BulkSelectionHelper.DragCipherIdsFormat)) return;
+        string? rawPayload = null;
+        try
+        {
+            rawPayload = await e.DataView.GetDataAsync(BulkSelectionHelper.DragCipherIdsFormat) as string;
+        }
+        catch
+        {
+            return;
+        }
+        var ids = BulkSelectionHelper.DeserializeIds(rawPayload);
+        if (ids.Count == 0) return;
+        bool ok = await _store.BulkMoveFolderAsync(ids, folder.Id);
+        if (ok)
+        {
+            ClearListSelection();
+        }
+    }
+
+    private async void ImportButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ImportFlowHelper.RunAsync(XamlRoot, _store);
     }
 
     private async void SyncButton_Click(object sender, RoutedEventArgs e)

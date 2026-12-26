@@ -130,7 +130,7 @@
   "vault.import": "Importuj dane do sejfu",
   "vault.emptyNoItems": "Brak elementów",
   "import.title": "Importuj dane do sejfu",
-  "import.subtitleSupported": "Obsługiwane formaty: 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV).",
+  "import.subtitleSupported": "Obsługiwane formaty: 1Password (.1pux, .1pif), Bitwarden (JSON lub CSV), Chrome, Edge i Brave (CSV) oraz Hasła Apple (CSV).",
   "import.previewTitle": "Podgląd importu",
   "import.formatSource": "Format źródłowy",
   "import.formatAuto": "Wykryj format automatycznie",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Wybrany plik jest pusty.",
   "import.errorEncryptedUnsupported": "Import zaszyfrowanych plików JSON z Bitwarden jest niedostępny. Wyeksportuj niezaszyfrowany plik JSON lub otwórz plik sejfu .claviger.",
   "import.errorNoItems": "Wybrany plik nie zawiera żadnych rzeczy, które można zaimportować do sejfu.",
-  "import.errorUnsupported": "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV).",
+  "import.errorUnsupported": "Nie udało się rozpoznać formatu pliku. Wybierz plik eksportu z 1Password (.1pux, .1pif), Bitwarden (JSON lub CSV), Chrome, Edge lub Brave (CSV) albo z aplikacji Hasła Apple (CSV).",
   "security.revealOnHover": "Pokaż hasła po najechaniu kursorem",
   "item.cueClickToCopy": "Kliknij, aby skopiować",
   "item.cueVerifyToCopy": "Kliknij, aby zweryfikować i skopiować",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Pokaż",
   "item.contextHide": "Ukryj",
   "item.contextLargeType": "Pokaż dużą czcionką",
-  "item.contextOpenUrl": "Otwórz URL"
+  "item.contextOpenUrl": "Otwórz URL",
+  "bulk.selectedCount": "Zaznaczono: {count}",
+  "bulk.selectAll": "Zaznacz wszystko",
+  "bulk.clearSelection": "Wyczyść zaznaczenie",
+  "bulk.moveToFolder": "Przenieś do folderu",
+  "bulk.removeFromFolder": "Usuń z folderu",
+  "bulk.movedResult": "Przeniesiono {moved} elementów",
+  "bulk.movedPartial": "Przeniesiono {moved} elementów ({skipped} pominięto, {failed} niepowodzeń)",
+  "bulk.crossVaultBlocked": "Zaznacz elementy z jednego sejfu, aby przenieść je do folderu.",
+  "bulk.noFolders": "Brak folderów. Najpierw utwórz folder."
 }

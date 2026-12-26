@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "Поддерживаются файлы экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge и Brave (CSV), а также из приложения «Пароли» Apple (CSV)."
+      "value": "Поддерживаются файлы экспорта из 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge и Brave (CSV), а также из приложения «Пароли» Apple (CSV)."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "Не удалось распознать формат файла. Выберите файл экспорта из 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge или Brave (CSV) либо из приложения «Пароли» Apple (CSV)."
+      "value": "Не удалось распознать формат файла. Выберите файл экспорта из 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge или Brave (CSV) либо из приложения «Пароли» Apple (CSV)."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "Выберите элемент"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "Предупреждения (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "Снять выделение"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "Выберите элементы из одного хранилища, чтобы переместить их в папку."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "Переместить в папку"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "Перемещено элементов: %d (пропущено: %d, ошибок: %d)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "Перемещено элементов: %d"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "Папок пока нет. Сначала создайте папку."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "Убрать из папки"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "Выбрать все"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "Выбрано: %d"
     }
   ]
 }

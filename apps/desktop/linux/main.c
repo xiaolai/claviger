@@ -14,7 +14,23 @@
 #include "ClavigerI18n.h"
 #include "ClavigerMetadata.h"
 #include "ClavigerQuickAccess.h"
+#include "bulk_i18n.h"
 #include "pin_cache.h"
+#include <glib/gstdio.h>
+
+/* Wave 1 core/portable-cli/src/desktop.rs exports (mirror in ClavigerDesktop.h in Wave 3). */
+extern char *claviger_desktop_item_id(const ClavigerDesktopVault *vault, size_t index);
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+extern ClavigerDesktopVault *claviger_desktop_bulk_move_folder(
+    const ClavigerDesktopVault *vault,
+    const char *ids_json,
+    const char *folder_id,
+    const char *password,
+    char **result_json_out,
+    int *status);
+#endif
+
+static const char *const CLAVIGER_DRAG_CIPHER_IDS_MIME = "application/x-claviger-cipher-ids";
 
 #define CLAVIGER_APPLICATION_ID "org.claviger.Claviger"
 static const double CLAVIGER_PI = 3.14159265358979323846;
@@ -84,6 +100,11 @@ typedef struct {
     GtkWidget *health, *health_window;
     GtkWidget *import_btn, *import_dialog, *empty_import_box;
     GtkWidget *generator_btn, *export_btn, *generator_window, *export_dialog, *folder_bar;
+    GtkWidget *folder_nav_scroll, *folder_nav_box;
+    GtkWidget *bulk_bar, *bulk_count_lbl, *bulk_select_all_btn, *bulk_clear_btn, *bulk_move_btn, *bulk_remove_btn;
+    GtkWidget *row_popover, *bulk_move_popover, *bulk_proof_dialog;
+    gboolean bulk_syncing;
+    char *drag_ids_json;
     GtkWidget *settings_btn, *settings_panel, *settings_title, *settings_body;
     gboolean settings_open;
     GtkWidget *autolock_selector, *pin_setup_btn, *pin_unlock_btn, *pin_dialog, *passkey_dialog;
@@ -195,6 +216,12 @@ static void begin_passkey_assert(GtkWidget *button, gpointer data);
 static void begin_pin_setup(GtkWidget *button, gpointer data);
 static void begin_pin_unlock(GtkWidget *button, gpointer data);
 static gboolean detail_field_is_secret(const char *key);
+static int gtk_json_extract_int(const char *json, const char *key);
+static void refresh_folder_nav(App *app, const ClavigerDesktopVault *next);
+static void update_bulk_bar(App *app);
+static void attach_row_interactions(App *app, GtkWidget *row);
+static void request_bulk_move(App *app, const char *ids_json, const char *folder_id);
+static void clear_row_popover(App *app);
 
 typedef struct {
     GdkClipboard *clipboard;
@@ -477,6 +504,7 @@ static void refresh_filters(App *app, const ClavigerDesktopVault *next) {
     g_signal_handlers_unblock_matched(filter, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, app);
     g_object_unref(options);
     claviger_desktop_free(old_id);
+    refresh_folder_nav(app, next);
 }
 
 static void set_widget_a11y_id(GtkWidget *widget, const char *id, const char *label) {
@@ -604,6 +632,12 @@ static void visibility(App *app) {
         gtk_widget_set_visible(app->folder_bar, show_vault && !app->offline);
         gtk_widget_set_sensitive(app->folder_bar, show_vault && !app->offline && !app->pending);
     }
+    if (app->folder_nav_scroll) {
+        gboolean has_folders = show_vault && app->vault && claviger_desktop_folder_count(app->vault) > 0;
+        gtk_widget_set_visible(app->folder_nav_scroll, has_folders);
+        gtk_widget_set_sensitive(app->folder_nav_scroll, has_folders && !app->pending && !app->offline);
+    }
+    update_bulk_bar(app);
     gtk_widget_set_visible(app->sync, show_vault && !app->offline);
     gtk_widget_set_sensitive(app->sync, !app->pending);
     gboolean can_import = show_vault && claviger_desktop_can_import(app->vault);
@@ -670,6 +704,10 @@ static void lock(App *app) {
     if (pin_dlg) gtk_window_destroy(GTK_WINDOW(pin_dlg));
     GtkWidget *pk_dlg = g_steal_pointer(&app->passkey_dialog);
     if (pk_dlg) gtk_window_destroy(GTK_WINDOW(pk_dlg));
+    GtkWidget *bulk_dlg = g_steal_pointer(&app->bulk_proof_dialog);
+    if (bulk_dlg) gtk_window_destroy(GTK_WINDOW(bulk_dlg));
+    clear_row_popover(app);
+    g_clear_pointer(&app->drag_ids_json, g_free);
     app->local_vault = FALSE;
     GtkWidget *import_dialog = g_steal_pointer(&app->import_dialog);
     if (import_dialog) gtk_window_destroy(GTK_WINDOW(import_dialog));
@@ -789,8 +827,13 @@ static void activity(App *app) {
 }
 
 static size_t selection(App *app) {
-    GtkListBoxRow *row = gtk_list_box_get_selected_row(GTK_LIST_BOX(app->rows));
-    return row ? GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(row), "vault-index")) - 1 : SIZE_MAX;
+    GList *selected = gtk_list_box_get_selected_rows(GTK_LIST_BOX(app->rows));
+    size_t idx = SIZE_MAX;
+    if (selected && selected->data) {
+        idx = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(selected->data), "vault-index")) - 1;
+    }
+    g_list_free(selected);
+    return idx;
 }
 
 static void update_attachments(App *app, size_t item) {
@@ -1160,6 +1203,7 @@ static void append_vault_row(App *app, size_t index, const char *title) {
     if (is_first_row) {
         set_widget_a11y_id(row, "vault-first-item", title);
     }
+    attach_row_interactions(app, row);
     gtk_list_box_append(GTK_LIST_BOX(app->rows), row);
 }
 
@@ -1231,6 +1275,7 @@ static void populate(App *app) {
             && claviger_desktop_count(app->vault) == 0;
         gtk_widget_set_visible(app->empty_import_box, show_empty);
     }
+    update_bulk_bar(app);
     describe(app);
 }
 
@@ -1328,6 +1373,10 @@ typedef struct {
     int action;
     gboolean empty_trash;
     size_t emptied_count;
+    gboolean bulk_move;
+    char *bulk_ids_json;
+    char *bulk_folder_id;
+    char *bulk_result_json;
     size_t item;
     char *proof, *edit_value;
     int edit_field;
@@ -1342,6 +1391,9 @@ static void free_sync(gpointer data) {
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     shred(sync->proof);
     shred(sync->edit_value);
+    g_free(sync->bulk_ids_json);
+    g_free(sync->bulk_folder_id);
+    if (sync->bulk_result_json) claviger_desktop_free(sync->bulk_result_json);
 #endif
     claviger_desktop_close(sync->current);
     g_free(sync);
@@ -1370,7 +1422,13 @@ static void sync_worker(GTask *task, gpointer source, gpointer data, GCancellabl
         sync->folder_proof = NULL;
     } else
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    if (sync->empty_trash) {
+    if (sync->bulk_move) {
+        updated = claviger_desktop_bulk_move_folder(
+            sync->current, sync->bulk_ids_json, sync->bulk_folder_id,
+            sync->proof, &sync->bulk_result_json, &sync->status);
+        shred(sync->proof);
+        sync->proof = NULL;
+    } else if (sync->empty_trash) {
         updated = claviger_desktop_empty_trash(sync->current, sync->proof, &sync->emptied_count, &sync->status);
         shred(sync->proof);
         sync->proof = NULL;
@@ -1463,7 +1521,16 @@ static void sync_finished(GObject *source, GAsyncResult *result, gpointer data) 
         gtk_editable_get_text(GTK_EDITABLE(app->email)), app->vault);
     populate(app);
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
-    if (sync->empty_trash) {
+    if (sync->bulk_move) {
+        int moved = sync->bulk_result_json ? gtk_json_extract_int(sync->bulk_result_json, "moved_count") : 0;
+        int skipped = sync->bulk_result_json ? gtk_json_extract_int(sync->bulk_result_json, "skipped_count") : 0;
+        int failed = sync->bulk_result_json ? gtk_json_extract_int(sync->bulk_result_json, "failed_count") : 0;
+        char *msg = (skipped == 0 && failed == 0)
+            ? g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVED_RESULT_FMT), moved)
+            : g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVED_PARTIAL_FMT), moved, skipped, failed);
+        gtk_label_set_text(GTK_LABEL(app->status), msg);
+        g_free(msg);
+    } else if (sync->empty_trash) {
         char *msg = g_strdup_printf(claviger_tr(CLAVIGER_STR_TRASH_EMPTIED_FMT), (int)sync->emptied_count);
         gtk_label_set_text(GTK_LABEL(app->status), msg);
         g_free(msg);
@@ -1952,6 +2019,161 @@ static void gtk_json_extract_str(const char *json, const char *key, char *out, s
     out[i] = '\0';
 }
 
+static void gtk_json_append_escaped(GString *gs, const char *s) {
+    g_string_append_c(gs, '"');
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; ++p) {
+        unsigned char c = *p;
+        if (c == '"') g_string_append(gs, "\\\"");
+        else if (c == '\\') g_string_append(gs, "\\\\");
+        else if (c == '\b') g_string_append(gs, "\\b");
+        else if (c == '\f') g_string_append(gs, "\\f");
+        else if (c == '\n') g_string_append(gs, "\\n");
+        else if (c == '\r') g_string_append(gs, "\\r");
+        else if (c == '\t') g_string_append(gs, "\\t");
+        else if (c < 0x20) g_string_append_printf(gs, "\\u%04x", (unsigned int)c);
+        else g_string_append_c(gs, (char)c);
+    }
+    g_string_append_c(gs, '"');
+}
+
+static void gtk_json_parse_obj_str(const char *obj_start, const char *obj_end, const char *key, char *out, size_t cap) {
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    if (!obj_start || !obj_end || obj_end <= obj_start || !key) return;
+    char pattern[64];
+    int n = g_snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    if (n <= 0 || (size_t)n >= sizeof(pattern)) return;
+    const char *p = obj_start;
+    while (p < obj_end) {
+        const char *hit = strstr(p, pattern);
+        if (!hit || hit >= obj_end) return;
+        const char *q = hit + (size_t)n;
+        while (q < obj_end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) ++q;
+        if (q < obj_end && *q == ':') {
+            ++q;
+            while (q < obj_end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) ++q;
+            if (q < obj_end && *q == '"') {
+                ++q;
+                size_t i = 0;
+                while (q < obj_end && *q != '"' && i + 1 < cap) {
+                    if (*q == '\\' && q + 1 < obj_end) {
+                        ++q;
+                        switch (*q) {
+                            case '"': out[i++] = '"'; break;
+                            case '\\': out[i++] = '\\'; break;
+                            case '/': out[i++] = '/'; break;
+                            case 'n': out[i++] = '\n'; break;
+                            case 'r': out[i++] = '\r'; break;
+                            case 't': out[i++] = '\t'; break;
+                            default: out[i++] = *q; break;
+                        }
+                        ++q;
+                    } else {
+                        out[i++] = *q++;
+                    }
+                }
+                out[i] = '\0';
+                return;
+            }
+            return;
+        }
+        p = hit + (size_t)n;
+    }
+}
+
+static int gtk_json_parse_obj_int(const char *obj_start, const char *obj_end, const char *key) {
+    if (!obj_start || !obj_end || obj_end <= obj_start || !key) return 0;
+    char pattern[64];
+    int n = g_snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    if (n <= 0 || (size_t)n >= sizeof(pattern)) return 0;
+    const char *p = obj_start;
+    while (p < obj_end) {
+        const char *hit = strstr(p, pattern);
+        if (!hit || hit >= obj_end) return 0;
+        const char *q = hit + (size_t)n;
+        while (q < obj_end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) ++q;
+        if (q < obj_end && *q == ':') {
+            ++q;
+            while (q < obj_end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) ++q;
+            if (q < obj_end && (*q == '-' || g_ascii_isdigit(*q))) {
+                return (int)g_ascii_strtoll(q, NULL, 10);
+            }
+            return 0;
+        }
+        p = hit + (size_t)n;
+    }
+    return 0;
+}
+
+static char **gtk_json_extract_warnings(const char *json, size_t *out_shown, size_t *out_total, size_t max_shown) {
+    if (out_shown) *out_shown = 0;
+    if (out_total) *out_total = 0;
+    if (!json) return NULL;
+    const char *key = strstr(json, "\"warnings\"");
+    if (!key) return NULL;
+    const char *p = key + strlen("\"warnings\"");
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (*p != ':') return NULL;
+    ++p;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (*p != '[') return NULL;
+    ++p;
+
+    GPtrArray *lines = g_ptr_array_new_with_free_func(g_free);
+    size_t total = 0;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',') ++p;
+        if (*p == ']' || *p == '\0') break;
+        if (*p != '{') {
+            ++p;
+            continue;
+        }
+        const char *obj_start = p;
+        int depth = 0;
+        gboolean in_str = FALSE;
+        gboolean escaped = FALSE;
+        while (*p) {
+            char c = *p++;
+            if (in_str) {
+                if (escaped) escaped = FALSE;
+                else if (c == '\\') escaped = TRUE;
+                else if (c == '"') in_str = FALSE;
+            } else {
+                if (c == '"') in_str = TRUE;
+                else if (c == '{') ++depth;
+                else if (c == '}') {
+                    --depth;
+                    if (depth == 0) break;
+                }
+            }
+        }
+        const char *obj_end = p;
+        if (depth != 0) break;
+        int line_no = gtk_json_parse_obj_int(obj_start, obj_end, "line");
+        char code[128];
+        char message[512];
+        gtk_json_parse_obj_str(obj_start, obj_end, "code", code, sizeof(code));
+        gtk_json_parse_obj_str(obj_start, obj_end, "message", message, sizeof(message));
+        if (!code[0] && !message[0]) continue;
+        ++total;
+        if (lines->len < max_shown) {
+            const char *body = message[0] ? message : code;
+            char *formatted = line_no > 0
+                ? g_strdup_printf("#%d \xc2\xb7 %s", line_no, body)
+                : g_strdup(body);
+            g_ptr_array_add(lines, formatted);
+        }
+    }
+    if (out_total) *out_total = total;
+    if (out_shown) *out_shown = lines->len;
+    if (lines->len == 0) {
+        g_ptr_array_unref(lines);
+        return NULL;
+    }
+    g_ptr_array_add(lines, NULL);
+    return (char **)g_ptr_array_free(lines, FALSE);
+}
+
 typedef struct {
     App *app;
     guint generation;
@@ -2019,7 +2241,7 @@ static gboolean finish_gtk_import_commit(gpointer data) {
         }
     } else {
         visibility(app);
-        gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+        gtk_label_set_text(GTK_LABEL(app->status), claviger_bulk_tr(CLAVIGER_BSTR_IMPORT_ERROR_UNSUPPORTED));
     }
     free_gtk_import_job(job);
     return G_SOURCE_REMOVE;
@@ -2072,7 +2294,7 @@ static void on_import_dialog_confirm(GtkWidget *btn, gpointer data) {
         free_gtk_import_job(job);
         app->pending = FALSE;
         visibility(app);
-        gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+        gtk_label_set_text(GTK_LABEL(app->status), claviger_bulk_tr(CLAVIGER_BSTR_IMPORT_ERROR_UNSUPPORTED));
     }
 }
 
@@ -2086,7 +2308,7 @@ static gboolean finish_gtk_import_preview(gpointer data) {
     app->pending = FALSE;
     visibility(app);
     if (job->status != 0 || !job->preview_json) {
-        gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+        gtk_label_set_text(GTK_LABEL(app->status), claviger_bulk_tr(CLAVIGER_BSTR_IMPORT_ERROR_UNSUPPORTED));
         free_gtk_import_job(job);
         return G_SOURCE_REMOVE;
     }
@@ -2134,6 +2356,37 @@ static gboolean finish_gtk_import_preview(gpointer data) {
     gtk_label_set_wrap(GTK_LABEL(summary_lbl), TRUE);
     gtk_label_set_xalign(GTK_LABEL(summary_lbl), 0);
     gtk_box_append(GTK_BOX(body), summary_lbl);
+
+    size_t warn_shown = 0;
+    size_t warn_total = 0;
+    char **warnings = gtk_json_extract_warnings(job->preview_json, &warn_shown, &warn_total, 100);
+    if (warn_total > 0 && warnings) {
+        char *exp_title = g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_IMPORT_WARNINGS_COUNT_FMT), (int)warn_total);
+        GtkWidget *exp = gtk_expander_new(exp_title);
+        g_free(exp_title);
+        set_widget_a11y_id(exp, "import-warnings-expander", "Import warnings");
+        GtkWidget *warn_scroll = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(warn_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(warn_scroll), 80);
+        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(warn_scroll), 160);
+        gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(warn_scroll), TRUE);
+        GtkWidget *warn_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        gtk_widget_set_margin_top(warn_box, 4);
+        gtk_widget_set_margin_bottom(warn_box, 4);
+        for (size_t wi = 0; wi < warn_shown; ++wi) {
+            GtkWidget *wl = gtk_label_new(warnings[wi]);
+            gtk_label_set_wrap(GTK_LABEL(wl), TRUE);
+            gtk_label_set_wrap_mode(GTK_LABEL(wl), PANGO_WRAP_WORD_CHAR);
+            gtk_label_set_xalign(GTK_LABEL(wl), 0);
+            gtk_widget_add_css_class(wl, "caption");
+            gtk_widget_add_css_class(wl, "dim-label");
+            gtk_box_append(GTK_BOX(warn_box), wl);
+        }
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(warn_scroll), warn_box);
+        gtk_expander_set_child(GTK_EXPANDER(exp), warn_scroll);
+        gtk_box_append(GTK_BOX(body), exp);
+        g_strfreev(warnings);
+    }
 
     dlg->skip_check = gtk_check_button_new_with_label(claviger_tr(CLAVIGER_STR_IMPORT_SKIP_DUPLICATES));
     gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->skip_check), TRUE);
@@ -2205,7 +2458,7 @@ static void on_import_file_chosen(GtkNativeDialog *native, int response, gpointe
         free_gtk_import_job(job);
         app->pending = FALSE;
         visibility(app);
-        gtk_label_set_text(GTK_LABEL(app->status), claviger_tr(CLAVIGER_STR_IMPORT_ERROR_UNSUPPORTED));
+        gtk_label_set_text(GTK_LABEL(app->status), claviger_bulk_tr(CLAVIGER_BSTR_IMPORT_ERROR_UNSUPPORTED));
     }
 }
 
@@ -2604,10 +2857,29 @@ static void row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
     (void)box;
     (void)row;
     App *app = data;
+    if (app->bulk_syncing) return;
 #ifdef CLAVIGER_DESKTOP_WRITE_BUILD
     clear_edit(app);
 #endif
+    update_bulk_bar(app);
     describe(app);
+    activity(app);
+}
+
+static void rows_selection_changed(GtkListBox *box, gpointer data) {
+    (void)box;
+    App *app = data;
+    if (app->bulk_syncing) return;
+    update_bulk_bar(app);
+    GList *selected = gtk_list_box_get_selected_rows(GTK_LIST_BOX(app->rows));
+    guint n = g_list_length(selected);
+    g_list_free(selected);
+    if (n <= 1) {
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+        clear_edit(app);
+#endif
+        describe(app);
+    }
     activity(app);
 }
 
@@ -2661,6 +2933,7 @@ static void open_health_item(GtkWidget *control, gpointer data) {
     populate(app);
     for (GtkWidget *row = gtk_widget_get_first_child(app->rows); row; row = gtk_widget_get_next_sibling(row)) {
         if (GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(row), "vault-index")) == index + 1) {
+            gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
             gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
             gtk_widget_grab_focus(row);
             return;
@@ -3050,6 +3323,7 @@ static gboolean fixture_select(App *app, const char *name) {
     for (GtkWidget *row = gtk_widget_get_first_child(app->rows); row; row = gtk_widget_get_next_sibling(row)) {
         GtkWidget *label = g_object_get_data(G_OBJECT(row), "claviger-title-label");
         if (GTK_IS_LABEL(label) && !strcmp(gtk_label_get_text(GTK_LABEL(label)), name)) {
+            gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
             gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
             return TRUE;
         }
@@ -4216,17 +4490,774 @@ static void on_folder_delete(GtkWidget *btn, gpointer data) {
 #endif
 }
 
+static char *collect_selected_item_ids_json(App *app, size_t *out_count) {
+    if (out_count) *out_count = 0;
+    if (!app || !app->vault || !app->rows) return NULL;
+    GList *selected = gtk_list_box_get_selected_rows(GTK_LIST_BOX(app->rows));
+    if (!selected) return NULL;
+    GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    GString *gs = g_string_new("[");
+    size_t count = 0;
+    for (GList *it = selected; it; it = it->next) {
+        GtkWidget *row = GTK_WIDGET(it->data);
+        size_t enc_idx = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(row), "vault-index"));
+        if (enc_idx == 0) continue;
+        char *id = claviger_desktop_item_id(app->vault, enc_idx - 1);
+        if (!id || !id[0]) {
+            claviger_desktop_free(id);
+            continue;
+        }
+        if (!g_hash_table_contains(seen, id)) {
+            g_hash_table_add(seen, g_strdup(id));
+            if (count > 0) g_string_append_c(gs, ',');
+            gtk_json_append_escaped(gs, id);
+            ++count;
+        }
+        claviger_desktop_free(id);
+    }
+    g_list_free(selected);
+    g_hash_table_unref(seen);
+    g_string_append_c(gs, ']');
+    if (out_count) *out_count = count;
+    if (count == 0) {
+        g_string_free(gs, TRUE);
+        return NULL;
+    }
+    return g_string_free(gs, FALSE);
+}
+
+static void update_bulk_bar(App *app) {
+    if (!app || !app->bulk_bar || !app->rows) return;
+    if (!app->vault || app->offline || app->settings_open) {
+        gtk_widget_set_visible(app->bulk_bar, FALSE);
+        return;
+    }
+    GList *selected = gtk_list_box_get_selected_rows(GTK_LIST_BOX(app->rows));
+    guint n = g_list_length(selected);
+    g_list_free(selected);
+    gtk_widget_set_visible(app->bulk_bar, n > 1);
+    if (n > 1 && app->bulk_count_lbl) {
+        char *txt = g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_BULK_SELECTED_COUNT_FMT), (int)n);
+        gtk_label_set_text(GTK_LABEL(app->bulk_count_lbl), txt);
+        g_free(txt);
+    }
+    gboolean sensitive = !app->pending && n > 0;
+    if (app->bulk_move_btn) gtk_widget_set_sensitive(app->bulk_move_btn, sensitive);
+    if (app->bulk_remove_btn) gtk_widget_set_sensitive(app->bulk_remove_btn, sensitive);
+}
+
+static gboolean unparent_popover_idle(gpointer data) {
+    GtkWidget *pop = GTK_WIDGET(data);
+    if (GTK_IS_WIDGET(pop) && gtk_widget_get_parent(pop)) {
+        gtk_widget_unparent(pop);
+    }
+    g_object_unref(pop);
+    return G_SOURCE_REMOVE;
+}
+
+static void clear_row_popover(App *app) {
+    if (!app) return;
+    GtkWidget *pop = g_steal_pointer(&app->row_popover);
+    if (pop) {
+        gtk_popover_popdown(GTK_POPOVER(pop));
+        if (gtk_widget_get_parent(pop)) {
+            gtk_widget_unparent(pop);
+        }
+    }
+    GtkWidget *mpop = g_steal_pointer(&app->bulk_move_popover);
+    if (mpop) {
+        gtk_popover_popdown(GTK_POPOVER(mpop));
+        if (gtk_widget_get_parent(mpop)) {
+            gtk_widget_unparent(mpop);
+        }
+    }
+}
+
+typedef struct {
+    App *app;
+    char *folder_id;
+    GtkWidget *popover;
+} BulkMenuActionCtx;
+
+static void free_bulk_menu_action_ctx(gpointer data, GClosure *closure) {
+    (void)closure;
+    BulkMenuActionCtx *ctx = data;
+    g_free(ctx->folder_id);
+    g_free(ctx);
+}
+
+static void on_bulk_menu_folder_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    BulkMenuActionCtx *ctx = data;
+    App *app = ctx->app;
+    if (ctx->popover) gtk_popover_popdown(GTK_POPOVER(ctx->popover));
+    size_t count = 0;
+    char *ids_json = collect_selected_item_ids_json(app, &count);
+    if (ids_json && count > 0) {
+        request_bulk_move(app, ids_json, ctx->folder_id);
+    }
+    g_free(ids_json);
+}
+
+static void on_popover_closed_cleanup(GtkPopover *pop, gpointer data) {
+    App *app = data;
+    GtkWidget *w = GTK_WIDGET(pop);
+    if (app->row_popover == w) app->row_popover = NULL;
+    if (app->bulk_move_popover == w) app->bulk_move_popover = NULL;
+    g_object_ref(w);
+    g_idle_add(unparent_popover_idle, w);
+}
+
+static GtkWidget *build_bulk_folder_popover(App *app, GtkWidget *parent, gboolean include_header_and_remove) {
+    GtkWidget *pop = gtk_popover_new();
+    gtk_popover_set_has_arrow(GTK_POPOVER(pop), TRUE);
+    gtk_widget_set_parent(pop, parent);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_set_margin_top(box, 6);
+    gtk_widget_set_margin_bottom(box, 6);
+    gtk_widget_set_margin_start(box, 6);
+    gtk_widget_set_margin_end(box, 6);
+
+    if (include_header_and_remove) {
+        GList *sel = gtk_list_box_get_selected_rows(GTK_LIST_BOX(app->rows));
+        guint n = g_list_length(sel);
+        g_list_free(sel);
+        char *hdr_txt = n > 1
+            ? g_strdup_printf(claviger_bulk_tr(CLAVIGER_BSTR_BULK_SELECTED_COUNT_FMT), (int)n)
+            : g_strdup(claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVE_TO_FOLDER));
+        GtkWidget *hdr = gtk_label_new(hdr_txt);
+        g_free(hdr_txt);
+        gtk_label_set_xalign(GTK_LABEL(hdr), 0);
+        gtk_widget_add_css_class(hdr, "heading");
+        gtk_widget_set_margin_start(hdr, 6);
+        gtk_widget_set_margin_end(hdr, 6);
+        gtk_widget_set_margin_bottom(hdr, 4);
+        gtk_box_append(GTK_BOX(box), hdr);
+    }
+
+    size_t fcount = app->vault ? claviger_desktop_folder_count(app->vault) : 0;
+    if (fcount == 0) {
+        GtkWidget *empty = gtk_label_new(claviger_bulk_tr(CLAVIGER_BSTR_BULK_NO_FOLDERS));
+        gtk_label_set_xalign(GTK_LABEL(empty), 0);
+        gtk_label_set_wrap(GTK_LABEL(empty), TRUE);
+        gtk_widget_add_css_class(empty, "dim-label");
+        gtk_widget_set_margin_start(empty, 6);
+        gtk_widget_set_margin_end(empty, 6);
+        gtk_box_append(GTK_BOX(box), empty);
+    } else {
+        for (size_t i = 0; i < fcount; ++i) {
+            char *fname = claviger_desktop_folder_name(app->vault, i);
+            char *fid = claviger_desktop_folder_id(app->vault, i);
+            if (!fid || !fid[0]) {
+                claviger_desktop_free(fname);
+                claviger_desktop_free(fid);
+                continue;
+            }
+            GtkWidget *fb = gtk_button_new_with_label(fname ? fname : "Folder");
+            gtk_widget_add_css_class(fb, "flat");
+            gtk_widget_set_halign(fb, GTK_ALIGN_FILL);
+            BulkMenuActionCtx *ctx = g_new0(BulkMenuActionCtx, 1);
+            ctx->app = app;
+            ctx->folder_id = g_strdup(fid);
+            ctx->popover = pop;
+            g_signal_connect_data(fb, "clicked", G_CALLBACK(on_bulk_menu_folder_clicked),
+                                  ctx, free_bulk_menu_action_ctx, 0);
+            gtk_box_append(GTK_BOX(box), fb);
+            claviger_desktop_free(fname);
+            claviger_desktop_free(fid);
+        }
+    }
+
+    if (include_header_and_remove) {
+        gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+        GtkWidget *rm_btn = gtk_button_new_with_label(claviger_bulk_tr(CLAVIGER_BSTR_BULK_REMOVE_FROM_FOLDER));
+        gtk_widget_add_css_class(rm_btn, "flat");
+        gtk_widget_set_halign(rm_btn, GTK_ALIGN_FILL);
+        BulkMenuActionCtx *ctx = g_new0(BulkMenuActionCtx, 1);
+        ctx->app = app;
+        ctx->folder_id = NULL;
+        ctx->popover = pop;
+        g_signal_connect_data(rm_btn, "clicked", G_CALLBACK(on_bulk_menu_folder_clicked),
+                              ctx, free_bulk_menu_action_ctx, 0);
+        gtk_box_append(GTK_BOX(box), rm_btn);
+    }
+
+    gtk_popover_set_child(GTK_POPOVER(pop), box);
+    g_signal_connect(pop, "closed", G_CALLBACK(on_popover_closed_cleanup), app);
+    return pop;
+}
+
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+typedef struct {
+    App *app;
+    GtkWidget *dialog;
+    GtkWidget *pw_entry;
+    char *ids_json;
+    char *folder_id;
+} BulkProofCtx;
+
+static void on_bulk_proof_destroy(GtkWidget *w, gpointer data) {
+    (void)w;
+    BulkProofCtx *ctx = data;
+    if (ctx->app->bulk_proof_dialog == ctx->dialog) ctx->app->bulk_proof_dialog = NULL;
+    g_free(ctx->ids_json);
+    g_free(ctx->folder_id);
+    g_free(ctx);
+}
+
+static void on_bulk_proof_cancel(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    BulkProofCtx *ctx = data;
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+}
+
+static void on_bulk_proof_submit(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    BulkProofCtx *ctx = data;
+    App *app = ctx->app;
+    char *pw = g_strdup(gtk_editable_get_text(GTK_EDITABLE(ctx->pw_entry)));
+    gtk_editable_set_text(GTK_EDITABLE(ctx->pw_entry), "");
+    char *ids_copy = g_strdup(ctx->ids_json);
+    char *fid_copy = g_strdup(ctx->folder_id);
+    gtk_window_destroy(GTK_WINDOW(ctx->dialog));
+    if (!pw || !pw[0] || !app->vault || app->offline || app->pending) {
+        shred(pw);
+        g_free(ids_copy);
+        g_free(fid_copy);
+        return;
+    }
+    Sync *sync = g_new0(Sync, 1);
+    sync->bulk_move = TRUE;
+    sync->bulk_ids_json = ids_copy;
+    sync->bulk_folder_id = fid_copy;
+    sync->proof = pw;
+    start_sync(app, sync, claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVE_TO_FOLDER));
+}
+#endif
+
+static void request_bulk_move(App *app, const char *ids_json, const char *folder_id) {
+    if (!app || !app->vault || app->offline || app->pending || !ids_json || !ids_json[0]) return;
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    char *proof = g_strdup(gtk_editable_get_text(GTK_EDITABLE(app->proof)));
+    gtk_editable_set_text(GTK_EDITABLE(app->proof), "");
+    if (proof && proof[0]) {
+        Sync *sync = g_new0(Sync, 1);
+        sync->bulk_move = TRUE;
+        sync->bulk_ids_json = g_strdup(ids_json);
+        sync->bulk_folder_id = folder_id && folder_id[0] ? g_strdup(folder_id) : NULL;
+        sync->proof = proof;
+        start_sync(app, sync, claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVE_TO_FOLDER));
+        return;
+    }
+    shred(proof);
+    if (app->bulk_proof_dialog) {
+        gtk_window_destroy(GTK_WINDOW(app->bulk_proof_dialog));
+    }
+    GtkWidget *win = gtk_window_new();
+    app->bulk_proof_dialog = win;
+    gtk_window_set_title(GTK_WINDOW(win), claviger_bulk_tr(
+        folder_id && folder_id[0] ? CLAVIGER_BSTR_BULK_MOVE_TO_FOLDER : CLAVIGER_BSTR_BULK_REMOVE_FROM_FOLDER));
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(app->window));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(win), 360, -1);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    gtk_widget_set_margin_start(box, 14);
+    gtk_widget_set_margin_end(box, 14);
+    gtk_window_set_child(GTK_WINDOW(win), box);
+
+    GtkWidget *hint = gtk_label_new("Enter the master password to confirm this change.");
+    gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(hint), 0);
+    gtk_box_append(GTK_BOX(box), hint);
+
+    GtkWidget *pw = gtk_password_entry_new();
+    gtk_password_entry_set_show_peek_icon(GTK_PASSWORD_ENTRY(pw), TRUE);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(pw), GTK_ACCESSIBLE_PROPERTY_LABEL, "Master password", -1);
+    gtk_box_append(GTK_BOX(box), pw);
+
+    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(actions, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(box), actions);
+
+    BulkProofCtx *ctx = g_new0(BulkProofCtx, 1);
+    ctx->app = app;
+    ctx->dialog = win;
+    ctx->pw_entry = pw;
+    ctx->ids_json = g_strdup(ids_json);
+    ctx->folder_id = folder_id && folder_id[0] ? g_strdup(folder_id) : NULL;
+    g_signal_connect(win, "destroy", G_CALLBACK(on_bulk_proof_destroy), ctx);
+
+    button(actions, claviger_tr(CLAVIGER_STR_CANCEL), G_CALLBACK(on_bulk_proof_cancel), ctx);
+    GtkWidget *ok = button(actions, claviger_bulk_tr(
+        folder_id && folder_id[0] ? CLAVIGER_BSTR_BULK_MOVE_TO_FOLDER : CLAVIGER_BSTR_BULK_REMOVE_FROM_FOLDER),
+        G_CALLBACK(on_bulk_proof_submit), ctx);
+    gtk_widget_add_css_class(ok, "suggested-action");
+    gtk_window_set_default_widget(GTK_WINDOW(win), ok);
+    gtk_window_present(GTK_WINDOW(win));
+    gtk_widget_grab_focus(pw);
+#else
+    (void)folder_id;
+    gtk_label_set_text(GTK_LABEL(app->status), "Bulk folder move requires a write-enabled desktop build.");
+#endif
+}
+
+static void on_bulk_select_all_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    if (!app->rows) return;
+    gtk_list_box_select_all(GTK_LIST_BOX(app->rows));
+}
+
+static void on_bulk_clear_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    if (!app->rows) return;
+    gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
+}
+
+static void on_bulk_move_btn_clicked(GtkWidget *btn, gpointer data) {
+    App *app = data;
+    if (!app->vault || app->pending) return;
+    clear_row_popover(app);
+    GtkWidget *pop = build_bulk_folder_popover(app, btn, FALSE);
+    app->bulk_move_popover = pop;
+    gtk_popover_popup(GTK_POPOVER(pop));
+}
+
+static void on_bulk_remove_btn_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    App *app = data;
+    size_t count = 0;
+    char *ids_json = collect_selected_item_ids_json(app, &count);
+    if (ids_json && count > 0) {
+        request_bulk_move(app, ids_json, NULL);
+    }
+    g_free(ids_json);
+}
+
+static void on_row_right_click(GtkGestureClick *gesture, int n_press, double x, double y, gpointer data) {
+    (void)n_press;
+    App *app = data;
+    if (!app->vault || app->offline || app->pending) return;
+    GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+    if (!GTK_IS_LIST_BOX_ROW(row)) return;
+    if (!gtk_list_box_row_is_selected(GTK_LIST_BOX_ROW(row))) {
+        app->bulk_syncing = TRUE;
+        gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
+        gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
+        app->bulk_syncing = FALSE;
+        update_bulk_bar(app);
+        describe(app);
+    }
+    clear_row_popover(app);
+    GtkWidget *pop = build_bulk_folder_popover(app, row, TRUE);
+    app->row_popover = pop;
+    GdkRectangle rect = {(int)x, (int)y, 1, 1};
+    gtk_popover_set_pointing_to(GTK_POPOVER(pop), &rect);
+    gtk_popover_popup(GTK_POPOVER(pop));
+}
+
+static GdkContentProvider *on_row_drag_prepare(GtkDragSource *source, double x, double y, gpointer data) {
+    (void)x;
+    (void)y;
+    App *app = data;
+    if (!app->vault || app->offline || app->pending) return NULL;
+    GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+    if (GTK_IS_LIST_BOX_ROW(row) && !gtk_list_box_row_is_selected(GTK_LIST_BOX_ROW(row))) {
+        app->bulk_syncing = TRUE;
+        gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
+        gtk_list_box_select_row(GTK_LIST_BOX(app->rows), GTK_LIST_BOX_ROW(row));
+        app->bulk_syncing = FALSE;
+        update_bulk_bar(app);
+    }
+    size_t count = 0;
+    char *ids_json = collect_selected_item_ids_json(app, &count);
+    if (!ids_json || count == 0) {
+        g_free(ids_json);
+        return NULL;
+    }
+    g_free(app->drag_ids_json);
+    app->drag_ids_json = g_strdup(ids_json);
+    GBytes *bytes = g_bytes_new_take(ids_json, strlen(ids_json));
+    GdkContentProvider *provider = gdk_content_provider_new_for_bytes(CLAVIGER_DRAG_CIPHER_IDS_MIME, bytes);
+    g_bytes_unref(bytes);
+    return provider;
+}
+
+static void on_row_drag_end(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, gpointer data) {
+    (void)source;
+    (void)drag;
+    (void)delete_data;
+    App *app = data;
+    g_clear_pointer(&app->drag_ids_json, g_free);
+}
+
+static void attach_row_interactions(App *app, GtkWidget *row) {
+    GtkGesture *right_click = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(right_click), GDK_BUTTON_SECONDARY);
+    g_signal_connect(right_click, "pressed", G_CALLBACK(on_row_right_click), app);
+    gtk_widget_add_controller(row, GTK_EVENT_CONTROLLER(right_click));
+
+    GtkDragSource *drag = gtk_drag_source_new();
+    gtk_drag_source_set_actions(drag, GDK_ACTION_MOVE);
+    g_signal_connect(drag, "prepare", G_CALLBACK(on_row_drag_prepare), app);
+    g_signal_connect(drag, "drag-end", G_CALLBACK(on_row_drag_end), app);
+    gtk_widget_add_controller(row, GTK_EVENT_CONTROLLER(drag));
+}
+
+typedef struct {
+    App *app;
+    size_t folder_index;
+    char *folder_id;
+} FolderNavCtx;
+
+static void free_folder_nav_ctx(gpointer data, GClosure *closure) {
+    (void)closure;
+    FolderNavCtx *ctx = data;
+    g_free(ctx->folder_id);
+    g_free(ctx);
+}
+
+static void on_folder_nav_clicked(GtkWidget *btn, gpointer data) {
+    (void)btn;
+    FolderNavCtx *ctx = data;
+    if (!ctx->app->vault) return;
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(ctx->app->filter), (guint)(VAULT_FILTER_FOLDER + ctx->folder_index));
+}
+
+static gboolean on_folder_drop_accept(GtkDropTargetAsync *target, GdkDrop *drop, gpointer data) {
+    (void)target;
+    App *app = data;
+    if (!app->vault || app->offline || app->pending) return FALSE;
+    GdkContentFormats *formats = gdk_drop_get_formats(drop);
+    return gdk_content_formats_contain_mime_type(formats, CLAVIGER_DRAG_CIPHER_IDS_MIME);
+}
+
+static GdkDragAction on_folder_drop_enter(GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, gpointer data) {
+    (void)drop;
+    (void)x;
+    (void)y;
+    (void)data;
+    GtkWidget *w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
+    if (w) gtk_widget_add_css_class(w, "suggested-action");
+    return GDK_ACTION_MOVE;
+}
+
+static void on_folder_drop_leave(GtkDropTargetAsync *target, GdkDrop *drop, gpointer data) {
+    (void)drop;
+    (void)data;
+    GtkWidget *w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
+    if (w) gtk_widget_remove_css_class(w, "suggested-action");
+}
+
+typedef struct {
+    App *app;
+    GdkDrop *drop;
+    char *folder_id;
+    gchar buf[65536];
+} FolderDropReadCtx;
+
+static void on_folder_drop_stream_read(GObject *source, GAsyncResult *res, gpointer data) {
+    FolderDropReadCtx *rctx = data;
+    GInputStream *stream = G_INPUT_STREAM(source);
+    GError *err = NULL;
+    gssize n = g_input_stream_read_finish(stream, res, &err);
+    if (err) g_error_free(err);
+    g_input_stream_close(stream, NULL, NULL);
+    g_object_unref(stream);
+
+    if (n > 0 && (size_t)n < sizeof(rctx->buf)) {
+        rctx->buf[n] = '\0';
+        gdk_drop_finish(rctx->drop, GDK_ACTION_MOVE);
+        request_bulk_move(rctx->app, rctx->buf, rctx->folder_id);
+    } else if (rctx->app->drag_ids_json && rctx->app->drag_ids_json[0]) {
+        gdk_drop_finish(rctx->drop, GDK_ACTION_MOVE);
+        request_bulk_move(rctx->app, rctx->app->drag_ids_json, rctx->folder_id);
+    } else {
+        gdk_drop_finish(rctx->drop, 0);
+    }
+    g_object_unref(rctx->drop);
+    g_free(rctx->folder_id);
+    g_free(rctx);
+}
+
+static void on_folder_drop_ready(GObject *source, GAsyncResult *res, gpointer data) {
+    FolderDropReadCtx *rctx = data;
+    const char *mime = NULL;
+    GError *err = NULL;
+    GInputStream *stream = gdk_drop_read_finish(GDK_DROP(source), res, &mime, &err);
+    if (err) g_error_free(err);
+    if (!stream) {
+        if (rctx->app->drag_ids_json && rctx->app->drag_ids_json[0]) {
+            gdk_drop_finish(rctx->drop, GDK_ACTION_MOVE);
+            request_bulk_move(rctx->app, rctx->app->drag_ids_json, rctx->folder_id);
+        } else {
+            gdk_drop_finish(rctx->drop, 0);
+        }
+        g_object_unref(rctx->drop);
+        g_free(rctx->folder_id);
+        g_free(rctx);
+        return;
+    }
+    g_input_stream_read_async(stream, rctx->buf, sizeof(rctx->buf) - 1, G_PRIORITY_DEFAULT, NULL,
+                              on_folder_drop_stream_read, rctx);
+}
+
+static gboolean on_folder_drop(GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, gpointer data) {
+    (void)x;
+    (void)y;
+    FolderNavCtx *ctx = data;
+    GtkWidget *w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
+    if (w) gtk_widget_remove_css_class(w, "suggested-action");
+    if (!ctx->app->vault || ctx->app->offline || ctx->app->pending || !ctx->folder_id) return FALSE;
+    const char *mimes[] = { CLAVIGER_DRAG_CIPHER_IDS_MIME, NULL };
+    FolderDropReadCtx *rctx = g_new0(FolderDropReadCtx, 1);
+    rctx->app = ctx->app;
+    rctx->drop = g_object_ref(drop);
+    rctx->folder_id = g_strdup(ctx->folder_id);
+    gdk_drop_read_async(drop, mimes, G_PRIORITY_DEFAULT, NULL, on_folder_drop_ready, rctx);
+    return TRUE;
+}
+
+static void refresh_folder_nav(App *app, const ClavigerDesktopVault *next) {
+    if (!app || !app->folder_nav_box || !app->folder_nav_scroll) return;
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(app->folder_nav_box))) {
+        gtk_box_remove(GTK_BOX(app->folder_nav_box), child);
+    }
+    size_t count = next ? claviger_desktop_folder_count(next) : 0;
+    gtk_widget_set_visible(app->folder_nav_scroll, count > 0);
+    if (count == 0) return;
+
+    const char *mimes[] = { CLAVIGER_DRAG_CIPHER_IDS_MIME, NULL };
+    for (size_t i = 0; i < count; ++i) {
+        char *fname = claviger_desktop_folder_name(next, i);
+        char *fid = claviger_desktop_folder_id(next, i);
+        if (!fid || !fid[0]) {
+            claviger_desktop_free(fname);
+            claviger_desktop_free(fid);
+            continue;
+        }
+        GtkWidget *btn = gtk_button_new_with_label(fname ? fname : "Folder");
+        gtk_widget_add_css_class(btn, "flat");
+        gtk_widget_add_css_class(btn, "caption");
+        gtk_widget_set_halign(btn, GTK_ALIGN_FILL);
+        gtk_button_set_has_frame(GTK_BUTTON(btn), FALSE);
+        GtkWidget *blbl = gtk_button_get_child(GTK_BUTTON(btn));
+        if (GTK_IS_LABEL(blbl)) {
+            gtk_label_set_xalign(GTK_LABEL(blbl), 0);
+            gtk_label_set_ellipsize(GTK_LABEL(blbl), PANGO_ELLIPSIZE_END);
+        }
+        char a11y_id[64];
+        g_snprintf(a11y_id, sizeof(a11y_id), "folder-drop-%zu", i);
+        set_widget_a11y_id(btn, a11y_id, fname ? fname : "Folder");
+
+        FolderNavCtx *click_ctx = g_new0(FolderNavCtx, 1);
+        click_ctx->app = app;
+        click_ctx->folder_index = i;
+        click_ctx->folder_id = g_strdup(fid);
+        g_signal_connect_data(btn, "clicked", G_CALLBACK(on_folder_nav_clicked),
+                              click_ctx, free_folder_nav_ctx, 0);
+
+        GdkContentFormats *formats = gdk_content_formats_new(mimes, 1);
+        GtkDropTargetAsync *drop = gtk_drop_target_async_new(formats, GDK_ACTION_MOVE);
+        gdk_content_formats_unref(formats);
+        FolderNavCtx *drop_ctx = g_new0(FolderNavCtx, 1);
+        drop_ctx->app = app;
+        drop_ctx->folder_index = i;
+        drop_ctx->folder_id = g_strdup(fid);
+        g_signal_connect(drop, "accept", G_CALLBACK(on_folder_drop_accept), app);
+        g_signal_connect(drop, "drag-enter", G_CALLBACK(on_folder_drop_enter), app);
+        g_signal_connect(drop, "drag-leave", G_CALLBACK(on_folder_drop_leave), app);
+        g_signal_connect_data(drop, "drop", G_CALLBACK(on_folder_drop),
+                              drop_ctx, free_folder_nav_ctx, 0);
+        gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(drop));
+
+        gtk_box_append(GTK_BOX(app->folder_nav_box), btn);
+        claviger_desktop_free(fname);
+        claviger_desktop_free(fid);
+    }
+}
+
+static int claviger_linux_test_1pif_and_warnings(void) {
+    GError *err = NULL;
+    char *dir = g_dir_make_tmp("claviger-linux-1pif-XXXXXX", &err);
+    if (!dir) {
+        fprintf(stderr, "FAIL: tmp dir creation failed: %s\n", err ? err->message : "unknown");
+        if (err) g_error_free(err);
+        return 1;
+    }
+    char *vault_path = g_build_filename(dir, "test.claviger", NULL);
+    char *pif_path = g_build_filename(dir, "sample.1pif", NULL);
+    const char *pif_content =
+        "{\"uuid\":\"F1111111111111111111111111111111\",\"typeName\":\"system.folder.Regular\",\"title\":\"Work\",\"secureContents\":{}}\n"
+        "***5642bee8-a5ff-11dc-8314-0800200c9a66***\n"
+        "{\"uuid\":\"A1111111111111111111111111111111\",\"typeName\":\"webforms.WebForm\",\"title\":\"Alpha Login\",\"folderUuid\":\"F1111111111111111111111111111111\",\"location\":\"https://alpha.example\",\"secureContents\":{\"fields\":[{\"designation\":\"username\",\"value\":\"alice\"},{\"designation\":\"password\",\"value\":\"SynthAlpha!1\"}]}}\n"
+        "***5642bee8-a5ff-11dc-8314-0800200c9a66***\n"
+        "{\"uuid\":\"B2222222222222222222222222222222\",\"typeName\":\"webforms.WebForm\",\"title\":\"Beta Login\",\"location\":\"https://beta.example\",\"secureContents\":{\"fields\":[{\"designation\":\"username\",\"value\":\"bob\"},{\"designation\":\"password\",\"value\":\"SynthBeta!2\"}]}}\n"
+        "***5642bee8-a5ff-11dc-8314-0800200c9a66***\n"
+        "{\"uuid\":\"C3333333333333333333333333333333\",\"typeName\":\"webforms.WebForm\",\"title\":\"Trashed Item\",\"trashed\":true,\"secureContents\":{}}\n"
+        "***5642bee8-a5ff-11dc-8314-0800200c9a66***\n"
+        "{\"uuid\":\"D4444444444444444444444444444444\",\"typeName\":\"com.example.Unknown\",\"title\":\"Unknown Type\",\"secureContents\":{}}\n"
+        "***5642bee8-a5ff-11dc-8314-0800200c9a66***\n"
+        "{malformed-json-line\n";
+    int rc = 1;
+    ClavigerDesktopVault *v0 = NULL;
+    ClavigerDesktopVault *v1 = NULL;
+    char *preview = NULL;
+    char *summary = NULL;
+    char **warnings = NULL;
+    const char *pw = "Linux1pifMaster!2026";
+    if (!g_file_set_contents(pif_path, pif_content, -1, &err)) {
+        fprintf(stderr, "FAIL: writing .1pif fixture failed\n");
+        if (err) g_error_free(err);
+        goto cleanup;
+    }
+    int status = -1;
+    v0 = claviger_desktop_create_local_vault(vault_path, pw, NULL, &status);
+    if (!v0 || status != 0) {
+        fprintf(stderr, "FAIL: create_local_vault status=%d\n", status);
+        goto cleanup;
+    }
+    preview = claviger_desktop_import_preview(v0, pif_path, "auto", &status);
+    if (!preview || status != 0) {
+        fprintf(stderr, "FAIL: import_preview status=%d\n", status);
+        goto cleanup;
+    }
+    char fmt[64];
+    gtk_json_extract_str(preview, "format", fmt, sizeof(fmt));
+    int total = gtk_json_extract_int(preview, "total");
+    size_t warn_shown = 0, warn_total = 0;
+    warnings = gtk_json_extract_warnings(preview, &warn_shown, &warn_total, 100);
+    if (strcmp(fmt, "1pif") != 0 || total != 3 || warn_total != 3 || !warnings || warn_shown != 3) {
+        fprintf(stderr, "FAIL: unexpected .1pif preview fmt=%s total=%d warn_total=%zu warn_shown=%zu\n",
+                fmt, total, warn_total, warn_shown);
+        goto cleanup;
+    }
+    v1 = claviger_desktop_import_commit(v0, pif_path, "auto", 1, &summary, &status);
+    if (!v1 || status != 0 || claviger_desktop_count(v1) != 3) {
+        fprintf(stderr, "FAIL: import_commit status=%d count=%zu\n", status, v1 ? claviger_desktop_count(v1) : 0);
+        goto cleanup;
+    }
+    int imported = summary ? gtk_json_extract_int(summary, "importedCount") : 0;
+    if (imported != 3 || claviger_desktop_folder_count(v1) < 1) {
+        fprintf(stderr, "FAIL: summary imported=%d folders=%zu\n", imported, claviger_desktop_folder_count(v1));
+        goto cleanup;
+    }
+    char *id0 = claviger_desktop_item_id(v1, 0);
+    char *id1 = claviger_desktop_item_id(v1, 1);
+    char *id2 = claviger_desktop_item_id(v1, 2);
+    char *fid = claviger_desktop_folder_id(v1, 0);
+    if (!id0 || !id0[0] || !id1 || !id1[0] || !id2 || !id2[0] || !fid || !fid[0]) {
+        fprintf(stderr, "FAIL: empty item/folder id\n");
+        claviger_desktop_free(id0);
+        claviger_desktop_free(id1);
+        claviger_desktop_free(id2);
+        claviger_desktop_free(fid);
+        goto cleanup;
+    }
+#ifdef CLAVIGER_DESKTOP_WRITE_BUILD
+    GString *ids_gs = g_string_new("[");
+    gtk_json_append_escaped(ids_gs, id0);
+    g_string_append_c(ids_gs, ',');
+    gtk_json_append_escaped(ids_gs, id1);
+    g_string_append_c(ids_gs, ',');
+    gtk_json_append_escaped(ids_gs, id2);
+    g_string_append_c(ids_gs, ']');
+    char *mv_res = NULL;
+    ClavigerDesktopVault *v2 = claviger_desktop_bulk_move_folder(v1, ids_gs->str, fid, pw, &mv_res, &status);
+    if (!v2 || status != 0 || !mv_res) {
+        fprintf(stderr, "FAIL: bulk_move_folder status=%d\n", status);
+        g_string_free(ids_gs, TRUE);
+        claviger_desktop_free(mv_res);
+        claviger_desktop_free(id0);
+        claviger_desktop_free(id1);
+        claviger_desktop_free(id2);
+        claviger_desktop_free(fid);
+        goto cleanup;
+    }
+    int moved1 = gtk_json_extract_int(mv_res, "moved_count");
+    int skipped1 = gtk_json_extract_int(mv_res, "skipped_count");
+    int failed1 = gtk_json_extract_int(mv_res, "failed_count");
+    claviger_desktop_free(mv_res);
+    mv_res = NULL;
+    ClavigerDesktopVault *v3 = claviger_desktop_bulk_move_folder(v2, ids_gs->str, NULL, pw, &mv_res, &status);
+    g_string_free(ids_gs, TRUE);
+    int moved2 = mv_res ? gtk_json_extract_int(mv_res, "moved_count") : -1;
+    int skipped2 = mv_res ? gtk_json_extract_int(mv_res, "skipped_count") : -1;
+    claviger_desktop_free(mv_res);
+    claviger_desktop_close(v2);
+    claviger_desktop_close(v3);
+    if (!v3 || status != 0 || moved1 != 2 || skipped1 != 1 || failed1 != 0 || moved2 != 3 || skipped2 != 0) {
+        fprintf(stderr, "FAIL: bulk counts move=(%d,%d,%d) remove=(%d,%d)\n",
+                moved1, skipped1, failed1, moved2, skipped2);
+        claviger_desktop_free(id0);
+        claviger_desktop_free(id1);
+        claviger_desktop_free(id2);
+        claviger_desktop_free(fid);
+        goto cleanup;
+    }
+#endif
+    claviger_desktop_free(id0);
+    claviger_desktop_free(id1);
+    claviger_desktop_free(id2);
+    claviger_desktop_free(fid);
+    for (size_t wi = 0; wi < warn_shown; ++wi) {
+        printf("  warning[%zu]: %s\n", wi, warnings[wi]);
+    }
+    printf("PASS: Linux IMPORT-1PIF preview warnings (%zu), commit (%d items), item_id, and bulk_move_folder verified.\n",
+           warn_total, imported);
+    rc = 0;
+
+cleanup:
+    if (warnings) g_strfreev(warnings);
+    if (preview) claviger_desktop_free(preview);
+    if (summary) claviger_desktop_free(summary);
+    if (v1) claviger_desktop_close(v1);
+    if (v0) claviger_desktop_close(v0);
+    g_unlink(pif_path);
+    g_unlink(vault_path);
+    g_rmdir(dir);
+    g_free(pif_path);
+    g_free(vault_path);
+    g_free(dir);
+    return rc;
+}
+
 static gboolean on_main_key_pressed(GtkEventControllerKey *controller, guint keyval, guint keycode, GdkModifierType state, gpointer data) {
     (void)controller;
     (void)keycode;
     App *app = data;
     reset_autolock_timer(app);
+    if (app->vault && keyval == GDK_KEY_Escape && app->rows) {
+        GtkWidget *focus = app->window ? gtk_window_get_focus(GTK_WINDOW(app->window)) : NULL;
+        if (!focus || (!GTK_IS_EDITABLE(focus) && !GTK_IS_TEXT_VIEW(focus))) {
+            GList *sel = gtk_list_box_get_selected_rows(GTK_LIST_BOX(app->rows));
+            guint n = g_list_length(sel);
+            g_list_free(sel);
+            if (n > 0) {
+                gtk_list_box_unselect_all(GTK_LIST_BOX(app->rows));
+                return TRUE;
+            }
+        }
+    }
     if ((state & GDK_CONTROL_MASK) && keyval == GDK_KEY_backslash) {
         show_quick_access(app);
         return TRUE;
     }
     if (app->vault && (state & GDK_CONTROL_MASK)) {
         gboolean shift = (state & GDK_SHIFT_MASK) != 0;
+        if (!shift && (keyval == GDK_KEY_a || keyval == GDK_KEY_A) && app->rows) {
+            GtkWidget *focus = app->window ? gtk_window_get_focus(GTK_WINDOW(app->window)) : NULL;
+            if (!focus || (!GTK_IS_EDITABLE(focus) && !GTK_IS_TEXT_VIEW(focus))) {
+                gtk_list_box_select_all(GTK_LIST_BOX(app->rows));
+                return TRUE;
+            }
+        }
         if (!shift && (keyval == GDK_KEY_f || keyval == GDK_KEY_F)) {
             gtk_widget_grab_focus(app->search);
             return TRUE;
@@ -5457,6 +6488,15 @@ static void activate(GtkApplication *application, gpointer data) {
     button(app->folder_bar, claviger_tr(CLAVIGER_STR_RENAME_FOLDER), G_CALLBACK(on_folder_rename), app);
     button(app->folder_bar, claviger_tr(CLAVIGER_STR_DELETE_FOLDER), G_CALLBACK(on_folder_delete), app);
     gtk_box_append(GTK_BOX(sidebar), app->folder_bar);
+    app->folder_nav_scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(app->folder_nav_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(app->folder_nav_scroll), 104);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(app->folder_nav_scroll), TRUE);
+    app->folder_nav_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_add_css_class(app->folder_nav_box, "navigation-sidebar");
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(app->folder_nav_scroll), app->folder_nav_box);
+    gtk_widget_set_visible(app->folder_nav_scroll, FALSE);
+    gtk_box_append(GTK_BOX(sidebar), app->folder_nav_scroll);
     const char *types[] = {
         claviger_tr(CLAVIGER_STR_ALL_TYPES),
         claviger_tr(CLAVIGER_STR_LOGINS),
@@ -5476,7 +6516,7 @@ static void activate(GtkApplication *application, gpointer data) {
     GtkWidget *empty_title = gtk_label_new(claviger_tr(CLAVIGER_STR_EMPTY_VAULT_NO_ITEMS));
     gtk_label_set_wrap(GTK_LABEL(empty_title), TRUE);
     gtk_box_append(GTK_BOX(app->empty_import_box), empty_title);
-    GtkWidget *empty_sub = gtk_label_new(claviger_tr(CLAVIGER_STR_IMPORT_SUBTITLE_SUPPORTED));
+    GtkWidget *empty_sub = gtk_label_new(claviger_bulk_tr(CLAVIGER_BSTR_IMPORT_SUBTITLE_SUPPORTED));
     gtk_label_set_wrap(GTK_LABEL(empty_sub), TRUE);
     gtk_widget_add_css_class(empty_sub, "dim-label");
     gtk_box_append(GTK_BOX(app->empty_import_box), empty_sub);
@@ -5484,12 +6524,38 @@ static void activate(GtkApplication *application, gpointer data) {
     gtk_widget_add_css_class(empty_cta, "suggested-action");
     gtk_widget_set_visible(app->empty_import_box, FALSE);
     gtk_box_append(GTK_BOX(sidebar), app->empty_import_box);
+    app->bulk_bar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_add_css_class(app->bulk_bar, "toolbar");
+    GtkWidget *bulk_top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    app->bulk_count_lbl = gtk_label_new("");
+    gtk_widget_set_hexpand(app->bulk_count_lbl, TRUE);
+    gtk_label_set_xalign(GTK_LABEL(app->bulk_count_lbl), 0);
+    gtk_widget_add_css_class(app->bulk_count_lbl, "caption");
+    gtk_box_append(GTK_BOX(bulk_top), app->bulk_count_lbl);
+    app->bulk_select_all_btn = a11y_button(bulk_top, "bulk-select-all-button",
+        claviger_bulk_tr(CLAVIGER_BSTR_BULK_SELECT_ALL), G_CALLBACK(on_bulk_select_all_clicked), app);
+    gtk_widget_add_css_class(app->bulk_select_all_btn, "flat");
+    app->bulk_clear_btn = a11y_button(bulk_top, "bulk-clear-button",
+        claviger_bulk_tr(CLAVIGER_BSTR_BULK_CLEAR_SELECTION), G_CALLBACK(on_bulk_clear_clicked), app);
+    gtk_widget_add_css_class(app->bulk_clear_btn, "flat");
+    gtk_box_append(GTK_BOX(app->bulk_bar), bulk_top);
+    GtkWidget *bulk_actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    app->bulk_move_btn = a11y_button(bulk_actions, "bulk-move-button",
+        claviger_bulk_tr(CLAVIGER_BSTR_BULK_MOVE_TO_FOLDER), G_CALLBACK(on_bulk_move_btn_clicked), app);
+    gtk_widget_add_css_class(app->bulk_move_btn, "suggested-action");
+    app->bulk_remove_btn = a11y_button(bulk_actions, "bulk-remove-button",
+        claviger_bulk_tr(CLAVIGER_BSTR_BULK_REMOVE_FROM_FOLDER), G_CALLBACK(on_bulk_remove_btn_clicked), app);
+    gtk_box_append(GTK_BOX(app->bulk_bar), bulk_actions);
+    gtk_widget_set_visible(app->bulk_bar, FALSE);
+    gtk_box_append(GTK_BOX(sidebar), app->bulk_bar);
     GtkWidget *scroll = gtk_scrolled_window_new();
     gtk_widget_set_vexpand(scroll, TRUE);
     gtk_box_append(GTK_BOX(sidebar), scroll);
     app->rows = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(app->rows), GTK_SELECTION_MULTIPLE);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), app->rows);
     g_signal_connect(app->rows, "row-selected", G_CALLBACK(row_selected), app);
+    g_signal_connect(app->rows, "selected-rows-changed", G_CALLBACK(rows_selection_changed), app);
     GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_paned_set_end_child(GTK_PANED(app->content), panel);
     GtkWidget *details = gtk_scrolled_window_new();
@@ -5709,6 +6775,9 @@ static int on_command_line(GApplication *application, GApplicationCommandLine *c
 #endif
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--test-1pif") == 0) {
+        return claviger_linux_test_1pif_and_warnings();
+    }
     gboolean smoke = argc == 2 && strcmp(argv[1], "--smoke") == 0;
     gboolean quick_access = argc == 2 && strcmp(argv[1], "--quick-access") == 0;
 #ifdef CLAVIGER_FIXTURE_BUILD

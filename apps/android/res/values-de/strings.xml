@@ -106,7 +106,7 @@
         <item quantity="other">Falsche PIN (%1$d Versuche übrig)</item>
     </plurals>
     <string name="import_title">Tresordaten importieren</string>
-    <string name="import_subtitle_supported">Unterstützt 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV und Apple-Passwörter CSV.</string>
+    <string name="import_subtitle_supported">Unterstützt 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV und Apple-Passwörter CSV.</string>
     <string name="import_preview_title">Importvorschau</string>
     <string name="import_format_source">Quellformat</string>
     <string name="import_format_auto">Format automatisch erkennen</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">Die ausgewählte Datei ist leer.</string>
     <string name="import_error_encrypted_unsupported">Verschlüsselte Bitwarden-JSON-Exporte werden hier nicht unterstützt. Exportiere unverschlüsseltes JSON oder öffne eine .claviger-Datei.</string>
     <string name="import_error_no_items">Keine importierbaren Tresor-Objekte in der ausgewählten Datei gefunden.</string>
-    <string name="import_error_unsupported">Importformat nicht erkannt. Wähle 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV.</string>
+    <string name="import_error_unsupported">Importformat nicht erkannt. Wähle 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV oder Apple-Passwörter CSV.</string>
     <string name="vault_empty_no_items">Keine Objekte</string>
     <string name="vault_new_item">Neues Objekt</string>
     <string name="trash_empty_title">Papierkorb leeren?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">Update fehlgeschlagen</string>
     <string name="update_error_generic">Update konnte nicht geprüft oder verifiziert werden.</string>
     <string name="update_retry">Erneut versuchen</string>
+    <string name="bulk_selected_count_fmt">%1$d ausgewählt</string>
+    <string name="bulk_select_all">Alle auswählen</string>
+    <string name="bulk_clear_selection">Auswahl aufheben</string>
+    <string name="bulk_move_to_folder">In Ordner verschieben</string>
+    <string name="bulk_remove_from_folder">Aus Ordner entfernen</string>
+    <string name="bulk_moved_result_fmt">%1$d Einträge verschoben</string>
+    <string name="bulk_moved_partial_fmt">%1$d Einträge verschoben (%2$d übersprungen, %3$d fehlgeschlagen)</string>
+    <string name="bulk_cross_vault_blocked">Wähle Einträge aus einem einzelnen Tresor, um sie in einen Ordner zu verschieben.</string>
+    <string name="bulk_no_folders">Noch keine Ordner vorhanden. Erstelle zuerst einen Ordner.</string>
 </resources>

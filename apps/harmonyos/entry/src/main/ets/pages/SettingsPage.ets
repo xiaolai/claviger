@@ -10,6 +10,7 @@ import {
   importCommit,
   importPreview,
   ImportPreviewResult,
+  ImportPreviewWarning,
   syncVault
 } from '../bridge/ClavigerCoreBridge';
 import { copySecretWithFeedback, SymbolIconButton } from '../components/ClavigerComponents';
@@ -40,9 +41,11 @@ import {
 } from '../services/PinUnlockService';
 import {
   ClavigerFoldable,
+  ClavigerIconSize,
   ClavigerLayout,
   ClavigerRadius,
   ClavigerSpacing,
+  ClavigerStroke,
   ClavigerTypography,
   getClavigerColors
 } from '../theme/ClavigerTokens';
@@ -363,6 +366,10 @@ export struct SettingsPage {
     }
   }
 
+  private formatImportWarning(warn: ImportPreviewWarning): string {
+    return warn.line !== undefined ? `Line ${warn.line}: ${warn.message}` : warn.message;
+  }
+
   private runImportPreview(): void {
     if (this.stagedImportBase64.length === 0) {
       return;
@@ -411,8 +418,9 @@ export struct SettingsPage {
         this.importSkipDuplicates
       );
       this.clearStagedImport();
-      this.importStatusMessage =
-        `Imported ${summary.importedCount} items, ${summary.foldersAdded} folders (${summary.duplicatesSkipped} skipped).`;
+      this.importStatusMessage = summary.warnings && summary.warnings.length > 0
+        ? `Imported ${summary.importedCount} items, ${summary.foldersAdded} folders (${summary.duplicatesSkipped} skipped, ${summary.warnings.length} warnings).`
+        : `Imported ${summary.importedCount} items, ${summary.foldersAdded} folders (${summary.duplicatesSkipped} skipped).`;
       if (this.onImported) {
         this.onImported();
       }
@@ -773,6 +781,47 @@ export struct SettingsPage {
               )
                 .fontSize(ClavigerTypography.rowSubtitle)
                 .fontColor(getClavigerColors(this.darkMode).textSecondary)
+
+              if (this.importPreviewData.warnings && this.importPreviewData.warnings.length > 0) {
+                Column({ space: ClavigerSpacing.xs }) {
+                  Row({ space: ClavigerSpacing.xs }) {
+                    SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
+                      .fontSize(ClavigerIconSize.sm)
+                      .fontColor([getClavigerColors(this.darkMode).statusWarning])
+                    Text($r('app.string.import_warnings_count_fmt', this.importPreviewData.warnings.length))
+                      .fontSize(ClavigerTypography.caption)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(getClavigerColors(this.darkMode).statusWarning)
+                  }
+                  .width('100%')
+
+                  Scroll() {
+                    Column({ space: ClavigerSpacing.xxs }) {
+                      ForEach(
+                        this.importPreviewData.warnings,
+                        (warn: ImportPreviewWarning, idx: number) => {
+                          Text(this.formatImportWarning(warn))
+                            .fontSize(ClavigerTypography.caption)
+                            .fontColor(getClavigerColors(this.darkMode).textSecondary)
+                            .width('100%')
+                        },
+                        (warn: ImportPreviewWarning, idx: number) => `${idx}-${warn.code}-${warn.line ?? 0}`
+                      )
+                    }
+                    .width('100%')
+                    .alignItems(HorizontalAlign.Start)
+                  }
+                  .constraintSize({ maxHeight: 160 })
+                }
+                .width('100%')
+                .padding(ClavigerSpacing.sm)
+                .backgroundColor(getClavigerColors(this.darkMode).bgSurface)
+                .borderRadius(ClavigerRadius.control)
+                .border({
+                  width: ClavigerStroke.hairline,
+                  color: getClavigerColors(this.darkMode).statusWarning
+                })
+              }
 
               Row() {
                 Text($r('app.string.import_strategy_skip'))

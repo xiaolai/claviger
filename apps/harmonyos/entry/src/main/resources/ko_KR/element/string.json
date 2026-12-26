@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 및 Apple 암호 CSV를 지원합니다."
+      "value": "1Password(.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 및 Apple 암호 CSV를 지원합니다."
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "가져오기 형식을 인식할 수 없습니다. 1Password(.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요."
+      "value": "가져오기 형식을 인식할 수 없습니다. 1Password(.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV 또는 Apple 암호 CSV를 선택하세요."
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "항목 선택"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "경고 (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "선택 해제"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "폴더로 이동하려면 하나의 볼트에서 항목을 선택하세요."
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "폴더로 이동"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "%d개 항목 이동됨 (%d개 건너뜀, %d개 실패)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "%d개 항목 이동됨"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "폴더가 아직 없습니다. 먼저 폴더를 만드세요."
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "폴더에서 제거"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "모두 선택"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "%d개 선택됨"
     }
   ]
 }

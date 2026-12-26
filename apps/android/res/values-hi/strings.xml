@@ -106,7 +106,7 @@
         <item quantity="other">ग़लत PIN (%1$d प्रयास शेष)</item>
     </plurals>
     <string name="import_title">वॉल्ट का डेटा इंपोर्ट करें</string>
-    <string name="import_subtitle_supported">1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।</string>
+    <string name="import_subtitle_supported">1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।</string>
     <string name="import_preview_title">इंपोर्ट का प्रीव्यू</string>
     <string name="import_format_source">स्रोत का फ़ॉर्मैट</string>
     <string name="import_format_auto">फ़ॉर्मैट अपने आप पहचानें</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">चुनी गई फ़ाइल खाली है।</string>
     <string name="import_error_encrypted_unsupported">एन्क्रिप्ट की गई Bitwarden JSON फ़ाइलें यहाँ इंपोर्ट नहीं की जा सकतीं। बिना एन्क्रिप्शन वाली JSON फ़ाइल एक्सपोर्ट करें या .claviger वॉल्ट फ़ाइल खोलें।</string>
     <string name="import_error_no_items">चुनी गई फ़ाइल में इंपोर्ट करने लायक कोई वॉल्ट आइटम नहीं मिला।</string>
-    <string name="import_error_unsupported">इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।</string>
+    <string name="import_error_unsupported">इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।</string>
     <string name="vault_empty_no_items">कोई आइटम नहीं है</string>
     <string name="vault_new_item">नया आइटम</string>
     <string name="trash_empty_title">ट्रैश खाली करें?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">अपडेट विफल</string>
     <string name="update_error_generic">अपडेट की जांच या सत्यापन नहीं किया जा सका।</string>
     <string name="update_retry">पुनः प्रयास करें</string>
+    <string name="bulk_selected_count_fmt">%1$d चयनित</string>
+    <string name="bulk_select_all">सभी चुनें</string>
+    <string name="bulk_clear_selection">चयन साफ़ करें</string>
+    <string name="bulk_move_to_folder">फ़ोल्डर में ले जाएँ</string>
+    <string name="bulk_remove_from_folder">फ़ोल्डर से हटाएँ</string>
+    <string name="bulk_moved_result_fmt">%1$d आइटम ले जाए गए</string>
+    <string name="bulk_moved_partial_fmt">%1$d आइटम ले जाए गए (%2$d छोड़े गए, %3$d विफल)</string>
+    <string name="bulk_cross_vault_blocked">फ़ोल्डर में ले जाने के लिए एक ही वॉल्ट से आइटम चुनें।</string>
+    <string name="bulk_no_folders">अभी कोई फ़ोल्डर नहीं है। पहले एक फ़ोल्डर बनाएँ।</string>
 </resources>

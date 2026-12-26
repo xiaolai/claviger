@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।"
+      "value": "1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।"
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।"
+      "value": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।"
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "एक आइटम चुनें"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "चेतावनियाँ (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "चयन साफ़ करें"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "फ़ोल्डर में ले जाने के लिए एक ही वॉल्ट से आइटम चुनें।"
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "फ़ोल्डर में ले जाएँ"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "%d आइटम ले जाए गए (%d छोड़े गए, %d विफल)"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "%d आइटम ले जाए गए"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "अभी कोई फ़ोल्डर नहीं है। पहले एक फ़ोल्डर बनाएँ।"
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "फ़ोल्डर से हटाएँ"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "सभी चुनें"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "%d चयनित"
     }
   ]
 }

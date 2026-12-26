@@ -130,7 +130,7 @@
   "vault.import": "वॉल्ट का डेटा इंपोर्ट करें",
   "vault.emptyNoItems": "कोई आइटम नहीं है",
   "import.title": "वॉल्ट का डेटा इंपोर्ट करें",
-  "import.subtitleSupported": "1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।",
+  "import.subtitleSupported": "1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV और Apple Passwords CSV इंपोर्ट कर सकते हैं।",
   "import.previewTitle": "इंपोर्ट का प्रीव्यू",
   "import.formatSource": "स्रोत का फ़ॉर्मैट",
   "import.formatAuto": "फ़ॉर्मैट अपने आप पहचानें",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "चुनी गई फ़ाइल खाली है।",
   "import.errorEncryptedUnsupported": "एन्क्रिप्ट की गई Bitwarden JSON फ़ाइलें यहाँ इंपोर्ट नहीं की जा सकतीं। बिना एन्क्रिप्शन वाली JSON फ़ाइल एक्सपोर्ट करें या .claviger वॉल्ट फ़ाइल खोलें।",
   "import.errorNoItems": "चुनी गई फ़ाइल में इंपोर्ट करने लायक कोई वॉल्ट आइटम नहीं मिला।",
-  "import.errorUnsupported": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।",
+  "import.errorUnsupported": "इंपोर्ट फ़ॉर्मैट की पहचान नहीं हो सकी। 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV या Apple Passwords CSV फ़ाइल चुनें।",
   "security.revealOnHover": "होवर करने पर पासवर्ड दिखाएं",
   "item.cueClickToCopy": "कॉपी करने के लिए क्लिक करें",
   "item.cueVerifyToCopy": "सत्यापित कर कॉपी करने के लिए क्लिक करें",
@@ -160,5 +160,14 @@
   "item.contextReveal": "दिखाएं",
   "item.contextHide": "छिपाएं",
   "item.contextLargeType": "बड़े अक्षरों में दिखाएं",
-  "item.contextOpenUrl": "URL खोलें"
+  "item.contextOpenUrl": "URL खोलें",
+  "bulk.selectedCount": "{count} चयनित",
+  "bulk.selectAll": "सभी चुनें",
+  "bulk.clearSelection": "चयन साफ़ करें",
+  "bulk.moveToFolder": "फ़ोल्डर में ले जाएँ",
+  "bulk.removeFromFolder": "फ़ोल्डर से हटाएँ",
+  "bulk.movedResult": "{moved} आइटम ले जाए गए",
+  "bulk.movedPartial": "{moved} आइटम ले जाए गए ({skipped} छोड़े गए, {failed} विफल)",
+  "bulk.crossVaultBlocked": "फ़ोल्डर में ले जाने के लिए एक ही वॉल्ट से आइटम चुनें।",
+  "bulk.noFolders": "अभी कोई फ़ोल्डर नहीं है। पहले एक फ़ोल्डर बनाएँ।"
 }

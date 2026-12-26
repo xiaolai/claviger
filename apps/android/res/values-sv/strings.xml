@@ -106,7 +106,7 @@
         <item quantity="other">Fel PIN (%1$d försök kvar)</item>
     </plurals>
     <string name="import_title">Importera valvdata</string>
-    <string name="import_subtitle_supported">Stöder 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV).</string>
+    <string name="import_subtitle_supported">Stöder 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge och Brave (CSV) samt Apples app Lösenord (CSV).</string>
     <string name="import_preview_title">Förhandsvisning av import</string>
     <string name="import_format_source">Källformat</string>
     <string name="import_format_auto">Identifiera format automatiskt</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">Den valda filen är tom.</string>
     <string name="import_error_encrypted_unsupported">Krypterade JSON-exporter från Bitwarden stöds inte här. Exportera en okrypterad JSON-fil eller öppna en .claviger-valvfil.</string>
     <string name="import_error_no_items">Den valda filen innehåller inga valvobjekt som kan importeras.</string>
-    <string name="import_error_unsupported">Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).</string>
+    <string name="import_error_unsupported">Det gick inte att identifiera importformatet. Välj en exportfil från 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge eller Brave (CSV) eller Apples app Lösenord (CSV).</string>
     <string name="vault_empty_no_items">Inga objekt</string>
     <string name="vault_new_item">Nytt objekt</string>
     <string name="trash_empty_title">Vill du tömma papperskorgen?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">Uppdateringen misslyckades</string>
     <string name="update_error_generic">Kunde inte söka efter eller verifiera uppdateringen.</string>
     <string name="update_retry">Försök igen</string>
+    <string name="bulk_selected_count_fmt">%1$d valda</string>
+    <string name="bulk_select_all">Markera alla</string>
+    <string name="bulk_clear_selection">Rensa markering</string>
+    <string name="bulk_move_to_folder">Flytta till mapp</string>
+    <string name="bulk_remove_from_folder">Ta bort från mapp</string>
+    <string name="bulk_moved_result_fmt">%1$d objekt flyttades</string>
+    <string name="bulk_moved_partial_fmt">%1$d objekt flyttades (%2$d hoppades över, %3$d misslyckades)</string>
+    <string name="bulk_cross_vault_blocked">Välj objekt från ett enda valv för att flytta dem till en mapp.</string>
+    <string name="bulk_no_folders">Inga mappar ännu. Skapa en mapp först.</string>
 </resources>

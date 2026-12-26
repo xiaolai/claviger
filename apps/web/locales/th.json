@@ -130,7 +130,7 @@
   "vault.import": "นำเข้าข้อมูลตู้นิรภัย",
   "vault.emptyNoItems": "ไม่มีรายการ",
   "import.title": "นำเข้าข้อมูลตู้นิรภัย",
-  "import.subtitleSupported": "รองรับไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple",
+  "import.subtitleSupported": "รองรับไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple",
   "import.previewTitle": "ตัวอย่างการนำเข้า",
   "import.formatSource": "รูปแบบต้นทาง",
   "import.formatAuto": "ตรวจหารูปแบบอัตโนมัติ",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "ไฟล์ที่เลือกไม่มีข้อมูล",
   "import.errorEncryptedUnsupported": "ไม่รองรับการนำเข้าไฟล์ JSON แบบเข้ารหัสจาก Bitwarden ให้ส่งออกเป็น JSON ที่ไม่ได้เข้ารหัส หรือเปิดไฟล์ตู้นิรภัย .claviger แทน",
   "import.errorNoItems": "ไม่พบรายการที่นำเข้าตู้นิรภัยได้ในไฟล์ที่เลือก",
-  "import.errorUnsupported": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple",
+  "import.errorUnsupported": "ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple",
   "security.revealOnHover": "แสดงรหัสผ่านเมื่อวางเมาส์เหนือ",
   "item.cueClickToCopy": "คลิกเพื่อคัดลอก",
   "item.cueVerifyToCopy": "คลิกเพื่อยืนยันและคัดลอก",
@@ -160,5 +160,14 @@
   "item.contextReveal": "แสดง",
   "item.contextHide": "ซ่อน",
   "item.contextLargeType": "แสดงด้วยตัวอักษรขนาดใหญ่",
-  "item.contextOpenUrl": "เปิด URL"
+  "item.contextOpenUrl": "เปิด URL",
+  "bulk.selectedCount": "เลือกแล้ว {count} รายการ",
+  "bulk.selectAll": "เลือกทั้งหมด",
+  "bulk.clearSelection": "ล้างการเลือก",
+  "bulk.moveToFolder": "ย้ายไปยังโฟลเดอร์",
+  "bulk.removeFromFolder": "นำออกจากโฟลเดอร์",
+  "bulk.movedResult": "ย้ายแล้ว {moved} รายการ",
+  "bulk.movedPartial": "ย้ายแล้ว {moved} รายการ (ข้าม {skipped}, ล้มเหลว {failed})",
+  "bulk.crossVaultBlocked": "เลือกรายการจากตู้นิรภัยเดียวเพื่อย้ายไปยังโฟลเดอร์",
+  "bulk.noFolders": "ยังไม่มีโฟลเดอร์ สร้างโฟลเดอร์ก่อน"
 }

@@ -50,7 +50,13 @@ exports.shouldRevealSecretOnHover = shouldRevealSecretOnHover;
 exports.WEB_ROUTE_IDS = WEB_ROUTE_IDS;
 exports.isWebFixtureMode = isWebFixtureMode;
 exports.parseWebRoute = parseWebRoute;
-exports.buildWebRoutePath = buildWebRoutePath;`,
+exports.buildWebRoutePath = buildWebRoutePath;
+exports.CLAVIGER_DRAG_CIPHER_MIME = CLAVIGER_DRAG_CIPHER_MIME;
+exports.resolveMultiSelectClick = resolveMultiSelectClick;
+exports.resolveSelectAllIds = resolveSelectAllIds;
+exports.parseDragCipherIds = parseDragCipherIds;
+exports.applyLocalBulkMoveFolder = applyLocalBulkMoveFolder;
+exports.formatBulkMoveSummary = formatBulkMoveSummary;`,
     sandbox,
     { filename: 'apps/web/app.js#pure-helpers' },
   );
@@ -496,4 +502,897 @@ test('Web Vault SPA /route/* parser, fail-closed fixture gate, nginx fallback, a
   assert.ok(appJs.includes('control.id = "vault-first-item"'));
   assert.ok(appJs.includes('control.setAttribute("data-testid", "vault-first-item")'));
   assert.ok(appJs.includes('control.setAttribute("aria-label", "vault-first-item")'));
+});
+
+test('Multi-select click, range select, Select All, drag payload parsing, and atomic local bulk_move_folder', () => {
+  const ordered = ['c1', 'c2', 'c3', 'c4'];
+
+  // Plain click selects singly and exits multi-select
+  const plain = helpers.resolveMultiSelectClick({
+    orderedIds: ordered,
+    selectedIds: new Set(['c1', 'c2']),
+    anchorId: 'c1',
+    clickedId: 'c3',
+  });
+  assert.deepEqual([...plain.selectedIds], ['c3']);
+  assert.equal(plain.anchorId, 'c3');
+  assert.equal(plain.multiSelectActive, false);
+
+  // Ctrl/Cmd + Click toggles items on and off
+  const addC1 = helpers.resolveMultiSelectClick({
+    orderedIds: ordered,
+    selectedIds: plain.selectedIds,
+    anchorId: plain.anchorId,
+    clickedId: 'c1',
+    toggleModifier: true,
+  });
+  assert.deepEqual([...addC1.selectedIds].sort(), ['c1', 'c3']);
+  assert.equal(addC1.multiSelectActive, true);
+
+  const removeC3 = helpers.resolveMultiSelectClick({
+    orderedIds: ordered,
+    selectedIds: addC1.selectedIds,
+    anchorId: addC1.anchorId,
+    clickedId: 'c3',
+    toggleModifier: true,
+  });
+  assert.deepEqual([...removeC3.selectedIds], ['c1']);
+  assert.equal(removeC3.multiSelectActive, true);
+
+  // Shift + Click selects contiguous anchored range (both forward and backward)
+  const forward = helpers.resolveMultiSelectClick({
+    orderedIds: ordered,
+    selectedIds: new Set(['c2']),
+    anchorId: 'c2',
+    clickedId: 'c4',
+    rangeModifier: true,
+  });
+  assert.deepEqual([...forward.selectedIds], ['c2', 'c3', 'c4']);
+  assert.equal(forward.anchorId, 'c2');
+  assert.equal(forward.multiSelectActive, true);
+
+  const backward = helpers.resolveMultiSelectClick({
+    orderedIds: ordered,
+    selectedIds: forward.selectedIds,
+    anchorId: 'c3',
+    clickedId: 'c1',
+    rangeModifier: true,
+  });
+  assert.deepEqual([...backward.selectedIds], ['c1', 'c2', 'c3']);
+  assert.equal(backward.anchorId, 'c3');
+
+  // Select All + Drag payload parser
+  const all = helpers.resolveSelectAllIds(ordered);
+  assert.deepEqual([...all.selectedIds], ordered);
+  assert.equal(all.multiSelectActive, true);
+  assert.deepEqual([...helpers.parseDragCipherIds('["c1","c2","c1"," "]')], ['c1', 'c2']);
+  assert.deepEqual([...helpers.parseDragCipherIds('not-json')], []);
+
+  // Atomic local bulk_move_folder matches Wave 1 contract invariants
+  const basePayload = {
+    folders: [
+      { id: 'f-work', name: 'Work' },
+      { id: 'f-personal', name: 'Personal' },
+    ],
+    ciphers: [
+      { id: 'c-login', name: 'GitHub', folderId: null, organizationId: null, collectionIds: [], reprompt: 0, edit: true },
+      { id: 'c-already', name: 'Slack', folderId: 'f-work', organizationId: null, collectionIds: [], reprompt: 0, edit: true },
+      { id: 'c-reprompt', name: 'Bank', folderId: null, organizationId: null, collectionIds: [], reprompt: 1, edit: true },
+      { id: 'c-org', name: 'Shared DB', folderId: null, organizationId: 'org-1', collectionIds: ['col-1'], reprompt: 0, edit: true },
+      { id: 'c-trashed', name: 'Old Key', folderId: null, organizationId: null, collectionIds: [], deletedDate: '2026-12-01T00:00:00Z', edit: true },
+    ],
+  };
+
+  assert.throws(
+    () => helpers.applyLocalBulkMoveFolder({ payload: basePayload, ids: ['c-login'], folderId: 'non-existent' }),
+    /Invalid destination folder/,
+  );
+
+  const blockedReprompt = helpers.applyLocalBulkMoveFolder({
+    payload: basePayload,
+    ids: ['c-login', 'c-already', 'c-reprompt', 'c-org', 'c-trashed', 'c-missing'],
+    folderId: 'f-work',
+    allowReprompt: false,
+    nowIso: '2026-12-26T04:00:00Z',
+  });
+  assert.equal(blockedReprompt.result.ok, false);
+  assert.equal(blockedReprompt.result.moved_count, 1);
+  assert.equal(blockedReprompt.result.skipped_count, 4);
+  assert.equal(blockedReprompt.result.failed_count, 1);
+  assert.deepEqual([...blockedReprompt.result.moved_ids], ['c-login']);
+  assert.deepEqual([...blockedReprompt.result.skipped_ids], ['c-already', 'c-org', 'c-trashed', 'c-missing']);
+  assert.equal(blockedReprompt.result.failed[0].id, 'c-reprompt');
+  assert.equal(blockedReprompt.result.failed[0].code, 'reprompt_required');
+  assert.equal(blockedReprompt.payload.ciphers[0].folderId, 'f-work');
+  assert.equal(blockedReprompt.payload.ciphers[2].folderId, null);
+
+  // Remove from Folder when folderId === null with allowReprompt=true
+  const removed = helpers.applyLocalBulkMoveFolder({
+    payload: blockedReprompt.payload,
+    ids: ['c-login', 'c-already', 'c-reprompt'],
+    folderId: null,
+    allowReprompt: true,
+    nowIso: '2026-12-26T04:05:00Z',
+  });
+  assert.equal(removed.result.ok, true);
+  assert.equal(removed.result.moved_count, 2);
+  assert.equal(removed.result.skipped_count, 1);
+  assert.equal(removed.payload.ciphers[0].folderId, null);
+  assert.equal(removed.payload.ciphers[1].folderId, null);
+
+  // Localized bulk summary formatting
+  const enLocale = JSON.parse(fs.readFileSync(path.join(__dirname, 'locales', 'en.json'), 'utf8'));
+  const tEn = (k, p = {}) => Object.entries(p).reduce((s, [pk, pv]) => s.replaceAll(`{${pk}}`, String(pv)), enLocale[k]);
+  assert.equal(helpers.formatBulkMoveSummary({ moved_count: 3, skipped_count: 0, failed_count: 0 }, tEn), 'Moved 3 items');
+  assert.equal(
+    helpers.formatBulkMoveSummary({ moved_count: 2, skipped_count: 1, failed_count: 1 }, tEn),
+    'Moved 2 items (1 skipped, 1 failed)',
+  );
+});
+
+function createWebAppBehavioralHarness() {
+  const enLocale = JSON.parse(fs.readFileSync(path.join(__dirname, 'locales', 'en.json'), 'utf8'));
+  const translate = (key, params = null) => {
+    let text = typeof enLocale[key] === 'string' ? enLocale[key] : key;
+    if (params && typeof params === 'object') {
+      for (const [k, v] of Object.entries(params)) {
+        text = text.replaceAll(`{${k}}`, String(v));
+      }
+    }
+    return text;
+  };
+
+  class MockClassList {
+    constructor(el) {
+      this.el = el;
+      this.set = new Set();
+    }
+    add(...names) { names.forEach((n) => this.set.add(n)); }
+    remove(...names) { names.forEach((n) => this.set.delete(n)); }
+    toggle(name, force) {
+      if (force === undefined) {
+        if (this.set.has(name)) { this.set.delete(name); return false; }
+        this.set.add(name); return true;
+      }
+      if (force) { this.set.add(name); return true; }
+      this.set.delete(name); return false;
+    }
+    contains(name) { return this.set.has(name); }
+  }
+
+  class MockElement {
+    constructor(tagName = 'div', id = '') {
+      this.tagName = tagName.toUpperCase();
+      this.id = id;
+      this.children = [];
+      this.parentNode = null;
+      this.attributes = new Map();
+      this.listeners = new Map();
+      this.style = {};
+      this.classList = new MockClassList(this);
+      this.hidden = false;
+      this.disabled = false;
+      this.open = false;
+      this.checked = false;
+      this.value = '';
+      this.type = '';
+      this.returnValue = '';
+      this.draggable = false;
+      this._textContent = '';
+      this.dataset = new Proxy({}, {
+        get: (_, prop) => this.attributes.get(`data-${String(prop).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`),
+        set: (_, prop, val) => {
+          this.attributes.set(`data-${String(prop).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`, String(val));
+          return true;
+        },
+      });
+      if (id) this.attributes.set('id', id);
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === doc.body || cur === doc.documentElement) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    set className(val) {
+      this.classList.set = new Set(String(val || '').split(/\s+/).filter(Boolean));
+    }
+    get className() {
+      return [...this.classList.set].join(' ');
+    }
+    set textContent(val) {
+      this._textContent = String(val ?? '');
+      this.children = [];
+    }
+    get textContent() {
+      if (this.children.length === 0) return this._textContent;
+      return this._textContent + this.children.map((c) => c.textContent ?? '').join('');
+    }
+    get options() {
+      return this.children;
+    }
+    get selectedOptions() {
+      return this.children.filter((o) => o.value === this.value);
+    }
+    add(opt) {
+      this.append(opt);
+    }
+    append(...nodes) {
+      for (const n of nodes) {
+        if (!n) continue;
+        if (typeof n === 'object') {
+          n.parentNode = this;
+          this.children.push(n);
+        }
+      }
+    }
+    replaceChildren(...nodes) {
+      for (const c of this.children) c.parentNode = null;
+      this.children = [];
+      this._textContent = '';
+      this.append(...nodes);
+    }
+    remove() {
+      if (!this.parentNode) return;
+      this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+      this.parentNode = null;
+    }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+      if (k === 'id') this.id = String(v);
+    }
+    getAttribute(k) {
+      return this.attributes.has(k) ? this.attributes.get(k) : null;
+    }
+    removeAttribute(k) {
+      this.attributes.delete(k);
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    removeEventListener(type, fn) {
+      if (!this.listeners.has(type)) return;
+      this.listeners.set(type, this.listeners.get(type).filter((f) => f !== fn));
+    }
+    dispatchEvent(event) {
+      event.target = event.target ?? this;
+      event.currentTarget = this;
+      event.preventDefault = event.preventDefault ?? (() => { event.defaultPrevented = true; });
+      event.stopPropagation = event.stopPropagation ?? (() => { event.propagationStopped = true; });
+      for (const fn of [...(this.listeners.get(event.type) ?? [])]) {
+        fn(event);
+      }
+      return !event.defaultPrevented;
+    }
+    click() {
+      this.dispatchEvent({ type: 'click', ctrlKey: false, metaKey: false, shiftKey: false });
+    }
+    focus() {}
+    reset() {}
+    showModal() { this.open = true; }
+    close(val = '') {
+      this.returnValue = val;
+      this.open = false;
+      this.dispatchEvent({ type: 'close' });
+    }
+    getBoundingClientRect() {
+      return { left: 20, top: 20, right: 220, bottom: 52, width: 200, height: 32 };
+    }
+    contains(target) {
+      if (target === this) return true;
+      return this.children.some((c) => typeof c.contains === 'function' && c.contains(target));
+    }
+    closest(sel) {
+      if (sel === 'button, a' && (this.tagName === 'BUTTON' || this.tagName === 'A')) return this;
+      return null;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (node) => {
+        for (const c of node.children || []) {
+          if (matchesSelector(c, sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] ?? null;
+    }
+  }
+
+  function matchesSelector(el, sel) {
+    if (!el || !el.tagName) return false;
+    const parts = sel.split(',').map((s) => s.trim()).filter(Boolean);
+    return parts.some((part) => {
+      if (part.startsWith('#')) return el.id === part.slice(1);
+      if (part.startsWith('.')) return el.classList.contains(part.slice(1));
+      if (part === '[role="status"]') return el.getAttribute('role') === 'status';
+      if (part === '[aria-expanded="true"]') return el.getAttribute('aria-expanded') === 'true';
+      if (part === 'dialog[open]') return el.tagName === 'DIALOG' && el.open === true;
+      if (part === 'button[type="submit"]') return el.tagName === 'BUTTON' && el.type === 'submit';
+      return el.tagName.toLowerCase() === part.toLowerCase();
+    });
+  }
+
+  const byId = new Map();
+  const docListeners = new Map();
+  const body = new MockElement('body');
+  const docEl = new MockElement('html');
+  docEl.append(body);
+
+  function ensureId(id, tag = 'div') {
+    if (!byId.has(id)) {
+      const el = new MockElement(tag, id);
+      body.append(el);
+      byId.set(id, el);
+    }
+    return byId.get(id);
+  }
+
+  // Seed key structural IDs from apps/web/index.html
+  for (const [id, tag] of [
+    ['login', 'form'], ['email', 'input'], ['password', 'input'], ['authenticator', 'input'],
+    ['vault', 'section'], ['search', 'input'], ['vault-folder', 'select'], ['vault-folder-list', 'div'],
+    ['vault-kind', 'select'], ['vault-favorites', 'input'], ['sync-status', 'p'],
+    ['bulk-action-bar', 'div'], ['bulk-selected-count', 'span'], ['bulk-select-all', 'button'],
+    ['bulk-clear-selection', 'button'], ['bulk-move-folder', 'button'], ['bulk-remove-folder', 'button'],
+    ['items', 'ul'], ['detail', 'article'], ['health', 'dialog'], ['health-report', 'div'],
+    ['generator', 'dialog'], ['generator-form', 'form'], ['verification', 'dialog'], ['proof', 'input'],
+    ['verification-reason', 'p'], ['editor', 'dialog'], ['edit-form', 'form'], ['creator', 'dialog'],
+    ['create-form', 'form'], ['import-vault', 'button'], ['import-dialog', 'dialog'], ['import-form', 'form'],
+    ['import-format', 'select'], ['import-file', 'input'], ['import-file-name', 'p'],
+    ['import-preview', 'section'], ['import-detected-format', 'span'], ['import-stat-total', 'strong'],
+    ['import-stat-folders', 'strong'], ['import-stat-duplicates', 'strong'], ['import-stat-skipped', 'strong'],
+    ['import-type-breakdown', 'div'], ['import-duplicate-strategy', 'select'], ['import-sample-list', 'ul'],
+    ['import-warnings-panel', 'details'], ['import-warnings-summary', 'summary'], ['import-warnings-list', 'ul'],
+    ['import-status', 'p'], ['import-close', 'button'], ['import-confirm', 'button'],
+    ['confirm-dialog', 'dialog'], ['security-dialog', 'dialog'], ['sync-conflict-dialog', 'dialog'],
+    ['autofill-dialog', 'dialog'], ['copy-toast', 'div'], ['vault-health', 'button'],
+    ['lock', 'button'], ['sync', 'button'], ['save-local-vault', 'button'], ['new-item', 'button'],
+    ['manage-lifecycle', 'button'], ['reveal-on-hover', 'input'], ['local-create-submit', 'button'],
+    ['local-open-submit', 'button'], ['create-kind', 'select'], ['create-fields', 'div'],
+    ['create-inputs', 'fieldset'], ['create-save', 'button'], ['create-close', 'button'], ['create-status', 'p'],
+    ['edit-field', 'select'], ['edit-name', 'input'], ['edit-text', 'input'], ['edit-notes', 'textarea'],
+    ['edit-password', 'input'], ['edit-favorite', 'select'], ['edit-folder', 'select'],
+    ['edit-save', 'button'], ['edit-close', 'button'], ['edit-status', 'p'],
+    ['edit-name-label', 'label'], ['edit-notes-label', 'label'], ['edit-password-label', 'label'],
+    ['edit-favorite-label', 'label'], ['edit-folder-label', 'label'],
+  ]) {
+    ensureId(id, tag);
+  }
+  byId.get('import-format').value = 'auto';
+  byId.get('import-duplicate-strategy').value = 'skip';
+  byId.get('reveal-on-hover').checked = true;
+  const submitBtn = new MockElement('button');
+  submitBtn.type = 'submit';
+  byId.get('login').append(submitBtn);
+
+  const doc = {
+    documentElement: docEl,
+    body,
+    activeElement: body,
+    createElement: (tag) => new MockElement(tag),
+    createElementNS: (_, tag) => new MockElement(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+    querySelector: (sel) => {
+      if (sel.startsWith('#')) return ensureId(sel.slice(1));
+      return body.querySelector(sel);
+    },
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    dispatchEvent: (event) => {
+      event.preventDefault = event.preventDefault ?? (() => { event.defaultPrevented = true; });
+      event.stopPropagation = event.stopPropagation ?? (() => { event.propagationStopped = true; });
+      for (const fn of [...(docListeners.get(event.type) ?? [])]) fn(event);
+    },
+  };
+
+  // Minimal deterministic 1PIF parser + vault adapter mirroring core/claviger-import & web-crypto contracts
+  function parseTest1Pif(bytes) {
+    const text = new TextDecoder().decode(bytes);
+    const lines = text.split(/\r?\n/);
+    const folders = new Map();
+    const records = [];
+    const warnings = [];
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const line = lines[idx].trim();
+      if (!line || /^\*{3}.*\*{3}$/.test(line)) continue;
+      let rec;
+      try {
+        rec = JSON.parse(line);
+      } catch {
+        warnings.push({ line: idx + 1, code: 'malformed_1pif_line', message: `Malformed 1PIF record on line ${idx + 1}` });
+        continue;
+      }
+      if (rec.trashed) {
+        warnings.push({ line: idx + 1, code: 'skipped_trashed_item', message: `Skipped trashed item: ${rec.title || rec.uuid}` });
+        continue;
+      }
+      if (rec.typeName === 'system.folder.Regular') {
+        folders.set(rec.uuid, { tempId: rec.uuid, name: rec.title || 'Folder' });
+      } else {
+        records.push(rec);
+      }
+    }
+    return { folders: [...folders.values()], records, warnings };
+  }
+
+  class MockOpenVault {
+    constructor(_email, _password, _kdf, _wrappedKey, dataJson) {
+      this.refresh(dataJson);
+    }
+    refresh(dataStr) {
+      const data = JSON.parse(dataStr);
+      this._folders = data.folders ?? [];
+      this._ciphers = data.ciphers ?? [];
+    }
+    folders() {
+      return JSON.stringify(this._folders);
+    }
+    summaries() {
+      return JSON.stringify(this._ciphers.map((c) => ({
+        id: c.id,
+        name: c.name,
+        kind: c.type === 3 ? 'card' : c.type === 2 ? 'note' : 'login',
+        favorite: Boolean(c.favorite),
+        folderId: c.folderId ?? null,
+        reprompt: Boolean(c.reprompt),
+        subtitle: c.login?.username || (c.type === 3 ? c.card?.brand : '') || '',
+        host: c.login?.uris?.[0]?.uri || '',
+      })));
+    }
+    fields(id) {
+      const c = this._ciphers.find((x) => x.id === id);
+      return JSON.stringify({
+        protected: Boolean(c?.reprompt),
+        hasTOTP: false,
+        fields: c?.login ? [
+          { id: 'username', label: 'Username', value: c.login.username || '', hidden: false },
+          { id: 'password', label: 'Password', value: c.login.password || '', hidden: true },
+        ] : [],
+        attachments: [],
+        passkeys: [],
+      });
+    }
+    import_preview(bytes, format) {
+      if (format !== 'auto' && format !== '1pif') throw new Error('unsupported_format');
+      const parsed = parseTest1Pif(bytes);
+      const existingNames = new Set(this._ciphers.map((c) => c.name));
+      let dupCount = 0;
+      const sampleItems = parsed.records.map((r) => {
+        const isDuplicate = existingNames.has(r.title);
+        if (isDuplicate) dupCount += 1;
+        return { name: r.title, subtitle: r.location || '', isDuplicate };
+      });
+      const counts = {
+        total: parsed.records.length,
+        login: parsed.records.filter((r) => r.typeName === 'webforms.WebForm').length,
+        card: parsed.records.filter((r) => r.typeName === 'wallet.financial.CreditCard').length,
+        note: 0,
+        identity: 0,
+        sshKey: 0,
+      };
+      return JSON.stringify({
+        format: '1Password (.1pif)',
+        counts,
+        folderCount: parsed.folders.length,
+        duplicateCount: dupCount,
+        skippedCount: parsed.warnings.filter((w) => w.code === 'skipped_trashed_item').length,
+        sampleItems,
+        warnings: parsed.warnings,
+      });
+    }
+    prepare_import(bytes, format, skipDuplicates) {
+      if (format !== 'auto' && format !== '1pif') throw new Error('unsupported_format');
+      const parsed = parseTest1Pif(bytes);
+      const existingNames = new Set(this._ciphers.map((c) => c.name));
+      let duplicatesSkipped = 0;
+      const ciphersToCreate = [];
+      for (const r of parsed.records) {
+        if (skipDuplicates && existingNames.has(r.title)) {
+          duplicatesSkipped += 1;
+          continue;
+        }
+        const isCard = r.typeName === 'wallet.financial.CreditCard';
+        ciphersToCreate.push(isCard ? {
+          type: 3,
+          name: r.title,
+          folderId: r.folderUuid ?? null,
+          favorite: false,
+          reprompt: 0,
+          card: { cardholderName: r.secureContents?.cardholder || '', brand: r.secureContents?.type || 'Visa', number: r.secureContents?.ccnum || '' },
+        } : {
+          type: 1,
+          name: r.title,
+          folderId: r.folderUuid ?? null,
+          favorite: false,
+          reprompt: 0,
+          login: { username: r.secureContents?.username || '', password: r.secureContents?.password || '', uris: r.location ? [{ uri: r.location, match: null }] : [] },
+        });
+      }
+      return JSON.stringify({
+        foldersToCreate: parsed.folders,
+        ciphersToCreate,
+        duplicatesSkipped,
+      });
+    }
+    free() {}
+  }
+
+  // Strip static ES module imports from app.js so we can inject real i18n/local-vault + MockOpenVault
+  const strippedAppJs = appJs.replace(/import\s+[\s\S]*?from\s+["'][^"']+["'];\s*/g, '');
+  const sandbox = {
+    document: doc,
+    window: {
+      innerWidth: 1280,
+      innerHeight: 800,
+      localStorage: { getItem: () => null, setItem: () => {} },
+      addEventListener: () => {},
+    },
+    location: { protocol: 'https:', origin: 'https://vault.test', pathname: '/', search: '' },
+    history: { pushState: () => {}, replaceState: () => {} },
+    navigator: { clipboard: { writeText: async () => {} } },
+    crypto: globalThis.crypto,
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    URL,
+    URLSearchParams,
+    Headers: globalThis.Headers,
+    Set,
+    Map,
+    Array,
+    Object,
+    Number,
+    String,
+    Boolean,
+    JSON,
+    Math,
+    Date,
+    Error,
+    Promise,
+    BigInt,
+    setTimeout: (fn, ms, ...args) => {
+      const id = setTimeout(fn, ms, ...args);
+      id?.unref?.();
+      return id;
+    },
+    clearTimeout,
+    setInterval: (fn, ms, ...args) => {
+      const id = setInterval(fn, ms, ...args);
+      id?.unref?.();
+      return id;
+    },
+    clearInterval,
+    performance,
+    Option: function Option(text, value = text) {
+      const opt = new MockElement('option');
+      opt.textContent = text;
+      opt.value = value;
+      return opt;
+    },
+    initCrypto: async () => {},
+    OpenVault: MockOpenVault,
+    create_local_vault_keys: () => '{}',
+    derive_local_vault_keys: () => '{}',
+    make_passphrase: () => 'alpha-beta-gamma-delta',
+    make_password: () => 'SynthPass!2026',
+    server_password_hash: () => 'hash',
+    attachmentDigest: async () => 'digest',
+    clearAttachmentRecovery: async () => {},
+    readAttachmentRecovery: async () => null,
+    retainAttachmentRecovery: async () => {},
+    renderBrandBadge: () => {},
+    initI18n: async () => 'en',
+    populateLanguageSelect: () => {},
+    setLocale: async () => 'en',
+    t: translate,
+  };
+
+  return import('./local-vault.js').then((lv) => {
+    Object.assign(sandbox, {
+      MAX_LOCAL_VAULT_BYTES: lv.MAX_LOCAL_VAULT_BYTES,
+      createLocalVaultBundle: lv.createLocalVaultBundle,
+      generateKeyfileBytes: lv.generateKeyfileBytes,
+      normalizeVaultFileName: lv.normalizeVaultFileName,
+      openLocalVaultBundle: lv.openLocalVaultBundle,
+      sealLocalVaultEnvelope: lv.sealLocalVaultEnvelope,
+    });
+    vm.runInNewContext(
+      `${strippedAppJs}
+globalThis.__harness = {
+  activateLocalVault(bundle, password, fileHandle) {
+    activateLocalVaultSession(bundle, password, fileHandle);
+  },
+  getState: () => ({
+    summaries,
+    selected,
+    selectedCipherIds: [...selectedCipherIds],
+    multiSelectActive,
+    localPayload: localVaultState?.payload,
+    openVault,
+  }),
+  handleImportFileSelected,
+  commitWebImport,
+};`,
+      sandbox,
+      { filename: 'apps/web/app.js#behavioral-harness' },
+    );
+    return { ...sandbox.__harness, doc, byId, lv, translate };
+  });
+}
+
+test('Web Vault DOM behavioral flow: multi-select, bulk bar, context menu Move/Remove, and drag-and-drop to sidebar folders', async () => {
+  const h = await createWebAppBehavioralHarness();
+  const envKey = new Uint8Array(32).fill(0x21);
+  const rawSaltB64 = h.lv.bytesToBase64(new Uint8Array(32).fill(0x11));
+  let sealedDiskBytes = null;
+  const fakeFileHandle = {
+    createWritable: async () => ({
+      write: async (bytes) => { sealedDiskBytes = bytes; },
+      close: async () => {},
+    }),
+  };
+
+  const fWork = '11111111-1111-4111-8111-000000000001';
+  const fPersonal = '11111111-1111-4111-8111-000000000002';
+  const c1 = '22222222-2222-4222-8222-000000000001';
+  const c2 = '22222222-2222-4222-8222-000000000002';
+  const c3 = '22222222-2222-4222-8222-000000000003';
+
+  const payload = {
+    profile: { id: 'acct-1', email: 'local.claviger', key: '2.iv|ct|mac', securityStamp: 'st-1', organizations: [] },
+    folders: [
+      { id: fWork, name: 'Work' },
+      { id: fPersonal, name: 'Personal' },
+    ],
+    collections: [],
+    ciphers: [
+      { id: c1, type: 1, name: 'Alpha', folderId: null, organizationId: null, collectionIds: [], reprompt: 0, edit: true, login: { username: 'a', password: 'p1', uris: [] } },
+      { id: c2, type: 1, name: 'Beta', folderId: null, organizationId: null, collectionIds: [], reprompt: 0, edit: true, login: { username: 'b', password: 'p2', uris: [] } },
+      { id: c3, type: 1, name: 'Gamma', folderId: null, organizationId: null, collectionIds: [], reprompt: 0, edit: true, login: { username: 'g', password: 'p3', uris: [] } },
+    ],
+    policies: [],
+  };
+
+  h.activateLocalVault({
+    fileName: 'Test.claviger',
+    email: 'local.claviger',
+    accountId: 'acct-1',
+    securityStamp: 'st-1',
+    wrappedKey: '2.iv|ct|mac',
+    kdf: h.lv.DEFAULT_ARGON2ID_KDF,
+    rawSaltB64,
+    effectiveSaltHex: '00'.repeat(32),
+    hasKeyfile: false,
+    envelopeKeyBytes: envKey,
+    payload,
+  }, 'MasterPw!2026', fakeFileHandle);
+
+  const itemsList = h.byId.get('items');
+  const bulkBar = h.byId.get('bulk-action-bar');
+  const bulkCount = h.byId.get('bulk-selected-count');
+  const rowButtons = () => itemsList.children.map((li) => li.children[0]);
+
+  assert.equal(rowButtons().length, 3);
+  assert.equal(bulkBar.hidden, true);
+
+  // 1. Plain click selects Alpha, then Shift+Click on Gamma selects range [Alpha, Beta, Gamma]
+  rowButtons()[0].dispatchEvent({ type: 'click', ctrlKey: false, metaKey: false, shiftKey: false });
+  assert.equal(bulkBar.hidden, true);
+  rowButtons()[2].dispatchEvent({ type: 'click', ctrlKey: false, metaKey: false, shiftKey: true });
+  assert.equal(bulkBar.hidden, false);
+  assert.equal(bulkCount.textContent, '3 selected');
+  assert.deepEqual([...h.getState().selectedCipherIds], [c1, c2, c3]);
+
+  // 2. Ctrl+Click toggles Beta off -> 2 selected
+  rowButtons()[1].dispatchEvent({ type: 'click', ctrlKey: true, metaKey: false, shiftKey: false });
+  assert.deepEqual([...h.getState().selectedCipherIds].sort(), [c1, c3]);
+  assert.equal(bulkCount.textContent, '2 selected');
+
+  // 3. Escape clears multi-select; Ctrl+A selects all 3
+  h.doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(bulkBar.hidden, true);
+  h.doc.dispatchEvent({ type: 'keydown', key: 'a', ctrlKey: true, metaKey: false, altKey: false });
+  assert.equal(bulkBar.hidden, false);
+  assert.equal(bulkCount.textContent, '3 selected');
+
+  // 4. Drag-and-drop multi-selected items onto sidebar folder "Work"
+  const dragMap = new Map();
+  const dt = {
+    types: ['application/x-claviger-cipher-ids'],
+    effectAllowed: '',
+    dropEffect: '',
+    setData: (k, v) => dragMap.set(k, v),
+    getData: (k) => dragMap.get(k) ?? '',
+    setDragImage: () => {},
+  };
+  rowButtons()[0].dispatchEvent({ type: 'dragstart', dataTransfer: dt });
+  assert.deepEqual(JSON.parse(dragMap.get('application/x-claviger-cipher-ids')), [c1, c2, c3]);
+
+  const folderChips = h.byId.get('vault-folder-list').children;
+  const workChip = folderChips.find((c) => c.dataset.folderId === fWork);
+  assert.ok(workChip, 'Sidebar Work folder chip must exist');
+  workChip.dispatchEvent({ type: 'dragover', dataTransfer: dt });
+  assert.equal(workChip.classList.contains('is-drop-target'), true);
+  workChip.dispatchEvent({ type: 'drop', dataTransfer: dt });
+
+  const waitUntil = async (pred, msg) => {
+    const deadline = Date.now() + 1000;
+    while (Date.now() < deadline) {
+      if (pred()) return;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.ok(pred(), msg);
+  };
+
+  // Wait for async seal + persist
+  await waitUntil(
+    () => sealedDiskBytes instanceof Uint8Array && h.getState().localPayload.ciphers.every((c) => c.folderId === fWork),
+    'Bulk move must seal & persist local .claviger bytes',
+  );
+  assert.equal(h.byId.get('sync-status').textContent, 'Moved 3 items');
+
+  // 5. Context menu "Move to Folder" -> "Personal" and "Remove from Folder"
+  rowButtons()[0].dispatchEvent({ type: 'contextmenu', clientX: 50, clientY: 50 });
+  const menu = h.doc.body.children.find((el) => el.classList.contains('claviger-context-menu'));
+  assert.ok(menu, 'Context menu must open on right-click');
+  const moveBtn = menu.children.find((b) => b.textContent.includes('Move to Folder'));
+  assert.ok(moveBtn, 'Context menu must include Move to Folder');
+  moveBtn.click();
+  const submenu = h.doc.body.children.find((el) => el.classList.contains('claviger-context-submenu'));
+  assert.ok(submenu, 'Move to Folder must open folder submenu');
+  const personalSubBtn = submenu.children.find((b) => b.textContent === 'Personal');
+  personalSubBtn.click();
+
+  await waitUntil(
+    () => h.getState().localPayload.ciphers.every((c) => c.folderId === fPersonal),
+    'Context menu Move to Folder must move all selected items to Personal',
+  );
+
+  rowButtons()[0].dispatchEvent({ type: 'contextmenu', clientX: 50, clientY: 50 });
+  const menu2 = h.doc.body.children.find((el) => el.classList.contains('claviger-context-menu'));
+  const removeBtn = menu2.children.find((b) => b.textContent.includes('Remove from Folder'));
+  assert.ok(removeBtn && !removeBtn.disabled);
+  removeBtn.click();
+
+  await waitUntil(
+    () => h.getState().localPayload.ciphers.every((c) => c.folderId === null),
+    `Expected all folderIds null, got ${JSON.stringify(h.getState().localPayload.ciphers.map((c) => c.folderId))}`,
+  );
+});
+
+test('IMPORT-1PIF behavioral flow: preview, warnings, duplicate handling, and commit into sealed .claviger vault', async () => {
+  const h = await createWebAppBehavioralHarness();
+  const envKey = new Uint8Array(32).fill(0x33);
+  const envKeyB64 = h.lv.bytesToBase64(envKey);
+  const rawSaltB64 = h.lv.bytesToBase64(new Uint8Array(32).fill(0x44));
+  let sealedDiskBytes = null;
+  const fakeFileHandle = {
+    createWritable: async () => ({
+      write: async (bytes) => { sealedDiskBytes = bytes; },
+      close: async () => {},
+    }),
+  };
+
+  const payload = h.lv.buildEmptySyncPayload({
+    accountId: 'acct-1pif',
+    email: 'import-test.claviger',
+    wrappedKey: '2.iv|ct|mac',
+    securityStamp: 'st-1pif',
+  });
+  payload.ciphers.push({
+    id: 'existing-dup-id',
+    type: 1,
+    name: 'Existing Site',
+    folderId: null,
+    organizationId: null,
+    login: { username: 'u0', password: 'p0', uris: [] },
+  });
+
+  h.activateLocalVault({
+    fileName: 'Import1PIF.claviger',
+    email: 'import-test.claviger',
+    accountId: 'acct-1pif',
+    securityStamp: 'st-1pif',
+    wrappedKey: '2.iv|ct|mac',
+    kdf: h.lv.DEFAULT_ARGON2ID_KDF,
+    rawSaltB64,
+    effectiveSaltHex: '00'.repeat(32),
+    hasKeyfile: false,
+    envelopeKeyBytes: envKey,
+    payload,
+  }, 'ImportMaster!2026', fakeFileHandle);
+
+  const importDialog = h.byId.get('import-dialog');
+  importDialog.open = true;
+
+  const onePifContent = [
+    JSON.stringify({ uuid: 'folder-1p-1', typeName: 'system.folder.Regular', title: '1P Imported' }),
+    '***5642bee8-a5ff-11dc-8314-0800200c9a66***',
+    JSON.stringify({
+      uuid: 'item-1p-login',
+      typeName: 'webforms.WebForm',
+      title: 'GitHub 1PIF',
+      folderUuid: 'folder-1p-1',
+      location: 'https://github.com/login',
+      secureContents: { username: 'octocat', password: '1p-synth-password' },
+    }),
+    '***5642bee8-a5ff-11dc-8314-0800200c9a66***',
+    JSON.stringify({
+      uuid: 'item-1p-dup',
+      typeName: 'webforms.WebForm',
+      title: 'Existing Site',
+      location: 'https://existing.example',
+      secureContents: { username: 'u1', password: 'p1' },
+    }),
+    '***5642bee8-a5ff-11dc-8314-0800200c9a66***',
+    JSON.stringify({
+      uuid: 'item-1p-card',
+      typeName: 'wallet.financial.CreditCard',
+      title: 'Travel Visa',
+      secureContents: { cardholder: 'Alex', type: 'Visa', ccnum: '4242424242424242' },
+    }),
+    '***5642bee8-a5ff-11dc-8314-0800200c9a66***',
+    JSON.stringify({
+      uuid: 'item-1p-trashed',
+      typeName: 'webforms.WebForm',
+      title: 'Deleted Account',
+      trashed: true,
+    }),
+    '***5642bee8-a5ff-11dc-8314-0800200c9a66***',
+    '{broken-json-record',
+  ].join('\n');
+
+  const bytes = new TextEncoder().encode(onePifContent);
+  await h.handleImportFileSelected({
+    name: 'export.1pif',
+    size: bytes.byteLength,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  });
+
+  // 1. Preview assertions
+  assert.equal(h.byId.get('import-preview').hidden, false);
+  assert.equal(h.byId.get('import-detected-format').textContent, '1Password (.1pif)');
+  assert.equal(h.byId.get('import-stat-total').textContent, '3');
+  assert.equal(h.byId.get('import-stat-folders').textContent, '1');
+  assert.equal(h.byId.get('import-stat-duplicates').textContent, '1');
+  assert.equal(h.byId.get('import-stat-skipped').textContent, '1');
+  assert.equal(h.byId.get('import-confirm').textContent, 'Import (2)');
+  assert.equal(h.byId.get('import-confirm').disabled, false);
+
+  // 2. Warnings assertions
+  assert.equal(h.byId.get('import-warnings-panel').hidden, false);
+  assert.equal(h.byId.get('import-warnings-summary').textContent, 'Warnings (2)');
+  const warningTexts = h.byId.get('import-warnings-list').children.map((li) => li.textContent);
+  assert.equal(warningTexts.length, 2);
+  assert.match(warningTexts[0], /^#9 · /);
+  assert.match(warningTexts[1], /^#11 · /);
+
+  // 3. Commit assertions + real AES-256-GCM .claviger round-trip
+  await h.commitWebImport({ preventDefault: () => {} });
+  assert.equal(importDialog.open, false);
+  assert.equal(h.byId.get('sync-status').textContent, 'Imported 2 items, 1 folders (1 skipped).');
+  assert.ok(sealedDiskBytes instanceof Uint8Array);
+
+  const reopened = await h.lv.openLocalVaultBundle({
+    rawBytes: sealedDiskBytes,
+    fileName: 'Import1PIF.claviger',
+    password: 'ImportMaster!2026',
+    deriveKeysFn: () => JSON.stringify({ envelopeKey: envKeyB64 }),
+  });
+  assert.equal(reopened.payload.folders.length, 1);
+  assert.equal(reopened.payload.folders[0].name, '1P Imported');
+  assert.equal(reopened.payload.ciphers.length, 3);
+  const importedLogin = reopened.payload.ciphers.find((c) => c.name === 'GitHub 1PIF');
+  assert.ok(importedLogin);
+  assert.equal(importedLogin.folderId, reopened.payload.folders[0].id);
 });

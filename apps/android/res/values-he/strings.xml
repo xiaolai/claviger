@@ -110,7 +110,7 @@
         <item quantity="other">קוד PIN שגוי (נותרו %1$d ניסיונות)</item>
     </plurals>
     <string name="import_title">ייבוא נתונים לכספת</string>
-    <string name="import_subtitle_supported">ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV).</string>
+    <string name="import_subtitle_supported">ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩, ⁦.1pif⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV).</string>
     <string name="import_preview_title">תצוגה מקדימה של הייבוא</string>
     <string name="import_format_source">פורמט המקור</string>
     <string name="import_format_auto">זיהוי אוטומטי של הפורמט</string>
@@ -132,7 +132,7 @@
     <string name="import_error_empty">הקובץ שנבחר ריק.</string>
     <string name="import_error_encrypted_unsupported">אי אפשר לייבא כאן קובצי JSON מוצפנים של Bitwarden. אפשר לייצא קובץ JSON ללא הצפנה או לפתוח קובץ כספת מסוג ⁦.claviger⁩.</string>
     <string name="import_error_no_items">בקובץ שנבחר לא נמצאו פריטי כספת שניתן לייבא.</string>
-    <string name="import_error_unsupported">לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).</string>
+    <string name="import_error_unsupported">לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩, ⁦.1pif⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).</string>
     <string name="vault_empty_no_items">אין פריטים</string>
     <string name="vault_new_item">פריט חדש</string>
     <string name="trash_empty_title">לרוקן את הפח?</string>
@@ -272,4 +272,13 @@
     <string name="update_error_title">העדכון נכשל</string>
     <string name="update_error_generic">לא ניתן לבדוק או לאמת את העדכון.</string>
     <string name="update_retry">נסה שוב</string>
+    <string name="bulk_selected_count_fmt">%1$d נבחרו</string>
+    <string name="bulk_select_all">בחר הכול</string>
+    <string name="bulk_clear_selection">נקה בחירה</string>
+    <string name="bulk_move_to_folder">העבר לתיקייה</string>
+    <string name="bulk_remove_from_folder">הסר מתיקייה</string>
+    <string name="bulk_moved_result_fmt">%1$d פריטים הועברו</string>
+    <string name="bulk_moved_partial_fmt">%1$d פריטים הועברו (%2$d דולגו, %3$d נכשלו)</string>
+    <string name="bulk_cross_vault_blocked">יש לבחור פריטים מכספת אחת כדי להעביר אותם לתיקייה.</string>
+    <string name="bulk_no_folders">אין עדיין תיקיות. יש ליצור תיקייה תחילה.</string>
 </resources>

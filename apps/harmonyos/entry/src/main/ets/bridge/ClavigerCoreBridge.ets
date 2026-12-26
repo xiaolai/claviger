@@ -118,6 +118,21 @@ export interface PasskeyAssertResponse {
   signature: string;
 }
 
+export interface BulkMoveFailure {
+  id: string;
+  code: string;
+}
+
+export interface BulkMoveResult {
+  ok: boolean;
+  moved_count: number;
+  skipped_count: number;
+  failed_count: number;
+  moved_ids: string[];
+  skipped_ids: string[];
+  failed: BulkMoveFailure[];
+}
+
 export interface ClavigerNativeModule {
   createLocalVault?(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
   unlockLocalVault(vaultPath: string, masterPassword: string, keyfilePath?: string): string;
@@ -138,6 +153,7 @@ export interface ClavigerNativeModule {
   createFolder?(name: string): string;
   renameFolder?(id: string, name: string): string;
   deleteFolder?(id: string): boolean;
+  bulkMoveFolder?(idsJson: string, folderId: string | null, repromptVerified: boolean): string;
   exportVaultEncrypted?(exportPassword: string): string;
   exportVaultJson?(): string;
   generateTotp(totpUriOrSecret: string, epochSeconds: number): string;
@@ -640,6 +656,88 @@ class ClavigerCoreBridgeImpl {
     return this.memoryFolders.length < before;
   }
 
+  public bulkMoveFolder(
+    ids: string[],
+    folderId: string | null,
+    repromptVerified: boolean = false
+  ): BulkMoveResult {
+    if (!this.session.unlocked) {
+      throw new Error('Vault is locked.');
+    }
+    const normalizedFolder = folderId !== null && folderId.trim().length > 0
+      ? folderId.trim()
+      : null;
+    if (this.nativeModule !== null) {
+      if (typeof this.nativeModule.bulkMoveFolder !== 'function') {
+        throw new Error('Native vault core (libclaviger_ohos_napi.so) bulkMoveFolder is not loaded.');
+      }
+      const raw = this.nativeModule.bulkMoveFolder(
+        JSON.stringify(ids),
+        normalizedFolder,
+        repromptVerified
+      );
+      return JSON.parse(raw) as BulkMoveResult;
+    }
+    this.assertDemoFallbackAllowed();
+    if (normalizedFolder !== null) {
+      const folderExists = this.memoryFolders.some((f: VaultFolder) => f.id === normalizedFolder);
+      if (!folderExists) {
+        throw new Error('folder not found');
+      }
+    }
+    const seen = new Set<string>();
+    const movedIds: string[] = [];
+    const skippedIds: string[] = [];
+    const failed: BulkMoveFailure[] = [];
+    const now = new Date().toISOString();
+    for (let i = 0; i < ids.length; i++) {
+      const id = (ids[i] || '').trim();
+      if (seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+      if (id.length === 0) {
+        skippedIds.push(ids[i] || '');
+        continue;
+      }
+      const target = this.memoryCiphers.find((item: CipherItem) => item.id === id);
+      if (!target) {
+        skippedIds.push(id);
+        continue;
+      }
+      const isInactive =
+        (target.deletedDate !== undefined && target.deletedDate.trim().length > 0) ||
+        (target.archivedDate !== undefined && target.archivedDate.trim().length > 0);
+      if (isInactive) {
+        skippedIds.push(id);
+        continue;
+      }
+      const currentFolder = target.folderId && target.folderId.trim().length > 0
+        ? target.folderId.trim()
+        : null;
+      if (currentFolder === normalizedFolder) {
+        skippedIds.push(id);
+        continue;
+      }
+      if (target.reprompt === true && !repromptVerified) {
+        failed.push({ id: id, code: 'reprompt_required' });
+        continue;
+      }
+      target.folderId = normalizedFolder !== null ? normalizedFolder : undefined;
+      target.updatedAt = now;
+      movedIds.push(id);
+    }
+    return {
+      ok: failed.length === 0,
+      moved_count: movedIds.length,
+      skipped_count: skippedIds.length,
+      failed_count: failed.length,
+      moved_ids: movedIds,
+      skipped_ids: skippedIds,
+      failed: failed
+    };
+  }
+
   public exportVaultEncrypted(exportPassword: string): string {
     if (!this.session.unlocked) {
       throw new Error('Vault is locked.');
@@ -953,6 +1051,14 @@ export function renameFolder(id: string, name: string): VaultFolder {
 
 export function deleteFolder(id: string): boolean {
   return clavigerCore.deleteFolder(id);
+}
+
+export function bulkMoveFolder(
+  ids: string[],
+  folderId: string | null,
+  repromptVerified: boolean = false
+): BulkMoveResult {
+  return clavigerCore.bulkMoveFolder(ids, folderId, repromptVerified);
 }
 
 export function exportVaultEncrypted(exportPassword: string): string {

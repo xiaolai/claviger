@@ -130,7 +130,7 @@
   "vault.import": "保管庫データをインポート",
   "vault.emptyNoItems": "項目なし",
   "import.title": "保管庫データをインポート",
-  "import.subtitleSupported": "1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。",
+  "import.subtitleSupported": "1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。",
   "import.previewTitle": "インポートプレビュー",
   "import.formatSource": "インポート元形式",
   "import.formatAuto": "形式を自動検出",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "選択されたファイルは空です。",
   "import.errorEncryptedUnsupported": "暗号化されたBitwarden JSONエクスポートには対応していません。非暗号化JSONをエクスポートするか、.clavigerファイルを開いてください。",
   "import.errorNoItems": "選択されたファイルにインポート可能な項目が見つかりませんでした。",
-  "import.errorUnsupported": "インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。",
+  "import.errorUnsupported": "インポート形式を認識できませんでした。1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。",
   "security.revealOnHover": "ホバー時にパスワードを表示",
   "item.cueClickToCopy": "クリックしてコピー",
   "item.cueVerifyToCopy": "クリックして認証・コピー",
@@ -160,5 +160,14 @@
   "item.contextReveal": "表示",
   "item.contextHide": "隠す",
   "item.contextLargeType": "大きな文字で表示",
-  "item.contextOpenUrl": "URLを開く"
+  "item.contextOpenUrl": "URLを開く",
+  "bulk.selectedCount": "{count}件を選択中",
+  "bulk.selectAll": "すべて選択",
+  "bulk.clearSelection": "選択を解除",
+  "bulk.moveToFolder": "フォルダへ移動",
+  "bulk.removeFromFolder": "フォルダから外す",
+  "bulk.movedResult": "{moved}件を移動しました",
+  "bulk.movedPartial": "{moved}件を移動しました（{skipped}件スキップ、{failed}件失敗）",
+  "bulk.crossVaultBlocked": "フォルダへ移動するには、1つの保管庫内の項目を選択してください。",
+  "bulk.noFolders": "フォルダがまだありません。先にフォルダを作成してください。"
 }

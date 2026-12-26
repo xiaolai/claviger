@@ -21,6 +21,9 @@
             <NavigationViewItem x:Name="NavFavorites" Content="Favorites" Tag="favorites" AutomationProperties.AutomationId="nav-favorites">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE734;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
+            <NavigationViewItem x:Name="NavUnfiled" Content="Unfiled" Tag="unfiled" AutomationProperties.AutomationId="nav-unfiled">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE8B7;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
             <NavigationViewItemSeparator />
             <NavigationViewItem x:Name="NavLogins" Content="Logins" Tag="type:1" AutomationProperties.AutomationId="nav-logins">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE8D7;" /></NavigationViewItem.Icon>
@@ -37,6 +40,8 @@
             <NavigationViewItem x:Name="NavSsh" Content="SSH Keys" Tag="type:5" AutomationProperties.AutomationId="nav-ssh">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE756;" /></NavigationViewItem.Icon>
             </NavigationViewItem>
+            <NavigationViewItemSeparator x:Name="NavFoldersSeparator" Visibility="Collapsed" />
+            <NavigationViewItemHeader x:Name="NavFoldersHeader" Content="Folders" Visibility="Collapsed" />
             <NavigationViewItemSeparator />
             <NavigationViewItem x:Name="NavGenerator" Content="Generator" Tag="route:generator" AccessKey="G" AutomationProperties.AutomationId="generator-button">
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE8D4;" /></NavigationViewItem.Icon>
@@ -63,16 +68,25 @@
             <Grid x:Name="VaultSplitGrid" ColumnDefinitions="340,*">
                 <Grid x:Name="ListPane"
                       Grid.Column="0"
-                      RowDefinitions="Auto,*"
+                      RowDefinitions="Auto,Auto,*"
                       Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                       BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                       BorderThickness="0,0,1,0">
-                    <Grid Grid.Row="0" Padding="14,12" ColumnDefinitions="*,Auto">
+                    <Grid Grid.Row="0" Padding="14,12" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                         <TextBlock x:Name="CountHeaderText"
                                    Text="All Items"
                                    Style="{StaticResource BodyStrongTextBlockStyle}"
                                    VerticalAlignment="Center" />
                         <Button Grid.Column="1"
+                                x:Name="ListImportButton"
+                                Visibility="Collapsed"
+                                Click="ImportButton_Click"
+                                AutomationProperties.AutomationId="vault-import-button"
+                                AutomationProperties.Name="Import Vault Data"
+                                ToolTipService.ToolTip="Import Vault Data">
+                            <FontIcon Glyph="&#xE8B5;" FontSize="14" />
+                        </Button>
+                        <Button Grid.Column="2"
                                 x:Name="ListSyncButton"
                                 Click="SyncButton_Click"
                                 AutomationProperties.AutomationId="vault-sync-button"
@@ -82,14 +96,84 @@
                         </Button>
                     </Grid>
 
+                    <Border x:Name="BulkActionBar"
+                            Grid.Row="1"
+                            Visibility="Collapsed"
+                            Margin="8,0,8,6"
+                            Padding="10,8"
+                            CornerRadius="8"
+                            Background="{ThemeResource LayerFillColorAltBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            AutomationProperties.AutomationId="bulk-action-bar">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                <TextBlock x:Name="BulkCountText"
+                                           Text="0 selected"
+                                           Style="{StaticResource CaptionTextBlockStyle}"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.AutomationId="bulk-selected-count" />
+                                <Button Grid.Column="1"
+                                        x:Name="BulkSelectAllButton"
+                                        Content="Select All"
+                                        Padding="8,4"
+                                        Click="BulkSelectAll_Click"
+                                        AutomationProperties.AutomationId="bulk-select-all-button"
+                                        AutomationProperties.Name="Select All" />
+                                <Button Grid.Column="2"
+                                        x:Name="BulkClearButton"
+                                        Content="Clear Selection"
+                                        Padding="8,4"
+                                        Click="BulkClear_Click"
+                                        AutomationProperties.AutomationId="bulk-clear-button"
+                                        AutomationProperties.Name="Clear Selection" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="BulkMoveButton"
+                                        Content="Move to Folder"
+                                        Padding="10,5"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        AutomationProperties.AutomationId="bulk-move-button"
+                                        AutomationProperties.Name="Move to Folder">
+                                    <Button.Flyout>
+                                        <MenuFlyout x:Name="BulkMoveFlyout" Opening="BulkMoveFlyout_Opening" />
+                                    </Button.Flyout>
+                                </Button>
+                                <Button x:Name="BulkRemoveButton"
+                                        Content="Remove from Folder"
+                                        Padding="10,5"
+                                        Click="BulkRemoveFolder_Click"
+                                        AutomationProperties.AutomationId="bulk-remove-button"
+                                        AutomationProperties.Name="Remove from Folder" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <ListView x:Name="VaultListView"
-                              Grid.Row="1"
+                              Grid.Row="2"
                               Padding="6,0,6,12"
-                              SelectionMode="Single"
+                              SelectionMode="Extended"
+                              CanDragItems="True"
                               IsItemClickEnabled="True"
+                              DragItemsStarting="VaultListView_DragItemsStarting"
                               ItemClick="VaultListView_ItemClick"
                               SelectionChanged="VaultListView_SelectionChanged"
                               AutomationProperties.AutomationId="vault-items-list">
+                        <ListView.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="A" Modifiers="Control" Invoked="SelectAllAccel_Invoked" />
+                            <KeyboardAccelerator Key="Escape" Invoked="ClearSelectionAccel_Invoked" />
+                        </ListView.KeyboardAccelerators>
+                        <ListView.ContextFlyout>
+                            <MenuFlyout x:Name="RowContextFlyout" Opening="RowContextFlyout_Opening">
+                                <MenuFlyoutSubItem x:Name="CtxMoveToFolderItem"
+                                                   Text="Move to Folder"
+                                                   AutomationProperties.AutomationId="ctx-move-to-folder" />
+                                <MenuFlyoutItem x:Name="CtxRemoveFromFolderItem"
+                                                Text="Remove from Folder"
+                                                Click="BulkRemoveFolder_Click"
+                                                AutomationProperties.AutomationId="ctx-remove-from-folder" />
+                            </MenuFlyout>
+                        </ListView.ContextFlyout>
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -97,7 +181,10 @@
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="8,10">
+                                <Grid ColumnDefinitions="Auto,*,Auto"
+                                      ColumnSpacing="12"
+                                      Padding="8,10"
+                                      RightTapped="VaultListItem_RightTapped">
                                     <Border Grid.Column="0"
                                             Width="34"
                                             Height="34"
@@ -132,7 +219,7 @@
                     </ListView>
 
                     <StackPanel x:Name="EmptyStatePanel"
-                                Grid.Row="1"
+                                Grid.Row="2"
                                 Visibility="Collapsed"
                                 VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
@@ -141,14 +228,20 @@
                         <FontIcon Glyph="&#xE72E;" FontSize="32" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                         <TextBlock x:Name="EmptyTitleText" Text="No items yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
                         <TextBlock x:Name="EmptySubtitleText"
-                                   Text="Add a login or import from 1Password, Bitwarden, or CSV."
+                                   Text="Add a login or import from 1Password (.1pux, .1pif), Bitwarden, or CSV."
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    TextAlignment="Center" />
+                        <Button x:Name="EmptyImportButton"
+                                Content="Import Vault Data"
+                                Visibility="Collapsed"
+                                Style="{StaticResource AccentButtonStyle}"
+                                HorizontalAlignment="Center"
+                                Click="ImportButton_Click"
+                                AutomationProperties.AutomationId="vault-empty-import-button" />
                         <Button x:Name="EmptyCtaButton"
                                 Content="Open Generator"
-                                Style="{StaticResource AccentButtonStyle}"
                                 HorizontalAlignment="Center"
                                 Click="EmptyCta_Click"
                                 AutomationProperties.AutomationId="vault-empty-cta" />

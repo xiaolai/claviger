@@ -130,7 +130,7 @@
   "vault.import": "Importeer kluisgegevens",
   "vault.emptyNoItems": "Geen items",
   "import.title": "Importeer kluisgegevens",
-  "import.subtitleSupported": "Ondersteunt 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV).",
+  "import.subtitleSupported": "Ondersteunt 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV).",
   "import.previewTitle": "Voorvertoning van import",
   "import.formatSource": "Bestandsstructuur van bron",
   "import.formatAuto": "Structuur automatisch herkennen",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "Het geselecteerde bestand is leeg.",
   "import.errorEncryptedUnsupported": "Versleutelde JSON-exports van Bitwarden worden hier niet ondersteund. Exporteer een onversleuteld JSON-bestand of open een .claviger-kluisbestand.",
   "import.errorNoItems": "Het geselecteerde bestand bevat geen kluisitems die kunnen worden geïmporteerd.",
-  "import.errorUnsupported": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV).",
+  "import.errorUnsupported": "Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV).",
   "security.revealOnHover": "Wachtwoorden tonen bij aanwijzen",
   "item.cueClickToCopy": "Klik om te kopiëren",
   "item.cueVerifyToCopy": "Klik om te verifiëren en kopiëren",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Tonen",
   "item.contextHide": "Verbergen",
   "item.contextLargeType": "In grote letters tonen",
-  "item.contextOpenUrl": "URL openen"
+  "item.contextOpenUrl": "URL openen",
+  "bulk.selectedCount": "{count} geselecteerd",
+  "bulk.selectAll": "Alles selecteren",
+  "bulk.clearSelection": "Selectie wissen",
+  "bulk.moveToFolder": "Verplaatsen naar map",
+  "bulk.removeFromFolder": "Verwijderen uit map",
+  "bulk.movedResult": "{moved} items verplaatst",
+  "bulk.movedPartial": "{moved} items verplaatst ({skipped} overgeslagen, {failed} mislukt)",
+  "bulk.crossVaultBlocked": "Selecteer items uit één kluis om ze naar een map te verplaatsen.",
+  "bulk.noFolders": "Nog geen mappen. Maak eerst een map aan."
 }

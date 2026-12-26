@@ -21,6 +21,7 @@ public sealed partial class SettingsPage : UserControl
     {
         _store = store;
         _store.LocaleChanged += ApplyLocalization;
+        _store.PropertyChanged += Store_PropertyChanged;
         _loading = true;
         try
         {
@@ -84,6 +85,16 @@ public sealed partial class SettingsPage : UserControl
         QuickAccessCard.Description = Localizer.Get("settings_quickaccess_desc", "Compact Acrylic lookup window with instant copy and Esc dismiss.");
         SshCard.Header = Localizer.Get("settings_ssh_header", "SSH agent");
         SshCard.Description = Localizer.Get("settings_ssh_desc", "Serve Ed25519 SSH keys from the unlocked vault.");
+        DataHeader.Text = Localizer.Get("import_title", "Import Vault Data");
+        ImportVaultCard.Header = Localizer.Get("import_vault", "Import Vault Data");
+        ImportVaultCard.Description = Localizer.Get(
+            "import_subtitle_supported",
+            "Supports 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.");
+        ImportVaultButton.Content = Localizer.Get("import_vault", "Import Vault Data");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ImportVaultButton, Localizer.Get("import_vault", "Import Vault Data"));
+        bool canImport = _store?.CanImport ?? false;
+        ImportVaultCard.IsEnabled = canImport;
+        ImportVaultButton.IsEnabled = canImport;
     }
 
     /// <summary>
@@ -167,5 +178,20 @@ public sealed partial class SettingsPage : UserControl
     {
         if (_loading || _store is null) return;
         await _store.UpdateSettingsAsync(new JsonObject { ["ssh_agent_enabled"] = SshSwitch.IsOn });
+    }
+
+    private void Store_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ClavigerVaultStore.CanImport) or nameof(ClavigerVaultStore.IsLocked))
+        {
+            bool canImport = _store?.CanImport ?? false;
+            ImportVaultCard.IsEnabled = canImport;
+            ImportVaultButton.IsEnabled = canImport;
+        }
+    }
+
+    private async void ImportVaultButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ImportFlowHelper.RunAsync(XamlRoot, _store);
     }
 }

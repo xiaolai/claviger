@@ -106,7 +106,7 @@
         <item quantity="other">PIN ไม่ถูกต้อง (เหลืออีก %1$d ครั้ง)</item>
     </plurals>
     <string name="import_title">นำเข้าข้อมูลตู้นิรภัย</string>
-    <string name="import_subtitle_supported">รองรับไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple</string>
+    <string name="import_subtitle_supported">รองรับไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden และไฟล์ CSV จาก Chrome, Edge, Brave และแอปรหัสผ่านของ Apple</string>
     <string name="import_preview_title">ตัวอย่างการนำเข้า</string>
     <string name="import_format_source">รูปแบบต้นทาง</string>
     <string name="import_format_auto">ตรวจหารูปแบบอัตโนมัติ</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">ไฟล์ที่เลือกไม่มีข้อมูล</string>
     <string name="import_error_encrypted_unsupported">ไม่รองรับการนำเข้าไฟล์ JSON แบบเข้ารหัสจาก Bitwarden ให้ส่งออกเป็น JSON ที่ไม่ได้เข้ารหัส หรือเปิดไฟล์ตู้นิรภัย .claviger แทน</string>
     <string name="import_error_no_items">ไม่พบรายการที่นำเข้าตู้นิรภัยได้ในไฟล์ที่เลือก</string>
-    <string name="import_error_unsupported">ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple</string>
+    <string name="import_error_unsupported">ไม่รู้จักรูปแบบไฟล์นำเข้า ให้เลือกไฟล์จาก 1Password (.1pux, .1pif), ไฟล์ JSON หรือ CSV จาก Bitwarden หรือไฟล์ CSV จาก Chrome, Edge, Brave หรือแอปรหัสผ่านของ Apple</string>
     <string name="vault_empty_no_items">ไม่มีรายการ</string>
     <string name="vault_new_item">รายการใหม่</string>
     <string name="trash_empty_title">ล้างถังขยะหรือไม่?</string>
@@ -262,4 +262,13 @@
     <string name="update_error_title">อัปเดตล้มเหลว</string>
     <string name="update_error_generic">ไม่สามารถตรวจสอบหรือยืนยันการอัปเดตได้</string>
     <string name="update_retry">ลองอีกครั้ง</string>
+    <string name="bulk_selected_count_fmt">เลือกแล้ว %1$d รายการ</string>
+    <string name="bulk_select_all">เลือกทั้งหมด</string>
+    <string name="bulk_clear_selection">ล้างการเลือก</string>
+    <string name="bulk_move_to_folder">ย้ายไปยังโฟลเดอร์</string>
+    <string name="bulk_remove_from_folder">นำออกจากโฟลเดอร์</string>
+    <string name="bulk_moved_result_fmt">ย้ายแล้ว %1$d รายการ</string>
+    <string name="bulk_moved_partial_fmt">ย้ายแล้ว %1$d รายการ (ข้าม %2$d, ล้มเหลว %3$d)</string>
+    <string name="bulk_cross_vault_blocked">เลือกรายการจากตู้นิรภัยเดียวเพื่อย้ายไปยังโฟลเดอร์</string>
+    <string name="bulk_no_folders">ยังไม่มีโฟลเดอร์ สร้างโฟลเดอร์ก่อน</string>
 </resources>

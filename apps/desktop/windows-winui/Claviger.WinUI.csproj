@@ -16,6 +16,7 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <EnableMsixTooling>true</EnableMsixTooling>
     <EnableDefaultPriItems>false</EnableDefaultPriItems>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**</DefaultItemExcludes>
     <WindowsPackageType Condition="'$(WindowsPackageType)' == ''">None</WindowsPackageType>
     <WindowsAppSDKSelfContained Condition="'$(WindowsAppSDKSelfContained)' == ''">false</WindowsAppSDKSelfContained>
     <WasdkVersion Condition="'$(WasdkVersion)' == ''">2.7.2</WasdkVersion>

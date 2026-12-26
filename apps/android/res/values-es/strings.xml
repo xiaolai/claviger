@@ -106,7 +106,7 @@
         <item quantity="other">PIN incorrecto (quedan %1$d intentos)</item>
     </plurals>
     <string name="import_title">Importar datos de bóveda</string>
-    <string name="import_subtitle_supported">Compatible con 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV.</string>
+    <string name="import_subtitle_supported">Compatible con 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV y Contraseñas de Apple CSV.</string>
     <string name="import_preview_title">Vista previa de importación</string>
     <string name="import_format_source">Formato de origen</string>
     <string name="import_format_auto">Detectar formato automáticamente</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">El archivo seleccionado está vacío.</string>
     <string name="import_error_encrypted_unsupported">Aquí no se admiten exportaciones JSON cifradas de Bitwarden. Exporta un JSON sin cifrar o abre un archivo .claviger.</string>
     <string name="import_error_no_items">No se encontraron elementos importables en el archivo seleccionado.</string>
-    <string name="import_error_unsupported">No se pudo reconocer el formato. Elige 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV.</string>
+    <string name="import_error_unsupported">No se pudo reconocer el formato. Elige 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV o Contraseñas de Apple CSV.</string>
     <string name="vault_empty_no_items">Sin elementos</string>
     <string name="vault_new_item">Nuevo elemento</string>
     <string name="trash_empty_title">¿Vaciar la papelera?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">Error al actualizar</string>
     <string name="update_error_generic">No se pudo comprobar ni verificar la actualización.</string>
     <string name="update_retry">Reintentar</string>
+    <string name="bulk_selected_count_fmt">%1$d seleccionados</string>
+    <string name="bulk_select_all">Seleccionar todo</string>
+    <string name="bulk_clear_selection">Borrar selección</string>
+    <string name="bulk_move_to_folder">Mover a carpeta</string>
+    <string name="bulk_remove_from_folder">Quitar de la carpeta</string>
+    <string name="bulk_moved_result_fmt">%1$d elementos movidos</string>
+    <string name="bulk_moved_partial_fmt">%1$d elementos movidos (%2$d omitidos, %3$d fallidos)</string>
+    <string name="bulk_cross_vault_blocked">Selecciona elementos de una sola bóveda para moverlos a una carpeta.</string>
+    <string name="bulk_no_folders">Aún no hay carpetas. Crea una carpeta primero.</string>
 </resources>

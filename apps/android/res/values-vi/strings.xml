@@ -106,7 +106,7 @@
         <item quantity="other">Sai mã PIN (còn %1$d lần thử)</item>
     </plurals>
     <string name="import_title">Nhập dữ liệu vào kho</string>
-    <string name="import_subtitle_supported">Hỗ trợ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV).</string>
+    <string name="import_subtitle_supported">Hỗ trợ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) và ứng dụng Mật khẩu của Apple (CSV).</string>
     <string name="import_preview_title">Xem trước dữ liệu nhập</string>
     <string name="import_format_source">Định dạng nguồn</string>
     <string name="import_format_auto">Tự động nhận dạng định dạng</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">Tệp đã chọn không có nội dung.</string>
     <string name="import_error_encrypted_unsupported">Tính năng nhập này không hỗ trợ tệp JSON mã hóa của Bitwarden. Hãy xuất tệp JSON không mã hóa hoặc mở tệp kho .claviger.</string>
     <string name="import_error_no_items">Không tìm thấy mục nào có thể nhập vào kho trong tệp đã chọn.</string>
-    <string name="import_error_unsupported">Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).</string>
+    <string name="import_error_unsupported">Không nhận dạng được định dạng tệp. Hãy chọn tệp đã xuất từ 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) hoặc ứng dụng Mật khẩu của Apple (CSV).</string>
     <string name="vault_empty_no_items">Không có mục nào</string>
     <string name="vault_new_item">Mục mới</string>
     <string name="trash_empty_title">Dọn sạch Thùng rác?</string>
@@ -262,4 +262,13 @@
     <string name="update_error_title">Cập nhật thất bại</string>
     <string name="update_error_generic">Không thể kiểm tra hoặc xác minh bản cập nhật.</string>
     <string name="update_retry">Thử lại</string>
+    <string name="bulk_selected_count_fmt">Đã chọn %1$d</string>
+    <string name="bulk_select_all">Chọn tất cả</string>
+    <string name="bulk_clear_selection">Bỏ chọn</string>
+    <string name="bulk_move_to_folder">Di chuyển vào thư mục</string>
+    <string name="bulk_remove_from_folder">Xóa khỏi thư mục</string>
+    <string name="bulk_moved_result_fmt">Đã di chuyển %1$d mục</string>
+    <string name="bulk_moved_partial_fmt">Đã di chuyển %1$d mục (%2$d bỏ qua, %3$d thất bại)</string>
+    <string name="bulk_cross_vault_blocked">Chọn các mục từ một kho duy nhất để di chuyển vào thư mục.</string>
+    <string name="bulk_no_folders">Chưa có thư mục nào. Hãy tạo thư mục trước.</string>
 </resources>

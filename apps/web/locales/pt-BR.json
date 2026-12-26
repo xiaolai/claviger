@@ -130,7 +130,7 @@
   "vault.import": "Importar dados para o cofre",
   "vault.emptyNoItems": "Nenhum item",
   "import.title": "Importar dados para o cofre",
-  "import.subtitleSupported": "Formatos compatíveis: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge e Brave (CSV) e Senhas da Apple (CSV).",
+  "import.subtitleSupported": "Formatos compatíveis: 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge e Brave (CSV) e Senhas da Apple (CSV).",
   "import.previewTitle": "Prévia da importação",
   "import.formatSource": "Formato de origem",
   "import.formatAuto": "Detectar formato automaticamente",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "O arquivo selecionado está vazio.",
   "import.errorEncryptedUnsupported": "A importação não aceita arquivos JSON criptografados do Bitwarden. Exporte um JSON sem criptografia ou abra um arquivo de cofre .claviger.",
   "import.errorNoItems": "O arquivo selecionado não contém itens que possam ser importados para o cofre.",
-  "import.errorUnsupported": "Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV).",
+  "import.errorUnsupported": "Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux, .1pif), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV).",
   "security.revealOnHover": "Revelar senhas ao passar o mouse",
   "item.cueClickToCopy": "Clique para copiar",
   "item.cueVerifyToCopy": "Clique para verificar e copiar",
@@ -160,5 +160,14 @@
   "item.contextReveal": "Revelar",
   "item.contextHide": "Ocultar",
   "item.contextLargeType": "Mostrar em letras grandes",
-  "item.contextOpenUrl": "Abrir URL"
+  "item.contextOpenUrl": "Abrir URL",
+  "bulk.selectedCount": "{count} selecionados",
+  "bulk.selectAll": "Selecionar tudo",
+  "bulk.clearSelection": "Limpar seleção",
+  "bulk.moveToFolder": "Mover para pasta",
+  "bulk.removeFromFolder": "Remover da pasta",
+  "bulk.movedResult": "{moved} itens movidos",
+  "bulk.movedPartial": "{moved} itens movidos ({skipped} ignorados, {failed} falhas)",
+  "bulk.crossVaultBlocked": "Selecione itens de um único cofre para movê-los para uma pasta.",
+  "bulk.noFolders": "Ainda não há pastas. Crie uma pasta primeiro."
 }

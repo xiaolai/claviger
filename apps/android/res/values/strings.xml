@@ -106,7 +106,7 @@
         <item quantity="other">Incorrect PIN (%1$d attempts left)</item>
     </plurals>
     <string name="import_title">Import Vault Data</string>
-    <string name="import_subtitle_supported">Supports 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.</string>
+    <string name="import_subtitle_supported">Supports 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, and Apple Passwords CSV.</string>
     <string name="import_preview_title">Import Preview</string>
     <string name="import_format_source">Source Format</string>
     <string name="import_format_auto">Auto-Detect Format</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">The selected file is empty.</string>
     <string name="import_error_encrypted_unsupported">Encrypted Bitwarden JSON exports are not supported here. Export an unencrypted JSON or open a .claviger vault file instead.</string>
     <string name="import_error_no_items">No importable vault items were found in the selected file.</string>
-    <string name="import_error_unsupported">Could not recognize the import format. Choose 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.</string>
+    <string name="import_error_unsupported">Could not recognize the import format. Choose 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV, or Apple Passwords CSV.</string>
     <string name="vault_empty_no_items">No Items</string>
     <string name="vault_new_item">New Item</string>
     <string name="trash_empty_title">Empty Trash?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">Update Failed</string>
     <string name="update_error_generic">Unable to check for or verify the update.</string>
     <string name="update_retry">Retry</string>
+    <string name="bulk_selected_count_fmt">%1$d selected</string>
+    <string name="bulk_select_all">Select All</string>
+    <string name="bulk_clear_selection">Clear Selection</string>
+    <string name="bulk_move_to_folder">Move to Folder</string>
+    <string name="bulk_remove_from_folder">Remove from Folder</string>
+    <string name="bulk_moved_result_fmt">Moved %1$d items</string>
+    <string name="bulk_moved_partial_fmt">Moved %1$d items (%2$d skipped, %3$d failed)</string>
+    <string name="bulk_cross_vault_blocked">Select items from a single vault to move them to a folder.</string>
+    <string name="bulk_no_folders">No folders yet. Create a folder first.</string>
 </resources>

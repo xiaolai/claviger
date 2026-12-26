@@ -130,7 +130,7 @@
   "vault.import": "ייבוא נתונים לכספת",
   "vault.emptyNoItems": "אין פריטים",
   "import.title": "ייבוא נתונים לכספת",
-  "import.subtitleSupported": "ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV).",
+  "import.subtitleSupported": "ניתן לייבא קובצי ייצוא מ־1Password (⁦.1pux⁩, ⁦.1pif⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge ומ־Brave (CSV), ומהיישום ״סיסמאות״ של Apple (CSV).",
   "import.previewTitle": "תצוגה מקדימה של הייבוא",
   "import.formatSource": "פורמט המקור",
   "import.formatAuto": "זיהוי אוטומטי של הפורמט",
@@ -152,7 +152,7 @@
   "import.errorEmpty": "הקובץ שנבחר ריק.",
   "import.errorEncryptedUnsupported": "אי אפשר לייבא כאן קובצי JSON מוצפנים של Bitwarden. אפשר לייצא קובץ JSON ללא הצפנה או לפתוח קובץ כספת מסוג ⁦.claviger⁩.",
   "import.errorNoItems": "בקובץ שנבחר לא נמצאו פריטי כספת שניתן לייבא.",
-  "import.errorUnsupported": "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).",
+  "import.errorUnsupported": "לא ניתן לזהות את פורמט הקובץ. יש לבחור קובץ ייצוא מ־1Password (⁦.1pux⁩, ⁦.1pif⁩), מ־Bitwarden (JSON או CSV), מ־Chrome, מ־Edge או מ־Brave (CSV), או מהיישום ״סיסמאות״ של Apple (CSV).",
   "security.revealOnHover": "הצג סיסמאות בריחוף עכבר",
   "item.cueClickToCopy": "לחץ להעתקה",
   "item.cueVerifyToCopy": "לחץ לאימות והעתקה",
@@ -160,5 +160,14 @@
   "item.contextReveal": "הצג",
   "item.contextHide": "הסתר",
   "item.contextLargeType": "הצג בכתב גדול",
-  "item.contextOpenUrl": "פתח כתובת"
+  "item.contextOpenUrl": "פתח כתובת",
+  "bulk.selectedCount": "{count} נבחרו",
+  "bulk.selectAll": "בחר הכול",
+  "bulk.clearSelection": "נקה בחירה",
+  "bulk.moveToFolder": "העבר לתיקייה",
+  "bulk.removeFromFolder": "הסר מתיקייה",
+  "bulk.movedResult": "{moved} פריטים הועברו",
+  "bulk.movedPartial": "{moved} פריטים הועברו ({skipped} דולגו, {failed} נכשלו)",
+  "bulk.crossVaultBlocked": "יש לבחור פריטים מכספת אחת כדי להעביר אותם לתיקייה.",
+  "bulk.noFolders": "אין עדיין תיקיות. יש ליצור תיקייה תחילה."
 }

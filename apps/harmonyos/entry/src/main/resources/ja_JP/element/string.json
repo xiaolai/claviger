@@ -198,7 +198,7 @@
     },
     {
       "name": "import_subtitle_supported",
-      "value": "1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。"
+      "value": "1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、AppleパスワードCSVに対応しています。"
     },
     {
       "name": "import_preview_title",
@@ -266,7 +266,7 @@
     },
     {
       "name": "import_error_unsupported",
-      "value": "インポート形式を認識できませんでした。1Password (.1pux)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。"
+      "value": "インポート形式を認識できませんでした。1Password (.1pux, .1pif)、Bitwarden JSON/CSV、Chrome/Edge/Brave CSV、またはAppleパスワードCSVを選択してください。"
     },
     {
       "name": "vault_empty_no_items",
@@ -611,6 +611,46 @@
     {
       "name": "vault_select_item",
       "value": "項目を選択"
+    },
+    {
+      "name": "import_warnings_count_fmt",
+      "value": "警告 (%d)"
+    },
+    {
+      "name": "bulk_clear_selection",
+      "value": "選択を解除"
+    },
+    {
+      "name": "bulk_cross_vault_blocked",
+      "value": "フォルダへ移動するには、1つの保管庫内の項目を選択してください。"
+    },
+    {
+      "name": "bulk_move_to_folder",
+      "value": "フォルダへ移動"
+    },
+    {
+      "name": "bulk_moved_partial_fmt",
+      "value": "%d件を移動しました（%d件スキップ、%d件失敗）"
+    },
+    {
+      "name": "bulk_moved_result_fmt",
+      "value": "%d件を移動しました"
+    },
+    {
+      "name": "bulk_no_folders",
+      "value": "フォルダがまだありません。先にフォルダを作成してください。"
+    },
+    {
+      "name": "bulk_remove_from_folder",
+      "value": "フォルダから外す"
+    },
+    {
+      "name": "bulk_select_all",
+      "value": "すべて選択"
+    },
+    {
+      "name": "bulk_selected_count_fmt",
+      "value": "%d件を選択中"
     }
   ]
 }
