@@ -106,7 +106,7 @@
         <item quantity="other">PIN incorrect (%1$d tentatives restantes)</item>
     </plurals>
     <string name="import_title">Importer des données de coffre</string>
-    <string name="import_subtitle_supported">Prend en charge 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV.</string>
+    <string name="import_subtitle_supported">Prend en charge 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV et Apple Mots de passe CSV.</string>
     <string name="import_preview_title">Aperçu de l’importation</string>
     <string name="import_format_source">Format source</string>
     <string name="import_format_auto">Détection automatique</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">Le fichier sélectionné est vide.</string>
     <string name="import_error_encrypted_unsupported">Les exports Bitwarden JSON chiffrés ne sont pas pris en charge ici. Exportez en JSON non chiffré ou ouvrez un fichier .claviger.</string>
     <string name="import_error_no_items">Aucun élément importable trouvé dans le fichier sélectionné.</string>
-    <string name="import_error_unsupported">Format d’importation non reconnu. Choisissez 1Password (.1pux), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.</string>
+    <string name="import_error_unsupported">Format d’importation non reconnu. Choisissez 1Password (.1pux, .1pif), Bitwarden JSON/CSV, Chrome/Edge/Brave CSV ou Apple Mots de passe CSV.</string>
     <string name="vault_empty_no_items">Aucun élément</string>
     <string name="vault_new_item">Nouvel élément</string>
     <string name="trash_empty_title">Vider la corbeille ?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">Échec de la mise à jour</string>
     <string name="update_error_generic">Impossible de vérifier ou de valider la mise à jour.</string>
     <string name="update_retry">Réessayer</string>
+    <string name="bulk_selected_count_fmt">%1$d sélectionnés</string>
+    <string name="bulk_select_all">Tout sélectionner</string>
+    <string name="bulk_clear_selection">Effacer la sélection</string>
+    <string name="bulk_move_to_folder">Déplacer vers un dossier</string>
+    <string name="bulk_remove_from_folder">Retirer du dossier</string>
+    <string name="bulk_moved_result_fmt">%1$d éléments déplacés</string>
+    <string name="bulk_moved_partial_fmt">%1$d éléments déplacés (%2$d ignorés, %3$d échecs)</string>
+    <string name="bulk_cross_vault_blocked">Sélectionnez des éléments d’un seul coffre pour les déplacer vers un dossier.</string>
+    <string name="bulk_no_folders">Aucun dossier pour l’instant. Créez d’abord un dossier.</string>
 </resources>

@@ -106,7 +106,7 @@
         <item quantity="other">Onjuiste PIN (nog %1$d pogingen over)</item>
     </plurals>
     <string name="import_title">Importeer kluisgegevens</string>
-    <string name="import_subtitle_supported">Ondersteunt 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV).</string>
+    <string name="import_subtitle_supported">Ondersteunt 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge en Brave (CSV) en Apple Wachtwoorden (CSV).</string>
     <string name="import_preview_title">Voorvertoning van import</string>
     <string name="import_format_source">Bestandsstructuur van bron</string>
     <string name="import_format_auto">Structuur automatisch herkennen</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">Het geselecteerde bestand is leeg.</string>
     <string name="import_error_encrypted_unsupported">Versleutelde JSON-exports van Bitwarden worden hier niet ondersteund. Exporteer een onversleuteld JSON-bestand of open een .claviger-kluisbestand.</string>
     <string name="import_error_no_items">Het geselecteerde bestand bevat geen kluisitems die kunnen worden geïmporteerd.</string>
-    <string name="import_error_unsupported">Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV).</string>
+    <string name="import_error_unsupported">Kan de bestandsstructuur niet herkennen. Kies een exportbestand uit 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge of Brave (CSV) of Apple Wachtwoorden (CSV).</string>
     <string name="vault_empty_no_items">Geen items</string>
     <string name="vault_new_item">Nieuw item</string>
     <string name="trash_empty_title">Prullenmand legen?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">Update mislukt</string>
     <string name="update_error_generic">Kan de update niet controleren of verifiëren.</string>
     <string name="update_retry">Opnieuw proberen</string>
+    <string name="bulk_selected_count_fmt">%1$d geselecteerd</string>
+    <string name="bulk_select_all">Alles selecteren</string>
+    <string name="bulk_clear_selection">Selectie wissen</string>
+    <string name="bulk_move_to_folder">Verplaatsen naar map</string>
+    <string name="bulk_remove_from_folder">Verwijderen uit map</string>
+    <string name="bulk_moved_result_fmt">%1$d items verplaatst</string>
+    <string name="bulk_moved_partial_fmt">%1$d items verplaatst (%2$d overgeslagen, %3$d mislukt)</string>
+    <string name="bulk_cross_vault_blocked">Selecteer items uit één kluis om ze naar een map te verplaatsen.</string>
+    <string name="bulk_no_folders">Nog geen mappen. Maak eerst een map aan.</string>
 </resources>

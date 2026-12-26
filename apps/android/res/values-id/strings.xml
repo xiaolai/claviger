@@ -106,7 +106,7 @@
         <item quantity="other">PIN salah (%1$d percobaan tersisa)</item>
     </plurals>
     <string name="import_title">Impor Data Brankas</string>
-    <string name="import_subtitle_supported">Mendukung 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV).</string>
+    <string name="import_subtitle_supported">Mendukung 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), dan app Kata Sandi Apple (CSV).</string>
     <string name="import_preview_title">Pratinjau Impor</string>
     <string name="import_format_source">Format sumber</string>
     <string name="import_format_auto">Deteksi Format Otomatis</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">File yang dipilih kosong.</string>
     <string name="import_error_encrypted_unsupported">File ekspor JSON Bitwarden yang dienkripsi tidak didukung di sini. Ekspor file JSON tanpa enkripsi atau buka file brankas .claviger.</string>
     <string name="import_error_no_items">File yang dipilih tidak berisi item brankas yang dapat diimpor.</string>
-    <string name="import_error_unsupported">Format impor tidak dikenali. Pilih file dari 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).</string>
+    <string name="import_error_unsupported">Format impor tidak dikenali. Pilih file dari 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV), atau app Kata Sandi Apple (CSV).</string>
     <string name="vault_empty_no_items">Tidak Ada Item</string>
     <string name="vault_new_item">Item Baru</string>
     <string name="trash_empty_title">Kosongkan Tong Sampah?</string>
@@ -262,4 +262,13 @@
     <string name="update_error_title">Pembaruan Gagal</string>
     <string name="update_error_generic">Tidak dapat memeriksa atau memverifikasi pembaruan.</string>
     <string name="update_retry">Coba Lagi</string>
+    <string name="bulk_selected_count_fmt">%1$d dipilih</string>
+    <string name="bulk_select_all">Pilih Semua</string>
+    <string name="bulk_clear_selection">Hapus Pilihan</string>
+    <string name="bulk_move_to_folder">Pindahkan ke Folder</string>
+    <string name="bulk_remove_from_folder">Hapus dari Folder</string>
+    <string name="bulk_moved_result_fmt">%1$d item dipindahkan</string>
+    <string name="bulk_moved_partial_fmt">%1$d item dipindahkan (%2$d dilewati, %3$d gagal)</string>
+    <string name="bulk_cross_vault_blocked">Pilih item dari satu brankas saja untuk memindahkannya ke folder.</string>
+    <string name="bulk_no_folders">Belum ada folder. Buat folder terlebih dahulu.</string>
 </resources>

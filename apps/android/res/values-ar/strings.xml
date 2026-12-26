@@ -114,7 +114,7 @@
         <item quantity="other">رمز PIN غير صحيح (متبقي %1$d محاولة)</item>
     </plurals>
     <string name="import_title">استيراد بيانات الخزنة</string>
-    <string name="import_subtitle_supported">يدعم ملفات 1Password ‏(.1pux)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple.</string>
+    <string name="import_subtitle_supported">يدعم ملفات 1Password ‏(.1pux, .1pif)، وملفات Bitwarden بتنسيقَي JSON وCSV، وملفات CSV من Chrome وEdge وBrave وتطبيق «كلمات السر» من Apple.</string>
     <string name="import_preview_title">معاينة الاستيراد</string>
     <string name="import_format_source">تنسيق الملف المصدر</string>
     <string name="import_format_auto">اكتشاف التنسيق تلقائيًا</string>
@@ -136,7 +136,7 @@
     <string name="import_error_empty">الملف المحدد فارغ.</string>
     <string name="import_error_encrypted_unsupported">لا يمكن استيراد ملفات JSON المشفّرة من Bitwarden هنا. صدّر ملف JSON غير مشفّر أو افتح ملف خزنة بتنسيق .claviger.</string>
     <string name="import_error_no_items">لا يحتوي الملف المحدد على عناصر خزنة قابلة للاستيراد.</string>
-    <string name="import_error_unsupported">تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.</string>
+    <string name="import_error_unsupported">تعذّر التعرّف على تنسيق الملف. اختر ملف 1Password ‏(.1pux, .1pif)، أو ملف Bitwarden بتنسيق JSON أو CSV، أو ملف CSV من Chrome أو Edge أو Brave أو تطبيق «كلمات السر» من Apple.</string>
     <string name="vault_empty_no_items">لا توجد عناصر</string>
     <string name="vault_new_item">عنصر جديد</string>
     <string name="trash_empty_title">هل تريد إفراغ سلة المهملات؟</string>
@@ -280,4 +280,13 @@
     <string name="update_error_title">فشل التحديث</string>
     <string name="update_error_generic">تعذّر التحقق من التحديث أو توثيقه.</string>
     <string name="update_retry">إعادة المحاولة</string>
+    <string name="bulk_selected_count_fmt">تم تحديد %1$d</string>
+    <string name="bulk_select_all">تحديد الكل</string>
+    <string name="bulk_clear_selection">مسح التحديد</string>
+    <string name="bulk_move_to_folder">نقل إلى مجلد</string>
+    <string name="bulk_remove_from_folder">إزالة من المجلد</string>
+    <string name="bulk_moved_result_fmt">تم نقل %1$d عنصرًا</string>
+    <string name="bulk_moved_partial_fmt">تم نقل %1$d عنصرًا (%2$d تم تخطيها، %3$d فشل)</string>
+    <string name="bulk_cross_vault_blocked">حدّد عناصر من خزنة واحدة لنقلها إلى مجلد.</string>
+    <string name="bulk_no_folders">لا توجد مجلدات بعد. أنشئ مجلدًا أولًا.</string>
 </resources>

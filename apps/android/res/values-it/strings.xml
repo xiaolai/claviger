@@ -106,7 +106,7 @@
         <item quantity="other">PIN errato (%1$d tentativi rimasti)</item>
     </plurals>
     <string name="import_title">Importa dati nella cassaforte</string>
-    <string name="import_subtitle_supported">Formati supportati: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV).</string>
+    <string name="import_subtitle_supported">Formati supportati: 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) e l’app Password di Apple (CSV).</string>
     <string name="import_preview_title">Anteprima dell’importazione</string>
     <string name="import_format_source">Formato di origine</string>
     <string name="import_format_auto">Rileva automaticamente il formato</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">Il file selezionato è vuoto.</string>
     <string name="import_error_encrypted_unsupported">Questo strumento non supporta i file JSON cifrati di Bitwarden. Esporta un file JSON non cifrato oppure apri una cassaforte .claviger.</string>
     <string name="import_error_no_items">Il file selezionato non contiene elementi da importare nella cassaforte.</string>
-    <string name="import_error_unsupported">Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV).</string>
+    <string name="import_error_unsupported">Impossibile riconoscere il formato del file. Scegli un file esportato da 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome/Edge/Brave (CSV) o dall’app Password di Apple (CSV).</string>
     <string name="vault_empty_no_items">Nessun elemento</string>
     <string name="vault_new_item">Nuovo elemento</string>
     <string name="trash_empty_title">Svuotare il Cestino?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">Aggiornamento non riuscito</string>
     <string name="update_error_generic">Impossibile controllare o verificare l’aggiornamento.</string>
     <string name="update_retry">Riprova</string>
+    <string name="bulk_selected_count_fmt">%1$d selezionati</string>
+    <string name="bulk_select_all">Seleziona tutto</string>
+    <string name="bulk_clear_selection">Cancella selezione</string>
+    <string name="bulk_move_to_folder">Sposta nella cartella</string>
+    <string name="bulk_remove_from_folder">Rimuovi dalla cartella</string>
+    <string name="bulk_moved_result_fmt">%1$d elementi spostati</string>
+    <string name="bulk_moved_partial_fmt">%1$d elementi spostati (%2$d saltati, %3$d non riusciti)</string>
+    <string name="bulk_cross_vault_blocked">Seleziona elementi da un’unica cassaforte per spostarli in una cartella.</string>
+    <string name="bulk_no_folders">Nessuna cartella presente. Crea prima una cartella.</string>
 </resources>

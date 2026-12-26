@@ -15,6 +15,42 @@ internal data class LocalSnapshotMutation(
     val targetId: UUID,
 )
 
+data class BulkMoveFailure(
+    val id: String,
+    val code: String,
+)
+
+data class BulkMoveResult(
+    val ok: Boolean,
+    val movedCount: Int,
+    val skippedCount: Int,
+    val failedCount: Int,
+    val movedIds: List<String>,
+    val skippedIds: List<String>,
+    val failed: List<BulkMoveFailure>,
+) {
+    fun toJsonObject(): JSONObject = JSONObject()
+        .put("ok", ok)
+        .put("moved_count", movedCount)
+        .put("skipped_count", skippedCount)
+        .put("failed_count", failedCount)
+        .put("moved_ids", JSONArray(movedIds))
+        .put("skipped_ids", JSONArray(skippedIds))
+        .put(
+            "failed",
+            JSONArray().apply {
+                for (entry in failed) {
+                    put(JSONObject().put("id", entry.id).put("code", entry.code))
+                }
+            },
+        )
+}
+
+internal data class BulkMoveSnapshotOutcome(
+    val snapshot: JSONObject,
+    val result: BulkMoveResult,
+)
+
 internal data class RewrappedLocalKey(
     val saltB64: String,
     val wrappedKey: String,
@@ -417,6 +453,157 @@ internal object LocalVaultMutationSupport {
             }
         }
         return copy
+    }
+
+    /**
+     * Atomically moves active personal items into [targetFolderId] (or clears `folderId` when null)
+     * inside a single snapshot copy, matching Wave 1 Rust `local_bulk_move_folder` semantics:
+     * - Validates [targetFolderId] exists in `sync.folders` when non-null (rejects blank/missing).
+     * - Deduplicates IDs preserving input order.
+     * - Skips blank, missing, inactive (archived/trashed), org-shared, or already-in-target items.
+     * - Records `edit_unavailable` when `edit == false` or `viewPassword == false`.
+     * - Records `reprompt_required` for reprompt-protected items when [allowReprompt] is false.
+     */
+    fun bulkMoveFolderInSnapshot(
+        snapshot: JSONObject,
+        ids: List<String>,
+        targetFolderId: String?,
+        allowReprompt: Boolean = false,
+        now: Instant = Instant.now(),
+    ): BulkMoveSnapshotOutcome {
+        val copy = JSONObject(snapshot.toString())
+        val sync = copy.getJSONObject("sync")
+
+        val requestedFolderId = when (targetFolderId) {
+            null -> null
+            else -> targetFolderId.trim().also {
+                if (it.isEmpty()) {
+                    throw IllegalArgumentException("Target folder ID cannot be blank.")
+                }
+            }
+        }
+
+        val canonicalFolderId: String? = if (requestedFolderId == null) {
+            null
+        } else {
+            val folders = when (val existing = VaultClient.field(sync, "folders")) {
+                is JSONArray -> existing
+                else -> throw IllegalArgumentException("Target folder does not exist in local vault.")
+            }
+            var matched: String? = null
+            for (i in 0 until folders.length()) {
+                val f = folders.optJSONObject(i) ?: continue
+                val fid = (VaultClient.field(f, "id") as? String)?.trim().orEmpty()
+                if (fid.isNotEmpty() && fid.equals(requestedFolderId, ignoreCase = true)) {
+                    matched = fid
+                    break
+                }
+            }
+            matched ?: throw IllegalArgumentException("Target folder does not exist in local vault.")
+        }
+
+        val ciphers = when (val existing = VaultClient.field(sync, "ciphers")) {
+            is JSONArray -> existing
+            else -> error("Local vault has an invalid cipher list.")
+        }
+
+        val idToPos = HashMap<String, Int>(ciphers.length())
+        for (pos in 0 until ciphers.length()) {
+            val obj = ciphers.optJSONObject(pos) ?: continue
+            val cid = (VaultClient.field(obj, "id") as? String)?.trim().orEmpty()
+            if (cid.isNotEmpty()) {
+                idToPos.putIfAbsent(cid.lowercase(Locale.ROOT), pos)
+            }
+        }
+
+        val seen = HashSet<String>()
+        val movedIds = mutableListOf<String>()
+        val skippedIds = mutableListOf<String>()
+        val failed = mutableListOf<BulkMoveFailure>()
+
+        for (rawId in ids) {
+            val id = rawId.trim()
+            if (!seen.add(id.lowercase(Locale.ROOT))) {
+                continue
+            }
+            if (id.isEmpty()) {
+                skippedIds.add(rawId)
+                continue
+            }
+            val pos = idToPos[id.lowercase(Locale.ROOT)]
+            if (pos == null) {
+                skippedIds.add(id)
+                continue
+            }
+            val obj = ciphers.optJSONObject(pos)
+            if (obj == null) {
+                failed.add(BulkMoveFailure(id = id, code = "invalid_item"))
+                continue
+            }
+
+            if (isNonEmptyWireValue(VaultClient.field(obj, "deletedDate")) ||
+                isNonEmptyWireValue(VaultClient.field(obj, "archivedDate"))
+            ) {
+                skippedIds.add(id)
+                continue
+            }
+
+            val hasOrg = isNonEmptyWireValue(VaultClient.field(obj, "organizationId"))
+            val collectionIds = VaultClient.field(obj, "collectionIds") as? JSONArray
+            val hasCol = collectionIds != null && collectionIds.length() > 0
+            if (hasOrg || hasCol) {
+                skippedIds.add(id)
+                continue
+            }
+
+            if (VaultClient.field(obj, "edit") == false || VaultClient.field(obj, "viewPassword") == false) {
+                failed.add(BulkMoveFailure(id = id, code = "edit_unavailable"))
+                continue
+            }
+
+            val currentFolder = (VaultClient.field(obj, "folderId") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            val alreadyInTarget = if (canonicalFolderId == null) {
+                currentFolder == null
+            } else {
+                currentFolder != null && currentFolder.equals(canonicalFolderId, ignoreCase = true)
+            }
+            if (alreadyInTarget) {
+                skippedIds.add(id)
+                continue
+            }
+
+            val repromptRaw = VaultClient.field(obj, "reprompt")
+            val needsReprompt = when (repromptRaw) {
+                is Boolean -> repromptRaw
+                is Number -> repromptRaw.toLong() != 0L
+                else -> false
+            }
+            if (needsReprompt && !allowReprompt) {
+                failed.add(BulkMoveFailure(id = id, code = "reprompt_required"))
+                continue
+            }
+
+            replaceWireField(obj, "folderId", "FolderId", canonicalFolderId ?: JSONObject.NULL)
+            bumpCipherRevision(obj, now)
+            movedIds.add(id)
+        }
+
+        val result = BulkMoveResult(
+            ok = failed.isEmpty(),
+            movedCount = movedIds.size,
+            skippedCount = skippedIds.size,
+            failedCount = failed.size,
+            movedIds = movedIds,
+            skippedIds = skippedIds,
+            failed = failed,
+        )
+        return BulkMoveSnapshotOutcome(snapshot = copy, result = result)
+    }
+
+    private fun isNonEmptyWireValue(value: Any?): Boolean = when (value) {
+        null, JSONObject.NULL -> false
+        is String -> value.isNotBlank()
+        else -> true
     }
 
     fun rewrapLocalKeyViaNativeSdk(

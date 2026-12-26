@@ -37,6 +37,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.UUID
 import java.util.function.Supplier
 
@@ -647,6 +648,11 @@ class VaultActivity : FragmentActivity() {
                     onRunHibpBreachCheck = { viewModel.runHibpBreachCheck() },
                     onImportVaultData = ::launchVaultDataImportPicker,
                     onEmptyTrash = ::emptyTrash,
+                    onEnterSelectionMode = viewModel::enterSelectionMode,
+                    onToggleItemSelection = viewModel::toggleItemSelection,
+                    onSelectAllVisibleItems = viewModel::selectAllVisibleItems,
+                    onClearSelection = viewModel::clearSelection,
+                    onBulkMoveFolder = ::bulkMoveItemsToFolder,
                     onChangeImportFormat = { fmt ->
                         viewModel.updateVaultImportFormat(fmt)
                         runVaultImportPreview(fmt)
@@ -2385,6 +2391,258 @@ class VaultActivity : FragmentActivity() {
                 viewModel.setMutating(false)
                 refreshLocalVaultFromStoreIfStale()
                 viewModel.setStatusMessage(errMsg)
+            }
+        }
+    }
+
+    private data class BulkMoveExecutionOutcome(
+        val result: BulkMoveResult,
+        val projection: ParsedVaultProjection?,
+        val contentVersion: Long?,
+        val syncedLocalVaultRevision: Long?,
+        val authError: String? = null,
+    )
+
+    private fun bulkMoveItemsToFolder(itemIds: List<String>, targetFolderId: String?) {
+        val session = viewModel.activeClientSession()
+        if (session == null) {
+            viewModel.setStatusMessage("Unlock your vault before moving items.")
+            return
+        }
+        val state = viewModel.uiState.value
+        if (state.isMutating) return
+        if (LocalVaultImport.requiresKeyfile(session.snapshot)) {
+            viewModel.setStatusMessage(getString(R.string.local_vault_keyfile_read_only))
+            return
+        }
+        val dedupIds = itemIds.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase(Locale.ROOT) }
+        if (dedupIds.isEmpty()) return
+
+        // Cross-vault ownership guard: folders belong strictly to a single vault.
+        val itemPool = if (state.mountedVaults.size > 1) {
+            MultiVaultWorkspace.mergeItems(state.mountedVaults, null)
+        } else {
+            state.items
+        }
+        val itemsById = itemPool.associateBy { it.id.lowercase(Locale.ROOT) }
+        val selectedVaultIds = dedupIds.mapNotNull { itemsById[it.lowercase(Locale.ROOT)]?.vaultId }.toSet()
+        if (selectedVaultIds.size > 1 || selectedVaultIds.any { it != "primary" }) {
+            viewModel.setStatusMessage(getString(R.string.bulk_cross_vault_blocked))
+            return
+        }
+
+        val normalizedFolderId = targetFolderId?.trim()?.ifEmpty { null }
+        val targetFolderUuid: UUID? = if (normalizedFolderId == null) {
+            null
+        } else {
+            if (state.folders.none { it.id.equals(normalizedFolderId, ignoreCase = true) }) {
+                viewModel.setStatusMessage(getString(R.string.bulk_no_folders))
+                return
+            }
+            val parsedUuid = runCatching { UUID.fromString(normalizedFolderId) }.getOrNull()
+            if (parsedUuid == null) {
+                viewModel.setStatusMessage("Invalid folder ID.")
+                return
+            }
+            parsedUuid
+        }
+
+        val isLocal = VaultClient.isLocalOrigin(session.snapshot.optString("server", ""))
+        if (!isLocal && (!VaultWriteMode.ENABLED || session.access == null)) {
+            viewModel.setStatusMessage("Connect to the server before moving items.")
+            return
+        }
+
+        val epoch = viewModel.currentSessionEpoch()
+        val lockGen = AutofillSessionCache.currentLockGeneration()
+        val snapshotItemsById = state.items.associateBy { it.id.lowercase(Locale.ROOT) }
+        viewModel.setMutating(true)
+        lifecycleScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    synchronized(vaultMutationLock) {
+                        if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                        if (isLocal) {
+                            var moveResult: BulkMoveResult? = null
+                            var refreshed: JSONObject? = null
+                            var committedLocalRevision: Long? = null
+                            synchronized(VaultStore::class.java) {
+                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                val latest = vaultStore.read()
+                                check(LocalVaultTransaction.isSameLocalVault(session.snapshot, latest)) {
+                                    "The local vault changed. Reopen it before saving."
+                                }
+                                LocalVaultImport.requireWritableSnapshot(latest)
+                                val preview = LocalVaultMutationSupport.bulkMoveFolderInSnapshot(
+                                    snapshot = latest,
+                                    ids = dedupIds,
+                                    targetFolderId = normalizedFolderId,
+                                    allowReprompt = false,
+                                )
+                                if (preview.result.movedCount == 0) {
+                                    moveResult = preview.result
+                                } else {
+                                    val committed = commitLocalItemMutation(session, epoch) { fresh ->
+                                        val applied = LocalVaultMutationSupport.bulkMoveFolderInSnapshot(
+                                            snapshot = fresh,
+                                            ids = dedupIds,
+                                            targetFolderId = normalizedFolderId,
+                                            allowReprompt = false,
+                                        )
+                                        moveResult = applied.result
+                                        applied.snapshot
+                                    } ?: return@synchronized null
+                                    refreshed = committed.vault
+                                    committedLocalRevision = committed.revision
+                                }
+                            }
+                            val finalResult = moveResult ?: return@synchronized null
+                            val nextVault = refreshed
+                            if (nextVault == null) {
+                                BulkMoveExecutionOutcome(
+                                    result = finalResult,
+                                    projection = null,
+                                    contentVersion = null,
+                                    syncedLocalVaultRevision = null,
+                                )
+                            } else {
+                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                session.vault = nextVault
+                                val parsed = parseVaultProjection(nextVault)
+                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                                    ?: return@synchronized null
+                                BulkMoveExecutionOutcome(
+                                    result = finalResult,
+                                    projection = parsed,
+                                    contentVersion = contentVer,
+                                    syncedLocalVaultRevision = committedLocalRevision,
+                                )
+                            }
+                        } else {
+                            val movedIds = mutableListOf<String>()
+                            val skippedIds = mutableListOf<String>()
+                            val failed = mutableListOf<BulkMoveFailure>()
+                            var authError: String? = null
+                            val change = VaultClient.EditChange.folder(targetFolderUuid)
+
+                            for ((idx, id) in dedupIds.withIndex()) {
+                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                val item = snapshotItemsById[id.lowercase(Locale.ROOT)]
+                                if (item == null || item.lifecycleState != "active" || item.collectionIds.isNotEmpty()) {
+                                    skippedIds.add(id)
+                                    continue
+                                }
+                                val currentFolder = item.folderId?.trim()?.ifEmpty { null }
+                                val alreadyInTarget = if (normalizedFolderId == null) {
+                                    currentFolder == null
+                                } else {
+                                    currentFolder != null && currentFolder.equals(normalizedFolderId, ignoreCase = true)
+                                }
+                                if (alreadyInTarget) {
+                                    skippedIds.add(id)
+                                    continue
+                                }
+                                if (item.reprompt) {
+                                    failed.add(BulkMoveFailure(id = id, code = "reprompt_required"))
+                                    continue
+                                }
+                                val uuid = runCatching { UUID.fromString(id) }.getOrNull()
+                                if (uuid == null) {
+                                    failed.add(BulkMoveFailure(id = id, code = "invalid_item"))
+                                    continue
+                                }
+                                try {
+                                    val prepared = vaultClient.prepareEdit(session, uuid, "")
+                                    vaultClient.saveEdit(session, prepared, change, "") {
+                                        viewModel.isSessionEpochCurrent(epoch)
+                                    }
+                                    movedIds.add(id)
+                                } catch (_: VaultClient.EditConflict) {
+                                    failed.add(BulkMoveFailure(id = id, code = "revision_conflict"))
+                                } catch (_: VaultClient.EditProofRequired) {
+                                    failed.add(BulkMoveFailure(id = id, code = "reprompt_required"))
+                                } catch (e: SecurityException) {
+                                    authError = e.message?.takeIf { it.isNotBlank() } ?: "Sign in again before moving items."
+                                    for (remainingId in dedupIds.subList(idx, dedupIds.size)) {
+                                        failed.add(BulkMoveFailure(id = remainingId, code = "auth_required"))
+                                    }
+                                    break
+                                } catch (_: Exception) {
+                                    failed.add(BulkMoveFailure(id = id, code = "move_failed"))
+                                }
+                            }
+
+                            val finalResult = BulkMoveResult(
+                                ok = failed.isEmpty(),
+                                movedCount = movedIds.size,
+                                skippedCount = skippedIds.size,
+                                failedCount = failed.size,
+                                movedIds = movedIds,
+                                skippedIds = skippedIds,
+                                failed = failed,
+                            )
+                            if (movedIds.isEmpty()) {
+                                BulkMoveExecutionOutcome(
+                                    result = finalResult,
+                                    projection = null,
+                                    contentVersion = null,
+                                    syncedLocalVaultRevision = null,
+                                    authError = authError,
+                                )
+                            } else {
+                                val nextVault = runCatching { vaultClient.refresh(session) }.getOrElse { session.vault }
+                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                session.vault = nextVault
+                                val parsed = parseVaultProjection(nextVault)
+                                if (!viewModel.isSessionEpochCurrent(epoch)) return@synchronized null
+                                val contentVer = AutofillSessionCache.updateIfLockGenerationMatches(lockGen, parsed.items)
+                                    ?: return@synchronized null
+                                saveSnapshotIfCurrent(epoch, session.snapshot)
+                                BulkMoveExecutionOutcome(
+                                    result = finalResult,
+                                    projection = parsed,
+                                    contentVersion = contentVer,
+                                    syncedLocalVaultRevision = null,
+                                    authError = authError,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (outcome != null) {
+                    val res = outcome.result
+                    val summary = if (res.skippedCount == 0 && res.failedCount == 0) {
+                        getString(R.string.bulk_moved_result_fmt, res.movedCount)
+                    } else {
+                        getString(R.string.bulk_moved_partial_fmt, res.movedCount, res.skippedCount, res.failedCount)
+                    }
+                    val statusMsg = outcome.authError?.let { "$it · $summary" } ?: summary
+                    if (outcome.projection != null && outcome.contentVersion != null) {
+                        viewModel.replaceItems(
+                            newItems = outcome.projection.items,
+                            statusMessage = statusMsg,
+                            folders = outcome.projection.folders,
+                            collections = outcome.projection.collections,
+                            expectedEpoch = epoch,
+                            expectedContentVersion = outcome.contentVersion,
+                            syncedLocalVaultRevision = outcome.syncedLocalVaultRevision,
+                        )
+                    } else {
+                        viewModel.setMutating(false)
+                        viewModel.setStatusMessage(statusMsg)
+                    }
+                    viewModel.applySelectionAfterBulkMove(res.failed.map { it.id }.toSet())
+                    refreshLocalVaultFromStoreIfStale()
+                } else if (viewModel.isSessionEpochCurrent(epoch)) {
+                    viewModel.setMutating(false)
+                }
+            } catch (e: Exception) {
+                viewModel.setMutating(false)
+                refreshLocalVaultFromStoreIfStale()
+                viewModel.setStatusMessage(
+                    e.message?.takeIf { it.isNotBlank() } ?: "Unable to move selected items.",
+                )
             }
         }
     }

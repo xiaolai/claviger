@@ -1,11 +1,14 @@
 package dev.claviger.android
 
+import androidx.activity.compose.BackHandler
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Rect
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,11 +18,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,19 +58,23 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Unarchive
@@ -77,6 +86,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -146,6 +156,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.AnnotatedString
@@ -242,6 +253,11 @@ fun AdaptiveVaultScreen(
     onRunHibpBreachCheck: () -> Unit = {},
     onImportVaultData: () -> Unit = {},
     onEmptyTrash: (List<String>) -> Unit = {},
+    onEnterSelectionMode: (String?) -> Unit = {},
+    onToggleItemSelection: (String) -> Unit = {},
+    onSelectAllVisibleItems: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onBulkMoveFolder: (List<String>, String?) -> Unit = { _, _ -> },
     onChangeImportFormat: (String) -> Unit = {},
     onToggleImportSkipDuplicates: (Boolean) -> Unit = {},
     onDismissImportDialog: () -> Unit = {},
@@ -744,6 +760,11 @@ fun AdaptiveVaultScreen(
                                             onOpenCreateItem = onOpenCreateItem,
                                             onImportVaultData = onImportVaultData,
                                             onEmptyTrash = onEmptyTrash,
+                                            onEnterSelectionMode = onEnterSelectionMode,
+                                            onToggleItemSelection = onToggleItemSelection,
+                                            onSelectAllVisibleItems = onSelectAllVisibleItems,
+                                            onClearSelection = onClearSelection,
+                                            onBulkMoveFolder = onBulkMoveFolder,
                                             onLock = onLock,
                                         )
                                     }
@@ -1782,7 +1803,7 @@ private fun VaultSyncAction(uiState: VaultUiState, onSyncVault: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun VaultListPane(
     uiState: VaultUiState,
@@ -1799,10 +1820,17 @@ private fun VaultListPane(
     onOpenCreateItem: () -> Unit,
     onImportVaultData: () -> Unit = {},
     onEmptyTrash: (List<String>) -> Unit = {},
+    onEnterSelectionMode: (String?) -> Unit = {},
+    onToggleItemSelection: (String) -> Unit = {},
+    onSelectAllVisibleItems: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onBulkMoveFolder: (List<String>, String?) -> Unit = { _, _ -> },
     onLock: () -> Unit,
 ) {
     val colors = LocalClavigerColors.current
+    val haptic = LocalHapticFeedback.current
     var pendingEmptyTrashIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var showBulkMoveSheet by rememberSaveable { mutableStateOf(false) }
     val isPrimaryVaultScope = uiState.selectedVaultId == null || uiState.selectedVaultId == "primary"
     val primaryTrashedItems = uiState.items.filter { it.lifecycleState == "trash" && it.vaultId == "primary" }
     val primaryTrashCount = primaryTrashedItems.size
@@ -1810,6 +1838,25 @@ private fun VaultListPane(
         if (!uiState.unlocked || primaryTrashCount == 0 || !isPrimaryVaultScope) {
             pendingEmptyTrashIds = emptyList()
         }
+    }
+    LaunchedEffect(uiState.unlocked, uiState.isSelectionMode) {
+        if (!uiState.unlocked || !uiState.isSelectionMode) {
+            showBulkMoveSheet = false
+        }
+    }
+    BackHandler(enabled = uiState.isSelectionMode) {
+        showBulkMoveSheet = false
+        onClearSelection()
+    }
+    if (showBulkMoveSheet && uiState.isSelectionMode) {
+        BulkMoveFolderBottomSheet(
+            uiState = uiState,
+            onDismiss = { showBulkMoveSheet = false },
+            onMoveToFolder = { folderId ->
+                showBulkMoveSheet = false
+                onBulkMoveFolder(uiState.selectedItemIds.toList(), folderId)
+            },
+        )
     }
     if (pendingEmptyTrashIds.isNotEmpty()) {
         val confirmIds = pendingEmptyTrashIds
@@ -1860,7 +1907,17 @@ private fun VaultListPane(
     Scaffold(
         containerColor = colors.bgCanvas,
         topBar = {
-            if (!isCompactCover) {
+            if (uiState.isSelectionMode) {
+                BulkSelectionTopBar(
+                    uiState = uiState,
+                    onClearSelection = {
+                        showBulkMoveSheet = false
+                        onClearSelection()
+                    },
+                    onSelectAll = onSelectAllVisibleItems,
+                    onOpenMoveSheet = { showBulkMoveSheet = true },
+                )
+            } else if (!isCompactCover) {
                 Column(modifier = Modifier.fillMaxWidth().padding(ClavigerTokens.Spacing.md)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1868,8 +1925,22 @@ private fun VaultListPane(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Claviger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                        ) {
                             VaultSyncAction(uiState, onSyncVault)
+                            if (!uiState.keyfileReadOnly && uiState.filteredItems.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { onEnterSelectionMode(null) },
+                                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Checklist,
+                                        contentDescription = stringResource(R.string.bulk_select_all),
+                                    )
+                                }
+                            }
                             if (!uiState.keyfileReadOnly) {
                                 IconButton(
                                     onClick = onOpenCreateItem,
@@ -1941,8 +2012,22 @@ private fun VaultListPane(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Claviger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    ) {
                         VaultSyncAction(uiState, onSyncVault)
+                        if (!uiState.keyfileReadOnly && uiState.filteredItems.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onEnterSelectionMode(null) },
+                                modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Checklist,
+                                    contentDescription = stringResource(R.string.bulk_select_all),
+                                )
+                            }
+                        }
                         if (!uiState.keyfileReadOnly) {
                             IconButton(
                                 onClick = onOpenCreateItem,
@@ -1962,7 +2047,15 @@ private fun VaultListPane(
             }
         },
         bottomBar = {
-            if (isCompactCover) {
+            if (uiState.isSelectionMode) {
+                BulkSelectionBottomBar(
+                    uiState = uiState,
+                    onOpenMoveSheet = { showBulkMoveSheet = true },
+                    onRemoveFromFolder = {
+                        onBulkMoveFolder(uiState.selectedItemIds.toList(), null)
+                    },
+                )
+            } else if (isCompactCover) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2232,12 +2325,31 @@ private fun VaultListPane(
                 }
                 itemsIndexed(visibleItems, key = { _, it -> it.id }) { index, item ->
                     val hitMeta = uiState.searchHitsById[item.id]
+                    val isChecked = item.id in uiState.selectedItemIds
                     VaultItemRow(
                         item = item,
                         hitMeta = hitMeta,
-                        selected = item.id == uiState.selectedItemId,
+                        selected = if (uiState.isSelectionMode) isChecked else item.id == uiState.selectedItemId,
+                        selectionMode = uiState.isSelectionMode,
+                        checked = isChecked,
                         cardTestTag = if (index == 0) "vault-first-item" else null,
-                        onClick = { onSelectItem(item.id) },
+                        onClick = {
+                            if (uiState.isSelectionMode) {
+                                onToggleItemSelection(item.id)
+                            } else {
+                                onSelectItem(item.id)
+                            }
+                        },
+                        onLongClick = {
+                            if (!uiState.keyfileReadOnly) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (uiState.isSelectionMode) {
+                                    onToggleItemSelection(item.id)
+                                } else {
+                                    onEnterSelectionMode(item.id)
+                                }
+                            }
+                        },
                         onCopyUsername = {
                             if (item.reprompt) {
                                 onRequestReprompt(
@@ -2357,14 +2469,17 @@ private fun highlightedAnnotatedText(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun VaultItemRow(
     item: VaultItemSummary,
     hitMeta: OmniSearchHitMeta? = null,
     selected: Boolean,
+    selectionMode: Boolean = false,
+    checked: Boolean = false,
     cardTestTag: String? = null,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     onCopyUsername: () -> Unit,
     onCopyPassword: () -> Unit,
     onCopyOtp: () -> Unit,
@@ -2372,69 +2487,29 @@ private fun VaultItemRow(
     val colors = LocalClavigerColors.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    if (!item.reprompt && item.username.isNotBlank()) {
-                        onCopyUsername()
-                    }
-                    false
-                }
-                SwipeToDismissBoxValue.EndToStart -> {
-                    if (item.password.isNotBlank()) {
-                        onCopyPassword()
-                    }
-                    false
-                }
-                SwipeToDismissBoxValue.Settled -> false
-            }
-        },
-    )
-
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = !item.reprompt && item.username.isNotBlank(),
-        enableDismissFromEndToStart = item.password.isNotBlank(),
-        backgroundContent = {
-            val isEndToStart = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
-            val bg = if (isEndToStart) colors.totpRingActive else colors.bgChipSelected.copy(alpha = 0.85f)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(ClavigerTokens.Radius.row))
-                    .background(bg)
-                    .padding(horizontal = ClavigerTokens.Spacing.lg),
-                contentAlignment = if (isEndToStart) Alignment.CenterEnd else Alignment.CenterStart,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(ClavigerTokens.Icon.action),
-                    )
-                    Text(
-                        text = if (isEndToStart) "Copy Password" else "Copy Username",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-        },
-    ) {
+    val rowCard: @Composable () -> Unit = {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = ClavigerTokens.Row.itemMinHeight)
                 .then(if (cardTestTag != null) Modifier.testTag(cardTestTag) else Modifier)
-                .clickable(onClick = onClick),
+                .semantics(mergeDescendants = selectionMode) {
+                    if (selectionMode) {
+                        semanticsSelected = checked
+                    }
+                }
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
             shape = RoundedCornerShape(ClavigerTokens.Radius.row),
             colors = CardDefaults.cardColors(
-                containerColor = if (selected) colors.bgSurfaceElevated else colors.bgSurface,
+                containerColor = when {
+                    selectionMode && checked -> MaterialTheme.colorScheme.secondaryContainer
+                    selectionMode -> colors.bgSurface
+                    selected -> colors.bgSurfaceElevated
+                    else -> colors.bgSurface
+                },
             ),
         ) {
             Row(
@@ -2448,6 +2523,13 @@ private fun VaultItemRow(
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (selectionMode) {
+                    Checkbox(
+                        checked = checked,
+                        onCheckedChange = null,
+                    )
+                    Spacer(Modifier.width(ClavigerTokens.Spacing.sm))
+                }
                 ItemBadge(name = item.name, uri = item.uri, uris = item.uris, size = ClavigerTokens.Badge.row)
                 Spacer(Modifier.width(ClavigerTokens.Spacing.md))
                 Column(modifier = Modifier.weight(1f)) {
@@ -2508,7 +2590,7 @@ private fun VaultItemRow(
                             modifier = Modifier.size(ClavigerTokens.Icon.indicator),
                         )
                     }
-                    if (item.username.isNotBlank() || item.password.isNotBlank() || item.hasTotp) {
+                    if (!selectionMode && (item.username.isNotBlank() || item.password.isNotBlank() || item.hasTotp)) {
                         Box {
                             IconButton(
                                 onClick = { menuExpanded = true },
@@ -2558,6 +2640,390 @@ private fun VaultItemRow(
                     }
                 }
             }
+        }
+    }
+
+    if (selectionMode) {
+        rowCard()
+    } else {
+        val dismissState = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                when (value) {
+                    SwipeToDismissBoxValue.StartToEnd -> {
+                        if (!item.reprompt && item.username.isNotBlank()) {
+                            onCopyUsername()
+                        }
+                        false
+                    }
+                    SwipeToDismissBoxValue.EndToStart -> {
+                        if (item.password.isNotBlank()) {
+                            onCopyPassword()
+                        }
+                        false
+                    }
+                    SwipeToDismissBoxValue.Settled -> false
+                }
+            },
+        )
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = !item.reprompt && item.username.isNotBlank(),
+            enableDismissFromEndToStart = item.password.isNotBlank(),
+            backgroundContent = {
+                val isEndToStart = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+                val bg = if (isEndToStart) colors.totpRingActive else colors.bgChipSelected.copy(alpha = 0.85f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(ClavigerTokens.Radius.row))
+                        .background(bg)
+                        .padding(horizontal = ClavigerTokens.Spacing.lg),
+                    contentAlignment = if (isEndToStart) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(ClavigerTokens.Icon.action),
+                        )
+                        Text(
+                            text = if (isEndToStart) "Copy Password" else "Copy Username",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            },
+            content = { rowCard() },
+        )
+    }
+}
+
+@Composable
+private fun BulkSelectionTopBar(
+    uiState: VaultUiState,
+    onClearSelection: () -> Unit,
+    onSelectAll: () -> Unit,
+    onOpenMoveSheet: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ClavigerTokens.Spacing.xs, vertical = ClavigerTokens.Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+            ) {
+                IconButton(
+                    onClick = onClearSelection,
+                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.bulk_clear_selection),
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.bulk_selected_count_fmt, uiState.selectedItemIds.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onSelectAll,
+                    enabled = !uiState.isMutating && uiState.filteredItems.isNotEmpty(),
+                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SelectAll,
+                        contentDescription = stringResource(R.string.bulk_select_all),
+                    )
+                }
+                IconButton(
+                    onClick = onOpenMoveSheet,
+                    enabled = uiState.canBulkMoveSelected,
+                    modifier = Modifier.size(ClavigerTokens.Row.minTouchTarget),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
+                        contentDescription = stringResource(R.string.bulk_move_to_folder),
+                    )
+                }
+            }
+            if (uiState.isCrossVaultSelection) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = ClavigerTokens.Spacing.md,
+                                vertical = ClavigerTokens.Spacing.sm,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(ClavigerTokens.Icon.action),
+                        )
+                        Text(
+                            text = stringResource(R.string.bulk_cross_vault_blocked),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BulkSelectionBottomBar(
+    uiState: VaultUiState,
+    onOpenMoveSheet: () -> Unit,
+    onRemoveFromFolder: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding(),
+    ) {
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+        ) {
+            Button(
+                onClick = onOpenMoveSheet,
+                enabled = uiState.canBulkMoveSelected,
+                modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
+                    contentDescription = null,
+                    modifier = Modifier.size(ClavigerTokens.Icon.action),
+                )
+                Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                Text(
+                    text = stringResource(R.string.bulk_move_to_folder),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            OutlinedButton(
+                onClick = onRemoveFromFolder,
+                enabled = uiState.canBulkMoveSelected && uiState.selectedHasFolder,
+                modifier = Modifier.heightIn(min = ClavigerTokens.Row.minTouchTarget),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FolderOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(ClavigerTokens.Icon.action),
+                )
+                Spacer(Modifier.width(ClavigerTokens.Spacing.xs))
+                Text(
+                    text = stringResource(R.string.bulk_remove_from_folder),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BulkMoveFolderBottomSheet(
+    uiState: VaultUiState,
+    onDismiss: () -> Unit,
+    onMoveToFolder: (String?) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val folders = uiState.folders.distinctBy { it.id }
+    val countByFolder = remember(uiState.items) {
+        uiState.items
+            .filter { it.lifecycleState == "active" && !it.folderId.isNullOrBlank() }
+            .groupingBy { it.folderId!! }
+            .eachCount()
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ClavigerTokens.Spacing.lg)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+        ) {
+            Text(
+                text = stringResource(R.string.bulk_move_to_folder),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.bulk_selected_count_fmt, uiState.selectedItemIds.size),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (uiState.isCrossVaultSelection) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(ClavigerTokens.Radius.control),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(ClavigerTokens.Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.sm),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(ClavigerTokens.Icon.action),
+                        )
+                        Text(
+                            text = stringResource(R.string.bulk_cross_vault_blocked),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+            val removeEnabled = uiState.canBulkMoveSelected && uiState.selectedHasFolder
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ClavigerTokens.Row.minTouchTarget)
+                    .clickable(enabled = removeEnabled) { onMoveToFolder(null) },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ClavigerTokens.Spacing.md, vertical = ClavigerTokens.Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderOff,
+                        contentDescription = null,
+                        tint = if (removeEnabled) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        },
+                        modifier = Modifier.size(ClavigerTokens.Icon.action),
+                    )
+                    Text(
+                        text = stringResource(R.string.bulk_remove_from_folder),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (removeEnabled) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        },
+                    )
+                }
+            }
+            HorizontalDivider()
+            if (folders.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.bulk_no_folders),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = ClavigerTokens.Spacing.md),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.xs),
+                ) {
+                    items(folders, key = { it.id }) { folder ->
+                        val moveEnabled = uiState.canBulkMoveSelected
+                        val folderCount = countByFolder[folder.id] ?: 0
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(ClavigerTokens.Radius.row),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = ClavigerTokens.Row.minTouchTarget)
+                                .clickable(enabled = moveEnabled) { onMoveToFolder(folder.id) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = ClavigerTokens.Spacing.md,
+                                        vertical = ClavigerTokens.Spacing.sm,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(ClavigerTokens.Spacing.md),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FolderOpen,
+                                    contentDescription = null,
+                                    tint = if (moveEnabled) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    },
+                                    modifier = Modifier.size(ClavigerTokens.Icon.action),
+                                )
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (moveEnabled) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (folderCount > 0) {
+                                    Text(
+                                        text = folderCount.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(ClavigerTokens.Spacing.md))
         }
     }
 }
@@ -5572,8 +6038,8 @@ private fun VaultHealthPane(
     val effectiveChecked = maxOf(report.checkedCount, watchtower.checkedCount)
     val effectiveTotal = (watchtower.totalIssueCount.takeIf { it > 0 || watchtower.checkedCount > 0 } ?: report.totalIssueCount) + hibpBreachedCounts.size
     val scoreColor = when {
-        healthScore >= 80 -> Color(0xFF16A34A)
-        healthScore >= 50 -> Color(0xFFD97706)
+        healthScore >= 80 -> colors.strengthStrong
+        healthScore >= 50 -> colors.strengthFair
         else -> MaterialTheme.colorScheme.error
     }
     Surface(modifier = Modifier.fillMaxSize(), color = colors.bgCanvas) {
@@ -5692,7 +6158,7 @@ private fun VaultHealthPane(
                         Text(
                             text = stringResource(R.string.health_hibp_none),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF16A34A),
+                            color = colors.strengthStrong,
                         )
                     }
                 }

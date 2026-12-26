@@ -558,6 +558,8 @@ data class VaultUiState(
     val selectedCollectionId: String? = null,
     val vaultHealth: VaultHealthReport = VaultHealthReport(),
     val selectedItemId: String? = null,
+    val isSelectionMode: Boolean = false,
+    val selectedItemIds: Set<String> = emptySet(),
     val query: String = "",
     val activeCategory: VaultCategory = VaultCategory.All,
     val favoritesOnly: Boolean = false,
@@ -604,6 +606,30 @@ data class VaultUiState(
 
     val selectedItem: VaultItemSummary?
         get() = selectedItemId?.let { id -> items.firstOrNull { it.id == id } }
+
+    val selectedItems: List<VaultItemSummary>
+        get() {
+            if (selectedItemIds.isEmpty()) return emptyList()
+            val allVisiblePool = if (mountedVaults.size > 1) {
+                MultiVaultWorkspace.mergeItems(mountedVaults, null)
+            } else {
+                items
+            }
+            val byId = allVisiblePool.associateBy { it.id }
+            return selectedItemIds.mapNotNull { byId[it] }
+        }
+
+    val selectedVaultIds: Set<String>
+        get() = selectedItems.map { it.vaultId }.toSet()
+
+    val isCrossVaultSelection: Boolean
+        get() = selectedVaultIds.size > 1 || selectedVaultIds.any { it != "primary" }
+
+    val canBulkMoveSelected: Boolean
+        get() = !keyfileReadOnly && !isMutating && selectedItemIds.isNotEmpty() && !isCrossVaultSelection
+
+    val selectedHasFolder: Boolean
+        get() = selectedItems.any { !it.folderId.isNullOrBlank() }
 
     val effectiveBiometricEnabled: Boolean
         get() = biometricEnabled && !hasPendingLocalVault
@@ -1272,6 +1298,11 @@ class VaultViewModel(
             )
             val secondaryVaults = state.mountedVaults.filter { it.id != "primary" }
             val nextMounted = listOf(primaryVault) + secondaryVaults
+            val validIds = buildSet {
+                computedItems.forEach { add(it.id) }
+                secondaryVaults.forEach { vault -> vault.items.forEach { add(it.id) } }
+            }
+            val prunedSelection = state.selectedItemIds.intersect(validIds)
             rebuildNativeSearchIfAvailable(computedItems, nextFolders, nextCollections)
             withRecomputedFilter(
                 state.copy(
@@ -1286,6 +1317,8 @@ class VaultViewModel(
                     watchtowerReport = watchtower,
                     mountedVaults = nextMounted,
                     selectedItemId = state.selectedItemId?.takeIf { id -> computedItems.any { it.id == id } },
+                    isSelectionMode = state.isSelectionMode && prunedSelection.isNotEmpty(),
+                    selectedItemIds = prunedSelection,
                     statusMessage = statusMessage ?: state.statusMessage,
                     vaultRevision = state.vaultRevision + 1L,
                 ),
@@ -1373,13 +1406,91 @@ class VaultViewModel(
         _uiState.update { state ->
             val nextMounted = state.mountedVaults.filterNot { it.id == vaultId }
             val mergedAll = MultiVaultWorkspace.mergeItems(nextMounted, null)
+            val validIds = mergedAll.map { it.id }.toSet()
+            val prunedSelection = state.selectedItemIds.intersect(validIds)
             withRecomputedFilter(
                 state.copy(
                     mountedVaults = nextMounted,
                     selectedVaultId = if (state.selectedVaultId == vaultId) null else state.selectedVaultId,
+                    isSelectionMode = state.isSelectionMode && prunedSelection.isNotEmpty(),
+                    selectedItemIds = prunedSelection,
                     watchtowerReport = WatchtowerLiteAnalyzer.analyze(mergedAll),
                 ),
             )
+        }
+    }
+
+    fun enterSelectionMode(initialItemId: String? = null) {
+        if (_uiState.value.keyfileReadOnly) return
+        _uiState.update { state ->
+            val nextSelected = if (!initialItemId.isNullOrBlank()) {
+                state.selectedItemIds + initialItemId
+            } else {
+                state.selectedItemIds
+            }
+            state.copy(
+                isSelectionMode = true,
+                selectedItemIds = nextSelected,
+            )
+        }
+    }
+
+    fun toggleItemSelection(itemId: String) {
+        if (_uiState.value.keyfileReadOnly || itemId.isBlank()) return
+        _uiState.update { state ->
+            val nextSelected = if (itemId in state.selectedItemIds) {
+                state.selectedItemIds - itemId
+            } else {
+                state.selectedItemIds + itemId
+            }
+            state.copy(
+                isSelectionMode = nextSelected.isNotEmpty(),
+                selectedItemIds = nextSelected,
+            )
+        }
+    }
+
+    fun selectAllVisibleItems() {
+        if (_uiState.value.keyfileReadOnly) return
+        _uiState.update { state ->
+            val visibleIds = state.filteredItems.map { it.id }.toSet()
+            if (visibleIds.isEmpty()) {
+                state
+            } else {
+                state.copy(
+                    isSelectionMode = true,
+                    selectedItemIds = visibleIds,
+                )
+            }
+        }
+    }
+
+    fun clearSelection() {
+        _uiState.update { state ->
+            if (!state.isSelectionMode && state.selectedItemIds.isEmpty()) {
+                state
+            } else {
+                state.copy(
+                    isSelectionMode = false,
+                    selectedItemIds = emptySet(),
+                )
+            }
+        }
+    }
+
+    fun applySelectionAfterBulkMove(remainingFailedIds: Set<String>) {
+        _uiState.update { state ->
+            if (remainingFailedIds.isEmpty()) {
+                state.copy(
+                    isSelectionMode = false,
+                    selectedItemIds = emptySet(),
+                )
+            } else {
+                state.copy(
+                    isSelectionMode = true,
+                    selectedItemIds = remainingFailedIds,
+                )
+            }
         }
     }
 
@@ -2077,6 +2188,8 @@ class VaultViewModel(
                 selectedFolderId = null,
                 selectedCollectionId = null,
                 selectedItemId = resolvedSelectedId,
+                isSelectionMode = false,
+                selectedItemIds = emptySet(),
                 query = "",
                 activeCategory = VaultCategory.All,
                 favoritesOnly = false,

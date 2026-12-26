@@ -110,7 +110,7 @@
         <item quantity="other">Невірний PIN (залишилося %1$d спроб)</item>
     </plurals>
     <string name="import_title">Імпорт даних сховища</string>
-    <string name="import_subtitle_supported">Підтримуються файли експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV).</string>
+    <string name="import_subtitle_supported">Підтримуються файли експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) і програми «Паролі» від Apple (CSV).</string>
     <string name="import_preview_title">Попередній перегляд імпорту</string>
     <string name="import_format_source">Формат джерела</string>
     <string name="import_format_auto">Визначати формат автоматично</string>
@@ -132,7 +132,7 @@
     <string name="import_error_empty">Вибраний файл порожній.</string>
     <string name="import_error_encrypted_unsupported">Імпорт зашифрованих файлів JSON із Bitwarden не підтримується. Експортуйте дані в незашифрований файл JSON або відкрийте файл сховища .claviger.</string>
     <string name="import_error_no_items">У вибраному файлі немає записів сховища, які можна імпортувати.</string>
-    <string name="import_error_unsupported">Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).</string>
+    <string name="import_error_unsupported">Не вдалося розпізнати формат файлу. Виберіть файл експорту з 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge або Brave (CSV) чи програми «Паролі» від Apple (CSV).</string>
     <string name="vault_empty_no_items">Немає записів</string>
     <string name="vault_new_item">Новий запис</string>
     <string name="trash_empty_title">Спорожнити Смітник?</string>
@@ -272,4 +272,13 @@
     <string name="update_error_title">Помилка оновлення</string>
     <string name="update_error_generic">Не вдалося перевірити або підтвердити оновлення.</string>
     <string name="update_retry">Повторити</string>
+    <string name="bulk_selected_count_fmt">Вибрано: %1$d</string>
+    <string name="bulk_select_all">Вибрати все</string>
+    <string name="bulk_clear_selection">Очистити вибір</string>
+    <string name="bulk_move_to_folder">Перемістити до папки</string>
+    <string name="bulk_remove_from_folder">Прибрати з папки</string>
+    <string name="bulk_moved_result_fmt">Переміщено елементів: %1$d</string>
+    <string name="bulk_moved_partial_fmt">Переміщено елементів: %1$d (пропущено: %2$d, помилок: %3$d)</string>
+    <string name="bulk_cross_vault_blocked">Виберіть елементи з одного сховища, щоб перемістити їх до папки.</string>
+    <string name="bulk_no_folders">Папок ще немає. Спочатку створіть папку.</string>
 </resources>

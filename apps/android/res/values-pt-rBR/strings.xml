@@ -106,7 +106,7 @@
         <item quantity="other">PIN incorreto (%1$d tentativas restantes)</item>
     </plurals>
     <string name="import_title">Importar dados para o cofre</string>
-    <string name="import_subtitle_supported">Formatos compatíveis: 1Password (.1pux), Bitwarden (JSON/CSV), Chrome, Edge e Brave (CSV) e Senhas da Apple (CSV).</string>
+    <string name="import_subtitle_supported">Formatos compatíveis: 1Password (.1pux, .1pif), Bitwarden (JSON/CSV), Chrome, Edge e Brave (CSV) e Senhas da Apple (CSV).</string>
     <string name="import_preview_title">Prévia da importação</string>
     <string name="import_format_source">Formato de origem</string>
     <string name="import_format_auto">Detectar formato automaticamente</string>
@@ -128,7 +128,7 @@
     <string name="import_error_empty">O arquivo selecionado está vazio.</string>
     <string name="import_error_encrypted_unsupported">A importação não aceita arquivos JSON criptografados do Bitwarden. Exporte um JSON sem criptografia ou abra um arquivo de cofre .claviger.</string>
     <string name="import_error_no_items">O arquivo selecionado não contém itens que possam ser importados para o cofre.</string>
-    <string name="import_error_unsupported">Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV).</string>
+    <string name="import_error_unsupported">Não foi possível reconhecer o formato do arquivo. Escolha um arquivo do 1Password (.1pux, .1pif), do Bitwarden (JSON/CSV), do Chrome, Edge ou Brave (CSV) ou do app Senhas da Apple (CSV).</string>
     <string name="vault_empty_no_items">Nenhum item</string>
     <string name="vault_new_item">Novo item</string>
     <string name="trash_empty_title">Esvaziar o Lixo?</string>
@@ -264,4 +264,13 @@
     <string name="update_error_title">Falha na atualização</string>
     <string name="update_error_generic">Não foi possível verificar ou validar a atualização.</string>
     <string name="update_retry">Tentar novamente</string>
+    <string name="bulk_selected_count_fmt">%1$d selecionados</string>
+    <string name="bulk_select_all">Selecionar tudo</string>
+    <string name="bulk_clear_selection">Limpar seleção</string>
+    <string name="bulk_move_to_folder">Mover para pasta</string>
+    <string name="bulk_remove_from_folder">Remover da pasta</string>
+    <string name="bulk_moved_result_fmt">%1$d itens movidos</string>
+    <string name="bulk_moved_partial_fmt">%1$d itens movidos (%2$d ignorados, %3$d falhas)</string>
+    <string name="bulk_cross_vault_blocked">Selecione itens de um único cofre para movê-los para uma pasta.</string>
+    <string name="bulk_no_folders">Ainda não há pastas. Crie uma pasta primeiro.</string>
 </resources>
