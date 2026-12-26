@@ -167,7 +167,10 @@ export struct VaultListPage {
       this.selectedFolderId = '';
       this.searchQuery = '';
       this.selectedCipherId = this.jumpCipherId;
-      this.editingCipher = null;
+      // Preserve an active draft editor when re-selecting the same item (e.g. from Security Health).
+      if (this.editingCipher === null || this.editingCipher.id !== this.jumpCipherId) {
+        this.editingCipher = null;
+      }
       this.showSettings = false;
       this.showGeneratorPane = false;
       this.showHealthPane = false;

@@ -1244,6 +1244,24 @@ check(
   `reprompt=${passkeyRepromptBlocked}, challenge=${passkeyEmptyChallengeBlocked}, max10=${passkeyMax10Blocked}`
 );
 
+// Regression check (#3239): HarmonyOS vault re-entry preserves active editor drafts
+// when clearing stale jumpCipherId or re-selecting the same item from Security Health.
+const indexEtsSrc = readText('entry/src/main/ets/pages/Index.ets') || '';
+const vaultListEtsSrc = readText('entry/src/main/ets/pages/VaultListPage.ets') || '';
+const onJumpMatch = vaultListEtsSrc.match(/private onJumpCipherChanged\(\): void \{[\s\S]*?\n  \}/);
+const tabClickClearsJumpWithoutReset =
+  /\.onClick\(\(\) => \{\s*this\.pendingCipherJump = false;\s*this\.jumpCipherId = '';\s*this\.activeTabIndex = index;\s*\}\)/.test(indexEtsSrc);
+const jumpPreservesSameItemDraft = Boolean(
+  onJumpMatch &&
+  /if \(this\.editingCipher === null \|\| this\.editingCipher\.id !== this\.jumpCipherId\)\s*\{\s*this\.editingCipher = null;\s*\}/.test(onJumpMatch[0]) &&
+  /else if \(this\.editingCipher === null\)\s*\{\s*[\s\S]*?this\.selectedCipherId = '';\s*\}/.test(onJumpMatch[0])
+);
+check(
+  'VaultListPage preserves unsaved editor draft on jumpCipherId clear and same-item Health re-entry',
+  tabClickClearsJumpWithoutReset && jumpPreservesSameItemDraft,
+  `tabClick=${tabClickClearsJumpWithoutReset}, jumpGuard=${jumpPreservesSameItemDraft}`
+);
+
 console.log('==========================================');
 console.log(`Result: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
