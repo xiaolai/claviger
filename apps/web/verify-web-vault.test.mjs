@@ -437,21 +437,26 @@ test('Hover-to-reveal policy enforces reprompt guard, privacy toggle, and long-s
   }), false);
 });
 
-test('Web Vault UI strips redundant trailing detail-row icon buttons and wires hover-reveal setting', () => {
+test('Web Vault UI exposes Settings, non-wrapping header/chips, inline Copy buttons, Notes Preview|Raw, and hover-reveal setting', () => {
+  const appCss = fs.readFileSync(path.join(__dirname, 'app.css'), 'utf8');
   assert.match(indexHtml, /id="reveal-on-hover"[^>]*type="checkbox"[^>]*checked/);
   assert.match(indexHtml, /data-i18n="security\.revealOnHover"/);
+  assert.match(indexHtml, /id="settings-button"[\s\S]*data-i18n="header\.settings"/);
+  assert.match(appCss, /\.top \.actions button\s*\{[\s\S]*white-space:\s*nowrap/);
+  assert.match(appCss, /\.vault-folder-chip\s*\{[\s\S]*min-width:\s*max-content/);
   assert.match(appJs, /HOVER_REVEAL_DELAY_MS\s*=\s*120/);
   assert.match(appJs, /COPIED_CUE_MS\s*=\s*1200/);
   assert.match(appJs, /addEventListener\("pointerenter"/);
   assert.match(appJs, /addEventListener\("contextmenu"/);
-  // Ensure old trailing eye/copy/large-type buttons are removed from appendDetailFieldRow
+  // Ensure old trailing eye/large-type buttons stay removed while inline copy & Preview|Raw exist
   const fnStart = appJs.indexOf('const appendDetailFieldRow = (card, field) => {');
   const fnEnd = appJs.indexOf('const { primaryFields, secondaryFields } = partitionDetailFields');
   assert.ok(fnStart !== -1 && fnEnd > fnStart);
   const fnBody = appJs.slice(fnStart, fnEnd);
   assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"eye"/);
-  assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"copy"/);
   assert.doesNotMatch(fnBody, /iconButton\(actions,\s*"large-type"/);
+  assert.match(fnBody, /createRowCopyButton/);
+  assert.match(fnBody, /notes-mode-toggle/);
 });
 
 test('Web Vault SPA /route/* parser, fail-closed fixture gate, nginx fallback, and all 5 Faber contract IDs', () => {
@@ -632,7 +637,7 @@ test('Multi-select click, range select, Select All, drag payload parsing, and at
   );
 });
 
-function createWebAppBehavioralHarness() {
+function createWebAppBehavioralHarness({ fixtureMode = false } = {}) {
   const enLocale = JSON.parse(fs.readFileSync(path.join(__dirname, 'locales', 'en.json'), 'utf8'));
   const translate = (key, params = null) => {
     let text = typeof enLocale[key] === 'string' ? enLocale[key] : key;
@@ -1057,6 +1062,7 @@ function createWebAppBehavioralHarness() {
     free() {}
   }
 
+  const clipboardWrites = [];
   // Strip static ES module imports from app.js so we can inject real i18n/local-vault + MockOpenVault
   const strippedAppJs = appJs.replace(/import\s+[\s\S]*?from\s+["'][^"']+["'];\s*/g, '');
   const sandbox = {
@@ -1066,10 +1072,12 @@ function createWebAppBehavioralHarness() {
       innerHeight: 800,
       localStorage: { getItem: () => null, setItem: () => {} },
       addEventListener: () => {},
+      __CLAVIGER_FIXTURE_MODE__: fixtureMode,
     },
+    __CLAVIGER_FIXTURE_MODE__: fixtureMode,
     location: { protocol: 'https:', origin: 'https://vault.test', pathname: '/', search: '' },
     history: { pushState: () => {}, replaceState: () => {} },
-    navigator: { clipboard: { writeText: async () => {} } },
+    navigator: { clipboard: { writeText: async (val) => { clipboardWrites.push(String(val)); } } },
     crypto: globalThis.crypto,
     TextEncoder,
     TextDecoder,
@@ -1150,13 +1158,15 @@ globalThis.__harness = {
     localPayload: localVaultState?.payload,
     openVault,
   }),
+  applyFixtureWebRoute,
+  renderDetail,
   handleImportFileSelected,
   commitWebImport,
 };`,
       sandbox,
       { filename: 'apps/web/app.js#behavioral-harness' },
     );
-    return { ...sandbox.__harness, doc, byId, lv, translate };
+    return { ...sandbox.__harness, doc, byId, lv, translate, clipboardWrites };
   });
 }
 
@@ -1448,4 +1458,59 @@ test('IMPORT-1PIF behavioral flow: preview, warnings, duplicate handling, and co
   assert.equal(typeof importedCard.card?.number, 'string');
   assert.ok(importedCard.card.number.startsWith('2.'), 'Imported card number must remain encrypted in sealed envelope');
   assert.equal(importedCard.folderId, null);
+});
+
+test('Fixture item-detail handles missing attachments without TypeError, renders inline Copy buttons, and toggles Notes Preview | Raw', async () => {
+  const h = await createWebAppBehavioralHarness({ fixtureMode: true });
+  h.applyFixtureWebRoute({ route: 'item-detail', itemId: '11111111-1111-4111-8111-111111111001', fixture: 'light' });
+
+  const detail = h.byId.get('detail');
+  assert.ok(detail.querySelectorAll('.detail-row').length >= 4);
+
+  // All 4 fixture items render cleanly without attachments TypeError
+  for (const item of h.getState().summaries) {
+    h.renderDetail(item);
+  }
+
+  // Re-open GitHub item (Login with Username, Password, TOTP, Website, Notes)
+  h.applyFixtureWebRoute({ route: 'item-detail', itemId: '11111111-1111-4111-8111-111111111001', fixture: 'light' });
+  const copyButtons = detail.querySelectorAll('.detail-row-copy-btn');
+  assert.equal(copyButtons.length, 4, 'Expected inline Copy buttons on Username, Password, One-Time Code, and Website rows');
+
+  for (const btn of copyButtons) {
+    btn.click();
+  }
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([...h.clipboardWrites], [
+    'dev@claviger.invalid',
+    'synthetic-demo-value-only',
+    '482910',
+    'https://github.com/login',
+  ]);
+
+  // Notes segmented Preview | Raw toggle
+  const modeToggle = detail.querySelector('.notes-mode-toggle');
+  assert.ok(modeToggle, 'Notes row must render paired Preview | Raw toggle');
+  const [previewBtn, rawBtn] = modeToggle.children;
+  assert.equal(previewBtn.textContent, 'Preview');
+  assert.equal(rawBtn.textContent, 'Raw');
+  assert.equal(previewBtn.classList.contains('is-active'), true);
+  assert.equal(rawBtn.classList.contains('is-active'), false);
+
+  const mdPreview = detail.querySelector('.md-preview');
+  const rawMono = detail.querySelectorAll('.mono').find((el) => el.textContent.includes('Synthetic login item'));
+  assert.ok(mdPreview && rawMono);
+  assert.equal(mdPreview.hidden, false);
+  assert.equal(rawMono.hidden, true);
+
+  rawBtn.click();
+  assert.equal(mdPreview.hidden, true);
+  assert.equal(rawMono.hidden, false);
+  assert.equal(rawBtn.classList.contains('is-active'), true);
+  assert.equal(previewBtn.classList.contains('is-active'), false);
+
+  previewBtn.click();
+  assert.equal(mdPreview.hidden, false);
+  assert.equal(rawMono.hidden, true);
+  assert.equal(previewBtn.classList.contains('is-active'), true);
 });

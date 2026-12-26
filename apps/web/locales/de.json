@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} Einträge verschoben",
   "bulk.movedPartial": "{moved} Einträge verschoben ({skipped} übersprungen, {failed} fehlgeschlagen)",
   "bulk.crossVaultBlocked": "Wähle Einträge aus einem einzelnen Tresor, um sie in einen Ordner zu verschieben.",
-  "bulk.noFolders": "Noch keine Ordner vorhanden. Erstelle zuerst einen Ordner."
+  "bulk.noFolders": "Noch keine Ordner vorhanden. Erstelle zuerst einen Ordner.",
+  "header.settings": "Einstellungen"
 }

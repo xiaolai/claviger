@@ -169,5 +169,6 @@
   "bulk.movedResult": "ย้ายแล้ว {moved} รายการ",
   "bulk.movedPartial": "ย้ายแล้ว {moved} รายการ (ข้าม {skipped}, ล้มเหลว {failed})",
   "bulk.crossVaultBlocked": "เลือกรายการจากตู้นิรภัยเดียวเพื่อย้ายไปยังโฟลเดอร์",
-  "bulk.noFolders": "ยังไม่มีโฟลเดอร์ สร้างโฟลเดอร์ก่อน"
+  "bulk.noFolders": "ยังไม่มีโฟลเดอร์ สร้างโฟลเดอร์ก่อน",
+  "header.settings": "การตั้งค่า"
 }

@@ -169,5 +169,6 @@
   "bulk.movedResult": "已移动 {moved} 项",
   "bulk.movedPartial": "已移动 {moved} 项（跳过 {skipped} 项，失败 {failed} 项）",
   "bulk.crossVaultBlocked": "请从单个保险库中选择项目后再移动到文件夹。",
-  "bulk.noFolders": "暂无文件夹，请先创建文件夹。"
+  "bulk.noFolders": "暂无文件夹，请先创建文件夹。",
+  "header.settings": "设置"
 }

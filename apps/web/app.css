@@ -116,11 +116,49 @@ body { margin: 0; }
 .top {
   max-width: 68rem;
   margin: 0 auto;
-  padding: 1.5rem clamp(1rem, 4vw, 3rem);
+  padding: 1.25rem clamp(1rem, 4vw, 3rem);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: .85rem;
+}
+.top h1 { flex-shrink: 0; }
+.top .actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .5rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+}
+.top .lang-select {
+  width: auto;
+  min-width: 0;
+  max-width: 10.5rem;
+  flex: 0 1 auto;
+  padding: .42rem .6rem;
+  font-size: .88rem;
+}
+.top .actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .38rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: .44rem .72rem;
+  font-size: .88rem;
+}
+.top .actions .icon {
+  width: .98rem;
+  height: .98rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
 }
 h1 { font-size: 1.55rem; margin: 0; }
 h2 { font-size: 1.35rem; margin: 0 0 1rem; }
@@ -376,22 +414,35 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .vault-folder-list {
   display: flex;
   flex-wrap: wrap;
-  gap: .35rem;
-  margin: -.35rem 0 .75rem;
+  gap: .38rem;
+  margin: -.25rem 0 .75rem;
 }
 .vault-folder-chip {
   display: inline-flex;
   align-items: center;
   gap: .35rem;
+  flex: 0 0 auto;
+  min-width: max-content;
   max-width: 100%;
-  padding: .28rem .58rem;
+  white-space: nowrap;
+  padding: .3rem .62rem;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: .8rem;
+  font-size: .82rem;
   font-weight: 550;
   transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.vault-folder-chip .icon {
+  width: .92rem;
+  height: .92rem;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .vault-folder-chip:hover {
   background: var(--hover);
@@ -411,7 +462,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 12rem;
+  max-width: 14rem;
 }
 .bulk-action-bar {
   position: sticky;
@@ -726,12 +777,76 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-weight: 600;
 }
 .detail-row-link-btn {
-  opacity: 0;
+  opacity: .78;
   transition: opacity 120ms ease-out;
 }
 .detail-row:hover .detail-row-link-btn,
-.detail-row:focus-within .detail-row-link-btn {
+.detail-row:focus-within .detail-row-link-btn,
+.detail-row-link-btn:hover,
+.detail-row-link-btn:focus-visible {
   opacity: 1;
+}
+.detail-row-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .32rem;
+  padding: .3rem .58rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+.detail-row-copy-btn:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.detail-row-copy-btn .icon {
+  width: .88rem;
+  height: .88rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.detail-row-copy-btn.is-copied {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 45%, var(--line));
+  background: color-mix(in srgb, var(--success) 12%, var(--surface));
+}
+.notes-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: .15rem;
+  border-radius: .5rem;
+  border: 1px solid var(--line);
+  background: var(--surface-alt);
+  gap: .15rem;
+}
+.notes-mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: .22rem .55rem;
+  border-radius: .38rem;
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.notes-mode-btn:hover {
+  color: var(--text);
+}
+.notes-mode-btn.is-active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
 }
 .security-checkbox-row {
   display: flex;
@@ -1118,6 +1233,44 @@ body:has(dialog[open]) .sign-in { visibility: hidden; }
   #items { max-height: 18rem; overflow-y: auto; padding-bottom: .25rem; }
   .large-type-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+@media (max-width: 32.5rem) {
+  .top {
+    padding: .9rem 1rem;
+    gap: .5rem;
+  }
+  .top h1 { font-size: 1.25rem; }
+  .top .actions { gap: .38rem; }
+  .top .lang-select {
+    max-width: 7.5rem;
+    padding: .36rem .45rem;
+    font-size: .82rem;
+  }
+  .top .actions .header-btn-label { display: none; }
+  .top .actions #settings-button,
+  .top .actions #lock {
+    min-width: 2.2rem;
+    height: 2.2rem;
+    padding: 0 .5rem;
+  }
+}
+:root[data-fixture-narrow="true"] .top {
+  padding: .9rem 1rem;
+  gap: .5rem;
+}
+:root[data-fixture-narrow="true"] .top h1 { font-size: 1.25rem; }
+:root[data-fixture-narrow="true"] .top .actions { gap: .38rem; }
+:root[data-fixture-narrow="true"] .top .lang-select {
+  max-width: 7.5rem;
+  padding: .36rem .45rem;
+  font-size: .82rem;
+}
+:root[data-fixture-narrow="true"] .top .actions .header-btn-label { display: none; }
+:root[data-fixture-narrow="true"] .top .actions #settings-button,
+:root[data-fixture-narrow="true"] .top .actions #lock {
+  min-width: 2.2rem;
+  height: 2.2rem;
+  padding: 0 .5rem;
+}
 #security-dialog .about-block {
   margin-top: 1rem;
   padding-top: .75rem;
@@ -1236,7 +1389,7 @@ body:has(dialog[open]) .sign-in { visibility: hidden; }
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .icon-btn, #items button, .vault-folder-chip, .strength-fill, .totp-ring-progress { transition: none; }
+  .icon-btn, #items button, .vault-folder-chip, .detail-row-copy-btn, .notes-mode-btn, .strength-fill, .totp-ring-progress { transition: none; }
 }
 /* Strict LTR pinning for technical secrets, TOTP codes, URLs, and keys in RTL locales */
 input[type="password"],

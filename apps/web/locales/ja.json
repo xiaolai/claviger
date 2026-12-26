@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved}件を移動しました",
   "bulk.movedPartial": "{moved}件を移動しました（{skipped}件スキップ、{failed}件失敗）",
   "bulk.crossVaultBlocked": "フォルダへ移動するには、1つの保管庫内の項目を選択してください。",
-  "bulk.noFolders": "フォルダがまだありません。先にフォルダを作成してください。"
+  "bulk.noFolders": "フォルダがまだありません。先にフォルダを作成してください。",
+  "header.settings": "設定"
 }

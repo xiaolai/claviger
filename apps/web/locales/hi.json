@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} आइटम ले जाए गए",
   "bulk.movedPartial": "{moved} आइटम ले जाए गए ({skipped} छोड़े गए, {failed} विफल)",
   "bulk.crossVaultBlocked": "फ़ोल्डर में ले जाने के लिए एक ही वॉल्ट से आइटम चुनें।",
-  "bulk.noFolders": "अभी कोई फ़ोल्डर नहीं है। पहले एक फ़ोल्डर बनाएँ।"
+  "bulk.noFolders": "अभी कोई फ़ोल्डर नहीं है। पहले एक फ़ोल्डर बनाएँ।",
+  "header.settings": "सेटिंग्स"
 }

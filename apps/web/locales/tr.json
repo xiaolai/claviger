@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} öğe taşındı",
   "bulk.movedPartial": "{moved} öğe taşındı ({skipped} atlandı, {failed} başarısız)",
   "bulk.crossVaultBlocked": "Klasöre taşımak için tek bir kasadan öğe seçin.",
-  "bulk.noFolders": "Henüz klasör yok. Önce bir klasör oluşturun."
+  "bulk.noFolders": "Henüz klasör yok. Önce bir klasör oluşturun.",
+  "header.settings": "Ayarlar"
 }

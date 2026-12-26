@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} items verplaatst",
   "bulk.movedPartial": "{moved} items verplaatst ({skipped} overgeslagen, {failed} mislukt)",
   "bulk.crossVaultBlocked": "Selecteer items uit één kluis om ze naar een map te verplaatsen.",
-  "bulk.noFolders": "Nog geen mappen. Maak eerst een map aan."
+  "bulk.noFolders": "Nog geen mappen. Maak eerst een map aan.",
+  "header.settings": "Instellingen"
 }

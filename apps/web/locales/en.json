@@ -169,5 +169,6 @@
   "bulk.movedResult": "Moved {moved} items",
   "bulk.movedPartial": "Moved {moved} items ({skipped} skipped, {failed} failed)",
   "bulk.crossVaultBlocked": "Select items from a single vault to move them to a folder.",
-  "bulk.noFolders": "No folders yet. Create a folder first."
+  "bulk.noFolders": "No folders yet. Create a folder first.",
+  "header.settings": "Settings"
 }

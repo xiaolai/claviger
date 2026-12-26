@@ -3605,12 +3605,44 @@ async function confirmAndChangeLifecycle(item, expected, action) {
   await changeLifecycle(item, expected, action);
 }
 
+function createRowCopyButton(ariaLabel, tooltipText, onCopy) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "detail-row-copy-btn";
+  btn.setAttribute("aria-label", ariaLabel);
+  btn.title = tooltipText;
+  const iconWrap = document.createElement("span");
+  iconWrap.setAttribute("aria-hidden", "true");
+  iconWrap.append(createIcon("copy"));
+  const labelSpan = document.createElement("span");
+  labelSpan.className = "detail-row-copy-label";
+  labelSpan.textContent = t("common.copy");
+  btn.append(iconWrap, labelSpan);
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onCopy();
+  });
+  return {
+    btn,
+    setCopied(copied) {
+      btn.classList.toggle("is-copied", copied);
+      iconWrap.replaceChildren(createIcon(copied ? "check" : "copy"));
+      labelSpan.textContent = copied ? t("item.cueCopied") : t("common.copy");
+    },
+  };
+}
+
 function renderDetail(item) {
   if (!openVault && !fixtureVaultActive) return;
   detail.replaceChildren();
-  const information = fixtureVaultActive
-    ? (fixtureDetailsById.get(item.id) ?? { protected: false, fields: [], hasTOTP: false })
+  const rawInfo = fixtureVaultActive
+    ? (fixtureDetailsById.get(item.id) ?? { protected: false, fields: [], hasTOTP: false, attachments: [] })
     : JSON.parse(openVault.fields(item.id));
+  const information = {
+    ...rawInfo,
+    fields: Array.isArray(rawInfo?.fields) ? rawInfo.fields : [],
+    attachments: Array.isArray(rawInfo?.attachments) ? rawInfo.attachments : [],
+  };
   const detailGeneration = lockGeneration;
   const revealFieldValue = (fieldId, password) => {
     if (fixtureVaultActive) {
@@ -3683,7 +3715,7 @@ function renderDetail(item) {
   meta.className = "detail-meta";
   const folder = item.folderId && (fixtureVaultActive
     ? fixtureFolders.find(({ id }) => id === item.folderId)
-    : JSON.parse(openVault.folders()).find(({ id }) => id === item.folderId));
+    : (openVault ? JSON.parse(openVault.folders()) : []).find(({ id }) => id === item.folderId));
   const folderPill = add(meta, "span", folder?.name ?? (item.folderId ? "Unavailable folder" : "No folder"));
   folderPill.className = "meta-pill";
   if (item.favorite) {
@@ -3729,14 +3761,37 @@ function renderDetail(item) {
       let showingRaw = false;
       rawToggleBtn = {
         attach(actionsEl) {
-          const btn = button(actionsEl, "Raw", (e) => {
+          const group = document.createElement("div");
+          group.className = "notes-mode-toggle";
+          group.setAttribute("role", "group");
+          group.setAttribute("aria-label", "Notes view mode");
+          const previewBtn = button(group, "Preview", (e) => {
             e.stopPropagation();
-            showingRaw = !showingRaw;
-            mdBox.hidden = showingRaw;
-            rawBox.hidden = !showingRaw;
-            btn.textContent = showingRaw ? "Preview" : "Raw";
+            if (!showingRaw) return;
+            showingRaw = false;
+            mdBox.hidden = false;
+            rawBox.hidden = true;
+            previewBtn.classList.add("is-active");
+            previewBtn.setAttribute("aria-pressed", "true");
+            rawBtn.classList.remove("is-active");
+            rawBtn.setAttribute("aria-pressed", "false");
           });
-          btn.className = "text-btn";
+          previewBtn.className = "notes-mode-btn is-active";
+          previewBtn.setAttribute("aria-pressed", "true");
+          const rawBtn = button(group, "Raw", (e) => {
+            e.stopPropagation();
+            if (showingRaw) return;
+            showingRaw = true;
+            mdBox.hidden = true;
+            rawBox.hidden = false;
+            rawBtn.classList.add("is-active");
+            rawBtn.setAttribute("aria-pressed", "true");
+            previewBtn.classList.remove("is-active");
+            previewBtn.setAttribute("aria-pressed", "false");
+          });
+          rawBtn.className = "notes-mode-btn";
+          rawBtn.setAttribute("aria-pressed", "false");
+          actionsEl.append(group);
         },
       };
     } else if (isUrlField) {
@@ -3827,16 +3882,7 @@ function renderDetail(item) {
       ? `🔒 ${t("item.cueVerifyToCopy")}`
       : t("item.cueClickToCopy");
 
-    let cueEl = null;
-    if (!isNotesField) {
-      row.classList.add("is-copyable");
-      row.tabIndex = 0;
-      row.setAttribute("role", "button");
-      row.setAttribute("aria-label", `${t("common.copy")} ${field.label}`);
-      cueEl = add(actions, "span", defaultCueText);
-      cueEl.className = "detail-row-cue";
-    }
-
+    let copyControl = null;
     if (isUrlField) {
       const openBtn = iconButton(actions, "external-link", t("item.contextOpenUrl"), (e) => {
         e.stopPropagation();
@@ -3847,16 +3893,22 @@ function renderDetail(item) {
 
     const triggerCopy = () => {
       copyItemValue(item.id, information.protected, row, (password) => revealFieldValue(field.id, password));
-      if (!information.protected && cueEl) {
+      if (!information.protected && copyControl) {
         row.classList.add("is-copied");
-        cueEl.textContent = `✓ ${t("item.cueCopied")}`;
+        copyControl.setCopied(true);
         clearTimeout(copiedTimer);
         copiedTimer = setTimeout(() => {
           row.classList.remove("is-copied");
-          cueEl.textContent = defaultCueText;
+          copyControl.setCopied(false);
         }, COPIED_CUE_MS);
       }
     };
+
+    if (!isNotesField) {
+      row.classList.add("is-copyable");
+      copyControl = createRowCopyButton(`${t("common.copy")} ${field.label}`, defaultCueText, triggerCopy);
+      actions.append(copyControl.btn);
+    }
 
     if (!isNotesField) {
       row.addEventListener("pointerenter", () => {
@@ -3897,16 +3949,6 @@ function renderDetail(item) {
       row.addEventListener("click", (e) => {
         if (e.target.closest("button, a")) return;
         triggerCopy();
-      });
-
-      row.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && e.shiftKey && field.hidden) {
-          e.preventDefault();
-          void togglePinnedReveal();
-        } else if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          triggerCopy();
-        }
       });
     }
 
@@ -3997,19 +4039,15 @@ function renderDetail(item) {
       totpActions.className = "detail-row-actions";
 
       totpRow.className = "totp-row is-copyable";
-      totpRow.tabIndex = 0;
-      totpRow.setAttribute("role", "button");
-      totpRow.setAttribute("aria-label", `${t("common.copy")} One-Time Code`);
 
       let totpUnlocked = !information.protected;
-      const totpCue = add(totpActions, "span", information.protected ? `🔒 ${t("item.cueVerifyToCopy")}` : t("item.cueClickToCopy"));
-      totpCue.className = "detail-row-cue";
+      const totpTooltip = information.protected ? `🔒 ${t("item.cueVerifyToCopy")}` : t("item.cueClickToCopy");
       let totpCopiedTimer;
 
       let totpTimer;
       const startTotpLoop = (password) => {
         totpUnlocked = true;
-        totpCue.textContent = t("item.cueClickToCopy");
+        totpCopyControl.btn.title = t("item.cueClickToCopy");
         clearInterval(totpTimer);
         let currentWindow = -1;
         let period = 30;
@@ -4041,33 +4079,33 @@ function renderDetail(item) {
         totpTimer = setInterval(tick, 1000);
       };
 
-      if (!information.protected) {
-        startTotpLoop("");
-      }
-
       const triggerTotpCopy = () => {
         copyItemValue(item.id, information.protected, code,
           (password) => {
             if (information.protected && !totpUnlocked) startTotpLoop(password);
-            return JSON.parse(openVault.code(item.id, BigInt(Math.floor(Date.now() / 1000)), password)).code;
+            return readTotpCode(Math.floor(Date.now() / 1000), password).code;
           });
         if (!information.protected) {
           totpRow.classList.add("is-copied");
-          totpCue.textContent = `✓ ${t("item.cueCopied")}`;
+          totpCopyControl.setCopied(true);
           clearTimeout(totpCopiedTimer);
           totpCopiedTimer = setTimeout(() => {
             totpRow.classList.remove("is-copied");
-            totpCue.textContent = t("item.cueClickToCopy");
+            totpCopyControl.setCopied(false);
           }, COPIED_CUE_MS);
         }
       };
 
-      totpRow.addEventListener("click", triggerTotpCopy);
-      totpRow.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          triggerTotpCopy();
-        }
+      const totpCopyControl = createRowCopyButton(`${t("common.copy")} One-Time Code`, totpTooltip, triggerTotpCopy);
+      totpActions.append(totpCopyControl.btn);
+
+      if (!information.protected) {
+        startTotpLoop("");
+      }
+
+      totpRow.addEventListener("click", (e) => {
+        if (e.target.closest("button, a")) return;
+        triggerTotpCopy();
       });
       totpRow.addEventListener("contextmenu", (e) => {
         e.preventDefault();
@@ -4170,18 +4208,21 @@ function renderDetail(item) {
     }
   }
 
-  const canWriteAttachments = attachmentWriter && openVault.attachment_writable(item.id);
-  if (information.attachments.length || canWriteAttachments) {
+  const attachments = information.attachments;
+  const canWriteAttachments = Boolean(
+    attachmentWriter && openVault && typeof openVault.attachment_writable === "function" && openVault.attachment_writable(item.id),
+  );
+  if (attachments.length || canWriteAttachments) {
     const panel = add(detail, "section", "");
     panel.className = "attachments";
     panel.setAttribute("aria-label", "Attachments");
     add(panel, "h3", "Attachments");
-    for (const [index, attachment] of information.attachments.entries()) {
+    for (const [index, attachment] of attachments.entries()) {
       const group = add(panel, "div", "");
       group.className = "attachment-row";
       group.dataset.attachmentId = attachment.id;
       const label = information.protected
-        ? "protected attachment" + (information.attachments.length > 1 ? " " + (index + 1) : "")
+        ? "protected attachment" + (attachments.length > 1 ? " " + (index + 1) : "")
         : attachmentFilename(attachment.name);
       button(group, "Download " + label, () => downloadAttachment(item.id, attachment, information.protected));
       if (canWriteAttachments) {

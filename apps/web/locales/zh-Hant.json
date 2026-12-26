@@ -169,5 +169,6 @@
   "bulk.movedResult": "已移動 {moved} 項",
   "bulk.movedPartial": "已移動 {moved} 項（略過 {skipped} 項，失敗 {failed} 項）",
   "bulk.crossVaultBlocked": "請從單一保險庫選取項目後再移動至資料夾。",
-  "bulk.noFolders": "目前沒有資料夾，請先建立資料夾。"
+  "bulk.noFolders": "目前沒有資料夾，請先建立資料夾。",
+  "header.settings": "設定"
 }

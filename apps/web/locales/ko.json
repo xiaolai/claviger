@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved}개 항목 이동됨",
   "bulk.movedPartial": "{moved}개 항목 이동됨 ({skipped}개 건너뜀, {failed}개 실패)",
   "bulk.crossVaultBlocked": "폴더로 이동하려면 하나의 볼트에서 항목을 선택하세요.",
-  "bulk.noFolders": "폴더가 아직 없습니다. 먼저 폴더를 만드세요."
+  "bulk.noFolders": "폴더가 아직 없습니다. 먼저 폴더를 만드세요.",
+  "header.settings": "설정"
 }

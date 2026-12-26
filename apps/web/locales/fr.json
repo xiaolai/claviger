@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} éléments déplacés",
   "bulk.movedPartial": "{moved} éléments déplacés ({skipped} ignorés, {failed} échecs)",
   "bulk.crossVaultBlocked": "Sélectionnez des éléments d’un seul coffre pour les déplacer vers un dossier.",
-  "bulk.noFolders": "Aucun dossier pour l’instant. Créez d’abord un dossier."
+  "bulk.noFolders": "Aucun dossier pour l’instant. Créez d’abord un dossier.",
+  "header.settings": "Paramètres"
 }

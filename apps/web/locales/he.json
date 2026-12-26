@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} פריטים הועברו",
   "bulk.movedPartial": "{moved} פריטים הועברו ({skipped} דולגו, {failed} נכשלו)",
   "bulk.crossVaultBlocked": "יש לבחור פריטים מכספת אחת כדי להעביר אותם לתיקייה.",
-  "bulk.noFolders": "אין עדיין תיקיות. יש ליצור תיקייה תחילה."
+  "bulk.noFolders": "אין עדיין תיקיות. יש ליצור תיקייה תחילה.",
+  "header.settings": "הגדרות"
 }

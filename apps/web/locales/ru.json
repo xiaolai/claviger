@@ -169,5 +169,6 @@
   "bulk.movedResult": "Перемещено элементов: {moved}",
   "bulk.movedPartial": "Перемещено элементов: {moved} (пропущено: {skipped}, ошибок: {failed})",
   "bulk.crossVaultBlocked": "Выберите элементы из одного хранилища, чтобы переместить их в папку.",
-  "bulk.noFolders": "Папок пока нет. Сначала создайте папку."
+  "bulk.noFolders": "Папок пока нет. Сначала создайте папку.",
+  "header.settings": "Настройки"
 }

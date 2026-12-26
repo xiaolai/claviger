@@ -169,5 +169,6 @@
   "bulk.movedResult": "Przeniesiono {moved} elementów",
   "bulk.movedPartial": "Przeniesiono {moved} elementów ({skipped} pominięto, {failed} niepowodzeń)",
   "bulk.crossVaultBlocked": "Zaznacz elementy z jednego sejfu, aby przenieść je do folderu.",
-  "bulk.noFolders": "Brak folderów. Najpierw utwórz folder."
+  "bulk.noFolders": "Brak folderów. Najpierw utwórz folder.",
+  "header.settings": "Ustawienia"
 }

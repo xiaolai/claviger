@@ -169,5 +169,6 @@
   "bulk.movedResult": "{moved} itens movidos",
   "bulk.movedPartial": "{moved} itens movidos ({skipped} ignorados, {failed} falhas)",
   "bulk.crossVaultBlocked": "Selecione itens de um único cofre para movê-los para uma pasta.",
-  "bulk.noFolders": "Ainda não há pastas. Crie uma pasta primeiro."
+  "bulk.noFolders": "Ainda não há pastas. Crie uma pasta primeiro.",
+  "header.settings": "Configurações"
 }
