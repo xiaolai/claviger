@@ -571,26 +571,65 @@ export struct VaultListPage {
     }
   }
 
+  private copyCipherWithFolder(cipher: CipherItem, folderId: string | undefined): CipherItem {
+    return {
+      id: cipher.id,
+      type: cipher.type,
+      name: cipher.name,
+      folderId: folderId,
+      favorite: cipher.favorite,
+      username: cipher.username,
+      password: cipher.password,
+      totpUri: cipher.totpUri,
+      uris: cipher.uris,
+      uriRules: cipher.uriRules,
+      notes: cipher.notes,
+      cardHolderName: cipher.cardHolderName,
+      cardNumber: cipher.cardNumber,
+      cardExpMonth: cipher.cardExpMonth,
+      cardExpYear: cipher.cardExpYear,
+      cardCode: cipher.cardCode,
+      identityFullName: cipher.identityFullName,
+      identityEmail: cipher.identityEmail,
+      identityPhone: cipher.identityPhone,
+      identityCompany: cipher.identityCompany,
+      identityAddress: cipher.identityAddress,
+      identitySsn: cipher.identitySsn,
+      identityPassportNumber: cipher.identityPassportNumber,
+      identityLicenseNumber: cipher.identityLicenseNumber,
+      sshKey: cipher.sshKey,
+      fields: cipher.fields,
+      attachments: cipher.attachments,
+      passkeys: cipher.passkeys,
+      reprompt: cipher.reprompt,
+      deletedDate: cipher.deletedDate,
+      archivedDate: cipher.archivedDate,
+      updatedAt: cipher.updatedAt
+    };
+  }
+
   private commitBulkMove(targetFolderId: string | null, repromptVerified: boolean): void {
-    const idsCopy = this.selectedIds.slice();
-    const expectedVaultSeq = this.vaultResetSeq;
+    const idsCopy: string[] = this.selectedIds.slice();
+    const expectedVaultSeq: number = this.clearSelectionSeq;
     // Defer execution off the synchronous tap handler frame and reconcile any open editor draft.
     Promise.resolve().then(() => {
-      if (this.vaultResetSeq !== expectedVaultSeq) {
+      if (this.clearSelectionSeq !== expectedVaultSeq) {
         return;
       }
       try {
         const res = bulkMoveFolder(idsCopy, targetFolderId, repromptVerified);
-        if (this.vaultResetSeq !== expectedVaultSeq) {
+        if (this.clearSelectionSeq !== expectedVaultSeq) {
           return;
         }
+        const nextFolderId: string | undefined =
+          targetFolderId !== null && targetFolderId.trim().length > 0
+            ? targetFolderId.trim()
+            : undefined;
         if (this.editingCipher !== null && res.moved_ids.includes(this.editingCipher.id)) {
-          this.editingCipher = {
-            ...this.editingCipher,
-            folderId: targetFolderId !== null && targetFolderId.trim().length > 0
-              ? targetFolderId.trim()
-              : undefined
-          };
+          const currentDraft: CipherItem | null = this.editingCipher;
+          if (currentDraft !== null) {
+            this.editingCipher = this.copyCipherWithFolder(currentDraft, nextFolderId);
+          }
         }
         this.refreshCiphers();
         this.exitSelectionMode();
