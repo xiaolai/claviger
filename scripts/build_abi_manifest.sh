@@ -9,7 +9,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"
 
 SPINA_BIN="$(command -v spina || true)"
-if [[ -z "$SPINA_BIN" && -x /opt/homebrew/bin/spina ]]; then
+if [[ -z "$SPINA_BIN" && -x "$HOME/.local/bin/spina" ]]; then
+  SPINA_BIN="$HOME/.local/bin/spina"
+elif [[ -z "$SPINA_BIN" && -x /opt/homebrew/bin/spina ]]; then
   SPINA_BIN="/opt/homebrew/bin/spina"
 fi
 if [[ -z "$SPINA_BIN" ]]; then
@@ -26,6 +28,7 @@ import { pathToFileURL } from 'node:url';
 const [repoRoot, spinaBin] = process.argv.slice(2);
 const realBin = fs.realpathSync(spinaBin);
 const candidates = [
+  path.resolve(path.dirname(realBin), 'src'),
   path.resolve(path.dirname(realBin), '..', 'src'),
   path.resolve(path.dirname(realBin), '..', 'libexec', 'src'),
   '/opt/homebrew/opt/spina/libexec/src',
@@ -97,7 +100,11 @@ built_entries=""
 add_entry() {
   local plat="$1" triple="$2" rel="$3" stage_file="$4"
   local sha
-  sha="$(shasum -a 256 "$stage_file" | awk '{print $1}')"
+  if command -v shasum >/dev/null 2>&1; then
+    sha="$(shasum -a 256 "$stage_file" | awk '{print $1}')"
+  else
+    sha="$(sha256sum "$stage_file" | awk '{print $1}')"
+  fi
   if [[ -n "$built_entries" ]]; then built_entries+=","; fi
   built_entries+="${plat}|${triple}|${rel}|${sha}"
 }
@@ -174,6 +181,7 @@ import { pathToFileURL } from 'node:url';
 const [repoRoot, spinaBin, rawEntries, abiSha, schemaSha, abiSurfaceSha] = process.argv.slice(2);
 const realBin = fs.realpathSync(spinaBin);
 const candidates = [
+  path.resolve(path.dirname(realBin), 'src'),
   path.resolve(path.dirname(realBin), '..', 'src'),
   path.resolve(path.dirname(realBin), '..', 'libexec', 'src'),
   '/opt/homebrew/opt/spina/libexec/src',
