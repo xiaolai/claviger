@@ -1,0 +1,381 @@
+{
+  "schema_version": 1,
+  "outputs": [
+    {
+      "path": "apps/android/generated/SpinaAdaptive.generated.kt",
+      "domain": "adaptive"
+    },
+    {
+      "path": "apps/android/generated/SpinaDefaults.generated.kt",
+      "domain": "schema"
+    },
+    {
+      "path": "apps/android/generated/SpinaKernelBridge.generated.kt",
+      "domain": "abi"
+    },
+    {
+      "path": "apps/android/generated/SpinaTokens.generated.kt",
+      "domain": "tokens"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+ar/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+de/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+es/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+fr/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+he/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+hi/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+id/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+it/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+ja/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+ko/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+nl/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+pl/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+ru/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+sv/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+th/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+tr/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+uk/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+vi/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+zh+Hans/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-b+zh+Hant/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values-pt-rBR/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/android/generated/res/values/strings.xml",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/apple/Generated/Localizable.xcstrings",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/apple/Generated/SpinaAdaptive.generated.swift",
+      "domain": "adaptive"
+    },
+    {
+      "path": "apps/apple/Generated/SpinaDefaults.generated.swift",
+      "domain": "schema"
+    },
+    {
+      "path": "apps/apple/Generated/SpinaKernelBridge.generated.swift",
+      "domain": "abi"
+    },
+    {
+      "path": "apps/apple/Generated/SpinaTokens.generated.swift",
+      "domain": "tokens"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/ar.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/de.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/en.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/es.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/fr.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/he.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/hi.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/id.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/it.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/ja.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/ko.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/nl.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/pl.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/pt-BR.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/ru.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/sv.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/th.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/tr.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/uk.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/vi.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/zh-Hans.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/po/zh-Hant.po",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/linux/generated/spina-adaptive.generated.css",
+      "domain": "adaptive"
+    },
+    {
+      "path": "apps/desktop/linux/generated/spina-tokens.generated.css",
+      "domain": "tokens"
+    },
+    {
+      "path": "apps/desktop/linux/generated/spina_adaptive.rs",
+      "domain": "adaptive"
+    },
+    {
+      "path": "apps/desktop/linux/generated/spina_defaults.rs",
+      "domain": "schema"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/SpinaAdaptive.generated.cs",
+      "domain": "adaptive"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/SpinaDefaults.g.cs",
+      "domain": "schema"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/SpinaKernelBridge.g.cs",
+      "domain": "abi"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/SpinaKernelBridge.props",
+      "domain": "abi"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/SpinaTokens.generated.xaml",
+      "domain": "tokens"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/ar/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/de/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/en-US/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/es/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/fr/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/he/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/hi/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/id/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/it/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/ja-JP/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/ko/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/nl/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/pl/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/pt-BR/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/ru/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/sv/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/th/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/tr/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/uk/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/vi/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/zh-Hans/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/desktop/windows-winui/Generated/Strings/zh-Hant/Resources.resw",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/web/generated/i18n.generated.json",
+      "domain": "i18n"
+    },
+    {
+      "path": "apps/web/generated/spina-adaptive.generated.css",
+      "domain": "adaptive"
+    },
+    {
+      "path": "apps/web/generated/spina-adaptive.generated.ts",
+      "domain": "adaptive"
+    },
+    {
+      "path": "apps/web/generated/spina-defaults.generated.ts",
+      "domain": "schema"
+    },
+    {
+      "path": "apps/web/generated/spina-kernel-bridge.generated.ts",
+      "domain": "abi"
+    },
+    {
+      "path": "apps/web/generated/spina-tokens.generated.css",
+      "domain": "tokens"
+    },
+    {
+      "path": "core/generated/spina_defaults.rs",
+      "domain": "schema"
+    },
+    {
+      "path": "core/include/spina_kernel.h",
+      "domain": "abi"
+    },
+    {
+      "path": "generated/ffi-coverage.json",
+      "domain": "abi"
+    },
+    {
+      "path": "generated/manifest.json",
+      "domain": "manifest"
+    }
+  ]
+}
