@@ -2,6 +2,17 @@
 
 All notable changes to Claviger are documented in this file.
 
+## [1.0.9] - 2026-12-27
+
+### Highlights
+- **Multi-Select Bulk Folder Move, `.1pif` Folder Picking & 22-Locale Parity (`#3250`):**
+  - Added `bulk_move_folder` and `import_commit` shared Spina contracts across `core` and platforms with multi-select bulk folder move and 22-locale `.1pif`/bulk strings across Apple (macOS/iOS), Android, Web, Windows WinUI 3, Linux GTK4, and HarmonyOS NEXT (where native async N-API bulk move stays fail-closed pending dedicated worker-pool implementation).
+  - Added `.1pif` folder picking on iOS, import preview warnings across Desktop and HarmonyOS, `BulkAndImport` modularization in WinUI 3, header mirrors (`ClavigerI18n.h`), and refreshed parity proof lockfiles.
+- **Cross-Platform A+ Visual/UX Craft & HarmonyOS Polish (`#3282`):**
+  - Resolved P0/P1 audit findings and Octavian visual polish items across Apple (write-build fixes, macOS/iOS UX), Android (light status bar, detail back navigation, BookDual 2-pane layout, chip wrap/fade, deterministic sort, Settings & Preview/Raw), Web (fixture attachment guard, unclipped folder chips, nowrap header, inline Copy & Preview/Raw), Windows WinUI 3 / Linux GTK4, and HarmonyOS NEXT (ArkTS compile fixes in `VaultListPage`, `ItemBadge` SVG scaling, dark status bar, password visibility toggle, and 22-locale labels).
+- **Spina 0.4.1 Upgrade & Full Verification Gate (`#3346`):**
+  - Upgraded Claviger to `spina 0.4.1`, regenerated all cross-platform contract bindings and 22-locale resources, updated `spina.lock` and `spina.toml`, and restored full `spina_check` enforcement in `.legion/verification.yaml`.
+
 ## [1.0.8] - 2026-12-26
 
 ### Highlights

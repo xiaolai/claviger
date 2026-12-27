@@ -16,11 +16,11 @@ struct ClavigerBuildInfoTests {
     @Test func trimsWhitespaceAndAppliesFallbacks() {
         #expect(
             ClavigerBuildInfo.formatDisplayString(version: "  ", buildNumber: "\n", gitSHA: "   ")
-                == "Version 1.0.8 (Build 1)"
+                == "Version 1.0.9 (Build 1)"
         )
         #expect(
-            ClavigerBuildInfo.formatCompactString(version: " 1.0.8 ", buildNumber: " 301 ")
-                == "Version 1.0.8 (301)"
+            ClavigerBuildInfo.formatCompactString(version: " 1.0.9 ", buildNumber: " 301 ")
+                == "Version 1.0.9 (301)"
         )
     }
 

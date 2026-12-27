@@ -113,12 +113,12 @@
       "test_sha256": "f15825a9afc7d523c37132db4f879987918a04cbb5275ebd7d440223ebbdcea0"
     },
     "PLAT-APP-METADATA": {
-      "evidence_sha256": "5570d80aa5f53ca1191bf1c6b633d20e9aaf0506a5446356e2d22ee85e6feea2",
+      "evidence_sha256": "a56dee288ec94a6ec69f2a63aad00b400f2eed2aab5785d71c5b90d95cfcc2f6",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/ClavigerBuildInfo.swift#ClavigerBuildInfo",
       "obligation": "required",
       "result": "pass",
       "status": "verified",
-      "test_sha256": "a2117a7e853ee34ce066adc772f13064c2bfc8eee6d703bc1f20bea71cae38cd"
+      "test_sha256": "b2be573111735644a4f389503ca80ea3c5183ede29daab27ac5188e3cc16a0c9"
     },
     "PLAT-AUTOFILL": {
       "evidence_sha256": "67840799f1a7934cf59086b3fe7700f1efbd85a70d3e20252ba086b88f59b1f8",
