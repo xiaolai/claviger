@@ -18,6 +18,16 @@ verify_sha256() {
 }
 mkdir -p "$build"
 if [ ! -f "$archive" ]; then
+    common_dir=$(git -C "$root" rev-parse --git-common-dir 2>/dev/null || true)
+    if [[ -n "$common_dir" ]]; then
+        [[ "$common_dir" = /* ]] || common_dir="$root/$common_dir"
+        shared_archive="$common_dir/../.native-build/sdk-$revision.tar.gz"
+        if [[ -f "$shared_archive" ]] && verify_sha256 "$archive_sha" "$shared_archive" 2>/dev/null; then
+            cp -f "$shared_archive" "$archive"
+        fi
+    fi
+fi
+if [ ! -f "$archive" ]; then
     download=$(mktemp "$build/sdk-download.XXXXXX")
     trap 'rm -f "$download"' EXIT
     curl --fail --silent --show-error --location --proto '=https' \
@@ -154,7 +164,7 @@ dependencies = [
 ]
 LOCK
         ;;
-    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture|prepare-source)
+    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|spina-kernel|spina-kernel-fixture|windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture|prepare-source)
         portable="$source/crates/claviger-portable-cli"
         mkdir -p "$portable/src/client"
         for file in Cargo.toml src/main.rs src/client.rs src/client/lifecycle.rs src/client/edit.rs src/client/create.rs src/client/attachment_write.rs src/lib.rs src/local_vault.rs src/desktop.rs src/snapshot.rs; do
@@ -203,7 +213,7 @@ dependencies = [
 ]
 LOCK
         case "${1:-build}" in
-            windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture)
+            spina-kernel|spina-kernel-fixture|windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture)
                 kernel="$source/crates/spina-kernel"
                 mkdir -p "$kernel/src" "$source/generated"
                 cp "$root/core/generated/spina_defaults.rs" "$kernel/src/spina_defaults.rs"
@@ -234,7 +244,7 @@ case "${1:-build}" in
             exit 1
         fi
         ;;
-    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture|prepare-source)
+    portable|portable-fixture|portable-test|desktop|desktop-fixture|desktop-test|spina-kernel|spina-kernel-fixture|windows-kernel|windows-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture|prepare-source)
         if [[ -f "$root/upstream/native.Cargo.lock" ]] && ! cmp -s "$lock" "$root/upstream/native.Cargo.lock"; then
             printf '%s\n' 'The reconstructed Cargo lockfile did not match the source bundle.' >&2
             exit 1
@@ -317,6 +327,14 @@ case "${CLAVIGER_NATIVE_TARGET:-}" in
     wasm32-unknown-unknown)
         [[ "${1:-}" == web-crypto ]] || exit 2
         remap_build_paths wasm32-unknown-unknown
+        target_args=(--target "$CLAVIGER_NATIVE_TARGET")
+        output="$output/$CLAVIGER_NATIVE_TARGET"
+        ;;
+    aarch64-apple-darwin|x86_64-apple-darwin)
+        export MACOSX_DEPLOYMENT_TARGET=14.0
+        if [[ -n ${CLAVIGER_MACOS_CARGO_CONFIG:-} ]]; then
+            builder+=(--config "$CLAVIGER_MACOS_CARGO_CONFIG")
+        fi
         target_args=(--target "$CLAVIGER_NATIVE_TARGET")
         output="$output/$CLAVIGER_NATIVE_TARGET"
         ;;
@@ -407,7 +425,7 @@ if [[ -n "${CLAVIGER_DEPENDENCY_INVENTORY:-}${CLAVIGER_DEPENDENCY_NOTICES:-}" ]]
     features=()
     case "${1:-build}" in
         web-crypto) package=claviger-web-crypto ;;
-        spina-kernel-test|spina-kernel-test-fixture|windows-kernel|windows-kernel-fixture)
+        spina-kernel|spina-kernel-fixture|spina-kernel-test|spina-kernel-test-fixture|windows-kernel|windows-kernel-fixture)
             package=spina_kernel
             [[ "$1" != *-fixture ]] || features+=(--features "$package/fixture")
             ;;
@@ -463,6 +481,21 @@ case "${1:-build}" in
         features=desktop
         if [[ ${CLAVIGER_DESKTOP_WRITES:-0} == 1 ]]; then features+=,create,attachment-write; fi
         cargo test --locked --release --lib -p claviger-portable-cli --features "$features"
+        exit
+        ;;
+    spina-kernel|spina-kernel-fixture)
+        features=()
+        if [[ $1 == spina-kernel-fixture ]]; then
+            features=(--features fixture)
+        fi
+        "${builder[@]}" --locked --release --lib -p spina_kernel "${features[@]+"${features[@]}"}" ${target_args[@]+"${target_args[@]}"} >&2
+        case "${CLAVIGER_NATIVE_TARGET:-$(uname -s)}" in
+            *windows*) lib="$output/release/spina_kernel.dll" ;;
+            *apple*|Darwin) lib="$output/release/libspina_kernel.dylib" ;;
+            *) lib="$output/release/libspina_kernel.so" ;;
+        esac
+        test -f "$lib"
+        printf '%s\n' "$lib"
         exit
         ;;
     spina-kernel-test)
