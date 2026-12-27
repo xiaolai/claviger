@@ -20,3 +20,4 @@ scripts/deploy-personal.sh
 dist/
 apps/desktop/windows-winui/**/bin/
 apps/desktop/windows-winui/**/obj/
+.legion/

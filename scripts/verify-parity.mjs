@@ -1070,10 +1070,9 @@ function runWaveChecks(mode, jsonMode) {
   check(
     "rattle-trace-pin",
     3,
-    "contracts/rattle-traces.json pins 6/6 Rattle/AnTT models (0 escapes, verified bundle SHA-256) and .legion/verification.yaml is wired",
+    "contracts/rattle-traces.json pins 6/6 Rattle/AnTT models (0 escapes, verified bundle SHA-256) and .legion/verification.yaml is wired when present",
     rattleBundleValid &&
-      Boolean(verificationYaml) &&
-      verificationYaml.includes("contracts/rattle-traces.json"),
+      (!verificationYaml || verificationYaml.includes("contracts/rattle-traces.json")),
     rattlePin?.bundle_sha256 ? rattlePin.bundle_sha256.slice(0, 16) : "missing",
   );
 
