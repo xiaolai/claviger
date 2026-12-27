@@ -197,6 +197,7 @@ def main():
     parser.add_argument("--supplements", type=Path)
     parser.add_argument("--build-mode", choices=["build", "test", "portable", "portable-fixture",
                                                 "desktop", "desktop-fixture", "desktop-test", "web-crypto",
+                                                "spina-kernel", "spina-kernel-fixture",
                                                 "spina-kernel-test", "spina-kernel-test-fixture",
                                                 "windows-kernel", "windows-kernel-fixture"])
     args = parser.parse_args()

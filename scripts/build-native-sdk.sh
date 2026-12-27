@@ -402,9 +402,25 @@ WRAP
         esac
         ;;
     aarch64-unknown-linux-gnu)
-        builder=(cargo zigbuild)
-        remap_build_paths "'cfg(target_os = \"linux\")'"
-        target_args=(--target "$CLAVIGER_NATIVE_TARGET.2.31")
+        if [[ "$(uname -s)-$(uname -m)" == "Linux-aarch64" ]]; then
+            builder=(cargo build)
+            target_args=(--target "$CLAVIGER_NATIVE_TARGET")
+        else
+            builder=(cargo zigbuild)
+            remap_build_paths "'cfg(target_os = \"linux\")'"
+            target_args=(--target "$CLAVIGER_NATIVE_TARGET.2.31")
+        fi
+        output="$output/$CLAVIGER_NATIVE_TARGET"
+        ;;
+    x86_64-unknown-linux-gnu)
+        if [[ "$(uname -s)-$(uname -m)" == "Linux-x86_64" ]]; then
+            builder=(cargo build)
+            target_args=(--target "$CLAVIGER_NATIVE_TARGET")
+        else
+            builder=(cargo zigbuild)
+            remap_build_paths "'cfg(target_os = \"linux\")'"
+            target_args=(--target "$CLAVIGER_NATIVE_TARGET.2.31")
+        fi
         output="$output/$CLAVIGER_NATIVE_TARGET"
         ;;
     aarch64-unknown-linux-musl)

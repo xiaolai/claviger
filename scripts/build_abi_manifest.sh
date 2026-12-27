@@ -64,6 +64,15 @@ STAGE_DIR="$(mktemp -d "$ROOT/generated/artifacts/.stage.XXXXXX")"
 BACKUP_DIR="$(mktemp -d "$ROOT/generated/.backup.XXXXXX")"
 COMMITTED=0
 MOVED_ARTIFACTS=()
+HAD_MANIFEST=0
+mkdir -p "$BACKUP_DIR/artifacts"
+if [[ -f "$ROOT/generated/abi-verified.json" ]]; then
+  HAD_MANIFEST=1
+  cp -f "$ROOT/generated/abi-verified.json" "$BACKUP_DIR/abi-verified.json"
+fi
+for f in "$ROOT/generated/artifacts"/*; do
+  [[ -f "$f" ]] && cp -f "$f" "$BACKUP_DIR/artifacts/"
+done
 restore_backup() {
   if [[ "$COMMITTED" -eq 0 ]]; then
     for rel in "${MOVED_ARTIFACTS[@]-}"; do
@@ -76,7 +85,7 @@ restore_backup() {
     fi
     if [[ -f "$BACKUP_DIR/abi-verified.json" ]]; then
       cp -f "$BACKUP_DIR/abi-verified.json" "$ROOT/generated/abi-verified.json" || true
-    elif [[ "${HAD_MANIFEST:-0}" -eq 0 ]]; then
+    elif [[ "$HAD_MANIFEST" -eq 0 ]]; then
       rm -f "$ROOT/generated/abi-verified.json" || true
     fi
   fi
@@ -94,7 +103,7 @@ add_entry() {
 }
 
 build_target() {
-  local plat="$1" triple="$2" ext="$3" sdk="${4:-}" native_target="${5:-$2}"
+  local plat="$1" triple="$2" ext="$3" sdk="${4:-}" native_target="${5-$2}"
   if ! rustup target list --installed | grep -qx "$triple"; then
     echo "UNPROVISIONED: $plat ($triple not installed)" >&2
     return 0
@@ -147,17 +156,6 @@ if [[ "$POST_HASHES" != "$PRE_HASHES" ]]; then
   echo "ERR: contracts/core sources changed during build; refusing to stamp manifest" >&2
   exit 1
 fi
-
-# Back up currently published artifacts and manifest before replacing anything.
-HAD_MANIFEST=0
-mkdir -p "$BACKUP_DIR/artifacts"
-if [[ -f "$ROOT/generated/abi-verified.json" ]]; then
-  HAD_MANIFEST=1
-  cp -f "$ROOT/generated/abi-verified.json" "$BACKUP_DIR/abi-verified.json"
-fi
-for f in "$ROOT/generated/artifacts"/*; do
-  [[ -f "$f" ]] && cp -f "$f" "$BACKUP_DIR/artifacts/"
-done
 
 # Atomically move staged artifacts into place only after all targets and source-hash stability succeed.
 IFS=',' read -ra _ENTRIES <<< "$built_entries"
