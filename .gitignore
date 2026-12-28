@@ -19,6 +19,7 @@ scripts/deploy-personal.sh
 .e2e-receipts/
 dist/
 generated/artifacts/
+generated/abi-verified.json
 apps/desktop/windows-winui/**/bin/
 apps/desktop/windows-winui/**/obj/
 .legion/
