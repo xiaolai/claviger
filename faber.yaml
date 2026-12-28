@@ -47,21 +47,21 @@ targets:
   macos:
     platform: macos
     posture: desktop
-    app: "pro.claviger.macos"
+    app: "pro.claviger.macos.fixture"
     sourcePaths: ["apps/apple/Claviger", "apps/apple/ClavigerCore", "apps/apple/CredentialProvider"]
     viewport: [1280, 840]
     build:
       on: target
-      argv: [bash, scripts/build-native-app.sh]
+      argv: [bash, scripts/build-native-app.sh, --fixture]
       timeoutMs: 300000
   ios:
     platform: ios
     posture: phone
-    app: "pro.claviger.app"
+    app: "pro.claviger.ios.fixture"
     sourcePaths: ["apps/apple/Mobile", "apps/apple/ClavigerCore"]
     build:
       on: target
-      argv: [bash, scripts/build-mobile-app.sh]
+      argv: [bash, scripts/build-mobile-app.sh, --fixture]
       timeoutMs: 300000
   android:
     platform: android
@@ -107,7 +107,7 @@ targets:
     viewport: [1440, 900]
     build:
       on: target
-      argv: [bash, scripts/build-web-vault.sh, dist/web-vault]
+      argv: [bash, scripts/build-web-vault.sh, --fixture, dist/web-vault]
       timeoutMs: 300000
 
 fixtures:
