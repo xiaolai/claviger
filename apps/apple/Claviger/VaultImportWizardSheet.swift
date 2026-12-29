@@ -54,7 +54,7 @@ struct VaultImportWizardSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
             headerBar
-            Divider()
+                .background(Color(nsColor: .controlBackgroundColor))
 
             ScrollView {
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.lg) {
@@ -69,8 +69,8 @@ struct VaultImportWizardSheet: View {
                 .padding(ClavigerMetrics.Spacing.xl)
             }
 
-            Divider()
             footerBar
+                .background(Color(nsColor: .controlBackgroundColor))
         }
         .frame(
             minWidth: ClavigerMetrics.Sheet.importWizardMinWidth,

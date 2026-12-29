@@ -1338,6 +1338,14 @@ const WEB_ROUTE_IDS = new Set([
   "settings",
   "sync-conflict",
   "autofill",
+  "health",
+  "item-edit",
+  "item-create",
+  "import",
+  "large-type",
+  "verification",
+  "confirm",
+  "security",
 ]);
 
 function isWebFixtureMode(win = globalThis) {
@@ -5736,6 +5744,13 @@ function applyFixtureWebRoute(parsed) {
   if (securityDialog?.open) securityDialog.close();
   if (syncConflictDialog?.open) syncConflictDialog.close();
   if (autofillDialog?.open) autofillDialog.close();
+  if (health?.open) health.close();
+  if (creator?.open) creator.close();
+  if (editor?.open) editor.close();
+  if (importDialog?.open) importDialog.close();
+  if (largeTypeDialog?.open) largeTypeDialog.close();
+  if (verification?.open) verification.close();
+  if (confirmDialog?.open) confirmDialog.close();
 
   const populateFolderSelect = () => {
     const options = data.folders.map(({ id, name }) => new Option(name, id));
@@ -5784,16 +5799,70 @@ function applyFixtureWebRoute(parsed) {
 
   if (parsed.route === "generator") {
     document.querySelector("#generator-button")?.click();
-  } else if (parsed.route === "settings") {
+    if (parsed.fixture === "empty") {
+      if (generatorOutput) generatorOutput.textContent = "";
+      generatorHistory.length = 0;
+      renderGeneratorHistory();
+    }
+  } else if (parsed.route === "settings" || parsed.route === "security") {
     if (autoLockSelect) autoLockSelect.value = String(autoLockMs);
     if (revealOnHoverCheckbox) revealOnHoverCheckbox.checked = revealOnHover;
     populateLanguageSelect(securityLanguageSelect);
     if (appVersionLabel) appVersionLabel.textContent = t("security.versionLabel", { version: APP_VERSION });
     securityDialog?.showModal();
   } else if (parsed.route === "sync-conflict") {
-    renderFixtureSyncConflict(data.conflict);
+    if (parsed.fixture === "empty") {
+      if (syncConflictItem) syncConflictItem.textContent = "No active sync conflicts";
+      if (syncConflictLocalMeta) syncConflictLocalMeta.textContent = "Local · In sync";
+      if (syncConflictLocalValue) syncConflictLocalValue.textContent = "No pending local changes.";
+      if (syncConflictRemoteMeta) syncConflictRemoteMeta.textContent = "Remote · In sync";
+      if (syncConflictRemoteValue) syncConflictRemoteValue.textContent = "No pending remote changes.";
+      if (!syncConflictDialog.open) syncConflictDialog.showModal();
+    } else {
+      renderFixtureSyncConflict(data.conflict);
+    }
   } else if (parsed.route === "autofill") {
     renderFixtureAutofill(data, parsed.fixture);
+  } else if (parsed.route === "health") {
+    if (healthReport) {
+      healthReport.replaceChildren();
+      const emptyNote = document.createElement("p");
+      emptyNote.textContent = parsed.fixture === "empty"
+        ? "No vault items to analyze."
+        : "0 critical risks across synthetic fixture items.";
+      healthReport.append(emptyNote);
+    }
+    health?.showModal();
+  } else if (parsed.route === "item-create") {
+    resetCreator();
+    showCreateFields();
+    creator?.showModal();
+  } else if (parsed.route === "item-edit") {
+    if (editName) editName.value = parsed.fixture === "empty" ? "" : (data.items[0]?.name || "GitHub");
+    if (editNotes) editNotes.value = "";
+    editor?.showModal();
+  } else if (parsed.route === "import") {
+    clearPendingImport();
+    importDialog?.showModal();
+  } else if (parsed.route === "large-type") {
+    if (parsed.fixture === "empty") {
+      largeTypeValue = "";
+      largeTypeGrid?.replaceChildren();
+      largeTypeDialog?.showModal();
+    } else {
+      openLargeType("gH9!kLm2#pQ7$zX4");
+    }
+  } else if (parsed.route === "verification") {
+    if (verificationReason) {
+      verificationReason.textContent = parsed.fixture === "empty" ? "" : "Verify master password to reveal protected credential.";
+      verificationReason.hidden = parsed.fixture === "empty";
+    }
+    verification?.showModal();
+  } else if (parsed.route === "confirm") {
+    if (confirmTitle) confirmTitle.textContent = parsed.fixture === "empty" ? "No Action Selected" : "Archive Item";
+    if (confirmMessage) confirmMessage.textContent = parsed.fixture === "empty" ? "Nothing pending confirmation." : "Move GitHub to Archive?";
+    if (confirmAccept) confirmAccept.textContent = "Confirm";
+    confirmDialog?.showModal();
   }
 }
 

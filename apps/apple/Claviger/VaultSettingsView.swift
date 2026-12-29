@@ -62,24 +62,21 @@ struct SettingsCategoryList: View {
         .listStyle(.inset)
         .id(l10n.revision)
         .safeAreaInset(edge: .bottom, spacing: ClavigerMetrics.Spacing.none) {
-            VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
-                Divider()
-                Button {
-                    selection = .about
-                } label: {
-                    Text(ClavigerBuildInfo.compactDisplayString)
-                        .font(ClavigerMetrics.Typography.captionCompactFont)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, ClavigerMetrics.Spacing.lg)
-                        .padding(.vertical, ClavigerMetrics.Spacing.sm)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(ClavigerBuildInfo.displayString)
-                .accessibilityIdentifier("SettingsSidebarVersionFooter")
+            Button {
+                selection = .about
+            } label: {
+                Text(ClavigerBuildInfo.compactDisplayString)
+                    .font(ClavigerMetrics.Typography.captionCompactFont)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, ClavigerMetrics.Spacing.lg)
+                    .padding(.vertical, ClavigerMetrics.Spacing.sm)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help(ClavigerBuildInfo.displayString)
+            .accessibilityIdentifier("SettingsSidebarVersionFooter")
         }
     }
 }

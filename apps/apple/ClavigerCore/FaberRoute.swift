@@ -10,6 +10,19 @@ public enum FaberRoute {
         case settings
         case syncConflict = "sync-conflict"
         case autofill
+        case health
+        case itemEdit = "item-edit"
+        case itemCreate = "item-create"
+        case importWizard = "import"
+        case largeType = "large-type"
+        case verification
+        case touchIDSetup = "touch-id-setup"
+        case attachmentProof = "attachment-proof"
+        case bulkMove = "bulk-move"
+        case itemLifecycle = "item-lifecycle"
+        case qrscanner
+        case confirm
+        case security
     }
 
     public enum FixturePreset: String, CaseIterable, Sendable {
@@ -283,6 +296,50 @@ public enum FaberRoute {
 
         public static func healthReport() -> VaultHealthReport {
             VaultHealthReport(items: [])
+        }
+
+        public static func editDraft(itemID: UUID, empty: Bool) -> ItemEditDraft {
+            if empty {
+                return ItemEditDraft(
+                    id: itemID,
+                    kind: .login,
+                    name: "",
+                    notes: nil,
+                    username: nil,
+                    password: nil,
+                    totp: nil,
+                    uris: [],
+                    cardFields: [:],
+                    identityFields: [:],
+                    sshFields: [:],
+                    customFields: [],
+                    reprompt: false,
+                    metadata: ItemEditMetadata(folderID: nil, folders: [], favorite: false),
+                    passwordChangeNeedsProof: false
+                )
+            }
+            let detail = detailsByID[itemID] ?? detailsByID[githubID]!
+            return ItemEditDraft(
+                id: detail.summary.id,
+                kind: detail.summary.kind,
+                name: detail.summary.name,
+                notes: detail.fields.first(where: { $0.id == "notes" })?.value,
+                username: detail.fields.first(where: { $0.id == "username" })?.value,
+                password: detail.fields.first(where: { $0.id == "password" })?.value,
+                totp: detail.hasTOTP ? "JBSWY3DPEHPK3PXP" : nil,
+                uris: detail.summary.uriRules.map { EditableURI(uri: $0.uri, match: $0.match) },
+                cardFields: [:],
+                identityFields: [:],
+                sshFields: [:],
+                customFields: [],
+                reprompt: detail.summary.reprompt,
+                metadata: ItemEditMetadata(
+                    folderID: detail.summary.folderID,
+                    folders: folders,
+                    favorite: detail.summary.favorite
+                ),
+                passwordChangeNeedsProof: false
+            )
         }
 
         public static func search(items: [ItemSummary], query: String) -> OmniSearchResponse {

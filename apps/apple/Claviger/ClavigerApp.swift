@@ -227,8 +227,6 @@ struct ClavigerApp: App {
     @Environment(\.openWindow) private var openWindow
     @State private var model: VaultModel
     @State private var l10n = ClavigerLocalizationStore.shared
-    @State private var touchIDSetup = false
-    @State private var vaultHealthOpen = false
     @State private var startAtLogin = false
     #if CLAVIGER_FIXTURE_BUILD
     private let fixtureAutoSignIn: FixtureConfiguration?
@@ -376,11 +374,17 @@ struct ClavigerApp: App {
                     }
                     #endif
                 }
-                .sheet(isPresented: $touchIDSetup) {
+                .sheet(isPresented: $model.touchIDSetupOpen) {
                     TouchIDSetupView(model: model)
                 }
-                .sheet(isPresented: $vaultHealthOpen) {
+                .sheet(isPresented: $model.vaultHealthOpen) {
                     VaultHealthView(model: model)
+                        .frame(
+                            minWidth: ClavigerMetrics.Sheet.healthMinWidth,
+                            idealWidth: ClavigerMetrics.Sheet.healthIdealWidth,
+                            minHeight: ClavigerMetrics.Sheet.healthMinHeight,
+                            idealHeight: ClavigerMetrics.Sheet.healthIdealHeight
+                        )
                 }
                 .onChange(of: l10n.isRTL, initial: true) { _, isRTL in
                     let dir: NSUserInterfaceLayoutDirection = isRTL ? .rightToLeft : .leftToRight
@@ -394,8 +398,8 @@ struct ClavigerApp: App {
                 }
                 .onChange(of: model.phase) {
                     if model.phase != .open {
-                        touchIDSetup = false
-                        vaultHealthOpen = false
+                        model.touchIDSetupOpen = false
+                        model.vaultHealthOpen = false
                     } else if model.pendingOTPAuthPayload != nil {
                         model.newItemOpen = true
                     }
@@ -403,7 +407,7 @@ struct ClavigerApp: App {
                 .onChange(of: model.touchIDSetupRequested) {
                     if model.touchIDSetupRequested {
                         model.touchIDSetupRequested = false
-                        touchIDSetup = true
+                        model.touchIDSetupOpen = true
                     }
                 }
                 .task(id: model.liveSync && model.phase == .open) {
@@ -496,13 +500,13 @@ struct ClavigerApp: App {
                     .disabled(model.phase != .open || model.isLocalVault)
                 Button(L10n("app.menu.vault_health")) {
                     model.activity()
-                    vaultHealthOpen = true
+                    model.vaultHealthOpen = true
                 }
-                .disabled(model.phase != .open || model.pending || model.verification != nil || touchIDSetup)
+                .disabled(model.phase != .open || model.pending || model.verification != nil || model.touchIDSetupOpen)
                 if model.touchIDCanEnroll || model.touchIDEnrolled {
                     Button(model.touchIDEnrolled ? L10n("app.menu.disable_touch_id") : L10n("app.menu.enable_touch_id")) {
                         if model.touchIDEnrolled { model.setTouchID(password: nil) }
-                        else { touchIDSetup = true }
+                        else { model.touchIDSetupOpen = true }
                     }
                     .disabled(model.phase != .open || model.pending || model.verification != nil)
                 }

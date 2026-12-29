@@ -6,18 +6,21 @@ import UniformTypeIdentifiers
 
 enum MobileMetrics {
     enum Spacing {
-        static let none: CGFloat = 0
+        static let none: CGFloat = ClavigerTokens.Shadow.none
         static let xxs: CGFloat = ClavigerTokens.Space.xxs
         static let xs: CGFloat = ClavigerTokens.Space.xs
         static let tight: CGFloat = ClavigerTokens.Space.tight
         static let sm: CGFloat = ClavigerTokens.Space.sm
+        static let md: CGFloat = ClavigerTokens.Space.md
+        static let lg: CGFloat = ClavigerTokens.Space.lg
+        static let xl: CGFloat = ClavigerTokens.Space.xl
+    }
+
+    enum Inset {
         static let item: CGFloat = 10
         static let toastV: CGFloat = 10
-        static let md: CGFloat = ClavigerTokens.Space.md
         static let section: CGFloat = 14
-        static let lg: CGFloat = ClavigerTokens.Space.lg
         static let screen: CGFloat = 20
-        static let xl: CGFloat = ClavigerTokens.Space.xl
         static let screenDouble: CGFloat = 40
         static let compactDetailScrollBottom: CGFloat = 88
     }
@@ -396,7 +399,7 @@ struct MobileCopiedToast: View {
                 .lineLimit(1)
         }
         .padding(.horizontal, MobileMetrics.Spacing.lg)
-        .padding(.vertical, MobileMetrics.Spacing.toastV)
+        .padding(.vertical, MobileMetrics.Inset.toastV)
         .modifier(MobileToastSurfaceModifier(reduceTransparency: reduceTransparency))
         .shadow(
             color: .black.opacity(MobileMetrics.Opacity.toastShadow),

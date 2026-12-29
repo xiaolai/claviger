@@ -6,6 +6,8 @@ import Testing
 @Test func faberRouteParsesAllSevenContractRoutesAndFixtures() throws {
     let routes: [FaberRoute.RouteID] = [
         .locked, .vault, .itemDetail, .generator, .settings, .syncConflict, .autofill,
+        .health, .itemEdit, .itemCreate, .importWizard, .largeType, .verification,
+        .touchIDSetup, .attachmentProof, .bulkMove, .itemLifecycle, .qrscanner, .confirm, .security,
     ]
     for route in routes {
         let url = try #require(URL(string: "claviger://route/\(route.rawValue)?fixture=Populated"))
@@ -14,6 +16,9 @@ import Testing
         #expect(parsed.fixture == .populated)
         #expect(parsed.itemID == nil)
     }
+
+    let emptyGenURL = try #require(URL(string: "claviger://route/generator?fixture=Empty"))
+    #expect(FaberRoute.parse(emptyGenURL)?.fixture == .empty)
 
     let detailURL = try #require(URL(string: "claviger://route/item-detail/11111111-1111-4111-8111-111111111002?fixture=Dark"))
     let detailParsed = try #require(FaberRoute.parse(detailURL))

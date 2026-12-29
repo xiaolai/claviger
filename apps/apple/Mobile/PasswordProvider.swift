@@ -67,7 +67,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
         let headerRow = UIStackView(arrangedSubviews: [iconView, heading])
         headerRow.axis = .horizontal
-        headerRow.spacing = MobileMetrics.Spacing.item
+        headerRow.spacing = MobileMetrics.Inset.item
         headerRow.alignment = .center
 
         origin.font = .preferredFont(forTextStyle: .subheadline)
@@ -85,7 +85,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
         status.numberOfLines = 0
 
         choices.axis = .vertical
-        choices.spacing = MobileMetrics.Spacing.item
+        choices.spacing = MobileMetrics.Inset.item
 
         configure(server, prompt: L10n("autofill.server_placeholder"), keyboard: .URL)
         configure(email, prompt: L10n("item.field.email"), keyboard: .emailAddress)
@@ -118,14 +118,14 @@ final class PasswordProvider: ASCredentialProviderViewController {
 
         let fieldStack = UIStackView(arrangedSubviews: [server, email, password, code])
         fieldStack.axis = .vertical
-        fieldStack.spacing = MobileMetrics.Spacing.item
+        fieldStack.spacing = MobileMetrics.Inset.item
         fieldStack.translatesAutoresizingMaskIntoConstraints = false
         formCard.addSubview(fieldStack)
         NSLayoutConstraint.activate([
-            fieldStack.topAnchor.constraint(equalTo: formCard.topAnchor, constant: MobileMetrics.Spacing.section),
-            fieldStack.leadingAnchor.constraint(equalTo: formCard.leadingAnchor, constant: MobileMetrics.Spacing.section),
-            fieldStack.trailingAnchor.constraint(equalTo: formCard.trailingAnchor, constant: -MobileMetrics.Spacing.section),
-            fieldStack.bottomAnchor.constraint(equalTo: formCard.bottomAnchor, constant: -MobileMetrics.Spacing.section),
+            fieldStack.topAnchor.constraint(equalTo: formCard.topAnchor, constant: MobileMetrics.Inset.section),
+            fieldStack.leadingAnchor.constraint(equalTo: formCard.leadingAnchor, constant: MobileMetrics.Inset.section),
+            fieldStack.trailingAnchor.constraint(equalTo: formCard.trailingAnchor, constant: -MobileMetrics.Inset.section),
+            fieldStack.bottomAnchor.constraint(equalTo: formCard.bottomAnchor, constant: -MobileMetrics.Inset.section),
         ])
 
         var bioConfig = UIButton.Configuration.filled()
@@ -151,14 +151,14 @@ final class PasswordProvider: ASCredentialProviderViewController {
         pinCard.layer.cornerCurve = .continuous
         let pinStack = UIStackView(arrangedSubviews: [pinField, pinUnlockButton])
         pinStack.axis = .vertical
-        pinStack.spacing = MobileMetrics.Spacing.item
+        pinStack.spacing = MobileMetrics.Inset.item
         pinStack.translatesAutoresizingMaskIntoConstraints = false
         pinCard.addSubview(pinStack)
         NSLayoutConstraint.activate([
-            pinStack.topAnchor.constraint(equalTo: pinCard.topAnchor, constant: MobileMetrics.Spacing.section),
-            pinStack.leadingAnchor.constraint(equalTo: pinCard.leadingAnchor, constant: MobileMetrics.Spacing.section),
-            pinStack.trailingAnchor.constraint(equalTo: pinCard.trailingAnchor, constant: -MobileMetrics.Spacing.section),
-            pinStack.bottomAnchor.constraint(equalTo: pinCard.bottomAnchor, constant: -MobileMetrics.Spacing.section),
+            pinStack.topAnchor.constraint(equalTo: pinCard.topAnchor, constant: MobileMetrics.Inset.section),
+            pinStack.leadingAnchor.constraint(equalTo: pinCard.leadingAnchor, constant: MobileMetrics.Inset.section),
+            pinStack.trailingAnchor.constraint(equalTo: pinCard.trailingAnchor, constant: -MobileMetrics.Inset.section),
+            pinStack.bottomAnchor.constraint(equalTo: pinCard.bottomAnchor, constant: -MobileMetrics.Inset.section),
         ])
 
         var manualConfig = UIButton.Configuration.plain()
@@ -196,7 +196,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             cancel,
         ])
         stack.axis = .vertical
-        stack.spacing = MobileMetrics.Spacing.section
+        stack.spacing = MobileMetrics.Inset.section
 
         let scroll = UIScrollView()
         scroll.keyboardDismissMode = .interactive
@@ -209,11 +209,11 @@ final class PasswordProvider: ASCredentialProviderViewController {
             scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: MobileMetrics.Spacing.screen),
-            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: MobileMetrics.Spacing.screen),
-            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -MobileMetrics.Spacing.screen),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -MobileMetrics.Spacing.screen),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -MobileMetrics.Spacing.screenDouble),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: MobileMetrics.Inset.screen),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: MobileMetrics.Inset.screen),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -MobileMetrics.Inset.screen),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -MobileMetrics.Inset.screen),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -MobileMetrics.Inset.screenDouble),
         ])
         updateControls()
     }
@@ -712,7 +712,7 @@ final class PasswordProvider: ASCredentialProviderViewController {
             }
         }
         config.image = UIImage(systemName: requiresPassword ? "lock.shield.fill" : "key.fill")
-        config.imagePadding = MobileMetrics.Spacing.item
+        config.imagePadding = MobileMetrics.Inset.item
         config.cornerStyle = .large
         config.contentInsets = NSDirectionalEdgeInsets(
             top: MobileMetrics.Spacing.md,

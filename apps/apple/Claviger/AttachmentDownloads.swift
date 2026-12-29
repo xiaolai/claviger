@@ -123,6 +123,19 @@ struct AttachmentDownloads: View {
             writeState = .unavailable
             await updateWriteState()
         }
+        #if CLAVIGER_FIXTURE_BUILD
+        .onChange(of: model.fixtureAttachmentProofRequest, initial: true) { _, req in
+            if req != nil {
+                proof = .write(.init(
+                    item: detail.summary.id,
+                    vaultID: detail.summary.vaultID,
+                    selectedAt: model.attachmentSelectionRevision,
+                    change: .remove("fixture-attachment"),
+                    label: L10n("attachments.save_title")
+                ))
+            }
+        }
+        #endif
         .sheet(item: $proof) { request in
             AttachmentProof(label: request.label) { password in
                 proof = nil

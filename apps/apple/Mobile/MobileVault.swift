@@ -666,8 +666,18 @@ private final class MobileSession {
         switch parsed.route {
         case .locked:
             vault = nil
-        case .vault, .generator, .settings:
+        case .vault, .generator, .settings, .health, .itemEdit, .itemCreate,
+             .importWizard, .largeType, .verification, .touchIDSetup,
+             .attachmentProof, .bulkMove, .itemLifecycle, .qrscanner,
+             .confirm, .security:
             vault = presentation
+            if parsed.route == .itemEdit || parsed.route == .largeType || parsed.route == .itemLifecycle || parsed.route == .bulkMove {
+                if !isEmpty {
+                    let target = FaberRoute.SyntheticVault.resolveDetail(itemID: parsed.itemID)
+                    fixtureDetailsByID[target.summary.id] = target
+                    fixtureTargetItem = target.summary
+                }
+            }
         case .itemDetail:
             vault = presentation
             if !isEmpty {
@@ -2443,7 +2453,7 @@ private struct MobileVault: View {
                             }
                         }
                     } actions: {
-                        VStack(spacing: MobileMetrics.Spacing.item) {
+                        VStack(spacing: MobileMetrics.Inset.item) {
                             Button {
                                 emptyVaultImportStatus = nil
                                 pickingEmptyVaultImportFile = true
@@ -2583,7 +2593,6 @@ private struct MobileVault: View {
         let selected = items.filter { selectedItemIDs.contains($0.id) }
         let allSelected = !items.isEmpty && selected.count == items.count
         return VStack(spacing: MobileMetrics.Spacing.none) {
-            Divider()
             HStack(spacing: MobileMetrics.Spacing.sm) {
                 VStack(alignment: .leading, spacing: MobileMetrics.Spacing.xxs) {
                     Text(L10n("bulk.selected_count_fmt", selected.count))
@@ -2768,8 +2777,6 @@ private struct MobileVault: View {
                 if !vault.collections.isEmpty {
                     collectionMenuChip(vault.collections)
                 }
-
-                Divider().frame(height: MobileMetrics.Control.dividerHeight)
 
                 quickFilterChip(L10n("common.all"), isSelected: itemKind == nil && !favoritesOnly && folderScope == .all && collectionID == nil) {
                     itemKind = nil
@@ -3019,6 +3026,19 @@ private struct MobileVault: View {
                 selectedTab = .settings
             } else {
                 showsSettings = true
+            }
+        case .health:
+            if horizontalSizeClass == .compact {
+                selectedTab = .vault
+            }
+            showsHealth = true
+        case .itemEdit, .itemCreate, .importWizard, .largeType, .verification,
+             .touchIDSetup, .attachmentProof, .bulkMove, .itemLifecycle,
+             .qrscanner, .confirm, .security:
+            selectedTab = .vault
+            if let target = model.fixtureTargetItem {
+                selectedItem = target
+                path = [target]
             }
         case .locked, .syncConflict, .autofill, .none:
             break
@@ -5122,7 +5142,7 @@ private struct MobileItem: View {
     private var bottomScrollClearance: CGFloat {
         // Keep the final rows above the floating tab bar on compact devices.
         if #available(iOS 26, *), horizontalSizeClass == .compact {
-            return MobileMetrics.Spacing.compactDetailScrollBottom
+            return MobileMetrics.Inset.compactDetailScrollBottom
         }
         return MobileMetrics.Spacing.none
     }

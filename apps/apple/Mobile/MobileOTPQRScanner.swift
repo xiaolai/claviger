@@ -19,7 +19,7 @@ struct MobileOTPFieldEditor: View {
                 .autocorrectionDisabled()
                 .clavigerLTRData()
 
-            HStack(spacing: MobileMetrics.Spacing.section) {
+            HStack(spacing: MobileMetrics.Inset.section) {
                 Button(L10n("otp.scan_qr"), systemImage: "qrcode.viewfinder") {
                     startCameraScan()
                 }

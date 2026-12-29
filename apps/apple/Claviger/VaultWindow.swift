@@ -169,14 +169,44 @@ struct VaultWindow: View {
         }
         #if CLAVIGER_FIXTURE_BUILD
         .onChange(of: model.fixtureRouteRequest) {
+            largeTypePayload = nil
+            bulkRepromptTarget = nil
+            lifecycleTarget = nil
+            editItemTarget = nil
             if model.fixtureActiveRoute == .settings {
                 sidebar = .settings
                 sidebarSelection = .settings
-            } else if model.fixtureActiveRoute == .vault || model.fixtureActiveRoute == .itemDetail {
+            } else if model.fixtureActiveRoute == .vault
+                        || model.fixtureActiveRoute == .itemDetail
+                        || model.fixtureActiveRoute == .attachmentProof {
                 sidebar = .all
                 sidebarSelection = .all
                 search = ""
                 recomputeFilteredItems()
+            } else if model.fixtureActiveRoute == .itemEdit {
+                sidebar = .all
+                sidebarSelection = .all
+                editItemTarget = EditItemTarget(id: FaberRoute.SyntheticVault.githubID, vaultID: nil)
+            } else if model.fixtureActiveRoute == .largeType {
+                sidebar = .all
+                sidebarSelection = .all
+                largeTypePayload = LargeTypePayload(
+                    title: L10n("item.field.password"),
+                    value: model.fixtureEmptyRequested ? "" : "gH9!kLm2#pQ7$zX4"
+                )
+            } else if model.fixtureActiveRoute == .bulkMove {
+                sidebar = .all
+                sidebarSelection = .all
+                let refs = model.fixtureEmptyRequested ? [] : [FaberRoute.SyntheticVault.items[0].workspaceKey]
+                bulkRepromptTarget = BulkRepromptTarget(
+                    refs: refs,
+                    folderID: model.fixtureEmptyRequested ? nil : FaberRoute.SyntheticVault.workFolderID,
+                    count: refs.count
+                )
+            } else if model.fixtureActiveRoute == .itemLifecycle {
+                sidebar = .all
+                sidebarSelection = .all
+                lifecycleTarget = LifecycleTarget(id: FaberRoute.SyntheticVault.githubID, vaultID: nil, action: .archive)
             }
             if model.fixtureNarrowRequested,
                let mainWindow = NSApp.windows.first(where: { ClavigerAppDelegate.isMainVaultWindow($0) }) {
@@ -548,7 +578,6 @@ struct VaultWindow: View {
             }
             .hideSharedBackgroundIfAvailable()
         }
-        .toolbarBackground(.hidden, for: .windowToolbar)
         .onAppear {
             passwordFocused = true
             triggerBiometricAutoPromptIfReady(online: online)
@@ -1021,6 +1050,7 @@ struct VaultWindow: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .help(L10n("nav.all_vaults"))
                     .accessibilityIdentifier("SidebarAllVaultsButton")
 
                     Button {
@@ -1039,6 +1069,7 @@ struct VaultWindow: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .help(model.primaryVaultDisplayName)
 
                     ForEach(model.mountedVaults) { mounted in
                         Button {
@@ -1057,6 +1088,7 @@ struct VaultWindow: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .help(mounted.name)
                         .badge(mounted.itemCount)
                         .contextMenu {
                             Button(L10n("nav.unmount_vault"), role: .destructive) {
@@ -1741,7 +1773,6 @@ struct VaultWindow: View {
             .padding(.horizontal, ClavigerMetrics.Spacing.md)
             .padding(.vertical, ClavigerMetrics.Spacing.sm)
             .background(Color(nsColor: .controlBackgroundColor))
-            Divider()
         }
     }
 
@@ -2163,7 +2194,7 @@ private struct InspectorSectionCard<Content: View>: View {
                     .padding(.leading, ClavigerMetrics.Spacing.xs)
             }
             HStack(spacing: ClavigerMetrics.Spacing.none) {
-                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.none) {
+                VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.xs) {
                     content()
                 }
                 Spacer(minLength: ClavigerMetrics.Spacing.none)
@@ -2313,8 +2344,6 @@ private struct ItemInspectorView: View {
             .padding(.top, ClavigerMetrics.Spacing.lg)
             .padding(.bottom, ClavigerMetrics.Spacing.md)
 
-            Divider()
-
             ScrollView {
                 VStack(alignment: .leading, spacing: ClavigerMetrics.Spacing.lg) {
                     if !scopedDetailRows.isEmpty {
@@ -2337,24 +2366,16 @@ private struct ItemInspectorView: View {
                                         model: model
                                     )
                                 }
-                                if !entry.isLast {
-                                    Divider()
-                                        .padding(.leading, ClavigerMetrics.Row.inspectorPaddingH)
-                                }
                             }
                         }
                     }
 
                     if !detail.passkeys.isEmpty {
                         InspectorSectionCard(title: L10n("item.section.passkeys")) {
-                            ForEach(Array(detail.passkeys.enumerated()), id: \.element.id) { index, passkey in
+                            ForEach(Array(detail.passkeys.enumerated()), id: \.element.id) { _, passkey in
                                 InspectorPasskeyRow(passkey: passkey)
                                     .padding(.horizontal, ClavigerMetrics.Row.inspectorPaddingH)
                                     .padding(.vertical, ClavigerMetrics.Row.inspectorPaddingV)
-                                if index < detail.passkeys.count - 1 {
-                                    Divider()
-                                        .padding(.leading, ClavigerMetrics.Row.inspectorPaddingH)
-                                }
                             }
                         }
                     }
@@ -2384,10 +2405,6 @@ private struct ItemInspectorView: View {
                         InspectorSectionCard(title: L10n("item.info.section")) {
                             if let created = detail.creationDate {
                                 timestampRow(L10n("item.info.created"), date: created)
-                            }
-                            if detail.creationDate != nil, detail.revisionDate != nil {
-                                Divider()
-                                    .padding(.leading, ClavigerMetrics.Row.inspectorPaddingH)
                             }
                             if let modified = detail.revisionDate {
                                 timestampRow(L10n("item.info.modified"), date: modified)
@@ -4581,7 +4598,12 @@ struct GeneratorView: View {
             minHeight: ClavigerMetrics.Sheet.generatorMinHeight,
             idealHeight: ClavigerMetrics.Sheet.generatorIdealHeight
         )
-        .onAppear(perform: generate)
+        .onAppear {
+            #if CLAVIGER_FIXTURE_BUILD
+            if model.fixtureEmptyGenerator { return }
+            #endif
+            generate()
+        }
         .onChange(of: kind, generate)
         .onChange(of: passphrase.words, generate)
         .onChange(of: options.length, generate)
@@ -4669,31 +4691,41 @@ private struct FixtureSyncConflictSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Conflicting Item") {
-                    LabeledContent("Item", value: conflict.itemName)
-                    LabeledContent("Fields", value: conflict.fieldLabel)
-                }
-                Section("Local Revision") {
-                    Text(conflict.localRevision)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(conflict.localSummary)
-                        .font(.headline)
-                    Text(conflict.localValue)
-                        .foregroundStyle(.secondary)
-                }
-                Section("Remote Revision") {
-                    Text(conflict.remoteRevision)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(conflict.remoteSummary)
-                        .font(.headline)
-                    Text(conflict.remoteValue)
-                        .foregroundStyle(.secondary)
+            Group {
+                if model.fixtureSyncConflictEmpty {
+                    ContentUnavailableView(
+                        "No Sync Conflicts",
+                        systemImage: "checkmark.circle",
+                        description: Text("Local and remote vault revisions are in sync.")
+                    )
+                } else {
+                    Form {
+                        Section("Conflicting Item") {
+                            LabeledContent("Item", value: conflict.itemName)
+                            LabeledContent("Fields", value: conflict.fieldLabel)
+                        }
+                        Section("Local Revision") {
+                            Text(conflict.localRevision)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(conflict.localSummary)
+                                .font(.headline)
+                            Text(conflict.localValue)
+                                .foregroundStyle(.secondary)
+                        }
+                        Section("Remote Revision") {
+                            Text(conflict.remoteRevision)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(conflict.remoteSummary)
+                                .font(.headline)
+                            Text(conflict.remoteValue)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .formStyle(.grouped)
                 }
             }
-            .formStyle(.grouped)
             .navigationTitle("Sync Conflict")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

@@ -340,6 +340,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     ios:
       open: "claviger://route/generator?fixture=populated"
@@ -347,6 +348,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     android:
       open: "claviger://route/generator?fixture=populated"
@@ -354,6 +356,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     windows:
       open: "claviger://route/generator?fixture=populated"
@@ -361,6 +364,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     linux:
       open: "claviger://route/generator?fixture=populated"
@@ -368,6 +372,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     harmony:
       open: "claviger://route/generator?fixture=populated"
@@ -375,6 +380,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     web:
       open: "/route/generator?fixture=populated"
@@ -382,6 +388,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
 
   settings:
@@ -392,6 +399,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     ios:
       open: "claviger://route/settings?fixture=populated"
@@ -399,6 +407,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     android:
       open: "claviger://route/settings?fixture=populated"
@@ -406,6 +415,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     windows:
       open: "claviger://route/settings?fixture=populated"
@@ -413,6 +423,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     linux:
       open: "claviger://route/settings?fixture=populated"
@@ -420,6 +431,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     harmony:
       open: "claviger://route/settings?fixture=populated"
@@ -427,6 +439,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
     web:
       open: "/route/settings?fixture=populated"
@@ -434,6 +447,7 @@ routes:
         Light: {}
         Dark: {}
         Populated: {}
+        Empty: {}
         Narrow: {}
 
   autofill:
@@ -490,6 +504,7 @@ routes:
         Dark: {}
         Locked: {}
         Populated: {}
+        Empty: {}
 
   sync-conflict:
     title: "Sync Conflict Resolution"
@@ -499,6 +514,7 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
+        Empty: {}
         Narrow: {}
     ios:
       open: "claviger://route/sync-conflict?fixture=conflict"
@@ -506,6 +522,7 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
+        Empty: {}
         Narrow: {}
     android:
       open: "claviger://route/sync-conflict?fixture=conflict"
@@ -513,6 +530,7 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
+        Empty: {}
         Narrow: {}
     windows:
       open: "claviger://route/sync-conflict?fixture=conflict"
@@ -520,6 +538,7 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
+        Empty: {}
         Narrow: {}
     linux:
       open: "claviger://route/sync-conflict?fixture=conflict"
@@ -527,6 +546,7 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
+        Empty: {}
         Narrow: {}
     harmony:
       open: "claviger://route/sync-conflict?fixture=conflict"
@@ -534,6 +554,7 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
+        Empty: {}
         Narrow: {}
     web:
       open: "/route/sync-conflict?fixture=conflict"
@@ -541,6 +562,262 @@ routes:
         Light: {}
         Dark: {}
         Conflict: {}
+        Empty: {}
+        Narrow: {}
+
+  health:
+    title: "Vault Health"
+    macos:
+      open: "claviger://route/health?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/health?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    web:
+      open: "/route/health?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  item-edit:
+    title: "Item Editor"
+    macos:
+      open: "claviger://route/item-edit?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/item-edit?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    web:
+      open: "/route/item-edit?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  item-create:
+    title: "New Item Creator"
+    macos:
+      open: "claviger://route/item-create?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/item-create?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    web:
+      open: "/route/item-create?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  import:
+    title: "Import Wizard"
+    macos:
+      open: "claviger://route/import?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/import?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    web:
+      open: "/route/import?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  large-type:
+    title: "Large Type"
+    macos:
+      open: "claviger://route/large-type?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/large-type?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    web:
+      open: "/route/large-type?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  verification:
+    title: "Master Password Verification"
+    macos:
+      open: "claviger://route/verification?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/verification?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    web:
+      open: "/route/verification?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  touch-id-setup:
+    title: "Touch ID Setup"
+    macos:
+      open: "claviger://route/touch-id-setup?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  attachment-proof:
+    title: "Attachment Proof"
+    macos:
+      open: "claviger://route/attachment-proof?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  bulk-move:
+    title: "Bulk Move & Reprompt"
+    macos:
+      open: "claviger://route/bulk-move?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/bulk-move?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  item-lifecycle:
+    title: "Item Lifecycle"
+    macos:
+      open: "claviger://route/item-lifecycle?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+    ios:
+      open: "claviger://route/item-lifecycle?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  qrscanner:
+    title: "QRScanner"
+    ios:
+      open: "claviger://route/qrscanner?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  confirm:
+    title: "Confirm Action"
+    web:
+      open: "/route/confirm?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
+        Narrow: {}
+
+  security:
+    title: "Security Overview"
+    web:
+      open: "/route/security?fixture=populated"
+      fixtures:
+        Light: {}
+        Dark: {}
+        Populated: {}
+        Empty: {}
         Narrow: {}
 
 flows:
@@ -610,6 +887,61 @@ matrix:
   macos-conflict:
     target: macos
     route: sync-conflict
+    theme: light
+  macos-generator-empty:
+    target: macos
+    route: generator
+    fixture: Empty
+    theme: light
+  macos-settings-empty:
+    target: macos
+    route: settings
+    fixture: Empty
+    theme: light
+  macos-sync-conflict-empty:
+    target: macos
+    route: sync-conflict
+    fixture: Empty
+    theme: light
+  macos-health-light:
+    target: macos
+    route: health
+    theme: light
+  macos-item-edit-light:
+    target: macos
+    route: item-edit
+    theme: light
+  macos-item-create-light:
+    target: macos
+    route: item-create
+    theme: light
+  macos-import-light:
+    target: macos
+    route: import
+    theme: light
+  macos-large-type-light:
+    target: macos
+    route: large-type
+    theme: light
+  macos-verification-light:
+    target: macos
+    route: verification
+    theme: light
+  macos-touch-id-setup-light:
+    target: macos
+    route: touch-id-setup
+    theme: light
+  macos-attachment-proof-light:
+    target: macos
+    route: attachment-proof
+    theme: light
+  macos-bulk-move-light:
+    target: macos
+    route: bulk-move
+    theme: light
+  macos-item-lifecycle-light:
+    target: macos
+    route: item-lifecycle
     theme: light
   ios-vault-light:
     target: ios

@@ -472,8 +472,11 @@ test('Web Vault SPA /route/* parser, fail-closed fixture gate, nginx fallback, a
   assert.ok(!indexHtml.includes('fixture-mode.js'), 'Production index.html must not load fixture-mode.js');
   assert.ok(!indexHtml.includes('__CLAVIGER_FIXTURE_MODE__'), 'Production index.html must not inject fixture flag');
 
-  // All 7 routes parse cleanly
-  for (const route of ['locked', 'vault', 'item-detail', 'generator', 'settings', 'sync-conflict', 'autofill']) {
+  // All core + modal routes parse cleanly
+  for (const route of [
+    'locked', 'vault', 'item-detail', 'generator', 'settings', 'sync-conflict', 'autofill',
+    'health', 'item-edit', 'item-create', 'import', 'large-type', 'verification', 'confirm', 'security',
+  ]) {
     const parsed = helpers.parseWebRoute(`/route/${route}`, '?fixture=Populated');
     assert.deepEqual({ ...parsed }, { route, itemId: null, fixture: 'populated' });
   }

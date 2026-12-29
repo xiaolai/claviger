@@ -181,6 +181,7 @@ struct TagPillEditor: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
+                                .help(L10n("tags.remove_fmt", tag))
                                 .accessibilityLabel(L10n("tags.remove_fmt", tag))
                             }
                             .padding(.horizontal, ClavigerMetrics.Spacing.sm)

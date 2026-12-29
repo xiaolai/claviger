@@ -180,7 +180,8 @@
         "Light",
         "Dark",
         "Populated",
-        "Narrow"
+        "Narrow",
+        "Empty"
       ],
       "group": "Tools",
       "id": "generator",
@@ -202,7 +203,8 @@
         "Light",
         "Dark",
         "Populated",
-        "Narrow"
+        "Narrow",
+        "Empty"
       ],
       "group": "System",
       "id": "settings",
@@ -247,7 +249,8 @@
         "Light",
         "Dark",
         "Conflict",
-        "Narrow"
+        "Narrow",
+        "Empty"
       ],
       "group": "Security",
       "id": "sync-conflict",
@@ -261,6 +264,241 @@
         "web"
       ],
       "title": "Sync Conflict Resolution"
+    },
+    {
+      "id": "health",
+      "title": "Vault Health",
+      "group": "Security",
+      "description": "Password reuse, weak password, and breach diagnostics.",
+      "deepLink": "claviger://route/health",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos",
+        "ios",
+        "web"
+      ]
+    },
+    {
+      "id": "item-edit",
+      "title": "Item Editor",
+      "group": "Primary",
+      "description": "Edit vault item fields, folders, tags, and reprompt.",
+      "deepLink": "claviger://route/item-edit",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos",
+        "ios",
+        "web"
+      ]
+    },
+    {
+      "id": "item-create",
+      "title": "New Item Creator",
+      "group": "Primary",
+      "description": "Create a new vault login, card, note, or identity.",
+      "deepLink": "claviger://route/item-create",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos",
+        "ios",
+        "web"
+      ]
+    },
+    {
+      "id": "import",
+      "title": "Import Wizard",
+      "group": "Tools",
+      "description": "Preview and import credentials from external formats.",
+      "deepLink": "claviger://route/import",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos",
+        "ios",
+        "web"
+      ]
+    },
+    {
+      "id": "large-type",
+      "title": "Large Type",
+      "group": "Tools",
+      "description": "Full-screen indexed character grid for reading passwords.",
+      "deepLink": "claviger://route/large-type",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos",
+        "ios",
+        "web"
+      ]
+    },
+    {
+      "id": "verification",
+      "title": "Master Password Verification",
+      "group": "Security",
+      "description": "Master password reprompt verification dialog.",
+      "deepLink": "claviger://route/verification",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos",
+        "ios",
+        "web"
+      ]
+    },
+    {
+      "id": "touch-id-setup",
+      "title": "Touch ID Setup",
+      "group": "Security",
+      "description": "Biometric vault unlock enrollment sheet.",
+      "deepLink": "claviger://route/touch-id-setup",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos"
+      ]
+    },
+    {
+      "id": "attachment-proof",
+      "title": "Attachment Proof",
+      "group": "Security",
+      "description": "Master password confirmation for attachment operations.",
+      "deepLink": "claviger://route/attachment-proof",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos"
+      ]
+    },
+    {
+      "id": "bulk-move",
+      "title": "Bulk Move & Reprompt",
+      "group": "Primary",
+      "description": "Folder move confirmation for multiple selected items.",
+      "deepLink": "claviger://route/bulk-move",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos",
+        "ios"
+      ]
+    },
+    {
+      "id": "item-lifecycle",
+      "title": "Item Lifecycle",
+      "group": "Primary",
+      "description": "Archive, restore, or trash item confirmation.",
+      "deepLink": "claviger://route/item-lifecycle",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "macos",
+        "ios"
+      ]
+    },
+    {
+      "id": "qrscanner",
+      "title": "QRScanner",
+      "group": "Tools",
+      "description": "Camera TOTP otpauth QR code scanner.",
+      "deepLink": "claviger://route/qrscanner",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "ios"
+      ]
+    },
+    {
+      "id": "confirm",
+      "title": "Confirm Action",
+      "group": "System",
+      "description": "Destructive or guarded action confirmation dialog.",
+      "deepLink": "claviger://route/confirm",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "web"
+      ]
+    },
+    {
+      "id": "security",
+      "title": "Security Overview",
+      "group": "System",
+      "description": "Security preferences and lock policy overview.",
+      "deepLink": "claviger://route/security",
+      "fixtures": [
+        "Light",
+        "Dark",
+        "Populated",
+        "Empty",
+        "Narrow"
+      ],
+      "platforms": [
+        "web"
+      ]
     }
   ],
   "version": "1.0"

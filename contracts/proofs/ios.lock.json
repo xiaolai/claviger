@@ -1,7 +1,7 @@
 {
   "capabilities": {
     "FOLDER-BULK-MOVE": {
-      "evidence_sha256": "012c628917287a63b0d979ebb5e02683c243f13b996bd3f5a5f96174c8559734",
+      "evidence_sha256": "3dd815291cbd0156c139cb076ccfa832acdcf4b0e965c9f463c225a310830ce5",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultSession.swift#bulkMoveFolder,apps/apple/Mobile/MobileVault.swift#MobileBulkMoveFolderSheet",
       "obligation": "required",
       "result": "pass",
@@ -17,7 +17,7 @@
       "test_sha256": "663c99edd77bc35e85bb75ff028f5865996e2b96d35188d254468a926fd3d654"
     },
     "IMPORT-1PIF": {
-      "evidence_sha256": "28dadbefdfff82844a2847b7557050358b1c9a53f7988fcbf7d4eb21a1ca0d1b",
+      "evidence_sha256": "caa4df609aaf9613905d245cd7ee45d8bdeab2216f6b2750bc635ec88c1055b8",
       "evidence_signature": "required|verified|apps/apple/ClavigerCore/VaultImporter.swift#onePassword1PIF,apps/apple/Mobile/MobileVault.swift#MobileImportPreviewSheet",
       "obligation": "required",
       "result": "pass",
@@ -25,7 +25,7 @@
       "test_sha256": "00a0a4b221970cb6f9e6130ef6c1de33249d64ee3abba36e69680defb2d67d4a"
     },
     "IMPORT-1PUX": {
-      "evidence_sha256": "f79e610638bef4aee2ba093a8dcfa898340658f9dd31d4335193d6bb9fd485ba",
+      "evidence_sha256": "5aec40c1e98fca3a8684518125ddfc9860da0b9d084cb34208277fee82d4f57f",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileImportPreviewSheet",
       "obligation": "required",
       "result": "pass",
@@ -33,7 +33,7 @@
       "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "IMPORT-BITWARDEN": {
-      "evidence_sha256": "f79e610638bef4aee2ba093a8dcfa898340658f9dd31d4335193d6bb9fd485ba",
+      "evidence_sha256": "5aec40c1e98fca3a8684518125ddfc9860da0b9d084cb34208277fee82d4f57f",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileImportPreviewSheet",
       "obligation": "required",
       "result": "pass",
@@ -41,7 +41,7 @@
       "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "IMPORT-CSV": {
-      "evidence_sha256": "f79e610638bef4aee2ba093a8dcfa898340658f9dd31d4335193d6bb9fd485ba",
+      "evidence_sha256": "5aec40c1e98fca3a8684518125ddfc9860da0b9d084cb34208277fee82d4f57f",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileImportPreviewSheet",
       "obligation": "required",
       "result": "pass",
@@ -49,7 +49,7 @@
       "test_sha256": "2c2fe9e94920c3787e3a80d8398521f458beaa9a71f8a6adc6f8962759e66353"
     },
     "ITEMS-ATTACH": {
-      "evidence_sha256": "fbdc8a2bdc94ae227758288b3c2b526316b59a9c41bcd80088c2c32195a6b8f1",
+      "evidence_sha256": "a6f667e4cd3c8adbf5cd2a917cfbdaec85460f0712269fbdf970a91da512a336",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileAttachmentSave.swift#write,apps/apple/Mobile/MobileVault.swift#MobileAttachments",
       "obligation": "required",
       "result": "pass",
@@ -57,7 +57,7 @@
       "test_sha256": "28c3f61cde5ba1a85ce75b0bcc6989172eb7cfdfdf27ca68a9ba29817a50251f"
     },
     "ITEMS-CRUD": {
-      "evidence_sha256": "5a3a4fc9e7f04a1593525ded05ed471a9faaddc3acbd5ed887824d5d2617df85",
+      "evidence_sha256": "9a7619d9af01517e16a3050cc082e2c4ae90711ab40c3126e0555468f615517e",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileCreateSheet,apps/apple/Mobile/MobileVault.swift#MobileEditSheet",
       "obligation": "required",
       "result": "pass",
@@ -73,7 +73,7 @@
       "test_sha256": "7cba3d2be50db031d07f4b999198d14e7b62523961c65b6fde4a360477bf2523"
     },
     "ITEMS-TOTP": {
-      "evidence_sha256": "6867329327736c2c9ec28db36ad98fd8cc61bd79ef2dabdbadd161a95c9caf0a",
+      "evidence_sha256": "101e74fbe206886a8b96e88ad38dbce76724ab3012df50ba6bc343e9aafbf51c",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileOTPQRScanner.swift#MobileOTPFieldEditor",
       "obligation": "required",
       "result": "pass",
@@ -81,7 +81,7 @@
       "test_sha256": "218b3956d3d55ecaccb2e8ea24a778adad9a18496fc39a0b572e4b436b1b81c6"
     },
     "ITEMS-TRASH": {
-      "evidence_sha256": "767caf7c77181538cdf7b1fff9397b47cb24f4e9e3a7a454d1fb92013e40b933",
+      "evidence_sha256": "f74232f22ecff168dac4cc98350ccd47f3c9f400ae2a10943e83438661a7fe56",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileLifecycleSheet",
       "obligation": "required",
       "result": "pass",
@@ -89,7 +89,7 @@
       "test_sha256": "28c3f61cde5ba1a85ce75b0bcc6989172eb7cfdfdf27ca68a9ba29817a50251f"
     },
     "PASSKEY-ASSERT": {
-      "evidence_sha256": "76b2992a6c5f381b22d08d5e28cefcd9ceb7f5e01454e85661d14ab2905e5732",
+      "evidence_sha256": "307154dc15c3479d53f040c211ca9ae89c05ac29a069b43b45dcbe1dc8d5621c",
       "evidence_signature": "required|verified|apps/apple/Mobile/PasswordProvider.swift#PasswordProvider",
       "obligation": "required",
       "result": "pass",
@@ -169,7 +169,7 @@
       "test_sha256": "8b6cf209bab87aafac0d5cd9023d227cef76087bfda163dca38c40fdd34f774c"
     },
     "SEC-CLIPBOARD-LEASE": {
-      "evidence_sha256": "6bb68a0bbbd26e2eea4721ba86f80076399d1e1d0f5aa485b6570f4fe052cd65",
+      "evidence_sha256": "0e6c760c61af48d85f253907efdbbb28d89c72c4d292480d0c38ac0d41ee1570",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileSession",
       "obligation": "required",
       "result": "pass",
@@ -201,7 +201,7 @@
       "test_sha256": null
     },
     "VAULT-BIOMETRIC-PIN": {
-      "evidence_sha256": "a927ba3eed97bf411db79e3d9deedf36c8f9bf6b42b38e75ec3a0ffa8369c7e0",
+      "evidence_sha256": "e1439329bf84ab0cebcbbd4afc04e2296796ed68a9cb0ecd9a76a01a01ea0371",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobilePINKeypadView",
       "obligation": "required",
       "result": "pass",
@@ -225,7 +225,7 @@
       "test_sha256": "e734e338192c2fce830e02d44e305515457d6df6235ce26dbf120d421a432537"
     },
     "VAULT-ONLINE": {
-      "evidence_sha256": "6bb68a0bbbd26e2eea4721ba86f80076399d1e1d0f5aa485b6570f4fe052cd65",
+      "evidence_sha256": "0e6c760c61af48d85f253907efdbbb28d89c72c4d292480d0c38ac0d41ee1570",
       "evidence_signature": "required|verified|apps/apple/Mobile/MobileVault.swift#MobileSession",
       "obligation": "required",
       "result": "pass",

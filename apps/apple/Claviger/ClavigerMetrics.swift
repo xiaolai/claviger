@@ -24,7 +24,7 @@ enum ClavigerMetrics {
     }
 
     enum Spacing {
-        static let none: CGFloat = 0
+        static let none: CGFloat = ClavigerTokens.Shadow.none
         static let xxs: CGFloat = ClavigerTokens.Space.xxs
         static let xs: CGFloat = ClavigerTokens.Space.xs
         static let tight: CGFloat = ClavigerTokens.Space.tight
@@ -242,7 +242,12 @@ enum ClavigerMetrics {
         static let inspectorLabelMaxWidth: CGFloat = 160
         static let inspectorTitleLineLimit: Int = 2
         static let historyTimestampMaxWidth: CGFloat = 150
-        static let listInsets = EdgeInsets(top: Spacing.xs, leading: Spacing.sm, bottom: Spacing.xs, trailing: Spacing.sm)
+        static let listInsets = EdgeInsets(
+            top: ClavigerTokens.Space.xs,
+            leading: ClavigerTokens.Space.sm,
+            bottom: ClavigerTokens.Space.xs,
+            trailing: ClavigerTokens.Space.sm
+        )
     }
 
     enum QuickAccess {

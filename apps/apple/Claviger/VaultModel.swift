@@ -168,6 +168,8 @@ final class VaultModel {
     var pendingOTPAuthPayload: OTPAuthPayload?
     var importWizardOpen = false
     var mountVaultSheetOpen = false
+    var vaultHealthOpen = false
+    var touchIDSetupOpen = false
     var editItemTarget: WorkspaceItemRef?
     var archiveItemTarget: WorkspaceItemRef?
     var largeTypeItemTarget: WorkspaceItemRef?
@@ -177,10 +179,14 @@ final class VaultModel {
     var fixtureActiveRoute: FaberRoute.RouteID?
     var fixtureColorScheme: ColorScheme?
     var fixtureSyncConflictOpen = false
+    var fixtureSyncConflictEmpty = false
+    var fixtureEmptyGenerator = false
     var fixtureAutoFillOpen = false
     var fixtureAutoFillLocked = false
     var fixtureAutoFillEmpty = false
     var fixtureNarrowRequested = false
+    var fixtureEmptyRequested = false
+    var fixtureAttachmentProofRequest: UUID?
     var fixtureRouteRequest = UUID()
     private var fixtureDetailsByID = [UUID: ItemDetail]()
     #endif
@@ -757,6 +763,11 @@ final class VaultModel {
     }
 
     func prepareItemEdit(_ item: UUID, vaultID: UUID? = nil, useExplicitVaultID: Bool = true, password: String?) async throws -> ItemEditDraft {
+        #if CLAVIGER_FIXTURE_BUILD
+        if fixtureRouteActive {
+            return FaberRoute.SyntheticVault.editDraft(itemID: item, empty: fixtureEmptyRequested)
+        }
+        #endif
         guard phase == .open, !pending else {
             Self.logger.warning("prepareItemEdit blocked: phase=\(String(describing: self.phase), privacy: .public) pending=\(self.pending, privacy: .public)")
             throw PilotError.unavailable
@@ -3129,14 +3140,20 @@ final class VaultModel {
         fixtureActiveRoute = parsed.route
         fixtureColorScheme = parsed.prefersDarkScheme.map { $0 ? .dark : .light }
         fixtureNarrowRequested = parsed.fixture == .narrow
+        fixtureEmptyRequested = parsed.fixture == .empty
         fixtureSyncConflictOpen = false
+        fixtureSyncConflictEmpty = false
+        fixtureEmptyGenerator = false
         fixtureAutoFillOpen = false
         fixtureAutoFillLocked = false
         fixtureAutoFillEmpty = false
+        fixtureAttachmentProofRequest = nil
         generatorOpen = false
         newItemOpen = false
         importWizardOpen = false
         mountVaultSheetOpen = false
+        vaultHealthOpen = false
+        touchIDSetupOpen = false
         editItemTarget = nil
         archiveItemTarget = nil
         largeTypeItemTarget = nil
@@ -3190,6 +3207,8 @@ final class VaultModel {
             detail = nil
             selection = nil
             phase = .open
+            fixtureEmptyGenerator = isEmpty
+            generatedPassword = ""
             generatorOpen = true
         case .settings:
             vault = presentation
@@ -3202,6 +3221,7 @@ final class VaultModel {
             detail = nil
             selection = nil
             phase = .open
+            fixtureSyncConflictEmpty = isEmpty
             fixtureSyncConflictOpen = true
         case .autofill:
             let locked = parsed.fixture == .locked
@@ -3219,6 +3239,73 @@ final class VaultModel {
                 phase = .open
             }
             fixtureAutoFillOpen = true
+        case .health:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            cachedHealthReport = (generation: vaultGeneration, report: FaberRoute.SyntheticVault.healthReport())
+            vaultHealthOpen = true
+        case .itemEdit:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            editItemTarget = WorkspaceItemRef(vaultID: nil, itemID: FaberRoute.SyntheticVault.githubID)
+        case .itemCreate:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            newItemOpen = true
+        case .importWizard:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            importWizardOpen = true
+        case .largeType:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+        case .verification:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            verification = Verification(
+                id: UUID(),
+                item: FaberRoute.SyntheticVault.githubID,
+                vaultID: nil,
+                operation: .reveal(field: "password")
+            )
+        case .touchIDSetup:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+            touchIDCanEnroll = !isEmpty
+            touchIDSetupOpen = true
+        case .attachmentProof:
+            vault = presentation
+            let target = FaberRoute.SyntheticVault.resolveDetail(itemID: parsed.itemID)
+            fixtureDetailsByID[target.summary.id] = target
+            phase = .open
+            workspaceSelection = target.summary.workspaceKey
+            detailVaultID = nil
+            detail = target
+            fixtureAttachmentProofRequest = UUID()
+        case .bulkMove, .itemLifecycle:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
+        case .qrscanner, .confirm, .security:
+            vault = presentation
+            detail = nil
+            selection = nil
+            phase = .open
         }
         fixtureRouteRequest = UUID()
         onPhaseChanged?(phase)
